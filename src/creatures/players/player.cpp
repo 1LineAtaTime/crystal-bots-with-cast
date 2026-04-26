@@ -4699,7 +4699,7 @@ void Player::despawn() {
 	size_t i = 0;
 	for (const auto &spectator : spectators) {
 		if (const auto &player = spectator->getPlayer()) {
-			oldStackPosVector.emplace_back(player->canSeeCreature(static_self_cast<Player>()) ? tile->getStackposOfCreature(player, getPlayer()) : -1);
+			oldStackPosVector.emplace_back(player->canSeeCreature(static_self_cast<Player>()) ? tile->getClientIndexOfCreature(player, getPlayer()) : -1);
 		}
 		if (const auto &player = spectator->getPlayer()) {
 			player->sendRemoveTileThing(tile->getPosition(), oldStackPosVector[i++]);
@@ -9667,14 +9667,18 @@ void Player::sendCreatureAppear(const std::shared_ptr<Creature> &creature, const
 		return;
 	}
 
-	const int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
+	// Cameras watch from this player's point of view, so they share its stack position.
+	const int32_t stackpos = tile->getClientIndexOfCreature(static_self_cast<Player>(), creature);
+	if (stackpos < 0 || stackpos >= 10) {
+		sendUpdateTile(tile, pos);
+		return;
+	}
+
 	if (client) {
 		client->sendAddCreature(creature, pos, stackpos, isLogin);
 	}
-	// Cameras watch from this player's point of view, so they share its stack position.
 	forwardToCastViewers([creature, pos, stackpos, isLogin](ProtocolGame* v) { v->sendAddCreature(creature, pos, stackpos, isLogin); });
 }
-
 void Player::sendCreatureMove(const std::shared_ptr<Creature> &creature, const Position &newPos, int32_t newStackPos, const Position &oldPos, int32_t oldStackPos, bool teleport) const {
 	if (client) {
 		client->sendMoveCreature(creature, newPos, newStackPos, oldPos, oldStackPos, teleport);
@@ -9697,13 +9701,17 @@ void Player::sendCreatureTurn(const std::shared_ptr<Creature> &creature) {
 	}
 
 	if (canSeeCreature(creature)) {
-		int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
-		if (stackpos != -1) {
-			if (client) {
-				client->sendCreatureTurn(creature, stackpos);
-			}
-			forwardToCastViewers([creature, stackpos](ProtocolGame* v) { v->sendCreatureTurn(creature, stackpos); });
+		int32_t stackpos = tile->getClientIndexOfCreature(static_self_cast<Player>(), creature);
+
+		if (stackpos < 0 || stackpos >= 10) {
+			sendUpdateTile(tile, creature->getPosition());
+			return;
 		}
+
+		if (client) {
+			client->sendCreatureTurn(creature, stackpos);
+		}
+		forwardToCastViewers([creature, stackpos](ProtocolGame* v) { v->sendCreatureTurn(creature, stackpos); });
 	}
 }
 
@@ -9777,13 +9785,17 @@ void Player::sendCreatureChangeVisible(const std::shared_ptr<Creature> &creature
 		if (!tile) {
 			return;
 		}
-		int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
+		int32_t stackpos = tile->getClientIndexOfCreature(static_self_cast<Player>(), creature);
 		if (stackpos == -1) {
 			return;
 		}
 
 		auto creaturePos = creature->getPosition();
 		if (visible) {
+			if (stackpos >= 10) {
+				sendUpdateTile(tile, creaturePos);
+				return;
+			}
 			if (client) {
 				client->sendAddCreature(creature, creaturePos, stackpos, false);
 			}
