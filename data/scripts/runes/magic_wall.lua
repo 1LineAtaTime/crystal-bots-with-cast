@@ -13,12 +13,23 @@ function onCreateMagicWall(creature, position)
 	end
 
 	local magicWall = Game.getWorldType() == WORLDTYPE_OPTIONAL and ITEM_MAGICWALL_SAFE or ITEM_MAGICWALL
+	local owner = creature:getMaster() or creature
 
-	local item = Game.createItem(magicWall, 1, position)
-	if item then
-		item:setDuration(16, 24)
-		item:setAttribute(ITEM_ATTRIBUTE_DESCRIPTION, string.format("Casted by: %s", creature:getName()))
+	-- The owner goes on the item before it reaches the map, so every player in view is sent the
+	-- variant he should see.
+	local item = Game.createItem(magicWall, 1)
+	if not item then
+		return false
 	end
+	item:setAttribute(ITEM_ATTRIBUTE_DESCRIPTION, string.format("Casted by: %s", creature:getName()))
+	if Game.isExpertPvp() then
+		-- Summon casts are normalized to the master so the owner is always a stable player GUID.
+		item:setOwner(owner)
+	end
+	if tile:addItemEx(item, FLAG_NOLIMIT) ~= RETURNVALUE_NOERROR then
+		return false
+	end
+	item:setDuration(16, 24)
 end
 
 local combat = Combat()

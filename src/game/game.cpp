@@ -21,6 +21,7 @@
 #include "creatures/appearance/mounts/mounts.hpp"
 #include "creatures/appearance/attached_effects/attached_effects.hpp"
 #include "creatures/combat/condition.hpp"
+#include "creatures/combat/combat.hpp"
 #include "creatures/combat/spells.hpp"
 #include "creatures/creature.hpp"
 #include "creatures/interactions/chat.hpp"
@@ -1863,6 +1864,51 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 	std::shared_ptr<Tile> toTile = map.getTile(destPos);
 	if (!toTile) {
 		return RETURNVALUE_NOTPOSSIBLE;
+	}
+	// TinRulera: tank hand (protocol mode 3, RED_FIST) opens PvP on actual contact.
+	// Never do this in queryAdd/pathfinding or when a creature is pushed/teleported.
+	if (player && isExpertPvp() && worlds().getCurrentWorld()->type == WORLDTYPE_OPEN
+	    && !player->hasCondition(CONDITION_ROOTED) && !player->hasCondition(CONDITION_FEARED)
+	    && !player->isInGhostMode() && !player->isAccessPlayer()
+	    && currentPos.z == destPos.z && toTile->getGround()
+	    && !(flags & (FLAG_IGNOREBLOCKITEM | FLAG_IGNOREBLOCKCREATURE))) {
+		const auto safeZone = [](ZoneType_t zone) {
+			return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP;
+		};
+		bool blockedByTank = false;
+		const auto contact = [&](const std::shared_ptr<Player> &owner) {
+			if (!owner || owner == player || owner->getPvpMode() != PVP_MODE_RED_FIST
+			    || owner->isInGhostMode() || owner->isAccessPlayer()
+			    || owner->isPartner(player) || owner->isGuildMate(player)
+			    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer)
+			    || owner->hasFlag(PlayerFlags_t::NotGainInFight)
+			    || player->hasFlag(PlayerFlags_t::NotGainInFight)
+			    || player->hasFlag(PlayerFlags_t::CannotBeAttacked)
+			    || safeZone(owner->getZoneType()) || safeZone(player->getZoneType())
+			    || safeZone(toTile->getZoneType()) || Combat::isProtected(owner, player)) {
+				return;
+			}
+			if (!owner->isInPvpSituationWith(player)) {
+				owner->onAttackedCreature(player);
+				player->onAttacked();
+			}
+			blockedByTank = blockedByTank || owner->isInPvpSituationWith(player);
+		};
+		if (const auto creatures = toTile->getCreatures()) {
+			for (const auto &occupant : *creatures) {
+				contact(occupant->getPlayer());
+			}
+		}
+		if (const auto items = toTile->getItemList()) {
+			for (const auto &item : *items) {
+				if (item && item->getID() == ITEM_MAGICWALL && item->getOwnerId() != 0) {
+					contact(Combat::resolveFieldOwnerPlayer(item->getOwnerId()));
+				}
+			}
+		}
+		if (blockedByTank) {
+			return RETURNVALUE_NOTENOUGHROOM;
+		}
 	}
 	return internalMoveCreature(creature, toTile, flags);
 }
@@ -6492,7 +6538,7 @@ void Game::playerFollowCreature(uint32_t playerId, uint32_t creatureId) {
 	player->setFollowCreature(getCreatureByID(creatureId));
 }
 
-void Game::playerSetFightModes(uint32_t playerId, FightMode_t fightMode, bool chaseMode, bool secureMode) {
+void Game::playerSetFightModes(uint32_t playerId, FightMode_t fightMode, bool chaseMode, bool secureMode, PvpMode_t pvpMode) {
 	const auto &player = getPlayerByID(playerId);
 	if (!player) {
 		return;
@@ -6501,6 +6547,8 @@ void Game::playerSetFightModes(uint32_t playerId, FightMode_t fightMode, bool ch
 	player->setFightMode(fightMode);
 	player->setChaseMode(chaseMode);
 	player->setSecureMode(secureMode);
+	// Open PvP: a black skull cannot select red fist
+	player->setPvpMode(player->getAllowedPvpMode(pvpMode));
 }
 
 void Game::playerRequestAddVip(uint32_t playerId, const std::string &name) {
@@ -11945,6 +11993,20 @@ void Game::sendUpdateCreature(const std::shared_ptr<Creature> &creature) {
 
 	for (const auto &spectator : Spectators().find<Player>(creature->getPosition(), true)) {
 		spectator->getPlayer()->sendUpdateCreature(creature);
+	}
+}
+
+void Game::refreshPvpSituationMarks() {
+	if (!isExpertPvp()) {
+		return;
+	}
+	// A party/guild change alters how the changing player sees the situation boxes of players who are
+	// currently fighting (an ally's opponent becomes ORANGE, an unrelated one BROWN). Re-send those
+	// players' creature blocks once so every viewer in range recomputes its color — event-driven, no flicker.
+	for (const auto &[playerId, player] : players) {
+		if (player && player->hasActivePvpSituation()) {
+			sendUpdateCreature(player);
+		}
 	}
 }
 
