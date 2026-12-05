@@ -25,6 +25,10 @@ function onCreateMagicWall(creature, position)
 	if Game.isExpertPvp() then
 		-- Summon casts are normalized to the master so the owner is always a stable player GUID.
 		item:setOwner(owner)
+		-- Preserve the tank-hand visual for the lifetime of this wall.
+		if magicWall == ITEM_MAGICWALL and owner:isPlayer() and owner:getPvpMode() == PVP_MODE_RED_FIST then
+			item:setCustomAttribute("tinrulera_tank_wall", true)
+		end
 	end
 	if tile:addItemEx(item, FLAG_NOLIMIT) ~= RETURNVALUE_NOERROR then
 		return false

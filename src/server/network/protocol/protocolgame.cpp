@@ -674,6 +674,10 @@ void ProtocolGame::AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &ite
 			case ITEM_ENERGYFIELD_PVP: {
 				// walls look walkable to whoever may walk through them (never the caster); fields look
 				// harmless to bystanders
+				// Tank-hand Magic Walls stay blue for every viewer, even before PvP contact.
+				if (wireId == ITEM_MAGICWALL && item->getCustomAttribute("tinrulera_tank_wall")) {
+					break;
+				}
 				const bool isWall = wireId == ITEM_MAGICWALL || wireId == ITEM_WILDGROWTH;
 				if (isWall ? !Combat::isWalkableWallFor(player, item) : !Combat::isOwnedFieldBystander(player, item)) {
 					break;
