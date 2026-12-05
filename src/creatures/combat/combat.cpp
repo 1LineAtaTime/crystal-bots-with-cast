@@ -950,6 +950,27 @@ CallBack* Combat::getCallback(CallBackParam_t key) const {
 	return nullptr;
 }
 
+// Register actual, permitted direct rune aggression, not target selection or pathfinding.
+static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, const CombatDamage* damage) {
+	if (!params.aggressive || params.itemId != 0 || !damage || damage->runeSpellName.empty()
+	    || !g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN || !caster || !target) {
+		return;
+	}
+	const auto owner = caster->getPlayer();
+	const auto victim = target->getPlayer();
+	const auto safeZone = [](ZoneType_t zone) { return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP; };
+	if (!owner || !victim || owner == victim || owner->isInGhostMode() || owner->isAccessPlayer()
+	    || victim->isInGhostMode() || victim->isAccessPlayer() || owner->isPartner(victim) || owner->isGuildMate(victim)
+	    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
+	    || victim->hasFlag(PlayerFlags_t::NotGainInFight) || victim->hasFlag(PlayerFlags_t::CannotBeAttacked)
+	    || safeZone(owner->getZoneType()) || safeZone(victim->getZoneType()) || Combat::isProtected(owner, victim)
+	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR || owner->isInPvpSituationWith(victim)) {
+		return;
+	}
+	owner->onAttackedCreature(victim);
+	victim->onAttacked();
+}
+
 void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, CombatDamage* data) {
 	if (!data) {
 		g_logger().error("[{}]: CombatDamage is nullptr", __FUNCTION__);
@@ -957,6 +978,7 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 	}
 	assert(data);
 
+	registerExpertRuneAggression(caster, target, params, data);
 	CombatDamage damage = *data;
 
 	std::shared_ptr<Player> attackerPlayer = nullptr;
@@ -1218,6 +1240,7 @@ void Combat::CombatManaFunc(const std::shared_ptr<Creature> &caster, const std::
 	}
 
 	assert(data);
+	registerExpertRuneAggression(caster, target, params, data);
 	CombatDamage damage = *data;
 	if (damage.primary.value < 0) {
 		if (caster && target && caster->getPlayer() && target->getSkull() != SKULL_BLACK && target->getPlayer()) {
