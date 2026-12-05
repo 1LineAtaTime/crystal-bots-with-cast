@@ -6549,6 +6549,8 @@ void Game::playerSetFightModes(uint32_t playerId, FightMode_t fightMode, bool ch
 	player->setSecureMode(secureMode);
 	// Open PvP: a black skull cannot select red fist
 	player->setPvpMode(player->getAllowedPvpMode(pvpMode));
+	// Immediately recolor existing damage fields when the owner changes hand.
+	Combat::refreshDynamicFields(player);
 }
 
 void Game::playerRequestAddVip(uint32_t playerId, const std::string &name) {
