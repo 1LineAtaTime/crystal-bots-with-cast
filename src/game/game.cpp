@@ -1876,8 +1876,8 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 			return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP;
 		};
 		bool blockedByTank = false;
-		const auto contact = [&](const std::shared_ptr<Player> &owner) {
-			if (!owner || owner == player || owner->getPvpMode() != PVP_MODE_RED_FIST
+		const auto contact = [&](const std::shared_ptr<Player> &owner, bool offensiveWall = false) {
+			if (!owner || owner == player || (!offensiveWall && owner->getPvpMode() != PVP_MODE_RED_FIST)
 			    || owner->isInGhostMode() || owner->isAccessPlayer()
 			    || owner->isPartner(player) || owner->isGuildMate(player)
 			    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer)
@@ -1901,8 +1901,8 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 		}
 		if (const auto items = toTile->getItemList()) {
 			for (const auto &item : *items) {
-				if (item && (item->getID() == ITEM_MAGICWALL || (item->getID() == ITEM_WILDGROWTH && !item->getCustomAttribute("tinrulera_safe_growth"))) && item->getOwnerId() != 0) {
-					contact(Combat::resolveFieldOwnerPlayer(item->getOwnerId()));
+				if (item && ((item->getID() == ITEM_MAGICWALL && item->getCustomAttribute("tinrulera_tank_wall")) || (item->getID() == ITEM_WILDGROWTH && !item->getCustomAttribute("tinrulera_safe_growth"))) && item->getOwnerId() != 0) {
+					contact(Combat::resolveFieldOwnerPlayer(item->getOwnerId()), true);
 				}
 			}
 		}

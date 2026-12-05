@@ -693,6 +693,7 @@ ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const
 				// Open PvP (2014 rules): a player hidden under another player in the tile stack
 				// cannot INITIATE PvP — defending inside an existing situation stays allowed.
 				if (g_game().isExpertPvp() && !attackerPlayer->isFirstInStack()
+				    && attackerPlayer->getEffectivePvpMode() != PVP_MODE_RED_FIST
 				    && !attackerPlayer->isInPvpSituationWith(targetPlayer) && !targetPlayer->hasAttacked(attackerPlayer)) {
 					return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
 				}
@@ -952,7 +953,7 @@ CallBack* Combat::getCallback(CallBackParam_t key) const {
 
 // Register actual, permitted direct rune aggression, not target selection or pathfinding.
 static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, const CombatDamage* damage) {
-	if (!params.aggressive || params.itemId != 0 || !damage || (damage->runeSpellName.empty() && params.origin != ORIGIN_SPELL)
+	if (!params.aggressive || params.itemId != 0 || !damage || params.combatType == COMBAT_HEALING
 	    || !g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN || !caster || !target) {
 		return;
 	}
@@ -2923,7 +2924,7 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 						    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
 						    || steppingPlayer->hasFlag(PlayerFlags_t::NotGainInFight) || steppingPlayer->hasFlag(PlayerFlags_t::CannotBeAttacked)
 						    || safeZone(owner->getZoneType()) || safeZone(steppingPlayer->getZoneType()) || !tile || safeZone(tile->getZoneType())
-						    || Combat::isProtected(owner, steppingPlayer) || Combat::checkExpertPvpMode(owner, steppingPlayer) != RETURNVALUE_NOERROR) {
+						    || Combat::isProtected(owner, steppingPlayer)) {
 							return;
 						}
 						if (!owner->isInPvpSituationWith(steppingPlayer)) {

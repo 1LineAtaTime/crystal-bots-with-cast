@@ -14,6 +14,9 @@ function onCreateMagicWall(creature, position)
 
 	local magicWall = Game.getWorldType() == WORLDTYPE_OPTIONAL and ITEM_MAGICWALL_SAFE or ITEM_MAGICWALL
 	local owner = creature:getMaster() or creature
+	if Game.isExpertPvp() and owner:isPlayer() and owner:getPvpMode() ~= PVP_MODE_RED_FIST then
+		magicWall = ITEM_MAGICWALL_SAFE
+	end
 
 	-- The owner goes on the item before it reaches the map, so every player in view is sent the
 	-- variant he should see.
