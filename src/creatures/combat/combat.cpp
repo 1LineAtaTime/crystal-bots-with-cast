@@ -555,6 +555,34 @@ std::shared_ptr<Player> Combat::resolveFieldOwnerPlayer(uint32_t ownerId) {
 	return nullptr;
 }
 
+// Keep the real damaging field and its native decay chain; only its PvP eligibility and wire appearance change.
+static std::unordered_map<uint32_t, std::vector<std::pair<std::weak_ptr<Item>, bool>>> dynamicFields;
+static bool dynamicFieldActive(const std::shared_ptr<Player> &owner) {
+	return owner && (owner->getEffectivePvpMode() == PVP_MODE_RED_FIST || owner->getSkull() != SKULL_NONE || owner->hasActivePvpSituation());
+}
+
+void Combat::refreshDynamicFields(const std::shared_ptr<Player> &owner) {
+	if (!owner) return;
+	auto found = dynamicFields.find(owner->getGUID());
+	if (found == dynamicFields.end()) return;
+	const bool active = dynamicFieldActive(owner);
+	auto &fields = found->second;
+	std::erase_if(fields, [&](auto &entry) {
+		const auto item = entry.first.lock();
+		if (!item || item->isRemoved() || !item->getTile() || item->getOwnerId() != owner->getGUID()) return true;
+		if (entry.second != active) {
+			entry.second = active;
+			const auto tile = item->getTile();
+			const auto &pos = tile->getPosition();
+			for (const auto &viewer : Spectators().find<Player>(pos, true)) {
+				if (const auto player = viewer->getPlayer()) player->sendUpdateTileItem(tile, pos, item);
+			}
+		}
+		return false;
+	});
+	if (fields.empty()) dynamicFields.erase(found);
+}
+
 bool Combat::isOwnedFieldBystander(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &field) {
 	if (!player || !field || !g_game().isExpertPvp()) {
 		return false;
@@ -563,6 +591,11 @@ bool Combat::isOwnedFieldBystander(const std::shared_ptr<Player> &player, const 
 	const auto ownerId = field->getOwnerId();
 	if (ownerId == 0) {
 		return false; // map/GM/monster fields concern everyone
+	}
+
+	if (field->getCustomAttribute("tinrulera_dynamic_field")) {
+		const auto owner = resolveFieldOwnerPlayer(ownerId);
+		return !dynamicFieldActive(owner) || (owner != player && (owner->isPartner(player) || owner->isGuildMate(player)));
 	}
 
 	// the light fields and the yellow wall concern no player
@@ -1407,6 +1440,7 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 				break;
 		}
 
+		std::shared_ptr<Player> dynamicOwner;
 		if (caster) {
 			std::shared_ptr<Player> casterPlayer;
 			if (caster->isSummon()) {
@@ -1419,7 +1453,11 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 				// Expert PvP: only red fist makes the PvP fields and walls (dark fields, blue wall); any other
 				// mode makes the no-PvP ones (light fields, yellow wall), the same for every viewer.
 				const bool expertNonPvp = g_game().isExpertPvp() && casterPlayer->getEffectivePvpMode() != PVP_MODE_RED_FIST;
-				if (expertNonPvp || g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || tile->hasFlag(TILESTATE_NOPVPZONE)) {
+				const bool damageField = itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_FIREFIELD_PVP_MEDIUM || itemId == ITEM_FIREFIELD_PVP_SMALL || itemId == ITEM_POISONFIELD_PVP || itemId == ITEM_ENERGYFIELD_PVP;
+				if (g_game().isExpertPvp() && damageField && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPEN && !tile->hasFlag(TILESTATE_NOPVPZONE | TILESTATE_PROTECTIONZONE | TILESTATE_PVPZONE)) {
+					dynamicOwner = casterPlayer;
+				}
+				if (!dynamicOwner && (expertNonPvp || g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || tile->hasFlag(TILESTATE_NOPVPZONE))) {
 					if (itemId == ITEM_FIREFIELD_PVP_FULL) {
 						itemId = ITEM_FIREFIELD_NOPVP;
 					} else if (itemId == ITEM_FIREFIELD_PVP_MEDIUM) {
@@ -1446,8 +1484,10 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 			item->setOwner(caster);
 		}
 
+		if (dynamicOwner) item->setCustomAttribute("tinrulera_dynamic_field", true);
 		ReturnValue ret = g_game().internalAddItem(tile, item);
 		if (ret == RETURNVALUE_NOERROR) {
+			if (dynamicOwner) dynamicFields[dynamicOwner->getGUID()].emplace_back(item, dynamicFieldActive(dynamicOwner));
 			item->startDecaying();
 
 			// Apply field damage immediately when field is created

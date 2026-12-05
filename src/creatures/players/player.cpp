@@ -9254,6 +9254,7 @@ void Player::onThink(uint32_t interval) {
 	triggerMomentum();
 	// Open PvP situation boxes (1 Hz refresh + clear on expiry)
 	updatePvpSituationMarks();
+	Combat::refreshDynamicFields(getPlayer());
 	const auto &playerTile = getTile();
 	const bool vipStaysOnline = isVip() && g_configManager().getBoolean(VIP_STAY_ONLINE);
 	idleTime += interval;

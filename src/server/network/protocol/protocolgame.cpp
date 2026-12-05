@@ -690,6 +690,10 @@ void ProtocolGame::AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &ite
 					wireId = ITEM_POISONFIELD_NOPVP;
 				} else if (wireId == ITEM_ENERGYFIELD_PVP) {
 					wireId = ITEM_ENERGYFIELD_NOPVP;
+				} else if (wireId == ITEM_FIREFIELD_PVP_MEDIUM) {
+					wireId = ITEM_FIREFIELD_NOPVP_MEDIUM;
+				} else if (wireId == ITEM_FIREFIELD_PVP_SMALL) {
+					wireId = ITEM_FIREFIELD_NOPVP_SMALL;
 				} else {
 					wireId = ITEM_FIREFIELD_NOPVP;
 				}
