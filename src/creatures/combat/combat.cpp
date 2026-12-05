@@ -511,9 +511,9 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 
 	const PvpMode_t mode = attacker->getEffectivePvpMode();
 
-	// secure mode (manual 3.5.3): a player in secure mode cannot attack characters without a skull, in every
-	// PvP mode. Aggressors are marked automatically, so self-defense still works.
-	if (attacker->hasSecureMode() && attacker->getSkullClient(target) == SKULL_NONE) {
+	// TinRulera: explicit red-hand selection authorizes neutral aggression, as for tank-wall contact.
+	// Other modes retain the secure-mode restriction.
+	if (mode != PVP_MODE_RED_FIST && attacker->hasSecureMode() && attacker->getSkullClient(target) == SKULL_NONE) {
 		return RETURNVALUE_TURNSECUREMODETOATTACKUNMARKEDPLAYERS;
 	}
 
@@ -952,7 +952,7 @@ CallBack* Combat::getCallback(CallBackParam_t key) const {
 
 // Register actual, permitted direct rune aggression, not target selection or pathfinding.
 static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, const CombatDamage* damage) {
-	if (!params.aggressive || params.itemId != 0 || !damage || damage->runeSpellName.empty()
+	if (!params.aggressive || params.itemId != 0 || !damage || (damage->runeSpellName.empty() && params.origin != ORIGIN_SPELL)
 	    || !g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN || !caster || !target) {
 		return;
 	}
@@ -1421,6 +1421,10 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 				if (expertNonPvp || g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || tile->hasFlag(TILESTATE_NOPVPZONE)) {
 					if (itemId == ITEM_FIREFIELD_PVP_FULL) {
 						itemId = ITEM_FIREFIELD_NOPVP;
+					} else if (itemId == ITEM_FIREFIELD_PVP_MEDIUM) {
+						itemId = ITEM_FIREFIELD_NOPVP_MEDIUM;
+					} else if (itemId == ITEM_FIREFIELD_PVP_SMALL) {
+						itemId = ITEM_FIREFIELD_NOPVP_SMALL;
 					} else if (itemId == ITEM_POISONFIELD_PVP) {
 						itemId = ITEM_POISONFIELD_NOPVP;
 					} else if (itemId == ITEM_ENERGYFIELD_PVP) {

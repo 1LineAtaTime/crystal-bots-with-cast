@@ -30,6 +30,9 @@ function onCreateWildGrowth(creature, position)
 	if Game.isExpertPvp() then
 		-- Summon casts are normalized to the master so the owner is always a stable player GUID.
 		item:setOwner(owner)
+		if wildGrowth == ITEM_WILDGROWTH_SAFE then
+			item:setCustomAttribute("tinrulera_safe_growth", true)
+		end
 	end
 	if tile:addItemEx(item, FLAG_NOLIMIT) ~= RETURNVALUE_NOERROR then
 		return false

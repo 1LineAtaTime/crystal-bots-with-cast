@@ -1901,7 +1901,7 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 		}
 		if (const auto items = toTile->getItemList()) {
 			for (const auto &item : *items) {
-				if (item && (item->getID() == ITEM_MAGICWALL || item->getID() == ITEM_WILDGROWTH) && item->getOwnerId() != 0) {
+				if (item && (item->getID() == ITEM_MAGICWALL || (item->getID() == ITEM_WILDGROWTH && !item->getCustomAttribute("tinrulera_safe_growth"))) && item->getOwnerId() != 0) {
 					contact(Combat::resolveFieldOwnerPlayer(item->getOwnerId()));
 				}
 			}
