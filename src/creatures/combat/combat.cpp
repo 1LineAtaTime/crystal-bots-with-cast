@@ -2884,6 +2884,27 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 				if (Combat::isOwnedFieldBystander(steppingPlayer, static_self_cast<Item>())) {
 					return;
 				}
+				// Offensive fields open the same PvP situation as tank-hand wall contact.
+				// Safe field variants retain their existing behavior and colors.
+				if (g_game().isExpertPvp() && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPEN && !Combat::isNonPvpFieldOrWall(static_self_cast<Item>())) {
+					const auto owner = Combat::resolveFieldOwnerPlayer(ownerId);
+					const auto tile = getTile();
+					const auto safeZone = [](ZoneType_t zone) { return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP; };
+					if (owner && owner != steppingPlayer) {
+						if (owner->isInGhostMode() || owner->isAccessPlayer() || steppingPlayer->isInGhostMode() || steppingPlayer->isAccessPlayer()
+						    || owner->isPartner(steppingPlayer) || owner->isGuildMate(steppingPlayer)
+						    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
+						    || steppingPlayer->hasFlag(PlayerFlags_t::NotGainInFight) || steppingPlayer->hasFlag(PlayerFlags_t::CannotBeAttacked)
+						    || safeZone(owner->getZoneType()) || safeZone(steppingPlayer->getZoneType()) || !tile || safeZone(tile->getZoneType())
+						    || Combat::isProtected(owner, steppingPlayer) || Combat::checkExpertPvpMode(owner, steppingPlayer) != RETURNVALUE_NOERROR) {
+							return;
+						}
+						if (!owner->isInPvpSituationWith(steppingPlayer)) {
+							owner->onAttackedCreature(steppingPlayer);
+							steppingPlayer->onAttacked();
+						}
+					}
+				}
 			}
 
 			bool harmfulField = true;
