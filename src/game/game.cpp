@@ -1877,7 +1877,8 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 		};
 		bool blockedByTank = false;
 		const auto contact = [&](const std::shared_ptr<Player> &owner, bool offensiveWall = false) {
-			if (!owner || owner == player || (!offensiveWall && owner->getPvpMode() != PVP_MODE_RED_FIST)
+			const bool yellowTank = owner && owner->getPvpMode() == PVP_MODE_YELLOW_HAND;
+			if (!owner || owner == player || (yellowTank && player->getSkull() != SKULL_WHITE) || (!offensiveWall && !yellowTank && owner->getPvpMode() != PVP_MODE_RED_FIST)
 			    || owner->isInGhostMode() || owner->isAccessPlayer()
 			    || owner->isPartner(player) || owner->isGuildMate(player)
 			    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer)
@@ -1891,6 +1892,12 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 			if (!owner->isInPvpSituationWith(player)) {
 				owner->onAttackedCreature(player);
 				player->onAttacked();
+			}
+			if (yellowTank && owner->isInPvpSituationWith(player)) {
+				owner->addPvpSituationWith(player);
+				owner->addInFightTicks(true);
+				owner->updateLastAggressiveAction();
+				Combat::refreshDynamicFields(owner);
 			}
 			blockedByTank = blockedByTank || owner->isInPvpSituationWith(player);
 		};
