@@ -558,7 +558,7 @@ std::shared_ptr<Player> Combat::resolveFieldOwnerPlayer(uint32_t ownerId) {
 // Keep the real damaging field and its native decay chain; only its PvP eligibility and wire appearance change.
 static std::unordered_map<uint32_t, std::vector<std::pair<std::weak_ptr<Item>, bool>>> dynamicFields;
 static bool dynamicFieldActive(const std::shared_ptr<Player> &owner) {
-	return owner && (owner->getEffectivePvpMode() == PVP_MODE_RED_FIST || owner->getSkull() != SKULL_NONE || owner->hasActivePvpSituation());
+	return owner && (owner->hasActivePvpSituation());
 }
 
 void Combat::refreshDynamicFields(const std::shared_ptr<Player> &owner) {
@@ -570,8 +570,10 @@ void Combat::refreshDynamicFields(const std::shared_ptr<Player> &owner) {
 	std::erase_if(fields, [&](auto &entry) {
 		const auto item = entry.first.lock();
 		if (!item || item->isRemoved() || !item->getTile() || item->getOwnerId() != owner->getGUID()) return true;
-		if (entry.second != active) {
-			entry.second = active;
+		const bool fieldActive = active || item->getCustomAttribute("tinrulera_offensive_cast");
+		if (entry.second != fieldActive) {
+			entry.second = fieldActive;
+			item->setCustomAttribute("tinrulera_field_active", fieldActive);
 			const auto tile = item->getTile();
 			const auto &pos = tile->getPosition();
 			for (const auto &viewer : Spectators().find<Player>(pos, true)) {
@@ -595,7 +597,8 @@ bool Combat::isOwnedFieldBystander(const std::shared_ptr<Player> &player, const 
 
 	if (field->getCustomAttribute("tinrulera_dynamic_field")) {
 		const auto owner = resolveFieldOwnerPlayer(ownerId);
-		return !dynamicFieldActive(owner) || (owner != player && (owner->isPartner(player) || owner->isGuildMate(player)));
+		const auto state = field->getCustomAttribute("tinrulera_field_active");
+		return !owner || !state || !state->getAttribute<bool>() || (owner != player && (owner->isPartner(player) || owner->isGuildMate(player)));
 	}
 
 	// the light fields and the yellow wall concern no player
@@ -1484,10 +1487,16 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 			item->setOwner(caster);
 		}
 
-		if (dynamicOwner) item->setCustomAttribute("tinrulera_dynamic_field", true);
+		const bool offensiveCast = dynamicOwner && dynamicOwner->getEffectivePvpMode() == PVP_MODE_RED_FIST;
+		const bool fieldActive = offensiveCast || dynamicFieldActive(dynamicOwner);
+		if (dynamicOwner) {
+			item->setCustomAttribute("tinrulera_dynamic_field", true);
+			item->setCustomAttribute("tinrulera_field_active", fieldActive);
+			if (offensiveCast) item->setCustomAttribute("tinrulera_offensive_cast", true);
+		}
 		ReturnValue ret = g_game().internalAddItem(tile, item);
 		if (ret == RETURNVALUE_NOERROR) {
-			if (dynamicOwner) dynamicFields[dynamicOwner->getGUID()].emplace_back(item, dynamicFieldActive(dynamicOwner));
+			if (dynamicOwner) dynamicFields[dynamicOwner->getGUID()].emplace_back(item, fieldActive);
 			item->startDecaying();
 
 			// Apply field damage immediately when field is created
@@ -2970,6 +2979,9 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 						if (!owner->isInPvpSituationWith(steppingPlayer)) {
 							owner->onAttackedCreature(steppingPlayer);
 							steppingPlayer->onAttacked();
+						}
+						if (owner->isInPvpSituationWith(steppingPlayer)) {
+							Combat::refreshDynamicFields(owner);
 						}
 					}
 				}
