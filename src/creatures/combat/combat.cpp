@@ -364,7 +364,21 @@ bool Combat::isPlayerCombat(const std::shared_ptr<Creature> &target) {
 	return false;
 }
 
+// A direct target request may establish the fist target before getAttackedCreature is updated.
+static thread_local const Player* fistSelectingPlayer = nullptr;
+static thread_local const Creature* fistSelectingTarget = nullptr;
+
 ReturnValue Combat::canTargetCreature(const std::shared_ptr<Player> &player, const std::shared_ptr<Creature> &target) {
+	struct SelectionScope {
+		const Player* previousPlayer = fistSelectingPlayer;
+		const Creature* previousTarget = fistSelectingTarget;
+		~SelectionScope() {
+			fistSelectingPlayer = previousPlayer;
+			fistSelectingTarget = previousTarget;
+		}
+	} selectionScope;
+	fistSelectingPlayer = player.get();
+	fistSelectingTarget = target.get();
 	if (player == target) {
 		return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
 	}
@@ -514,6 +528,13 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 	// Yellow hand uses the actual white skull, regardless of the target's selected hand
 	// or the viewer-specific skull representation. Keep party/guild protections.
 	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
+		return RETURNVALUE_NOERROR;
+	}
+
+	// Fist permission is additive: only the explicit target gets the extra permission.
+	// Never restrict the existing hand permissions to that target.
+	if (!attacker->hasSecureMode() && !attacker->isPartner(target) && !attacker->isGuildMate(target)
+	    && (attacker->getAttackedCreature() == target || (fistSelectingPlayer == attacker.get() && fistSelectingTarget == target.get()))) {
 		return RETURNVALUE_NOERROR;
 	}
 
