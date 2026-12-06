@@ -597,7 +597,8 @@ void Combat::refreshDynamicFields(const std::shared_ptr<Player> &owner) {
 	std::erase_if(fields, [&](auto &entry) {
 		const auto item = entry.first.lock();
 		if (!item || item->isRemoved() || !item->getTile() || item->getOwnerId() != owner->getGUID()) return true;
-		const bool fieldActive = active || item->getCustomAttribute("tinrulera_offensive_cast");
+		const bool fireField = item->getID() == ITEM_FIREFIELD_PVP_FULL || item->getID() == ITEM_FIREFIELD_PVP_MEDIUM || item->getID() == ITEM_FIREFIELD_PVP_SMALL;
+		const bool fieldActive = (!fireField && active) || item->getCustomAttribute("tinrulera_offensive_cast");
 		if (entry.second != fieldActive) {
 			entry.second = fieldActive;
 			item->setCustomAttribute("tinrulera_field_active", fieldActive);
@@ -1523,7 +1524,8 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 		}
 
 		const bool offensiveCast = dynamicOwner && dynamicOwner->getEffectivePvpMode() == PVP_MODE_RED_FIST;
-		const bool fieldActive = offensiveCast || dynamicFieldActive(dynamicOwner);
+		const bool fireField = itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_FIREFIELD_PVP_MEDIUM || itemId == ITEM_FIREFIELD_PVP_SMALL;
+		const bool fieldActive = offensiveCast || (!fireField && dynamicFieldActive(dynamicOwner));
 		if (dynamicOwner) {
 			item->setCustomAttribute("tinrulera_dynamic_field", true);
 			item->setCustomAttribute("tinrulera_field_active", fieldActive);
