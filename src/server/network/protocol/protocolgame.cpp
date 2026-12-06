@@ -665,6 +665,13 @@ void ProtocolGame::AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &ite
 	// The owner and players in a PvP situation with him see the dangerous/solid originals.
 	if (!oldProtocol && player) {
 		switch (wireId) {
+			case ITEM_MAGICWALL_SAFE: {
+				const auto owner = Combat::resolveFieldOwnerPlayer(item->getOwnerId());
+				if (owner && owner->getPvpMode() == PVP_MODE_YELLOW_HAND && player->getSkull() == SKULL_WHITE && owner->getAttackedCreature() == player) {
+					wireId = ITEM_MAGICWALL;
+				}
+				break;
+			}
 			case ITEM_MAGICWALL:
 			case ITEM_WILDGROWTH:
 			case ITEM_FIREFIELD_PVP_FULL:
