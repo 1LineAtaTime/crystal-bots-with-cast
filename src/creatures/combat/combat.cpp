@@ -546,6 +546,14 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 		return RETURNVALUE_NOERROR;
 	}
 
+	// White hand exclusively defends party/guild allies against actual white skulls.
+	// The independent explicit fist permission above remains available.
+	if (mode == PVP_MODE_WHITE_HAND) {
+		return target->getSkull() == SKULL_WHITE && !attacker->isPartner(target)
+			&& !attacker->isGuildMate(target) && target->hasAttackedAllyOf(attacker)
+			? RETURNVALUE_NOERROR : RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
+	}
+
 	// TinRulera: explicit red-hand selection authorizes neutral aggression, as for tank-wall contact.
 	// Other modes retain the secure-mode restriction.
 	if (mode != PVP_MODE_RED_FIST && attacker->hasSecureMode() && attacker->getSkullClient(target) == SKULL_NONE) {
@@ -1040,7 +1048,9 @@ static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster
 	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR) {
 		return;
 	}
-	if (!owner->isInPvpSituationWith(victim) || (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND && victim->getSkull() == SKULL_WHITE)) {
+	if (!owner->isInPvpSituationWith(victim) || (victim->getSkull() == SKULL_WHITE
+	    && (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND
+	        || (owner->getEffectivePvpMode() == PVP_MODE_WHITE_HAND && victim->hasAttackedAllyOf(owner))))) {
 		owner->onAttackedCreature(victim);
 		victim->onAttacked();
 	}

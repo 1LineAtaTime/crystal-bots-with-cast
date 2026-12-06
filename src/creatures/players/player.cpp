@@ -6683,6 +6683,15 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
 		}
+		// White-hand ally defence is justified but creates a PZ lock and a personal
+		// retaliation mark for the PK, just like yellow-hand tank aggression.
+		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
+			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
+			addAttacked(targetPlayer);
+			addInFightTicks(true);
+			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
+			return;
+		}
 		// Defensive green-hand retaliation must not create a new protection-zone lock.
 		// Preserve an existing lock from earlier aggression and ordinary in-fight ticks.
 		if (expertPvp && expertMode == PVP_MODE_DOVE && targetPlayer->getSkull() == SKULL_WHITE
@@ -6694,7 +6703,7 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			addInFightTicks();
 			return;
 		}
-		const bool allyDefence = expertPvp && (expertMode == PVP_MODE_WHITE_HAND || expertMode == PVP_MODE_YELLOW_HAND)
+		const bool allyDefence = expertPvp && expertMode == PVP_MODE_YELLOW_HAND
 			&& !targetPlayer->hasAttacked(static_self_cast<Player>()) && targetPlayer->hasAttackedAllyOf(static_self_cast<Player>());
 		if (allyDefence) {
 			// Expert PvP: entering the orange situation to defend a party or guild member is justified. No
