@@ -886,9 +886,12 @@ void Spell::postCastSpell(const std::shared_ptr<Player> &player, bool finishedCa
 			applyCooldownConditions(player);
 		}
 
-		if (aggressive && !deferExpertFieldFight(getName())) {
+		if (aggressive) {
+			// Placement starts ordinary combat (white swords), never a new PZ lock.
 			player->addInFightTicks();
-			player->updateLastAggressiveAction();
+			if (!deferExpertFieldFight(getName())) {
+				player->updateLastAggressiveAction();
+			}
 		}
 
 		if (player && soundCastEffect != SoundEffect_t::SILENCE) {
