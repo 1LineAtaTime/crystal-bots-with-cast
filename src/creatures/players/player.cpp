@@ -6692,6 +6692,16 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
 		}
+		// White-hand ally defence is justified and does not create a new PZ lock.
+		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
+			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
+			addAttacked(targetPlayer);
+			if (getSkull() == SKULL_NONE) {
+				targetPlayer->sendCreatureSkull(static_self_cast<Player>());
+			}
+			addInFightTicks();
+			return;
+		}
 		// Defensive green-hand retaliation must not create a new protection-zone lock.
 		// Preserve an existing lock from earlier aggression and ordinary in-fight ticks.
 		if (expertPvp && expertMode == PVP_MODE_DOVE && targetPlayer->getSkull() == SKULL_WHITE
