@@ -525,6 +525,14 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 
 	const PvpMode_t mode = attacker->getEffectivePvpMode();
 
+	// Green hand (dove): with secure mode enabled, only retaliate against a white skull
+	// that has personally attacked this player. The explicit closed-fist permission below
+	// remains additive when secure mode is disabled.
+	if (mode == PVP_MODE_DOVE && attacker->hasSecureMode()) {
+		return target->getSkull() == SKULL_WHITE && target->hasAttacked(attacker)
+			? RETURNVALUE_NOERROR : RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
+	}
+
 	// Yellow hand uses the actual white skull, regardless of the target's selected hand
 	// or the viewer-specific skull representation. Keep party/guild protections.
 	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
