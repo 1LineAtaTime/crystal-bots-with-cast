@@ -1604,7 +1604,8 @@ bool RuneSpell::executeUse(const std::shared_ptr<Player> &player, const std::sha
 	}
 
 	auto worldType = g_game().worlds().getCurrentWorld()->type;
-	if (pzLocked && !deferExpertFieldFight(getName()) && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
+	const bool deferredField = deferExpertFieldFight(getName()) || (g_game().isExpertPvp() && worldType == WORLDTYPE_OPEN && (getRuneItemId() == 3192 || getRuneItemId() == 3149 || getRuneItemId() == 3173));
+	if (pzLocked && !deferredField && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
 		player->addInFightTicks(true);
 		player->updateLastAggressiveAction();
 	}
