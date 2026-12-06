@@ -1510,6 +1510,10 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 					if (CreatureVector* creatures = tile->getCreatures()) {
 						for (const auto &creature : *creatures) {
 							if (creature->getPosition().z == fieldZ) {
+								// Expert fields must not start PvP on placement. Player contact is handled by movement.
+								if (dynamicOwner && creature->getPlayer()) {
+									continue;
+								}
 								magicField->onStepInField(creature);
 							}
 						}
