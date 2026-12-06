@@ -1903,7 +1903,27 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 		};
 		if (const auto creatures = toTile->getCreatures()) {
 			for (const auto &occupant : *creatures) {
-				contact(occupant->getPlayer());
+				const auto target = occupant->getPlayer();
+				// Moving tanks also initiate justified contact against white skulls.
+				if (target && target != player && target->getSkull() == SKULL_WHITE
+				    && (player->getPvpMode() == PVP_MODE_YELLOW_HAND || player->getPvpMode() == PVP_MODE_RED_FIST)
+				    && !target->isInGhostMode() && !target->isAccessPlayer()
+				    && !player->isPartner(target) && !player->isGuildMate(target)
+				    && !player->hasFlag(PlayerFlags_t::CannotAttackPlayer)
+				    && !player->hasFlag(PlayerFlags_t::NotGainInFight)
+				    && !target->hasFlag(PlayerFlags_t::NotGainInFight)
+				    && !target->hasFlag(PlayerFlags_t::CannotBeAttacked)
+				    && !safeZone(player->getZoneType()) && !safeZone(target->getZoneType())
+				    && !safeZone(toTile->getZoneType()) && !Combat::isProtected(player, target)) {
+					player->onAttackedCreature(target);
+					target->onAttacked();
+					player->addInFightTicks(true);
+					player->updateLastAggressiveAction();
+					Combat::refreshDynamicFields(player);
+					blockedByTank = true;
+					continue;
+				}
+				contact(target);
 			}
 		}
 		if (const auto items = toTile->getItemList()) {
