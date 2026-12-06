@@ -6683,23 +6683,12 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
 		}
-		// White-hand ally defence is justified but creates a PZ lock and a personal
-		// retaliation mark for the PK, just like yellow-hand tank aggression.
+		// White-hand defence displays a personal yellow skull without granting kill justification.
 		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
 			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
-			addAttacked(targetPlayer);
+			whiteHandDefenceSet.emplace(targetPlayer->getGUID());
 			addInFightTicks(true);
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
-			return;
-		}
-		// White-hand ally defence is justified and does not create a new PZ lock.
-		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
-			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
-			addAttacked(targetPlayer);
-			if (getSkull() == SKULL_NONE) {
-				targetPlayer->sendCreatureSkull(static_self_cast<Player>());
-			}
-			addInFightTicks();
 			return;
 		}
 		// Defensive green-hand retaliation must not create a new protection-zone lock.
@@ -7480,7 +7469,7 @@ Skulls_t Player::getSkullClient(const std::shared_ptr<Creature> &creature) {
 				}
 			}
 
-			if (player->hasAttacked(getPlayer())) {
+			if (player->hasAttacked(getPlayer()) || (g_game().isExpertPvp() && player->whiteHandDefenceSet.contains(getGUID()))) {
 				return SKULL_YELLOW;
 			}
 
@@ -7537,10 +7526,12 @@ void Player::removeAttacked(const std::shared_ptr<Player> &attacked) {
 		return;
 	}
 
+	whiteHandDefenceSet.erase(attacked->guid);
 	attackedSet.erase(attacked->guid);
 }
 
 void Player::clearAttacked() {
+	whiteHandDefenceSet.clear();
 	attackedSet.clear();
 }
 
