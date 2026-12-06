@@ -6683,10 +6683,11 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
 		}
-		// White-hand defence displays a personal yellow skull without granting kill justification.
+		// White-hand defence grants the specific PK justified retaliation and a personal yellow skull.
 		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
 			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
 			whiteHandDefenceSet.emplace(targetPlayer->getGUID());
+			addAttacked(targetPlayer);
 			addInFightTicks(true);
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
