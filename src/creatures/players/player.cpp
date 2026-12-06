@@ -6675,6 +6675,14 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 
 		const bool expertPvp = g_game().isExpertPvp();
 		const PvpMode_t expertMode = expertPvp ? getEffectivePvpMode() : PVP_MODE_DOVE;
+		// Yellow-hand tank aggression against a PK grants that specific PK retaliation rights,
+		// even when a mutual PvP situation already existed before switching hands.
+		if (expertPvp && expertMode == PVP_MODE_YELLOW_HAND && targetPlayer->getSkull() == SKULL_WHITE) {
+			addAttacked(targetPlayer);
+			addInFightTicks(true);
+			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
+			return;
+		}
 		// Defensive green-hand retaliation must not create a new protection-zone lock.
 		// Preserve an existing lock from earlier aggression and ordinary in-fight ticks.
 		if (expertPvp && expertMode == PVP_MODE_DOVE && targetPlayer->getSkull() == SKULL_WHITE

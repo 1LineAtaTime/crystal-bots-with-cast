@@ -1040,7 +1040,7 @@ static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster
 	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR) {
 		return;
 	}
-	if (!owner->isInPvpSituationWith(victim)) {
+	if (!owner->isInPvpSituationWith(victim) || (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND && victim->getSkull() == SKULL_WHITE)) {
 		owner->onAttackedCreature(victim);
 		victim->onAttacked();
 	}
