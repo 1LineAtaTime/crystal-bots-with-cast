@@ -868,13 +868,25 @@ void Spell::setSpellId(uint16_t id) {
 	m_spellId = id;
 }
 
+// Field runes initiate Expert PvP on valid player contact, not on placement.
+static bool deferExpertFieldFight(const std::string &name) {
+	if (!g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN) {
+		return false;
+	}
+	return strcasecmp(name.c_str(), "Fire Bomb") == 0 || strcasecmp(name.c_str(), "Energy Bomb") == 0
+		|| strcasecmp(name.c_str(), "Poison Bomb") == 0 || strcasecmp(name.c_str(), "Fire Field") == 0
+		|| strcasecmp(name.c_str(), "Energy Field") == 0 || strcasecmp(name.c_str(), "Poison Field") == 0
+		|| strcasecmp(name.c_str(), "Fire Wall") == 0 || strcasecmp(name.c_str(), "Energy Wall") == 0
+		|| strcasecmp(name.c_str(), "Poison Wall") == 0;
+}
+
 void Spell::postCastSpell(const std::shared_ptr<Player> &player, bool finishedCast /*= true*/, bool payCost /*= true*/) const {
 	if (finishedCast) {
 		if (!player->hasFlag(PlayerFlags_t::HasNoExhaustion)) {
 			applyCooldownConditions(player);
 		}
 
-		if (aggressive) {
+		if (aggressive && !deferExpertFieldFight(getName())) {
 			player->addInFightTicks();
 			player->updateLastAggressiveAction();
 		}
@@ -1589,7 +1601,7 @@ bool RuneSpell::executeUse(const std::shared_ptr<Player> &player, const std::sha
 	}
 
 	auto worldType = g_game().worlds().getCurrentWorld()->type;
-	if (pzLocked && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
+	if (pzLocked && !deferExpertFieldFight(getName()) && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
 		player->addInFightTicks(true);
 		player->updateLastAggressiveAction();
 	}
