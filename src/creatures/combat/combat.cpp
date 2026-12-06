@@ -511,6 +511,12 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 
 	const PvpMode_t mode = attacker->getEffectivePvpMode();
 
+	// Closed fist (secure mode disabled) without an offensive hand permits direct targeting.
+	// Area combat separately restricts this mode to the selected creature.
+	if (mode == PVP_MODE_DOVE && !attacker->hasSecureMode() && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
+		return RETURNVALUE_NOERROR;
+	}
+
 	// Yellow hand uses the actual white skull, regardless of the target's selected hand
 	// or the viewer-specific skull representation. Keep party/guild protections.
 	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
@@ -540,6 +546,9 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 bool Combat::mayHitPlayerInArea(const std::shared_ptr<Player> &attacker, const std::shared_ptr<Player> &target) {
 	if (!g_game().isExpertPvp()) {
 		return !attacker->hasSecureMode();
+	}
+	if (attacker->getEffectivePvpMode() == PVP_MODE_DOVE && !attacker->hasSecureMode() && attacker->getAttackedCreature() != target) {
+		return false;
 	}
 	return checkExpertPvpMode(attacker, target) == RETURNVALUE_NOERROR;
 }
