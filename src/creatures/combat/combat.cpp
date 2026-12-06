@@ -511,6 +511,12 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 
 	const PvpMode_t mode = attacker->getEffectivePvpMode();
 
+	// Yellow hand uses the actual white skull, regardless of the target's selected hand
+	// or the viewer-specific skull representation. Keep party/guild protections.
+	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
+		return RETURNVALUE_NOERROR;
+	}
+
 	// TinRulera: explicit red-hand selection authorizes neutral aggression, as for tank-wall contact.
 	// Other modes retain the secure-mode restriction.
 	if (mode != PVP_MODE_RED_FIST && attacker->hasSecureMode() && attacker->getSkullClient(target) == SKULL_NONE) {
@@ -1001,11 +1007,19 @@ static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster
 	    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
 	    || victim->hasFlag(PlayerFlags_t::NotGainInFight) || victim->hasFlag(PlayerFlags_t::CannotBeAttacked)
 	    || safeZone(owner->getZoneType()) || safeZone(victim->getZoneType()) || Combat::isProtected(owner, victim)
-	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR || owner->isInPvpSituationWith(victim)) {
+	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR) {
 		return;
 	}
-	owner->onAttackedCreature(victim);
-	victim->onAttacked();
+	if (!owner->isInPvpSituationWith(victim)) {
+		owner->onAttackedCreature(victim);
+		victim->onAttacked();
+	}
+	if (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND && victim->getSkull() == SKULL_WHITE) {
+		owner->addPvpSituationWith(victim);
+		owner->addInFightTicks(true);
+		owner->updateLastAggressiveAction();
+		Combat::refreshDynamicFields(owner);
+	}
 }
 
 void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, CombatDamage* data) {
