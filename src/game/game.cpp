@@ -1908,7 +1908,12 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 		}
 		if (const auto items = toTile->getItemList()) {
 			for (const auto &item : *items) {
-				if (item && ((item->getID() == ITEM_MAGICWALL && item->getCustomAttribute("tinrulera_tank_wall")) || (item->getID() == ITEM_WILDGROWTH && !item->getCustomAttribute("tinrulera_safe_growth"))) && item->getOwnerId() != 0) {
+				if (item && item->getID() == ITEM_MAGICWALL_SAFE && item->getOwnerId() != 0) {
+					const auto owner = Combat::resolveFieldOwnerPlayer(item->getOwnerId());
+					if (owner && owner->getPvpMode() == PVP_MODE_YELLOW_HAND && player->getSkull() == SKULL_WHITE) {
+						contact(owner, true);
+					}
+				} else if (item && ((item->getID() == ITEM_MAGICWALL && item->getCustomAttribute("tinrulera_tank_wall")) || (item->getID() == ITEM_WILDGROWTH && !item->getCustomAttribute("tinrulera_safe_growth"))) && item->getOwnerId() != 0) {
 					contact(Combat::resolveFieldOwnerPlayer(item->getOwnerId()), true);
 				}
 			}
