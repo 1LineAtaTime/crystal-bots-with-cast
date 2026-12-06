@@ -2981,6 +2981,9 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 							steppingPlayer->onAttacked();
 						}
 						if (owner->isInPvpSituationWith(steppingPlayer)) {
+							// Valid offensive field contact locks the caster, not mere placement.
+							owner->addInFightTicks(true);
+							owner->updateLastAggressiveAction();
 							Combat::refreshDynamicFields(owner);
 						}
 					}
