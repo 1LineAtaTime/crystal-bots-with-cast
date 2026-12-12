@@ -171,20 +171,22 @@ bool Game::botCreateMarketOffer(uint32_t botGuid, uint8_t action, uint16_t itemI
 	// IOMarket::createOffer's column set; the WHERE clause enforces
 	// maxMarketOffersAtATimePerPlayer atomically (cap 0 = unlimited, plain insert).
 	const uint32_t maxOfferCount = g_configManager().getNumber(MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER);
+	// Crystal: market_offers is world-scoped (IOMarket::createOffer writes world_id; getPlayerOfferCount filters it).
+	const auto worldId = g_game().worlds().getCurrentWorld()->id;
 	std::string insertQuery;
 	if (maxOfferCount == 0) {
 		insertQuery = fmt::format(
-			"INSERT INTO `market_offers` (`player_id`, `sale`, `itemtype`, `amount`, `created`, `anonymous`, `price`, `tier`) "
-			"VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
-			botGuid, static_cast<int>(action), it.id, amount, time(nullptr), anonymous ? 1 : 0, price, static_cast<int>(tier)
+			"INSERT INTO `market_offers` (`player_id`, `sale`, `itemtype`, `amount`, `created`, `anonymous`, `price`, `tier`, `world_id`) "
+			"VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {})",
+			botGuid, static_cast<int>(action), it.id, amount, time(nullptr), anonymous ? 1 : 0, price, static_cast<int>(tier), worldId
 		);
 	} else {
 		insertQuery = fmt::format(
-			"INSERT INTO `market_offers` (`player_id`, `sale`, `itemtype`, `amount`, `created`, `anonymous`, `price`, `tier`) "
-			"SELECT {}, {}, {}, {}, {}, {}, {}, {} FROM DUAL "
-			"WHERE (SELECT `c` FROM (SELECT COUNT(*) AS `c` FROM `market_offers` WHERE `player_id` = {}) AS `t`) < {}",
-			botGuid, static_cast<int>(action), it.id, amount, time(nullptr), anonymous ? 1 : 0, price, static_cast<int>(tier),
-			botGuid, maxOfferCount
+			"INSERT INTO `market_offers` (`player_id`, `sale`, `itemtype`, `amount`, `created`, `anonymous`, `price`, `tier`, `world_id`) "
+			"SELECT {}, {}, {}, {}, {}, {}, {}, {}, {} FROM DUAL "
+			"WHERE (SELECT `c` FROM (SELECT COUNT(*) AS `c` FROM `market_offers` WHERE `player_id` = {} AND `world_id` = {}) AS `t`) < {}",
+			botGuid, static_cast<int>(action), it.id, amount, time(nullptr), anonymous ? 1 : 0, price, static_cast<int>(tier), worldId,
+			botGuid, worldId, maxOfferCount
 		);
 	}
 	g_botDatabaseTasks().execute(insertQuery);
