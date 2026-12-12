@@ -1,0 +1,9 @@
+Module
+  name: game_housedump
+  description: Print every visible house tile that contains items (stack order)
+  author: 1LineAtaTime
+  website: -
+  sandboxed: true
+  scripts: [ housedump ]
+  @onLoad: init()
+  @onUnload: terminate()

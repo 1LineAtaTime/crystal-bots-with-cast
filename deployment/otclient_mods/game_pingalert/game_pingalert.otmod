@@ -1,0 +1,9 @@
+Module
+  name: game_pingalert
+  description: Flash, sound, banner & toast when ping exceeds threshold
+  author: 1LineAtaTime
+  website: -
+  sandboxed: true
+  scripts: [ pingalert ]
+  @onLoad: init()
+  @onUnload: terminate()
