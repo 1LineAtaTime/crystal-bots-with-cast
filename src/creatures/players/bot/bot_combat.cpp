@@ -18,7 +18,6 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 #include "creatures/players/bot/bot_gangcore.hpp"
-#include "creatures/players/components/pvp/expert_pvp.hpp"
 #include "creatures/combat/condition.hpp" // Condition::getTicks for the [DIVINE_EMP] serverCdMs field (#378)
 
 // ============================================================================

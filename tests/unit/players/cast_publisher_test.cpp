@@ -1,9 +1,13 @@
-#include <gtest/gtest.h>
+#include "pch.hpp"
+
+#include <boost/ut.hpp>
 
 #include "creatures/players/cast/cast_publisher.hpp"
 
 #include <deque>
 #include <map>
+
+using namespace boost::ut;
 
 namespace {
 	// Controllable persistence: writes stay pending until the test completes them,
@@ -24,7 +28,10 @@ namespace {
 
 		// Finishes the oldest pending write. On success it is applied to the table.
 		void complete(bool success = true) {
-			ASSERT_FALSE(pending.empty());
+			if (pending.empty()) {
+				expect(false) << "complete() with no pending write";
+				return;
+			}
 			auto write = std::move(pending.front());
 			pending.pop_front();
 			if (success) {
@@ -45,7 +52,10 @@ namespace {
 
 		// Fires the oldest pending retry timer.
 		void fireTimer() {
-			ASSERT_FALSE(timers.empty());
+			if (timers.empty()) {
+				expect(false) << "fireTimer() with no pending timer";
+				return;
+			}
 			auto timer = std::move(timers.front());
 			timers.pop_front();
 			timer.second();
@@ -68,183 +78,185 @@ namespace {
 	};
 } // namespace
 
-TEST(CastPublisher, StartThenStopListsAndWithdrawsTheCast) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
+suite<"cast_publisher"> castPublisherTest = [] {
+	test("StartThenStopListsAndWithdrawsTheCast") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
 
-	publisher.publish(7, "Caster");
-	table.drain();
-	EXPECT_TRUE(table.listed(7));
-	EXPECT_EQ(table.rows[7], "Caster");
+		publisher.publish(7, "Caster");
+		table.drain();
+		expect(table.listed(7));
+		expect(eq(table.rows[7], "Caster"));
 
-	publisher.unpublish(7);
-	table.drain();
-	EXPECT_FALSE(table.listed(7));
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
+		publisher.unpublish(7);
+		table.drain();
+		expect(!table.listed(7));
+		expect(eq(publisher.pendingCount(), 0u));
+	};
 
-TEST(CastPublisher, DelayedDeleteOfOldSessionKeepsTheNewCast) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
-	publisher.publish(7, "Caster");
-	table.drain();
+	test("DelayedDeleteOfOldSessionKeepsTheNewCast") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+		publisher.publish(7, "Caster");
+		table.drain();
 
-	// Abrupt disconnect: the DELETE is slow. The player reconnects and casts again.
-	publisher.unpublish(7);
-	publisher.publish(7, "Caster");
+		// Abrupt disconnect: the DELETE is slow. The player reconnects and casts again.
+		publisher.unpublish(7);
+		publisher.publish(7, "Caster");
 
-	// Only one write per character is in flight: the new UPSERT waits for the DELETE.
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_FALSE(table.pending.front().operation.publish);
-	table.complete();
-	EXPECT_FALSE(table.listed(7));
+		// Only one write per character is in flight: the new UPSERT waits for the DELETE.
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(!table.pending.front().operation.publish);
+		table.complete();
+		expect(!table.listed(7));
 
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_TRUE(table.pending.front().operation.publish);
-	table.drain();
-	EXPECT_TRUE(table.listed(7));
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(table.pending.front().operation.publish);
+		table.drain();
+		expect(table.listed(7));
+		expect(eq(publisher.pendingCount(), 0u));
+	};
 
-TEST(CastPublisher, LatestRequestWinsAndIntermediateStatesAreSkipped) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
+	test("LatestRequestWinsAndIntermediateStatesAreSkipped") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
 
-	publisher.publish(7, "Caster");
-	publisher.unpublish(7);
-	publisher.publish(7, "Caster");
-	publisher.unpublish(7);
+		publisher.publish(7, "Caster");
+		publisher.unpublish(7);
+		publisher.publish(7, "Caster");
+		publisher.unpublish(7);
 
-	table.drain();
-	EXPECT_FALSE(table.listed(7));
-	// First UPSERT, then only the newest state (DELETE): the middle requests coalesce.
-	EXPECT_EQ(table.writes, 2u);
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
+		table.drain();
+		expect(!table.listed(7));
+		// First UPSERT, then only the newest state (DELETE): the middle requests coalesce.
+		expect(eq(table.writes, 2u));
+		expect(eq(publisher.pendingCount(), 0u));
+	};
 
-TEST(CastPublisher, RepeatedStopsNeverRemoveALaterCast) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
+	test("RepeatedStopsNeverRemoveALaterCast") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
 
-	// release() and a later logout both stop, then the character casts again.
-	publisher.unpublish(7);
-	publisher.unpublish(7);
-	publisher.publish(7, "Caster");
-	table.drain();
-	EXPECT_TRUE(table.listed(7));
-}
+		// release() and a later logout both stop, then the character casts again.
+		publisher.unpublish(7);
+		publisher.unpublish(7);
+		publisher.publish(7, "Caster");
+		table.drain();
+		expect(table.listed(7));
+	};
 
-TEST(CastPublisher, FailedDeleteIsRetriedWithTheNewestStateOnly) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
-	publisher.publish(7, "Caster");
-	table.drain();
+	test("FailedDeleteIsRetriedWithTheNewestStateOnly") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+		publisher.publish(7, "Caster");
+		table.drain();
 
-	publisher.unpublish(7);
-	publisher.publish(7, "Caster");
-	table.complete(false); // the old DELETE fails; it must not be retried after the new start
+		publisher.unpublish(7);
+		publisher.publish(7, "Caster");
+		table.complete(false); // the old DELETE fails; it must not be retried after the new start
 
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_TRUE(table.pending.front().operation.publish);
-	table.drain();
-	EXPECT_TRUE(table.listed(7));
-}
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(table.pending.front().operation.publish);
+		table.drain();
+		expect(table.listed(7));
+	};
 
-TEST(CastPublisher, FailedStopIsRetriedUntilItSucceeds) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
-	publisher.publish(7, "Caster");
-	table.drain();
+	test("FailedStopIsRetriedUntilItSucceeds") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+		publisher.publish(7, "Caster");
+		table.drain();
 
-	publisher.unpublish(7);
-	table.complete(false);
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_FALSE(table.pending.front().operation.publish);
-	table.complete();
-	EXPECT_FALSE(table.listed(7));
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
-
-TEST(CastPublisher, FailedDeleteIsReconciledOnceTheDatabaseIsBack) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
-	publisher.publish(7, "Caster");
-	table.drain();
-
-	// Abrupt disconnect while the database is down: every immediate attempt fails.
-	publisher.unpublish(7);
-	for (uint8_t attempt = 0; attempt < CastPublisher::kMaxAttempts; ++attempt) {
-		ASSERT_EQ(table.pending.size(), 1u);
+		publisher.unpublish(7);
 		table.complete(false);
-	}
-	// The intent is kept and retried later instead of being dropped.
-	EXPECT_TRUE(table.pending.empty());
-	ASSERT_EQ(table.timers.size(), 1u);
-	EXPECT_EQ(table.timers.front().first, CastPublisher::kRetryBaseDelayMs);
-	EXPECT_EQ(publisher.pendingCount(), 1u);
-	EXPECT_TRUE(table.listed(7));
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(!table.pending.front().operation.publish);
+		table.complete();
+		expect(!table.listed(7));
+		expect(eq(publisher.pendingCount(), 0u));
+	};
 
-	// Still down at the first delayed retry: back off further.
-	table.fireTimer();
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_FALSE(table.pending.front().operation.publish);
-	table.complete(false);
-	ASSERT_EQ(table.timers.size(), 1u);
-	EXPECT_EQ(table.timers.front().first, CastPublisher::kRetryBaseDelayMs * 2);
+	test("FailedDeleteIsReconciledOnceTheDatabaseIsBack") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+		publisher.publish(7, "Caster");
+		table.drain();
 
-	// The database is back: the stale row goes away and nothing is left pending.
-	table.fireTimer();
-	table.complete();
-	EXPECT_FALSE(table.listed(7));
-	EXPECT_TRUE(table.timers.empty());
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
+		// Abrupt disconnect while the database is down: every immediate attempt fails.
+		publisher.unpublish(7);
+		for (uint8_t attempt = 0; attempt < CastPublisher::kMaxAttempts; ++attempt) {
+			expect(eq(table.pending.size(), 1u) >> fatal);
+			table.complete(false);
+		}
+		// The intent is kept and retried later instead of being dropped.
+		expect(table.pending.empty());
+		expect(eq(table.timers.size(), 1u) >> fatal);
+		expect(eq(table.timers.front().first, CastPublisher::kRetryBaseDelayMs));
+		expect(eq(publisher.pendingCount(), 1u));
+		expect(table.listed(7));
 
-TEST(CastPublisher, NewCastDuringBackoffIsWrittenAtOnceAndTheOldRetryIsDropped) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
-	publisher.publish(7, "Caster");
-	table.drain();
-
-	publisher.unpublish(7);
-	for (uint8_t attempt = 0; attempt < CastPublisher::kMaxAttempts; ++attempt) {
+		// Still down at the first delayed retry: back off further.
+		table.fireTimer();
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(!table.pending.front().operation.publish);
 		table.complete(false);
-	}
-	ASSERT_EQ(table.timers.size(), 1u);
+		expect(eq(table.timers.size(), 1u) >> fatal);
+		expect(eq(table.timers.front().first, CastPublisher::kRetryBaseDelayMs * 2));
 
-	// Reconnect + /cast on while the old DELETE waits for its retry.
-	publisher.publish(7, "Caster");
-	ASSERT_EQ(table.pending.size(), 1u);
-	EXPECT_TRUE(table.pending.front().operation.publish);
+		// The database is back: the stale row goes away and nothing is left pending.
+		table.fireTimer();
+		table.complete();
+		expect(!table.listed(7));
+		expect(table.timers.empty());
+		expect(eq(publisher.pendingCount(), 0u));
+	};
 
-	// The old retry fires while the new UPSERT is still running: no second write.
-	const size_t writesBefore = table.writes;
-	table.fireTimer();
-	EXPECT_EQ(table.writes, writesBefore);
-	ASSERT_EQ(table.pending.size(), 1u);
+	test("NewCastDuringBackoffIsWrittenAtOnceAndTheOldRetryIsDropped") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+		publisher.publish(7, "Caster");
+		table.drain();
 
-	table.complete();
-	EXPECT_TRUE(table.listed(7));
-	EXPECT_TRUE(table.pending.empty());
-	EXPECT_TRUE(table.timers.empty());
-	EXPECT_EQ(publisher.pendingCount(), 0u);
-}
+		publisher.unpublish(7);
+		for (uint8_t attempt = 0; attempt < CastPublisher::kMaxAttempts; ++attempt) {
+			table.complete(false);
+		}
+		expect(eq(table.timers.size(), 1u) >> fatal);
 
-TEST(CastPublisher, RetryDelayDoublesUpToTheCap) {
-	EXPECT_EQ(CastPublisher::retryDelayMs(0), CastPublisher::kRetryBaseDelayMs);
-	EXPECT_EQ(CastPublisher::retryDelayMs(1), CastPublisher::kRetryBaseDelayMs * 2);
-	EXPECT_EQ(CastPublisher::retryDelayMs(3), CastPublisher::kRetryBaseDelayMs * 8);
-	EXPECT_EQ(CastPublisher::retryDelayMs(100), CastPublisher::kRetryMaxDelayMs);
-}
+		// Reconnect + /cast on while the old DELETE waits for its retry.
+		publisher.publish(7, "Caster");
+		expect(eq(table.pending.size(), 1u) >> fatal);
+		expect(table.pending.front().operation.publish);
 
-TEST(CastPublisher, DifferentCharactersDoNotWaitOnEachOther) {
-	FakeCastTable table;
-	CastPublisher publisher(table.executor(), table.scheduler());
+		// The old retry fires while the new UPSERT is still running: no second write.
+		const size_t writesBefore = table.writes;
+		table.fireTimer();
+		expect(eq(table.writes, writesBefore));
+		expect(eq(table.pending.size(), 1u) >> fatal);
 
-	publisher.publish(7, "First");
-	publisher.publish(8, "Second");
-	EXPECT_EQ(table.pending.size(), 2u);
-	table.drain();
-	EXPECT_TRUE(table.listed(7));
-	EXPECT_TRUE(table.listed(8));
-}
+		table.complete();
+		expect(table.listed(7));
+		expect(table.pending.empty());
+		expect(table.timers.empty());
+		expect(eq(publisher.pendingCount(), 0u));
+	};
+
+	test("RetryDelayDoublesUpToTheCap") = [] {
+		expect(eq(CastPublisher::retryDelayMs(0), CastPublisher::kRetryBaseDelayMs));
+		expect(eq(CastPublisher::retryDelayMs(1), CastPublisher::kRetryBaseDelayMs * 2));
+		expect(eq(CastPublisher::retryDelayMs(3), CastPublisher::kRetryBaseDelayMs * 8));
+		expect(eq(CastPublisher::retryDelayMs(100), CastPublisher::kRetryMaxDelayMs));
+	};
+
+	test("DifferentCharactersDoNotWaitOnEachOther") = [] {
+		FakeCastTable table;
+		CastPublisher publisher(table.executor(), table.scheduler());
+
+		publisher.publish(7, "First");
+		publisher.publish(8, "Second");
+		expect(eq(table.pending.size(), 2u));
+		table.drain();
+		expect(table.listed(7));
+		expect(table.listed(8));
+	};
+};
