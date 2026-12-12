@@ -182,6 +182,8 @@ CREATE TABLE IF NOT EXISTS `bot_commands` (
   `processed` TINYINT DEFAULT 0,
   `result` TEXT,
   `executed_at` INT UNSIGNED DEFAULT NULL,
+  -- Crystal (multi-world): the server of this world runs the row. Default 1 = the first world.
+  `world_id` INT UNSIGNED NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_bot_processed` (`bot_name`,`processed`),
   -- The queue poll is `WHERE processed=0 ORDER BY id LIMIT 10`; idx_bot_processed
@@ -231,6 +233,7 @@ CREATE TABLE IF NOT EXISTS `bot_hunt_danger` (
   `near_deaths` INT UNSIGNED NOT NULL DEFAULT 0,
   `last_seen` BIGINT NOT NULL,
   `expires_at` BIGINT NOT NULL,
-  PRIMARY KEY (`script_id`, `pos_x`, `pos_y`, `pos_z`),
+  `world_id` INT UNSIGNED NOT NULL DEFAULT 1, -- Crystal: each world's bots learn their own zones
+  PRIMARY KEY (`world_id`, `script_id`, `pos_x`, `pos_y`, `pos_z`),
   KEY `expires_idx` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

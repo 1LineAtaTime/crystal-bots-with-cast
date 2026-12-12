@@ -17,14 +17,16 @@
 
 CREATE TABLE IF NOT EXISTS `bot_house_origin` (
 	`house_id` INT NOT NULL,
+	`world_id` INT UNSIGNED NOT NULL DEFAULT 1, -- Crystal: house ids repeat per world
 	`bot_guid` INT NOT NULL,
 	`created_at` INT NOT NULL DEFAULT 0,
-	PRIMARY KEY (`house_id`)
+	PRIMARY KEY (`house_id`, `world_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
 
 CREATE TABLE IF NOT EXISTS `bot_house_origin_items` (
 	`id` INT NOT NULL AUTO_INCREMENT,
 	`house_id` INT NOT NULL,
+	`world_id` INT UNSIGNED NOT NULL DEFAULT 1,
 	`pos_x` INT NOT NULL,
 	`pos_y` INT NOT NULL,
 	`pos_z` INT NOT NULL,

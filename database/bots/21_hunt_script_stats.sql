@@ -10,10 +10,12 @@
 -- Idempotent: safe to re-run.
 
 CREATE TABLE IF NOT EXISTS `bot_hunt_script_stats` (
-  `script_id` INT UNSIGNED NOT NULL PRIMARY KEY,
+  `script_id` INT UNSIGNED NOT NULL,
   `successful_hunts` INT UNSIGNED NOT NULL DEFAULT 0,
   `total_kills` INT UNSIGNED NOT NULL DEFAULT 0,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `world_id` INT UNSIGNED NOT NULL DEFAULT 1, -- Crystal: per-world counters
+  PRIMARY KEY (`world_id`, `script_id`)
 ) ENGINE=InnoDB;
 
 INSERT IGNORE INTO `bot_hunt_script_stats` (`script_id`, `successful_hunts`, `total_kills`)

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `bot_hunt_danger` (
   `near_deaths` INT UNSIGNED NOT NULL DEFAULT 0,
   `last_seen` BIGINT NOT NULL,
   `expires_at` BIGINT NOT NULL,
-  PRIMARY KEY (`script_id`, `pos_x`, `pos_y`, `pos_z`),
+  `world_id` INT UNSIGNED NOT NULL DEFAULT 1, -- Crystal: each world's bots learn their own zones
+  PRIMARY KEY (`world_id`, `script_id`, `pos_x`, `pos_y`, `pos_z`),
   KEY `expires_idx` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

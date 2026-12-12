@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# import.sh — load the bot schema + data into a Canary database.
+# import.sh — load the bot schema + data into a Crystal Server database.
 # ----------------------------------------------------------------------------
 # Prerequisite: the main `schema.sql` (repo root) must already be imported into
 # the target database. This script then creates the bot tables and loads the
@@ -9,7 +9,9 @@
 #
 # Usage:
 #   ./import.sh                 # uses the defaults below (local install)
-#   DB_HOST=127.0.0.1 DB_USER=root DB_PASS=secret DB_NAME=canary ./import.sh
+#   DB_HOST=127.0.0.1 DB_USER=root DB_PASS=secret DB_NAME=crystal ./import.sh
+#   WORLD_ID=2 ./import.sh      # multi-world: the dumps load into world 1; WORLD_ID re-tags the
+#                               # bot players, houses, house lists and tile_store rows afterwards
 #
 # Re-runnable: schema uses CREATE TABLE IF NOT EXISTS, but the data files use
 # plain INSERTs — importing twice into the same DB will fail on duplicate keys.
@@ -21,7 +23,8 @@ DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
 DB_USER="${DB_USER:-root}"
 DB_PASS="${DB_PASS:-}"
-DB_NAME="${DB_NAME:-canary}"
+DB_NAME="${DB_NAME:-crystal}"
+WORLD_ID="${WORLD_ID:-1}"
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -70,5 +73,15 @@ mysql "${mysql_args[@]}" <<'SQL'
 ALTER TABLE `accounts` AUTO_INCREMENT = 65001;
 ALTER TABLE `players`  AUTO_INCREMENT = 66100;
 SQL
+
+if [ "$WORLD_ID" != "1" ]; then
+  echo ">> re-tagging the imported bot rows to world $WORLD_ID"
+  mysql "${mysql_args[@]}" <<SQL
+UPDATE \`players\` SET \`world_id\` = $WORLD_ID WHERE \`account_id\` IN (1, 65000);
+UPDATE \`houses\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
+UPDATE \`house_lists\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
+UPDATE \`tile_store\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
+SQL
+fi
 
 echo "Done. Bot data imported into '$DB_NAME'. Default admin login: @god / god12345 (change it)."

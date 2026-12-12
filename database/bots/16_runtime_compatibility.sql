@@ -16,9 +16,12 @@ ALTER TABLE player_charms
   MODIFY charm_points INT UNSIGNED NOT NULL DEFAULT 0,
   MODIFY max_charm_points INT UNSIGNED NOT NULL DEFAULT 0;
 -- Runtime flag used when saving and restoring bot state across restarts.
+-- Crystal (multi-world): one flag set per world (should_restore_states, debug_active_count).
 CREATE TABLE IF NOT EXISTS bot_startup_config (
-  config_key VARCHAR(191) NOT NULL PRIMARY KEY,
-  config_value VARCHAR(255) NOT NULL
+  config_key VARCHAR(191) NOT NULL,
+  config_value VARCHAR(255) NOT NULL,
+  world_id INT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (world_id, config_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
 -- Aggregated navigation diagnostics emitted by the bot engine.
 CREATE TABLE IF NOT EXISTS bot_nav_events (
@@ -46,5 +49,6 @@ CREATE TABLE IF NOT EXISTS bot_test_commands (
   executed TINYINT(1) NOT NULL DEFAULT 0,
   inserted_at INT UNSIGNED NOT NULL DEFAULT 0,
   executed_at INT UNSIGNED DEFAULT NULL,
+  world_id INT UNSIGNED NOT NULL DEFAULT 1, -- Crystal: the server of this world runs the row
   KEY idx_executed_id (executed, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
