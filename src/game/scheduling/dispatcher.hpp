@@ -78,6 +78,10 @@ private:
 	friend class Dispatcher;
 };
 
+// FORK(bot): forward declaration so Dispatcher can friend Game without including game.hpp
+// (game.hpp transitively pulls dispatcher.hpp via many paths).
+class Game;
+
 /**
  * Dispatcher allow you to dispatch a task async to be executed
  * in the dispatching thread. You can dispatch with an expiration
@@ -87,7 +91,16 @@ class Dispatcher {
 public:
 	explicit Dispatcher(ThreadPool &threadPool) :
 		threadPool(threadPool) {
-		threads.reserve(threadPool.get_thread_count() + 1);
+		// FORK(bot) INVARIANT: one ThreadTask slot for EVERY thread that ever enqueues
+		// (addEvent/addWalkEvent/scheduleEvent/...). ThreadPool::getThreadId() hands out
+		// global sequential ids to ANY first-calling thread and getThreadTask() indexes this
+		// vector with it unchecked. Upstream's "+1" covers the pool threads + the main/asio
+		// thread; our dedicated BotDatabaseTasks worker needs one more (HOTFIX 2026-06-11:
+		// it claimed pool_count+1 -> threads[OOB] -> SIGSEGV ~2 min into every boot). "+4" =
+		// main/asio + BotDatabaseTasks + 2 headroom. NOTE (15.25): MonsterComputeService's
+		// "canary-ai" workers are dedicated threads too; with monsterComputeThreads > 0 any of
+		// them that enqueued directly would need a slot as well.
+		threads.reserve(threadPool.get_thread_count() + 4);
 		for (uint_fast16_t i = 0; i < threads.capacity(); ++i) {
 			threads.emplace_back(std::make_unique<ThreadTask>());
 		}
@@ -151,6 +164,11 @@ public:
 	const auto &context() const {
 		return dispacherContext;
 	}
+
+	// FORK(bot) O5t: true when called from the dispatcher loop thread. database.cpp uses it to
+	// time synchronous MariaDB queries that run on the dispatcher (they block every lane).
+	// Compares std::this_thread::get_id() with the id captured in init(); free to call.
+	[[nodiscard]] static bool isOnDispatcherThread();
 
 private:
 	thread_local static DispatcherContext dispacherContext;
@@ -247,3 +265,6 @@ private:
 };
 
 constexpr auto g_dispatcher = Dispatcher::getInstance;
+	// FORK(bot): Game::shutdown() calls shutdown() at its START, before map.spawnsMonster.clear()
+	// destroys the spawns, so no queued task can run on them (see Game::shutdown).
+	friend class Game;

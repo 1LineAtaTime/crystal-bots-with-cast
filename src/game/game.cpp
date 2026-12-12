@@ -78,6 +78,8 @@
 #include "server/server.hpp"
 #include "utils/tools.hpp"
 #include "utils/wildcardtree.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
+#include "creatures/players/bot/bot_engine_loader.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 
 #include "enums/account_coins.hpp"
@@ -12253,6 +12255,42 @@ void Game::playerCheckActivity(const std::string &playerName, int interval) {
 	g_dispatcher().scheduleEvent(
 		1000, [this, playerName, interval] { playerCheckActivity(playerName, interval); }, "Game::playerCheckActivity"
 	);
+
+	// Bot AI engine — load shared library (Linux) or bind the statically-linked
+	// engine (Windows; the path argument is ignored there), then start batch tick
+	auto& botLoader = BotEngineLoader::getInstance();
+	if (botLoader.load("./libbot_engine.so")) {
+		g_botEngine().loadHuntData();
+		restartBotTickLoop();
+	} else {
+		g_logger().error("[Game] Failed to load bot engine — bots disabled");
+	}
+}
+
+// JITTER FIX 2026-06-10: single owner for the BotEngine::tick cycleEvent.
+// Game.botStartTickLoop() (called on every /cavebot reload) used to create a new
+// 100ms loop WITHOUT stopping the previous one — leaked loops accumulated (3 were
+// measured live: VT_HEARTBEAT 14,649 advances/s = 3x the 487-hibernated x 10Hz
+// single-loop ceiling), so every bot AI cadence ran 3x fast. All creation paths
+// now route through here; the previous loop is cancelled first. Dispatcher-thread
+// callers only (boot init + Lua reload path), so the static needs no locking.
+void Game::restartBotTickLoop() {
+	static uint64_t botTickEventId = 0;
+	if (botTickEventId != 0) {
+		g_dispatcher().stopEvent(botTickEventId);
+		g_logger().info("[BotEngine] Stopped previous tick loop (eventId={})", botTickEventId);
+	}
+	// Explicit lane (15.25 fair-lane dispatcher, #4023): WorldCommit, the lane every untagged
+	// world-mutating task (and so this loop, before lanes existed) runs in. The bot tick moves
+	// creatures and sends packets, so it must not sit in a deferrable/background lane.
+	botTickEventId = g_dispatcher().cycleEvent(
+		100, [] {
+			if (BotEngineLoader::getInstance().isLoaded()) {
+				g_botEngine().tick();
+			}
+		}, "BotEngine::tick", DispatcherLane::WorldCommit
+	);
+	g_logger().info("[BotEngine] Tick loop started (eventId={})", botTickEventId);
 }
 
 void Game::playerRewardChestCollect(uint32_t playerId, const Position &pos, uint16_t itemId, uint8_t stackPos, uint32_t maxMoveItems /* = 0*/) {
@@ -13330,3 +13368,12 @@ void Game::refreshItem(const std::shared_ptr<Item> &item) {
 		return;
 	}
 }
+		// Pre-wake hibernated bots near a real player's teleport destination so the
+		// world looks populated immediately (instead of trickling in over 1-2s once the
+		// 300ms-cadence hibernation monitor catches up). Combined with BotState::wakeQuietTicks
+		// stagger, the AI burst spreads across multiple dispatcher windows. The !isBotPlayer
+		// guard prevents recursion (wakeBot itself calls internalTeleport for the bot creature).
+		if (auto p = creature->getPlayer(); p && !p->isBotPlayer() && isBotEngineReady()) {
+			g_botEngine().wakeBotsInRadius(newPos, 100);
+		}
+

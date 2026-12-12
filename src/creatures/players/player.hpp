@@ -619,6 +619,37 @@ public:
 	void switchGhostMode() {
 		ghostMode = !ghostMode;
 	}
+	// Cheap "a human camera may be attached" test for per-step code (stale weak_ptrs count until pruned).
+	[[nodiscard]] bool hasRealCastViewers() const {
+		return !castViewers.empty();
+	}
+	bool isBotPlayer() const {
+		return botPlayer;
+	}
+	void setBotPlayer(bool v) {
+		botPlayer = v;
+	}
+	// FORK(bot) #160: does this player make nearby monsters "visible for scheduling"? A real
+	// player always does; a bot only while someone watches through it (cast viewer, incl. synthetic).
+	[[nodiscard]] bool countsAsSchedulingViewer() const;
+	bool isBotAllowFcPos(const Position &pos) const {
+		return botAllowFcPos == pos;
+	}
+	void setBotAllowFcPos(const Position &pos) {
+		botAllowFcPos = pos;
+	}
+	void clearBotAllowFcPos() {
+		botAllowFcPos = {};
+	}
+	void initBotBaseSpeed() {
+		updateBaseSpeed();
+	}
+	bool isCastBroadcasting() const {
+		return castBroadcasting;
+	}
+	void setCastBroadcasting(bool v);
+	// Bots always; humans only with allowPlayerCast (#163). Everyone else uses !livestream.
+	bool canCastBroadcast() const;
 	uint32_t getLevel() const {
 		return level;
 	}
@@ -1941,6 +1972,55 @@ private:
 	std::shared_ptr<Party> m_party = nullptr;
 	std::shared_ptr<Player> tradePartner = nullptr;
 	std::shared_ptr<ProtocolGame> client = nullptr;
+
+	// Cast viewer system — viewers share this Player via weak_ptr to their ProtocolGame
+	std::vector<std::weak_ptr<ProtocolGame>> castViewers;
+	// Fake viewer count for perf-harness probe bots. Never populated by a real connection, so
+	// packet construction stays on its castViewers.empty() early-outs -- see getCastViewerCount.
+	uint32_t syntheticCastViewers = 0;
+	bool castBroadcasting = false;
+	uint32_t castNextViewerNumber = 0;
+
+	void addCastViewer(const std::shared_ptr<ProtocolGame> &viewer);
+	void removeCastViewer(const std::shared_ptr<ProtocolGame> &viewer);
+	void disconnectAllCastViewers();
+
+	// PERF STRESS HARNESS: synthetic ("probe") cast viewers.
+	//
+	// A probe bot is an ordinary bot flagged as if a human were cast-watching it. That single
+	// flag drives EVERY observer gate in the engine and in Lua, because they all funnel through
+	// getCastViewerCount(): the hibernation guard (bot_engine.cpp), the anchor list
+	// (bot_engine.cpp + bot_hibernation.lua), botWalkObserved (bot_liveness.cpp), the roam
+	// "watched" test and the chat observer gate. Returning real+synthetic from the existing
+	// accessor is what makes all of them work with no further edits and no risk of missing one.
+	//
+	// getRealCastViewerCount() is the pre-existing behaviour, kept for the handful of sites that
+	// mean "an actual human is watching" rather than "this bot is observed" -- most importantly
+	// the verboseLog auto-toggle (bot_tick.cpp), which would otherwise turn the debug firehose on
+	// for every probe and let journal I/O corrupt the very measurement the probe exists to take.
+	uint32_t getRealCastViewerCount() const;
+	uint32_t getCastViewerCount() const;
+	[[nodiscard]] bool hasSyntheticCastViewers() const {
+		return syntheticCastViewers > 0;
+	}
+	void setSyntheticCastViewers(uint32_t n) {
+		syntheticCastViewers = n;
+	}
+	uint32_t getNextCastViewerNumber() { return ++castNextViewerNumber; }
+	void castDiagnosticCheck();
+
+	template <typename Func>
+	void forwardToCastViewers(Func &&fn) const {
+		for (auto it = castViewers.begin(); it != castViewers.end();) {
+			if (auto viewer = it->lock()) {
+				fn(viewer.get());
+				++it;
+			} else {
+				it = const_cast<std::vector<std::weak_ptr<ProtocolGame>> &>(castViewers).erase(it);
+			}
+		}
+	}
+
 	std::shared_ptr<Task> walkTask;
 	std::shared_ptr<Town> town;
 	std::shared_ptr<Vocation> vocation = nullptr;
@@ -2044,6 +2124,8 @@ private:
 	bool inMarket = false;
 	bool wasMounted = false;
 	bool ghostMode = false;
+	bool botPlayer = false;
+	Position botAllowFcPos = {}; // Transient: when set, A* can path onto the FC/teleport tile at this exact position only
 	bool pzLocked = false;
 	bool isConnecting = false;
 	bool addAttackSkillPoint = false;
@@ -2133,6 +2215,7 @@ private:
 	friend class BedItem;
 	friend class PlayerWheel;
 	friend class IOLoginDataLoad;
+	friend class BotEngine;
 	friend class IOLoginDataSave;
 	friend class IOWeeklyTasks;
 	friend class IOBountyTasks;

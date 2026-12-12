@@ -20,6 +20,8 @@
 
 #include "account/account.hpp"
 #include "config/configmanager.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
+#include "creatures/players/cast/cast_publisher.hpp"
 #include "io/iobountytasks.hpp"
 #include "io/ioweeklytasks.hpp"
 #include "core.hpp"
@@ -804,11 +806,15 @@ std::unordered_set<PlayerIcon> Player::getClientIcons() {
 		if (icons.size() < 9) {
 			icons.insert(PlayerIcon::Pigeon);
 		}
-		client->sendRestingStatus(1);
+		if (client) {
+			client->sendRestingStatus(1);
+		}
 
 		icons.erase(PlayerIcon::Swords);
 	} else {
-		client->sendRestingStatus(0);
+		if (client) {
+			client->sendRestingStatus(0);
+		}
 	}
 
 	return icons;
@@ -1399,7 +1405,8 @@ std::shared_ptr<KV> Player::kv() const {
 
 bool Player::canSee(const Position &pos) {
 	if (!client) {
-		return false;
+		// Bot players have no client — use position-based visibility check
+		return Creature::canSee(pos);
 	}
 	return client->canSee(pos);
 }
@@ -1435,6 +1442,14 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 	}
 
 	if (player) {
+		// Bot players in the same party can always walk through each other
+		if (isBotPlayer() && player->isBotPlayer()) {
+			auto myParty = getParty();
+			if (myParty && myParty == player->getParty()) {
+				return true;
+			}
+		}
+
 		const auto &playerTile = player->getTile();
 		if (!playerTile || (!playerTile->hasFlag(TILESTATE_NOPVPZONE) && !playerTile->hasFlag(TILESTATE_PROTECTIONZONE) && player->getLevel() > static_cast<uint32_t>(g_configManager().getNumber(PROTECTION_LEVEL)) && g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPTIONAL)) {
 			return false;
@@ -1703,10 +1718,9 @@ void Player::setMainBackpackUnassigned(const std::shared_ptr<Container> &contain
 bool Player::updateKillTracker(const std::shared_ptr<Container> &corpse, const std::string &playerName, const Outfit_t &creatureOutfit) const {
 	if (client) {
 		client->sendKillTrackerUpdate(corpse, playerName, creatureOutfit);
-		return true;
 	}
-
-	return false;
+	forwardToCastViewers([corpse, playerName, creatureOutfit](ProtocolGame* v) { v->sendKillTrackerUpdate(corpse, playerName, creatureOutfit); });
+	return client != nullptr;
 }
 
 void Player::updatePartyTrackerAnalyzer() const {
@@ -1736,6 +1750,7 @@ void Player::sendLootStats(const std::shared_ptr<Item> &item, uint8_t count) {
 	if (client) {
 		client->sendLootStats(item, count);
 	}
+	forwardToCastViewers([item, count](ProtocolGame* v) { v->sendLootStats(item, count); });
 
 	if (m_party) {
 		m_party->addPlayerLoot(getPlayer(), item);
@@ -1750,6 +1765,7 @@ void Player::updateSupplyTracker(const std::shared_ptr<Item> &item) {
 	if (client) {
 		client->sendUpdateSupplyTracker(item);
 	}
+	forwardToCastViewers([item](ProtocolGame* v) { v->sendUpdateSupplyTracker(item); });
 
 	if (m_party) {
 		m_party->addPlayerSupply(getPlayer(), item);
@@ -1760,12 +1776,14 @@ void Player::updateImpactTracker(CombatType_t type, int32_t amount) const {
 	if (client) {
 		client->sendUpdateImpactTracker(type, amount);
 	}
+	forwardToCastViewers([type, amount](ProtocolGame* v) { v->sendUpdateImpactTracker(type, amount); });
 }
 
 void Player::updateInputAnalyzer(CombatType_t type, int32_t amount, const std::string &target) const {
 	if (client) {
 		client->sendUpdateInputAnalyzer(type, amount, target);
 	}
+	forwardToCastViewers([type, amount, target](ProtocolGame* v) { v->sendUpdateInputAnalyzer(type, amount, target); });
 }
 
 void Player::createLeaderTeamFinder(NetworkMessage &msg) const {
@@ -2110,12 +2128,14 @@ void Player::sendChangeSpeed(const std::shared_ptr<Creature> &creature, uint16_t
 	if (client) {
 		client->sendChangeSpeed(creature, newSpeed);
 	}
+	forwardToCastViewers([creature, newSpeed](ProtocolGame* v) { v->sendChangeSpeed(creature, newSpeed); });
 }
 
 void Player::sendCreatureHealth(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendCreatureHealth(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureHealth(creature); });
 }
 
 void Player::sendPartyCreatureUpdate(const std::shared_ptr<Creature> &creature) const {
@@ -2170,6 +2190,7 @@ void Player::sendDistanceShoot(const Position &from, const Position &to, uint16_
 	if (client) {
 		client->sendDistanceShoot(from, to, type, source);
 	}
+	forwardToCastViewers([from, to, type](ProtocolGame* v) { v->sendDistanceShoot(from, to, type); });
 }
 
 void Player::sendHouseWindow(const std::shared_ptr<House> &house, uint32_t listId) const {
@@ -2200,10 +2221,9 @@ void Player::sendClosePrivate(uint16_t channelId) {
 }
 
 void Player::sendIcons() {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
-
 	// Iterates over the Bakragore icons to check if the player has any
 	auto iconBakragore = IconBakragore::None;
 	for (const auto &icon : magic_enum::enum_values<IconBakragore>()) {
@@ -2287,16 +2307,24 @@ void Player::sendMagicEffect(const Position &pos, uint16_t type, SourceEffect_t 
 	if (client) {
 		client->sendMagicEffect(pos, type, source);
 	}
+	forwardToCastViewers([pos, type](ProtocolGame* v) { v->sendMagicEffect(pos, type); });
 }
 
 void Player::removeMagicEffect(const Position &pos, uint16_t type) const {
 	if (client) {
 		client->removeMagicEffect(pos, type);
 	}
+	forwardToCastViewers([pos, type](ProtocolGame* v) { v->removeMagicEffect(pos, type); });
 }
 
 void Player::sendPing() {
 	const int64_t timeNow = OTSYS_TIME();
+
+	// Bot players have no client — skip ping/pong entirely
+	if (botPlayer) {
+		lastPong = timeNow;
+		return;
+	}
 
 	bool hasLostConnection = false;
 	if ((timeNow - lastPing) >= 5000) {
@@ -2312,6 +2340,27 @@ void Player::sendPing() {
 	const auto &attackedCreature = getAttackedCreature();
 	if ((hasLostConnection || noPongTime >= 7000) && attackedCreature && attackedCreature->getPlayer()) {
 		setAttackedCreature(nullptr);
+	}
+
+	// Force-kick the moment the connection is gone, bypassing the anti-combat-log rules
+	// (CONDITION_INFIGHT / pzLocked / NOLOGOUT tile) that canLogout() enforces below.
+	// Triggered on isDisconnected() (getIP() == 0, set by Connection::close under lock)
+	// rather than on the noPong timer: on a silent link death nothing zeroes ip until
+	// CONNECTION_READ_TIMEOUT (30s), so a shortened pong threshold would evaluate first,
+	// fail canLogout() while in fight, and latch shouldForceLogout=false forever.
+	//   - !isConnecting keeps the REPLACE_KICK_ON_LOGIN 1s reconnect window intact; the
+	//     old player is already ip==0 there and would otherwise lose the race.
+	//   - getTile() guards removeCreature's postRemoveNotification against a null parent.
+	//   - removePlayer(true, true) is exactly what /kick does (kick.lua -> Creature:remove()
+	//     -> luaCreatureRemove forced=true -> removePlayer(true)): fires playerLogout for
+	//     its side effects, ignores the veto, removes unconditionally. Fires once —
+	//     removal deregisters this player from checkCreatures, so sendPing never runs again.
+	// Bots never reach this: Player::onThink returns early on botPlayer before sendPing.
+	if (g_configManager().getBoolean(FORCE_LOGOUT_ON_CONNECTION_LOSS)
+	    && !isConnecting && isDisconnected() && getTile() != nullptr) {
+		g_logger().info("Player {} has been kicked due to connection loss. (has client: {})", getName(), client != nullptr);
+		removePlayer(true, true);
+		return;
 	}
 
 	if (noPongTime >= 60000 && canLogout() && g_creatureEvents().playerLogout(static_self_cast<Player>())) {
@@ -2340,36 +2389,42 @@ void Player::sendStats() {
 		client->sendStats();
 		lastStatsTrainingTime = getOfflineTrainingTime() / 60 / 1000;
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendStats(); });
 }
 
 void Player::sendBasicData() const {
 	if (client) {
 		client->sendBasicData();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendBasicData(); });
 }
 
 void Player::sendBlessStatus() const {
 	if (client) {
 		client->sendBlessStatus();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendBlessStatus(); });
 }
 
 void Player::sendSkills() const {
 	if (client) {
 		client->sendSkills();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendSkills(); });
 }
 
 void Player::sendTextMessage(MessageClasses mclass, const std::string &message) const {
 	if (client) {
 		client->sendTextMessage(TextMessage(mclass, message));
 	}
+	forwardToCastViewers([mclass, message](ProtocolGame* v) { v->sendTextMessage(TextMessage(mclass, message)); });
 }
 
 void Player::sendTextMessage(const TextMessage &message) const {
 	if (client) {
 		client->sendTextMessage(message);
 	}
+	forwardToCastViewers([message](ProtocolGame* v) { v->sendTextMessage(message); });
 }
 
 void Player::sendReLoginWindow(uint8_t unfairFightReduction) const {
@@ -2509,12 +2564,14 @@ void Player::sendWorldLight(LightInfo lightInfo) const {
 	if (client) {
 		client->sendWorldLight(lightInfo);
 	}
+	forwardToCastViewers([lightInfo](ProtocolGame* v) { v->sendWorldLight(lightInfo); });
 }
 
 void Player::sendTibiaTime(int32_t time) const {
 	if (client) {
 		client->sendTibiaTime(time);
 	}
+	forwardToCastViewers([time](ProtocolGame* v) { v->sendTibiaTime(time); });
 }
 
 void Player::sendChannelsDialog() const {
@@ -2533,6 +2590,7 @@ void Player::sendExperienceTracker(int64_t rawExp, int64_t finalExp) const {
 	if (client) {
 		client->sendExperienceTracker(rawExp, finalExp);
 	}
+	forwardToCastViewers([rawExp, finalExp](ProtocolGame* v) { v->sendExperienceTracker(rawExp, finalExp); });
 }
 
 void Player::sendOutfitWindow() const {
@@ -3668,7 +3726,10 @@ void Player::addExperience(const std::shared_ptr<Creature> &target, uint64_t exp
 		exp *= animusMasteryMultiplier;
 	}
 
-	experience += exp;
+	// Bot players show the experience animation but never actually gain XP or level up
+	if (!isBotPlayer()) {
+		experience += exp;
+	}
 
 	if (sendText) {
 		std::string expString = fmt::format("{} experience point{}.", exp, (exp != 1 ? "s" : ""));
@@ -4031,7 +4092,13 @@ void Player::doAttacking(uint32_t interval) {
 	if ((OTSYS_TIME() - lastAttack) >= getAttackSpeed()) {
 		bool result = false;
 
-		const auto &tool = getWeapon();
+		auto tool = getWeapon();
+		// FORK(bot): PvP only, a bot fires ordinary ammo when its area ammo could hit a bystander.
+		if (isBotPlayer() && attackedCreature->getPlayer() && isBotEngineReady()) {
+			if (const auto &safeAmmo = g_botEngine().pvpSafeAmmo(static_self_cast<Player>(), tool, attackedCreature)) {
+				tool = safeAmmo;
+			}
+		}
 		const auto &weapon = g_weapons().getWeapon(tool);
 		uint32_t delay = getAttackSpeed();
 		bool classicSpeed = g_configManager().getBoolean(CLASSIC_ATTACK_SPEED);
@@ -4073,12 +4140,20 @@ void Player::death(const std::shared_ptr<Creature> &lastHitCreature) {
 	if (!g_configManager().getBoolean(TOGGLE_MOUNT_IN_PZ) && isMounted()) {
 		dismount();
 		g_game().internalCreatureChangeOutfit(getPlayer(), defaultOutfit);
+		if (isBotPlayer()) {
+			wasMounted = true;
+		}
 	}
 
 	loginPosition = town->getTemplePosition();
 
 	g_game().sendSingleSoundEffect(static_self_cast<Player>()->getPosition(), sex == PLAYERSEX_FEMALE ? SoundEffect_t::HUMAN_FEMALE_DEATH : SoundEffect_t::HUMAN_MALE_DEATH, getPlayer());
 	if (skillLoss) {
+		// Bot players go through the full death flow (despawn, condition
+		// cleanup, skull clearing). deathLosePercent=0 in config.lua ensures
+		// no skill/level loss. The C++ BotEngine handles re-login after a
+		// brief pause via pauseBotForDeath() → two-phase respawn.
+
 		int playerDmg = 0;
 		int othersDmg = 0;
 		uint32_t opponents = 0;
@@ -7281,12 +7356,14 @@ void Player::sendCreatureEmblem(const std::shared_ptr<Creature> &creature) const
 	if (client) {
 		client->sendCreatureEmblem(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureEmblem(creature); });
 }
 
 void Player::sendCreatureSkull(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendCreatureSkull(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureSkull(creature); });
 }
 
 void Player::checkSkullTicks(int64_t ticks) {
@@ -8399,6 +8476,7 @@ void Player::sendCloseContainer(uint8_t cid) const {
 	if (client) {
 		client->sendCloseContainer(cid);
 	}
+	forwardToCastViewers([cid](ProtocolGame* v) { v->sendCloseContainer(cid); });
 }
 
 void Player::sendChannel(uint16_t channelId, const std::string &channelName, const UsersMap* channelUsers, const InvitedMap* invitedUsers) const {
@@ -8555,6 +8633,7 @@ void Player::sendFightModes() const {
 	if (client) {
 		client->sendFightModes();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendFightModes(); });
 }
 
 void Player::sendNetworkMessage(NetworkMessage &message) const {
@@ -8565,6 +8644,11 @@ void Player::sendNetworkMessage(NetworkMessage &message) const {
 
 void Player::receivePing() {
 	lastPong = OTSYS_TIME();
+	// Re-arm the ping-timeout kick. shouldForceLogout is a one-way latch in stock code:
+	// once a canLogout() refusal clears it (e.g. the player was in fight at the 60s mark)
+	// nothing ever sets it back, so that player is immune to the timeout kick for the rest
+	// of the session. A pong proves the client is alive again, so the latch can reset.
+	shouldForceLogout = true;
 }
 
 void Player::sendOpenStash(bool isNpc) const {
@@ -8679,7 +8763,31 @@ void Player::checkSpellUnlocksOnAdvance(uint32_t oldLevel, uint32_t newLevel, ui
 void Player::onThink(uint32_t interval) {
 	Creature::onThink(interval);
 
+	// Bot players: skip all client/wheel/idle systems — AI runs via BotEngine::tick()
+	if (botPlayer) {
+		// #197: Serene is per-think state with no client dependency. Without this a monk bot was
+		// never Serene (sustain heal, auto-attack, harmony and Justice bonuses all halved).
+		// Returns at once for every non-monk.
+		updateSerenityState();
+		// #197: the forge Momentum (helmet) / Transcendence (legs) procs are per-think too, so the
+		// tiers applyBotForgeTiers puts on HEAD and LEGS never fired for any bot. botForgeProcs=false
+		// restores the old behaviour.
+		if (g_configManager().getBoolean(BOT_FORGE_PROCS)) {
+			triggerTranscendence();
+			triggerMomentum();
+		}
+		return;
+	}
+
 	sendPing();
+
+	// #163: allowPlayerCast was turned off (config reload) while this human was casting.
+	// Stop the cast: disconnects its viewers and withdraws the cast_broadcasters row.
+	if (castBroadcasting && !canCastBroadcast()) {
+		setCastBroadcasting(false);
+		sendTextMessage(MESSAGE_STATUS, "Player cast has been disabled on this server. Use !livestream on to stream.");
+		g_logger().info("[Cast] {}: cast stopped, allowPlayerCast is now false", getName());
+	}
 
 	MessageBufferTicks += interval;
 	if (MessageBufferTicks >= 1500) {
@@ -8882,12 +8990,17 @@ void Player::sendUpdateTile(const std::shared_ptr<Tile> &updateTile, const Posit
 	if (client) {
 		client->sendUpdateTile(updateTile, pos);
 	}
+	forwardToCastViewers([updateTile, pos](ProtocolGame* v) { v->sendUpdateTile(updateTile, pos); });
 }
 
 void Player::sendChannelMessage(const std::string &author, const std::string &text, SpeakClasses type, uint16_t channel) const {
 	if (client) {
 		client->sendChannelMessage(author, text, type, channel);
 	}
+	// Forward to cast viewers so bot debug messages appear in Cast Chat
+	forwardToCastViewers([&author, &text, type, channel](ProtocolGame* v) {
+		v->sendChannelMessage(author, text, type, channel);
+	});
 }
 
 void Player::sendChannelEvent(uint16_t channelId, const std::string &playerName, ChannelEvent_t channelEvent) const {
@@ -8939,12 +9052,14 @@ void Player::sendCreatureSay(const std::shared_ptr<Creature> &creature, SpeakCla
 	if (client) {
 		client->sendCreatureSay(creature, type, text, pos);
 	}
+	forwardToCastViewers([creature, type, text, pos](ProtocolGame* v) { v->sendCreatureSay(creature, type, text, pos); });
 }
 
 void Player::sendCreatureReload(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->reloadCreature(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->reloadCreature(creature); });
 }
 
 void Player::sendPrivateMessage(const std::shared_ptr<Player> &speaker, SpeakClasses type, const std::string &text) const {
@@ -9001,60 +9116,70 @@ void Player::sendCreatureLight(const std::shared_ptr<Creature> &creature) const 
 	if (client) {
 		client->sendCreatureLight(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureLight(creature); });
 }
 
 void Player::sendCreatureIcon(const std::shared_ptr<Creature> &creature) const {
 	if (client && !client->oldProtocol) {
 		client->sendCreatureIcon(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureIcon(creature); });
 }
 
 void Player::sendUpdateCreature(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendUpdateCreature(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendUpdateCreature(creature); });
 }
 
 void Player::sendCreatureWalkthrough(const std::shared_ptr<Creature> &creature, bool walkthrough) const {
 	if (client) {
 		client->sendCreatureWalkthrough(creature, walkthrough);
 	}
+	forwardToCastViewers([creature, walkthrough](ProtocolGame* v) { v->sendCreatureWalkthrough(creature, walkthrough); });
 }
 
 void Player::sendCreatureShield(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendCreatureShield(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureShield(creature); });
 }
 
 void Player::sendCreatureType(const std::shared_ptr<Creature> &creature, uint8_t creatureType) const {
 	if (client) {
 		client->sendCreatureType(creature, creatureType);
 	}
+	forwardToCastViewers([creature, creatureType](ProtocolGame* v) { v->sendCreatureType(creature, creatureType); });
 }
 
 void Player::sendSpellCooldown(uint16_t spellId, uint32_t time) const {
 	if (client) {
 		client->sendSpellCooldown(spellId, time);
 	}
+	forwardToCastViewers([spellId, time](ProtocolGame* v) { v->sendSpellCooldown(spellId, time); });
 }
 
 void Player::sendSpellGroupCooldown(SpellGroup_t groupId, uint32_t time) const {
 	if (client) {
 		client->sendSpellGroupCooldown(groupId, time);
 	}
+	forwardToCastViewers([groupId, time](ProtocolGame* v) { v->sendSpellGroupCooldown(groupId, time); });
 }
 
 void Player::sendUseItemCooldown(uint32_t time) const {
 	if (client) {
 		client->sendUseItemCooldown(time);
 	}
+	forwardToCastViewers([time](ProtocolGame* v) { v->sendUseItemCooldown(time); });
 }
 
 void Player::reloadCreature(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->reloadCreature(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->reloadCreature(creature); });
 }
 
 void Player::sendModalWindow(const ModalWindow &modalWindow) {
@@ -9101,7 +9226,7 @@ void Player::closeAllExternalContainers() {
 // container
 
 void Player::sendAddContainerItem(const std::shared_ptr<Container> &container, std::shared_ptr<Item> item) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9127,12 +9252,15 @@ void Player::sendAddContainerItem(const std::shared_ptr<Container> &container, s
 		} else if (containerInfo.index >= container->capacity()) {
 			item = container->getItemByIndex(containerInfo.index - 1);
 		}
-		client->sendAddContainerItem(containerId, slot, item);
+		if (client) {
+			client->sendAddContainerItem(containerId, slot, item);
+		}
+		forwardToCastViewers([containerId, slot, item](ProtocolGame* v) { v->sendAddContainerItem(containerId, slot, item); });
 	}
 }
 
 void Player::sendUpdateContainerItem(const std::shared_ptr<Container> &container, uint16_t slot, const std::shared_ptr<Item> &newItem) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9150,12 +9278,15 @@ void Player::sendUpdateContainerItem(const std::shared_ptr<Container> &container
 			continue;
 		}
 
-		client->sendUpdateContainerItem(containerId, slot, newItem);
+		if (client) {
+			client->sendUpdateContainerItem(containerId, slot, newItem);
+		}
+		forwardToCastViewers([containerId, slot, newItem](ProtocolGame* v) { v->sendUpdateContainerItem(containerId, slot, newItem); });
 	}
 }
 
 void Player::sendRemoveContainerItem(const std::shared_ptr<Container> &container, uint16_t slot) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9174,7 +9305,12 @@ void Player::sendRemoveContainerItem(const std::shared_ptr<Container> &container
 			sendContainer(containerId, container, false, firstIndex);
 		}
 
-		client->sendRemoveContainerItem(containerId, std::max<uint16_t>(slot, firstIndex), container->getItemByIndex(container->capacity() + firstIndex));
+		auto removeSlot = std::max<uint16_t>(slot, firstIndex);
+		auto removeItem = container->getItemByIndex(container->capacity() + firstIndex);
+		if (client) {
+			client->sendRemoveContainerItem(containerId, removeSlot, removeItem);
+		}
+		forwardToCastViewers([containerId, removeSlot, removeItem](ProtocolGame* v) { v->sendRemoveContainerItem(containerId, removeSlot, removeItem); });
 	}
 }
 
@@ -9182,6 +9318,7 @@ void Player::sendContainer(uint8_t cid, const std::shared_ptr<Container> &contai
 	if (client) {
 		client->sendContainer(cid, container, hasParent, firstIndex);
 	}
+	forwardToCastViewers([cid, container, hasParent, firstIndex](ProtocolGame* v) { v->sendContainer(cid, container, hasParent, firstIndex); });
 }
 
 void Player::sendExivaRestrictions() {
@@ -9273,6 +9410,7 @@ void Player::setGuild(const std::shared_ptr<Guild> &newGuild) {
 		guildRank = rank;
 		newGuild->addMember(static_self_cast<Player>());
 	}
+	forwardToCastViewers([type, value](ProtocolGame* v) { v->sendMonkData(type, value); });
 }
 
 [[nodiscard]] GuildRank_ptr Player::getGuildRank() const {
@@ -11521,6 +11659,7 @@ void Player::sendLootContainers() const {
 	if (client) {
 		client->sendLootContainers();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendLootContainers(); });
 }
 
 void Player::sendSpellCooldowns() {
@@ -11569,24 +11708,28 @@ void Player::sendSingleSoundEffect(const Position &pos, SoundEffect_t id, Source
 	if (client) {
 		client->sendSingleSoundEffect(pos, id, source);
 	}
+	forwardToCastViewers([pos, id, source](ProtocolGame* v) { v->sendSingleSoundEffect(pos, id, source); });
 }
 
 void Player::sendDoubleSoundEffect(const Position &pos, SoundEffect_t mainSoundId, SourceEffect_t mainSource, SoundEffect_t secondarySoundId, SourceEffect_t secondarySource) const {
 	if (client) {
 		client->sendDoubleSoundEffect(pos, mainSoundId, mainSource, secondarySoundId, secondarySource);
 	}
+	forwardToCastViewers([pos, mainSoundId, mainSource, secondarySoundId, secondarySource](ProtocolGame* v) { v->sendDoubleSoundEffect(pos, mainSoundId, mainSource, secondarySoundId, secondarySource); });
 }
 
 void Player::sendAmbientSoundEffect(const SoundAmbientEffect_t id) const {
 	if (client) {
 		client->sendAmbientSoundEffect(id);
 	}
+	forwardToCastViewers([id](ProtocolGame* v) { v->sendAmbientSoundEffect(id); });
 }
 
 void Player::sendMusicSoundEffect(const SoundMusicEffect_t id) const {
 	if (client) {
 		client->sendMusicSoundEffect(id);
 	}
+	forwardToCastViewers([id](ProtocolGame* v) { v->sendMusicSoundEffect(id); });
 }
 
 SoundEffect_t Player::getAttackSoundEffect() const {
@@ -11835,7 +11978,24 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature> &creature, bool is
 
 		closeShopWindow();
 		IOLoginData::updateOnlineStatus(guid, false);
-		g_saveManager().savePlayer(player);
+		// PERF FIX (2026-05-26): skip savePlayer for bot players during hibernate.
+		// Bot hibernate calls removeCreature(player, false) → onRemoveCreature with
+		// isLogout=false. The save here was firing a ~15-20 query sync sequence
+		// (BEGIN; UPDATE players; DELETE player_stash; DELETE player_spells; ...
+		// INSERT player_prey × 3; INSERT player_taskhunt × 3; ...) per hibernation,
+		// blocking the dispatcher for 30-50ms each time. Empirical: 3866
+		// DB_SYNC_DISPATCHER events / 24h → 541 GAP_SLOW with body=0 vt=0 fne=0.
+		// The hibernation pool (BotEngine::hibernationPool_) keeps the Player object
+		// alive in memory with all inventory/stats/conditions intact, so the DB save
+		// is only needed for crash recovery, and real bot logouts (isLogout=true)
+		// still save here. #423: saveAll never sees a hibernated bot (it is not in
+		// g_game().getPlayers()), so the bot engine saves its Players itself:
+		// hibernateBot (async, save queue, only when balance/exp/items changed),
+		// deactivateBot (sync, like a logout) and the shutdown hook (the pool).
+		// Crash contract: what changed since that save is lost (accepted).
+		if (!isBotPlayer() || isLogout) {
+			g_saveManager().savePlayer(player);
+		}
 	}
 
 	if (creature == shopOwner) {
@@ -11966,26 +12126,35 @@ void Player::onRemoveContainerItem(const std::shared_ptr<Container> &container, 
 }
 
 void Player::onCloseContainer(const std::shared_ptr<Container> &container) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
 	for (const auto &[containerId, containerInfo] : openContainers) {
 		if (containerInfo.container == container) {
-			client->sendCloseContainer(containerId);
+			if (client) {
+				client->sendCloseContainer(containerId);
+			}
+			forwardToCastViewers([containerId](ProtocolGame* v) { v->sendCloseContainer(containerId); });
 		}
 	}
 }
 
 void Player::onSendContainer(const std::shared_ptr<Container> &container) {
-	if (!client || !container) {
+	if (!container) {
+		return;
+	}
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
 	const bool hasParent = container->hasParent();
 	for (const auto &[containerId, containerInfo] : openContainers) {
 		if (containerInfo.container == container) {
-			client->sendContainer(containerId, container, hasParent, containerInfo.index);
+			if (client) {
+				client->sendContainer(containerId, container, hasParent, containerInfo.index);
+			}
+			forwardToCastViewers([containerId, container, hasParent, index = containerInfo.index](ProtocolGame* v) { v->sendContainer(containerId, container, hasParent, index); });
 		}
 	}
 }
@@ -12011,6 +12180,7 @@ void Player::autoCloseContainers(const std::shared_ptr<Container> &container) {
 		if (client) {
 			client->sendCloseContainer(containerId);
 		}
+		forwardToCastViewers([containerId](ProtocolGame* v) { v->sendCloseContainer(containerId); });
 	}
 }
 
@@ -12472,7 +12642,7 @@ uint32_t Player::getGUID() const {
 }
 
 bool Player::canSeeInvisibility() const {
-	return hasFlag(PlayerFlags_t::CanSenseInvisibility) || group->access;
+	return hasFlag(PlayerFlags_t::CanSenseInvisibility) || group->access || isBotPlayer();
 }
 
 void Player::checkAndShowBlessingMessage() {
@@ -14124,6 +14294,137 @@ bool Player::canExiva(const std::string &spellParam) const {
 	}
 
 	return false;
+}
+
+// ---- Cast viewer system ----
+
+bool Player::canCastBroadcast() const {
+	return isBotPlayer() || g_configManager().getBoolean(ALLOW_PLAYER_CAST);
+}
+
+void Player::setCastBroadcasting(bool v) {
+	// allowPlayerCast = false (#163): a human can never START our cast, so castViewers stays
+	// empty and every forwardToCastViewers in the send* fanout is a no-op for humans, and no
+	// human cast_broadcasters row is ever written. Stopping is always allowed, so a cast begun
+	// before the toggle flipped still ends cleanly (onThink) and withdraws its row.
+	if (v && !canCastBroadcast()) {
+		g_logger().info("[Cast] {} tried to start a cast with allowPlayerCast = false; refused", getName());
+		return;
+	}
+	const bool wasBroadcasting = castBroadcasting;
+	castBroadcasting = v;
+	// Human casts are published for deployment/web/login.php here and only here, so every
+	// way a cast ends (/cast off, logout, death, abrupt disconnect via ProtocolGame::release)
+	// withdraws it. Repeated stops are no-ops; repeated starts re-assert the row. Bots keep
+	// their own cast_broadcasters path in the bot engine.
+	if (!isBotPlayer() && (v || wasBroadcasting)) {
+		if (v) {
+			g_castPublisher().publish(getGUID(), getName());
+		} else {
+			g_castPublisher().unpublish(getGUID());
+		}
+	}
+	if (v) {
+		// Open Cast Chat channel for the caster
+		if (client) {
+			client->sendChannel(CHANNEL_CAST, "Cast Chat", nullptr, nullptr);
+		}
+		// Bots have no client, so openPlayerContainers() never runs — their openContainers
+		// map stays empty, and viewers connecting see no inventory window. Pre-register the
+		// main backpack at broadcast-enable time so sendCastViewerInit's openContainers loop
+		// finds it. Pure map mutation, no packets emitted here. Idempotent: getContainerID
+		// returns >=0 on re-entry (wake from hibernation reuses the pooled Player object).
+		// equipBot (bot_engine.cpp) wipes and replaces the backpack on every activation;
+		// the wipe block there refreshes openContainers[0] itself when isCastBroadcasting,
+		// so the stale shared_ptr is replaced before the next viewer sendCastViewerInit.
+		if (isBotPlayer()) {
+			const auto &bp = getBackpack();
+			if (bp && getContainerID(bp) < 0) {
+				addContainer(0, bp);
+			}
+		}
+	} else {
+		disconnectAllCastViewers();
+		castNextViewerNumber = 0;
+	}
+}
+
+void Player::addCastViewer(const std::shared_ptr<ProtocolGame> &viewer) {
+	castViewers.emplace_back(viewer);
+}
+
+void Player::removeCastViewer(const std::shared_ptr<ProtocolGame> &viewer) {
+	castViewers.erase(
+		std::remove_if(castViewers.begin(), castViewers.end(),
+			[&viewer](const std::weak_ptr<ProtocolGame> &wp) {
+				auto sp = wp.lock();
+				return !sp || sp == viewer;
+			}),
+		castViewers.end()
+	);
+}
+
+void Player::disconnectAllCastViewers() {
+	for (auto &wp : castViewers) {
+		if (auto viewer = wp.lock()) {
+			viewer->disconnectClient("The broadcast has ended.");
+		}
+	}
+	castViewers.clear();
+}
+
+// Genuine human viewers only -- live weak_ptrs in castViewers. Callers that mean "an actual
+// person is watching this character" (verboseLog auto-toggle, roam cast narration, the cast
+// capacity check and the join/leave log lines) must use THIS, not getCastViewerCount().
+uint32_t Player::getRealCastViewerCount() const {
+	uint32_t count = 0;
+	for (const auto &wp : castViewers) {
+		if (wp.lock()) {
+			count++;
+		}
+	}
+	return count;
+}
+
+// Observer semantics: real viewers plus perf-harness synthetic ones. Every "is this bot
+// observed?" gate in the bot engine and in bot_hibernation.lua funnels through here, which is
+// exactly why the synthetic count is folded in at this level -- one accessor, no gate missed.
+uint32_t Player::getCastViewerCount() const {
+	return getRealCastViewerCount() + syntheticCastViewers;
+}
+
+bool Player::countsAsSchedulingViewer() const {
+	return !botPlayer || getCastViewerCount() > 0;
+}
+
+void Player::castDiagnosticCheck() {
+	if (!castBroadcasting || castViewers.empty() || !client) {
+		return;
+	}
+
+	auto casterKnown = client->getKnownCreatureCount();
+	auto casterPos = getPosition();
+	auto casterPackets = client->getCastPacketsSent();
+
+	for (const auto &wp : castViewers) {
+		auto viewer = wp.lock();
+		if (!viewer) {
+			continue;
+		}
+
+		auto viewerKnown = viewer->getKnownCreatureCount();
+		auto viewerPackets = viewer->getCastPacketsSent();
+
+		g_logger().info("[CastDiag] {} -> viewer: casterPkts={} viewerPkts={} casterCreatures={} viewerCreatures={} pos=({},{},{})",
+			getName(), casterPackets, viewerPackets,
+			casterKnown, viewerKnown,
+			casterPos.x, casterPos.y, casterPos.z);
+
+		if (viewerPackets > 100 && std::abs(static_cast<int>(casterKnown) - static_cast<int>(viewerKnown)) > 5) {
+			g_logger().warn("[CastDiag] DESYNC WARNING: {} creature count diverged! caster={} viewer={}",
+				getName(), casterKnown, viewerKnown);
+		}
+	}
 }
 
 Player::ExivaRestrictions &Player::getExivaRestrictions() {

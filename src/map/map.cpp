@@ -28,6 +28,7 @@
 #include "lua/callbacks/events_callbacks.hpp"
 #include "map/spectators.hpp"
 #include "utils/astarnodes.hpp"
+#include "config/configmanager.hpp"
 
 void Map::load(const std::string &identifier, const Position &pos) {
 	try {

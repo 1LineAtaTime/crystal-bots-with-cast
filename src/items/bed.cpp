@@ -179,6 +179,11 @@ bool BedItem::sleep(const std::shared_ptr<Player> &player) {
 	if (house == nullptr) {
 		return false;
 	}
+		if (!client) {
+			// #27 bot players have no client to log out through. The bot engine takes the body
+			// off the map itself (hibernation) and keeps the sleeper on the bed until it wakes.
+			return;
+		}
 
 	if (sleeperGUID != 0) {
 		return false;

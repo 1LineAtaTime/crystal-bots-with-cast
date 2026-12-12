@@ -179,3 +179,8 @@ function playerDeath.onDeath(player, corpse, killer, mostDamageKiller, unjustifi
 end
 
 playerDeath:register()
+	-- Clean up cast broadcasting on death (skip bot players — no client/protocol)
+	if player:getAccountId() ~= 65000 and player:isCastBroadcasting() then
+		player:setCastBroadcasting(false) -- also withdraws the cast_broadcasters row
+	end
+

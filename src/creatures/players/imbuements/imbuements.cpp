@@ -470,3 +470,18 @@ const std::vector<std::pair<uint16_t, uint16_t>> &Imbuement::getItems() const {
 uint16_t Imbuement::getIconID() const {
 	return icon;
 }
+		// PERF_INVESTIGATION_2026-05-24 Tier 1-B: bot players carry effectively-permanent
+		// imbuements (BOT_IMBUE_DURATION = 0xFFFFFF ≈ 194 days, set by applyBotImbuements
+		// at bot_engine.cpp:11517). The 1Hz scan over their ~7500 imbued subslots
+		// (500 bots × ~15 slots) drives ItemAttribute::getCustomAttribute up to 49.77%
+		// and ImbuementDecay::checkImbuementDecay up to 35.23% of post-stall CPU.
+		// Erase (not just skip) so the scan list shrinks permanently — if the bot
+		// later swaps gear, movement.cpp:550 re-registers via startImbuementDecay
+		// and this guard catches the new entry on the next tick.
+		// isBotPlayer() is a single `bool botPlayer` field read in player.hpp; stable
+		// for the entire bot lifetime (never destroyed, only set isRemoved on hibernate).
+		if (player->isBotPlayer()) {
+			it = m_itemsToDecay.erase(it);
+			continue;
+		}
+

@@ -77,6 +77,13 @@ public:
 	bool isAttackable() const override;
 	bool canPushItems() const;
 	bool canPushCreatures() const;
+
+	// Static push utilities (used by monster AI and bot engine)
+	static bool pushItem(const std::shared_ptr<Item> &item, const Direction &nextDirection);
+	static void pushItems(const std::shared_ptr<Tile> &tile, const Direction &nextDirection);
+	static bool pushCreature(const std::shared_ptr<Creature> &creature);
+	static void pushCreatures(const std::shared_ptr<Tile> &tile);
+
 	bool isRewardBoss() const;
 	bool isHostile() const;
 	bool isFamiliar() const;

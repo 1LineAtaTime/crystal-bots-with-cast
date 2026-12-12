@@ -10,6 +10,9 @@ function rentedMounts.onThink(interval)
 	local player, outfit
 	for i = 1, #players do
 		player = players[i]
+		if player:isBotPlayer() then
+			goto continue_mount
+		end
 		local storage = player:getStorageValue(Storage.Quest.U9_1.HorseStationWorldChange.Timer)
 		if storage > 0 and storage < os.time() then
 			outfit = player:getOutfit()
@@ -26,6 +29,7 @@ function rentedMounts.onThink(interval)
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Your contract with your horse expired and it returned back to the horse station.")
 		end
 	end
+		::continue_mount::
 	return true
 end
 

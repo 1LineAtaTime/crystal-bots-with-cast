@@ -13,6 +13,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
+#include "database/botpositionstore.hpp"
 ////////////////////////////////////////////////////////////////////////
 
 #include "io/functions/iologindata_save_player.hpp"
@@ -387,7 +388,9 @@ bool IOLoginDataSave::savePlayerFirst(const std::shared_ptr<Player> &player) {
 
 	query << "`weapon_proficiencies` = " << db.escapeBlob(proficiencyData, static_cast<uint32_t>(proficiencySize)) << ",";
 
-	if (!player->isOffline()) {
+	// Bots never go through the normal login: lastLoginSaved stays 0 (1970) and every save
+	// would add ~56 years to `onlinetime`.
+	if (!player->isOffline() && !player->isBotPlayer()) {
 		query << "`onlinetime` = `onlinetime` + " << onlineTimeDelta << ",";
 	}
 

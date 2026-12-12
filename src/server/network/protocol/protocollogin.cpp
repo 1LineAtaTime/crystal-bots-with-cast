@@ -24,6 +24,8 @@
 #include "io/iologindata.hpp"
 #include "creatures/players/management/ban.hpp"
 #include "game/game.hpp"
+#include "creatures/players/player.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
 #include "core.hpp"
 #include "enums/account_errors.hpp"
 #include "game/worlds/gameworlds.hpp"
@@ -38,7 +40,78 @@ void ProtocolLogin::disconnectClient(const std::string &message) const {
 	disconnect();
 }
 
+namespace {
+	// FORK(cast) #153: who a bot camera can watch. Every registered active bot, awake or
+	// hibernated (`bot.active` is set at registerBot and cleared only by unregisterBot, so the
+	// list does not flicker with hibernation; selecting a hibernated bot wakes it, see
+	// ProtocolGame::botCameraLogin), plus human players broadcasting through OUR /cast, only
+	// when allowPlayerCast is on (#163; off by default, humans then use upstream's livestream).
+	std::vector<std::string> collectBotCameraCasters() {
+		std::vector<std::string> casters;
+		if (isBotEngineReady()) {
+			for (auto &name : g_botEngine().getActiveBotNames()) {
+				casters.push_back(name);
+			}
+		}
+		if (!g_configManager().getBoolean(ALLOW_PLAYER_CAST)) {
+			std::sort(casters.begin(), casters.end());
+			return casters;
+		}
+		for (const auto &[id, p] : g_game().getPlayers()) {
+			if (p && !p->isBotPlayer() && p->isCastBroadcasting() && !p->isRemoved()) {
+				casters.push_back(p->getName());
+			}
+		}
+		std::sort(casters.begin(), casters.end());
+		return casters;
+	}
+}
+
+void ProtocolLogin::sendViewerCharacterList(const std::string &accountDescriptor, const std::string &password, const std::string &motd, const std::vector<std::string> &names) const {
+	// Upstream's livestream list format (getLivestreamCharacterList), which upstream keeps current
+	// for the 15.x clients. The session key carries the password tail: for "@cast" it is the
+	// cast-operator secret, for "@livestream" a livestream password.
+	auto output = OutputMessagePool::getOutputMessage();
+	output->addByte(0x14);
+	output->addString(motd);
+
+	output->addByte(0x28);
+	output->addString(fmt::format("{}\n{}", accountDescriptor, password));
+
+	output->addByte(0x64);
+	output->addByte(0x01); // worlds
+	output->addByte(0x00);
+	output->addString(g_configManager().getString(SERVER_NAME));
+	output->addString(g_configManager().getString(IP));
+	output->add<uint16_t>(g_configManager().getNumber(GAME_PORT));
+	output->addByte(0x00);
+
+	// uint8 count: past 255 the list is truncated (direct name login still works).
+	const auto count = static_cast<uint8_t>(std::min<size_t>(std::numeric_limits<uint8_t>::max(), names.size()));
+	output->addByte(count);
+	for (size_t index = 0; index < count; ++index) {
+		output->addByte(0x00);
+		output->addString(names[index]);
+	}
+
+	output->addByte(0x00);
+	output->addByte(0x00);
+	output->add<uint32_t>(0x00);
+
+	send(output);
+	disconnect();
+}
+
 void ProtocolLogin::getCharacterList(const std::string &accountDescriptor, const std::string &password) const {
+	// FORK(cast) #153: "@cast" lists the bot camera's casters. "@livestream" never gets here: it
+	// goes to getLivestreamCharacterList (upstream's list plus the active bots).
+	if (accountDescriptor == "@cast") {
+		const auto casters = collectBotCameraCasters();
+		g_logger().info("[Cast] Character list: {} broadcasting players found", casters.size());
+		sendViewerCharacterList("@cast", password, fmt::format("{}\nCast Viewer - Select a player to watch", g_game().getMotdNum()), casters);
+		return;
+	}
+
 	Account account(accountDescriptor);
 	account.setProtocolCompat(oldProtocol);
 
@@ -177,6 +250,21 @@ void ProtocolLogin::onRecvFirstMessage(NetworkMessage &msg) {
 	}
 
 	std::string accountDescriptor = msg.getString();
+	g_logger().info("[ProtocolLogin] accountDescriptor='{}' len={}", accountDescriptor, accountDescriptor.length());
+
+	// FORK(cast) #153: "@cast" (bot camera list) skips password validation. "@livestream" takes
+	// upstream's path below, which adds the active bots to its list.
+	if (accountDescriptor == "@cast") {
+		std::string password = msg.getString(); // consume password field
+		g_dispatcher().addEvent(
+			[self = std::static_pointer_cast<ProtocolLogin>(shared_from_this()), accountDescriptor, password] {
+				self->getCharacterList(accountDescriptor, password);
+			},
+			__FUNCTION__
+		);
+		return;
+	}
+
 	if (accountDescriptor.empty()) {
 		std::ostringstream ss;
 		ss << "Invalid " << (oldProtocol ? "username" : "email") << ".";

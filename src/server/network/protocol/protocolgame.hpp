@@ -120,6 +120,17 @@ public:
 
 	void login(const std::string &name, uint32_t accnumber, OperatingSystem_t operatingSystem);
 	void logout(bool displayEffect, bool forced);
+	// Bot camera (#153, cast C1). Ours is botCameraLogin; upstream's livestream viewer login is
+	// castViewerLogin(name, password, os) below. routeViewerLogin picks one for a @cast/@livestream
+	// login: a bot (awake or hibernated) or @cast -> botCameraLogin, anything else -> upstream.
+	void routeViewerLogin(const std::string &accountDescriptor, const std::string &characterName, const std::string &password, OperatingSystem_t operatingSystem);
+	void botCameraLogin(const std::string &characterName, OperatingSystem_t operatingSystem);
+	void sendCastViewerInit();
+	void sendBotCameraUpstreamBootstrap();
+	size_t getKnownCreatureCount() const { return knownCreatureSet.size(); }
+	uint64_t getCastPacketsSent() const { return m_castPacketsSent; }
+	uint32_t getCastViewerNumber() const { return m_castViewerNumber; }
+	std::string getCastViewerName() const { return "Viewer-" + std::to_string(m_castViewerNumber); }
 
 	void AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &item);
 	void AddItem(NetworkMessage &msg, uint16_t id, uint8_t count, uint8_t tier) const;
@@ -143,6 +154,8 @@ private:
 
 	bool canSee(int32_t x, int32_t y, int32_t z) const;
 	bool canSee(const std::shared_ptr<Creature> &) const;
+	// FORK(cast) #215: `msg` as the only packet of its own network message (see sendMonkData).
+	void writeIsolatedToOutputBuffer(NetworkMessage &msg);
 	bool canSee(const Position &pos) const;
 
 	// we have all the parse methods
@@ -665,6 +678,19 @@ private:
 	void sendScreenshotAndBannerLeaderMonsterKilled(uint16_t raceId, uint32_t charmPoints);
 
 	void sendDisableLoginMusic();
+
+	bool m_isCastViewer = false;
+	uint32_t m_castViewerNumber = 0;
+	uint64_t m_castPacketsSent = 0;
+	uint64_t m_castIsolatedPackets = 0; // #215: packets sent alone in their own message
+	// Last /lagmark from this viewer — used to debounce a viewer spamming the cmd
+	int64_t m_lastLagmarkMs = 0;
+
+	// Cast operator: this viewer authenticated with castOperatorPassword at login and may
+	// dispatch /cavebot into the watched BOT from Cast Chat. Decided in routeViewerLogin (the
+	// login password is in scope there) and read in botCameraLogin.
+	bool m_castOperator = false;
+	void executeCastOperatorCommand(const std::string &text);
 
 	uint8_t m_playerDeathTime = 0;
 	uint32_t m_lastForgeOpenTime = 0;

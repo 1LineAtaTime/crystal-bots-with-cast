@@ -40,7 +40,7 @@ Spells::~Spells() = default;
 TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player, std::string &words, const std::string &lowerWords) {
 	auto maxOnline = g_configManager().getNumber(MAX_PLAYERS_PER_ACCOUNT);
 	const auto &tile = player->getTile();
-	if (maxOnline > 1 && player->getAccountType() < ACCOUNT_TYPE_GAMEMASTER && tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+	if (maxOnline > 1 && player->getAccountType() < ACCOUNT_TYPE_GAMEMASTER && !player->isBotPlayer() && tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
 		auto maxOutsizePZ = g_configManager().getNumber(MAX_PLAYERS_OUTSIDE_PZ_PER_ACCOUNT);
 		auto accountPlayers = g_game().getPlayersByAccount(player->getAccount());
 		int countOutsizePZ = 0;
@@ -493,7 +493,7 @@ bool Spell::playerSpellCheck(const std::shared_ptr<Player> &player) const {
 	} else {
 
 		if (isInstant() && getNeedLearn()) {
-			if (!player->hasLearnedInstantSpell(getName())) {
+			if (!player->isBotPlayer() && !player->hasLearnedInstantSpell(getName())) {
 				player->sendCancelMessage(RETURNVALUE_YOUNEEDTOLEARNTHISSPELL);
 				g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
 				return false;
@@ -869,7 +869,9 @@ void Spell::postCastSpell(const std::shared_ptr<Player> &player, uint32_t manaCo
 		player->changeMana(-static_cast<int32_t>(manaCost));
 	}
 
-	if (!player->hasFlag(PlayerFlags_t::HasInfiniteSoul)) {
+	// Pairs with the infinite-soul bot bypass in playerSpellCheck: skipping only the check would
+	// let soul drain to 0 and stay there, which is invisible but wrong.
+	if (!player->hasFlag(PlayerFlags_t::HasInfiniteSoul) && !player->isBotPlayer()) {
 		if (soulCost > 0) {
 			player->changeSoul(-static_cast<int32_t>(soulCost));
 		}

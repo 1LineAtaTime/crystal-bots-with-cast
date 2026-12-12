@@ -8,6 +8,7 @@
 //
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
+#include "game/scheduling/dispatcher.hpp"
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 // GNU General Public License for more details.
 //
@@ -21,3 +22,9 @@
 int main() {
 	return inject<CrystalServer>().run();
 }
+	// FORK(P5 #160): build the Dispatcher singleton FIRST. Function-local statics are destroyed in reverse
+	// order of construction, and Game is first built inside CanaryServer's dependencies (ServiceManager ->
+	// Signals::asyncWait -> g_game()), before anything touches the dispatcher. Game then outlived it: at exit
+	// ~Game -> ~Map -> ~SpawnNpc -> Dispatcher::stopEvent() read the freed dispatcher (ASAN
+	// heap-use-after-free on every SIGTERM). Candidate upstream report.
+	[[maybe_unused]] const auto &dispatcher = g_dispatcher();

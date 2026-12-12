@@ -323,8 +323,18 @@ bool Database::executeQuery(std::string_view query) {
 		return false;
 	}
 
+	// PERF telemetry: log first N sync queries from the dispatcher thread.
+	if (dbPerfTelemetryEnabled() && Dispatcher::isOnDispatcherThread()) {
+		uint32_t c = s_dispatcherExecuteQueryCount.fetch_add(1, std::memory_order_relaxed);
+		if (c < MAX_LOGGED_DISPATCHER_QUERIES) {
+			g_logger().warn("[DB_SYNC_DISPATCHER] kind=execute count={} query=\"{}\"",
+				c + 1, query.substr(0, 160));
+		}
+	}
+
 	g_logger().trace("Executing Query: {}", query);
 
+	SyncDbTimer syncTimer("execute", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
 	metrics::query_latency measure(query.substr(0, 50));
 	bool success = retryQuery(conn->handle, query, 10);
 	mysql_free_result(mysql_store_result(conn->handle));
@@ -346,8 +356,19 @@ DBResult_ptr Database::storeQuery(std::string_view query) {
 		return nullptr;
 	}
 
+
+	// PERF telemetry: log first N sync queries from the dispatcher thread.
+	if (dbPerfTelemetryEnabled() && Dispatcher::isOnDispatcherThread()) {
+		uint32_t c = s_dispatcherStoreQueryCount.fetch_add(1, std::memory_order_relaxed);
+		if (c < MAX_LOGGED_DISPATCHER_QUERIES) {
+			g_logger().warn("[DB_SYNC_DISPATCHER] kind=store count={} query=\"{}\"",
+				c + 1, query.substr(0, 160));
+		}
+	}
+
 	g_logger().trace("Storing Query: {}", query);
 
+	SyncDbTimer syncTimer("store", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
 	metrics::query_latency measure(query.substr(0, 50));
 retry:
 	if (mysql_query(conn->handle, query.data()) != 0) {

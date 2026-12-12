@@ -26,6 +26,7 @@
 #include "creatures/combat/spells.hpp"
 #include "creatures/interactions/chat.hpp"
 #include "creatures/monsters/monster.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
 #include "creatures/monsters/monsters.hpp"
 #include "creatures/npcs/npc.hpp"
 #include "creatures/npcs/npcs.hpp"
@@ -63,6 +64,7 @@
 #include "items/items_classification.hpp"
 #include "items/weapons/weapons.hpp"
 #include "lua/creature/creatureevent.hpp"
+#include "lua/creature/talkaction.hpp"
 #include "lua/modules/modules.hpp"
 #include "server/network/message/outputmessage.hpp"
 #include "utils/tools.hpp"
@@ -131,6 +133,121 @@ namespace {
 			}
 		}
 	}
+
+	// ---- Cast operator (Cast Chat -> /cavebot) ----------------------------------------------
+	// The only talkaction a cast operator may dispatch. Deliberately a hard constant and not a
+	// config list: `bypassPermission`-style dispatch of arbitrary god commands from an
+	// unauthenticated-by-default channel is a far larger grant than this feature needs.
+	constexpr std::string_view CAST_OPERATOR_TALKACTION = "/cavebot";
+	// Group the bot is briefly promoted to so bot_cavebot.lua's `getGroup():getAccess()` gate
+	// passes. Restored by CastOperatorElevation before the command returns.
+	constexpr uint16_t CAST_OPERATOR_GROUP_ID = 6;
+
+	constexpr uint32_t CAST_OP_MAX_FAILURES = 5;
+	constexpr int64_t CAST_OP_FAILURE_WINDOW_MS = 300 * 1000;  // 5 min to accumulate failures
+	constexpr int64_t CAST_OP_LOCKOUT_MS = 900 * 1000;         // 15 min refusal after tripping
+
+	struct CastOperatorFailures {
+		uint32_t count = 0;
+		int64_t windowStart = 0;
+		int64_t lockedUntil = 0;
+	};
+
+	// Dispatcher-thread only (parseLoginPacket is reached via Protocol::sendRecvMessageCallback,
+	// which hops to the dispatcher), so no lock is needed.
+	std::map<uint32_t, CastOperatorFailures> g_castOperatorFailures;
+
+	// Length-independent compare. std::string::operator== short-circuits on size, which would
+	// leak the password length; accumulate over the longer of the two instead.
+	bool constantTimeEquals(const std::string &a, const std::string &b) {
+		const size_t len = std::max(a.size(), b.size());
+		unsigned char diff = static_cast<unsigned char>(a.size() ^ b.size());
+		for (size_t i = 0; i < len; ++i) {
+			const unsigned char ca = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
+			const unsigned char cb = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
+			diff |= static_cast<unsigned char>(ca ^ cb);
+		}
+		return diff == 0;
+	}
+
+	// Returns true only for a correct, non-empty password from a non-locked-out IP. A wrong
+	// password never disconnects — that would reveal whether the feature is configured at all.
+	bool checkCastOperatorPassword(const std::string &password, uint32_t ip) {
+		const std::string &expected = g_configManager().getString(CAST_OPERATOR_PASSWORD);
+		if (expected.empty()) {
+			return false;  // feature off — the default; staying silent is correct
+		}
+		if (password.empty()) {
+			// The feature IS configured but the viewer arrived with no password at all. That is
+			// almost never a typo — it means the login layer dropped it. The session key must be
+			// "@cast\n<password>": protocollogin.cpp:43 does this for the legacy 7171 path, but
+			// an HTTP login webservice has to be taught to do the same. Returning silently here
+			// made that indistinguishable from the interception code never running, which cost
+			// several diagnostic rounds — so say it out loud.
+			g_logger().warn("[Cast][OP] viewer from {} supplied NO password while cast operator is enabled "
+			                "— the login layer is not forwarding it in the session key (\"@cast\\n<password>\")",
+				convertIPToString(ip));
+			return false;
+		}
+
+		const int64_t now = OTSYS_TIME();
+		auto &entry = g_castOperatorFailures[ip];
+		if (entry.lockedUntil > now) {
+			g_logger().warn("[Cast][OP] elevation refused for {} — locked out for another {}s",
+				convertIPToString(ip), (entry.lockedUntil - now) / 1000);
+			return false;
+		}
+
+		if (constantTimeEquals(password, expected)) {
+			g_castOperatorFailures.erase(ip);
+			return true;
+		}
+
+		if (entry.windowStart == 0 || now - entry.windowStart > CAST_OP_FAILURE_WINDOW_MS) {
+			entry.windowStart = now;
+			entry.count = 0;
+		}
+		if (++entry.count >= CAST_OP_MAX_FAILURES) {
+			entry.lockedUntil = now + CAST_OP_LOCKOUT_MS;
+			entry.count = 0;
+			entry.windowStart = 0;
+			g_logger().warn("[Cast][OP] {} failed elevation {} times — locked out for {}s",
+				convertIPToString(ip), CAST_OP_MAX_FAILURES, CAST_OP_LOCKOUT_MS / 1000);
+		} else {
+			g_logger().warn("[Cast][OP] wrong operator password from {} ({}/{})",
+				convertIPToString(ip), entry.count, CAST_OP_MAX_FAILURES);
+		}
+		return false;
+	}
+
+	// Restores the bot's Group no matter how the command exits. setGroup is a bare shared_ptr
+	// swap and hasFlag/isAccessPlayer dereference `group->` live, so the restore is complete —
+	// nothing caches group-derived state that could outlive this object.
+	class CastOperatorElevation {
+	public:
+		CastOperatorElevation(std::shared_ptr<Player> player, const std::shared_ptr<Group> &elevated) :
+			m_player(std::move(player)) {
+			if (m_player && elevated) {
+				m_saved = m_player->getGroup();
+				m_player->setGroup(elevated);
+			}
+		}
+		~CastOperatorElevation() {
+			if (m_player && m_saved) {
+				m_player->setGroup(m_saved);
+			}
+		}
+		CastOperatorElevation(const CastOperatorElevation &) = delete;
+		CastOperatorElevation &operator=(const CastOperatorElevation &) = delete;
+
+		bool active() const {
+			return m_saved != nullptr;
+		}
+
+	private:
+		std::shared_ptr<Player> m_player;
+		std::shared_ptr<Group> m_saved;
+	};
 
 	template <typename T>
 	uint16_t getVectorIterationIncreaseCount(T &vector) {
@@ -858,6 +975,12 @@ void ProtocolGame::connect(const std::string &playerName, OperatingSystem_t oper
 	}
 
 	if (isConnectionExpired()) {
+		// The replacement connection died inside the 1s reconnect window. isConnecting is
+		// only cleared further down, so without this the flag stays true forever and the
+		// player becomes permanently immune to both canLogout() and the connection-loss
+		// kick — stranded in the world until the idle kick, or indefinitely on a NOLOGOUT
+		// tile. Clear it here so the next tick can reclaim the player.
+		foundPlayer->isConnecting = false;
 		// ProtocolGame::release() has been called at this point and the Connection object
 		// no longer exists, so we return to prevent leakage of the Player.
 		return;
@@ -886,7 +1009,278 @@ void ProtocolGame::connect(const std::string &playerName, OperatingSystem_t oper
 	acceptPackets = true;
 }
 
+void ProtocolGame::routeViewerLogin(const std::string &accountDescriptor, const std::string &characterName, const std::string &password, OperatingSystem_t operatingSystem) {
+	// Dispatcher thread. A bot is a bot whether it is awake (in g_game) or hibernated (removed
+	// from the world, known only to the engine). Bots never enter upstream's LivestreamManager:
+	// canWatch() rejects a clientless or removed caster by design (CAST_DECISION.md 1).
+	bool isBot = false;
+	if (const auto &online = g_game().getPlayerByName(characterName)) {
+		isBot = online->isBotPlayer();
+	} else if (isBotEngineReady()) {
+		isBot = g_botEngine().getHibernatedBotGuidByName(characterName) != 0;
+	}
+
+	// "@cast" also reaches a human on OUR /cast, but only with allowPlayerCast (#163). With it
+	// off, a human name goes to upstream's livestream whatever the descriptor.
+	if (isBot || (accountDescriptor == "@cast" && g_configManager().getBoolean(ALLOW_PLAYER_CAST))) {
+		// Cast operator elevation. Watching stays unauthenticated, so the password field carries
+		// the operator secret; botCameraLogin only reports it for a bot.
+		m_castOperator = checkCastOperatorPassword(password, getIP());
+		botCameraLogin(characterName, operatingSystem);
+		return;
+	}
+
+	castViewerLogin(characterName, password, operatingSystem);
+}
+
+void ProtocolGame::botCameraLogin(const std::string &characterName, OperatingSystem_t operatingSystem) {
+	// OTCv8 features, OTCR features and the extended-opcode packet, exactly as a normal 15.25
+	// login sends them (sets isOTC).
+	sendClientLoginPreamble(operatingSystem);
+
+	auto foundPlayer = g_game().getPlayerByName(characterName);
+	bool wakeAttempted = false;
+	if (!foundPlayer) {
+		// May be a hibernated bot — auto-wake on cast viewer connect (synchronous DB load).
+		// After wakeBot, the bot is back in g_game() with cast broadcasting re-enabled.
+		uint32_t hibernatedGuid = isBotEngineReady() ? g_botEngine().getHibernatedBotGuidByName(characterName) : 0;
+		if (hibernatedGuid != 0) {
+			wakeAttempted = true;
+			g_botEngine().wakeBot(hibernatedGuid);
+			foundPlayer = g_game().getPlayerByName(characterName);
+		}
+	}
+	if (!foundPlayer) {
+		if (wakeAttempted) {
+			g_logger().warn("[Cast] botCameraLogin: wake failed for '{}' — bot not in g_game after wakeBot", characterName);
+			disconnectClient("Failed to wake bot for streaming. Please try again in a moment.");
+		} else {
+			disconnectClient("This player is not broadcasting.");
+		}
+		return;
+	}
+	if (!foundPlayer->isCastBroadcasting()) {
+		if (wakeAttempted) {
+			g_logger().warn("[Cast] botCameraLogin: wake succeeded but broadcasting=false for '{}'", characterName);
+		}
+		disconnectClient("This player is not broadcasting.");
+		return;
+	}
+
+	uint32_t maxViewers = g_configManager().getNumber(CAST_MAX_VIEWERS);
+	if (foundPlayer->getRealCastViewerCount() >= maxViewers) {
+		disconnectClient("This broadcast is full.");
+		return;
+	}
+
+	// Set up viewer state — share the same Player object
+	m_isCastViewer = true;
+	m_castViewerNumber = foundPlayer->getNextCastViewerNumber();
+	player = foundPlayer;
+
+	const bool upstreamBootstrap = g_configManager().getBoolean(BOT_CAMERA_UPSTREAM_BOOTSTRAP);
+	if (upstreamBootstrap) {
+		// A/B arm: upstream's full 15.25 login sequence (sendAddCreature with isLogin), run with
+		// the caster's client briefly pointed at this camera, like sendLivestreamViewerAppear.
+		// It runs before addCastViewer so the fanout cannot hand it the same packets twice.
+		sendBotCameraUpstreamBootstrap();
+	}
+
+	foundPlayer->addCastViewer(getThis());
+
+	OutputMessagePool::getInstance().addProtocolToAutosend(shared_from_this());
+
+	if (!upstreamBootstrap) {
+		// Default arm: our hand-rolled 15.25 init. It never calls player->send*, which reaches the
+		// bot's null client and every other camera through the fanout.
+		sendCastViewerInit();
+	}
+
+	acceptPackets = true;
+
+	// Notify caster and existing viewers about new viewer
+	std::string joinMsg = getCastViewerName() + " has joined the cast.";
+	if (foundPlayer->client) {
+		foundPlayer->client->sendChannelMessage("", joinMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	}
+	foundPlayer->forwardToCastViewers([&joinMsg](ProtocolGame* v) {
+		v->sendChannelMessage("", joinMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	});
+
+	g_logger().info("[Cast] {} connected to {} ({} viewers)",
+		getCastViewerName(), characterName, foundPlayer->getRealCastViewerCount());
+
+	// Cast operator session. Only meaningful while watching a bot — a human caster's Player must
+	// never be elevated, so say so up front rather than failing silently on the first command.
+	if (m_castOperator) {
+		const bool isBot = foundPlayer->isBotPlayer();
+		g_logger().info("[Cast][OP] operator session opened: {} ip={} watching={} bot={}",
+			getCastViewerName(), convertIPToString(getIP()), characterName, isBot);
+		sendChannelMessage("", isBot
+				? "Operator session: type /cavebot <command> here to drive the bot AI."
+				: "Operator session authenticated, but this character is not a bot — /cavebot is disabled.",
+			TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	}
+
+	// Send bot status immediately to new viewer
+	if (foundPlayer->isBotPlayer() && isBotEngineReady()) {
+		auto statusText = g_botEngine().getStatusText(foundPlayer->getGUID());
+		if (!statusText.empty()) {
+			auto pos = foundPlayer->getPosition();
+			auto tile = foundPlayer->getTile();
+			bool inPZ = tile && tile->hasFlag(TILESTATE_PROTECTIONZONE);
+			std::string fullStatus = fmt::format("STATUS: {} [pos=({},{},{}) {}]",
+				statusText, pos.x, pos.y, pos.z, inPZ ? "PZ" : "noPZ");
+			sendChannelMessage("BotAI", fullStatus, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		}
+	}
+
+	// #170: 0xA7 is the one init packet whose 15.25 size (3 bytes, TacticsWithoutFightMode) a
+	// client with older 15.25 support misreads as 4. The client then drops the REST of the
+	// message, so it goes last: nothing the camera needs can follow it in this message.
+	if (!upstreamBootstrap) {
+		sendFightModes();
+	}
+}
+
+void ProtocolGame::sendCastViewerInit() {
+	if (!player) {
+		return;
+	}
+
+	const Position &pos = player->getPosition();
+
+	// 0x17 — Game world join packet (same as sendAddCreature for creature==player)
+	NetworkMessage msg;
+	// Field-for-field the self branch of sendAddCreature (15.25): keep the two in step.
+	msg.addByte(version >= 980 ? 0x17 : 0x0A);
+	msg.add<uint32_t>(player->getID());
+	msg.add<uint16_t>(SERVER_BEAT);
+	if (version >= 981 && hasProtocolFeature(protocolProfile, ProtocolFeature::LoginSpeedFormula)) {
+		msg.addDouble(Creature::speedA, 3);
+		msg.addDouble(Creature::speedB, 3);
+		msg.addDouble(Creature::speedC, 3);
+	}
+
+	const bool hasInlineBugReportFlag = oldProtocol && (version >= 1054 || (protocolProfile && protocolProfile->hasFeature(ProtocolFeature::InlineLoginBugReportFlag)));
+	if (hasInlineBugReportFlag) {
+		msg.addByte(player->getAccountType() >= ACCOUNT_TYPE_NORMAL ? 0x01 : 0x00);
+	}
+
+	if (version >= 1054) {
+		msg.addByte(0x00); // can change pvp framing option
+	}
+	if (version >= 1058) {
+		msg.addByte(0x00); // expert mode button enabled
+	}
+	if (version >= 1080) {
+		msg.addString(g_configManager().getString(STORE_IMAGES_URL));
+		msg.add<uint16_t>(static_cast<uint16_t>(g_configManager().getNumber(STORE_COIN_PACKET)));
+	}
+
+	const bool exivaEnabled = !oldProtocol && g_game().getWorldType() == WORLD_TYPE_NO_PVP;
+	if (!oldProtocol) {
+		msg.addByte(exivaEnabled ? 0x01 : 0x00); // exiva button enabled
+	}
+
+	writeToOutputBuffer(msg);
+	if (exivaEnabled) {
+		sendExivaRestrictions(true);
+	}
+	// The extended-opcode packet now goes out in sendClientLoginPreamble, before 0x17, as on a
+	// normal login.
+
+	// Essential visual state — all called on this-> (viewer's ProtocolGame), safe
+	sendAllowBugReport();
+	sendTibiaTime(g_game().getLightHour());
+	sendPendingStateEntered();
+	sendEnterWorld();
+	// #170: open Cast Chat right after enter-world (the client's game start), not at the end. A
+	// client whose 15.25 support predates TacticsWithoutFightMode (e.g. the Redemption build of
+	// June 2026) reads 0xA7 as 4 bytes where 15.25 sends 3, loses sync, and drops the rest of
+	// this message. With 0xAC at the tail that silently cost the whole channel ("message in
+	// channel id 80 which is unknown"); here nothing that can desync precedes it.
+	sendChannel(CHANNEL_CAST, "Cast Chat", nullptr, nullptr);
+	sendMapDescription(pos);
+	loggedIn = true;
+
+	// Inventory
+	for (int i = CONST_SLOT_FIRST; i <= CONST_SLOT_LAST; ++i) {
+		sendInventoryItem(static_cast<Slots_t>(i), player->getInventoryItem(static_cast<Slots_t>(i)));
+	}
+
+	// Player state. Only this->send* (the camera's own stream) -- never player->send*.
+	sendStats();
+	sendSkills();
+	if (version >= 1100) {
+		if (hasProtocolFeature(protocolProfile, ProtocolFeature::ModernLoginSideSystems)) {
+			// 15.11+ weapon proficiency panel. Read-only here: upstream's login also clears and
+			// re-applies the perks, which must not happen to a bot because a camera joined.
+			sendWeaponProficiency(player->getWeaponId(true));
+		}
+		sendBlessStatus();
+		sendPremiumTrigger();
+	}
+	sendBasicData();
+
+	if (player->getPlayerVocationEnum() == Vocation_t::VOCATION_MONK_CIP) {
+		sendMonkData(MonkData_t::Harmony, player->getHarmony());
+		auto virtue = player->getVirtue();
+		virtue = virtue != Virtue_t::None ? virtue : Virtue_t::Harmony;
+		sendMonkData(MonkData_t::Virtue, enumToValue(virtue));
+		sendMonkData(MonkData_t::Serenity, 1);
+	}
+
+	// World light
+	sendWorldLight(g_game().getWorldLightInfo());
+	sendCreatureLight(player);
+
+	// Sync open containers (so viewer sees caster's already-open backpacks)
+	const auto &openContainers = player->getOpenContainers();
+	for (const auto &[cid, openContainer] : openContainers) {
+		auto container = openContainer.container;
+		if (container) {
+			bool hasParent = (container->getParent() != nullptr);
+			sendContainer(cid, container, hasParent, openContainer.index);
+		}
+	}
+
+	// Fight modes are NOT sent here (#170): botCameraLogin sends them as the very last packet of
+	// the camera's first message, after the join / operator / STATUS lines.
+
+	g_logger().info("[Cast] Viewer init complete for {}", player->getName());
+}
+
+void ProtocolGame::sendBotCameraUpstreamBootstrap() {
+	if (!player) {
+		return;
+	}
+
+	// Upstream's livestream bootstrap (sendLivestreamViewerAppear), for a bot camera: the bot's
+	// client pointer is set to this camera only for the duration of the login sequence, then
+	// restored (it is null for a bot). Dispatcher thread, one task: nothing else runs between.
+	const auto ownerClient = player->client;
+	player->client = getThis();
+	sendAddCreature(player, player->getPosition(), 0, true);
+	player->client = ownerClient;
+
+	const auto &openContainers = player->getOpenContainers();
+	for (const auto &[cid, openContainer] : openContainers) {
+		if (openContainer.container) {
+			sendContainer(cid, openContainer.container, openContainer.container->hasParent(), openContainer.index);
+		}
+	}
+
+	sendChannel(CHANNEL_CAST, "Cast Chat", nullptr, nullptr);
+	g_logger().info("[Cast] Viewer init complete for {} (upstream bootstrap)", player->getName());
+}
+
 void ProtocolGame::logout(bool displayEffect, bool forced) {
+	if (m_isCastViewer) {
+		disconnect();
+		return;
+	}
+
 	if (!player) {
 		return;
 	}
@@ -1052,6 +1446,12 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 			ss << "Your session has expired. Please log in again.";
 		} else { // authType == "password"
 			ss << "Your " << (oldProtocol ? "username" : "email") << " or password is not correct.";
+	// FORK(cast) #153: "@cast" / "@livestream" are viewer descriptors. They parse exactly like a
+	// normal login (layout, session hints, challenge, OTCv8 probe, version, ban) and are routed
+	// below, where upstream routes @livestream: a bot goes to our bot camera, a human caster to
+	// upstream's livestream. No password check: anyone may watch.
+	const bool isViewerDescriptor = accountDescriptor == "@cast" || accountDescriptor == "@livestream";
+
 		}
 
 		disconnectClient(ss.str(), DisconnectClient_t::Default);
@@ -1115,14 +1515,179 @@ void ProtocolGame::disconnectClient(const std::string &message, DisconnectClient
 	disconnect();
 }
 
+// FORK(cast) #215: a camera client whose 15.25 support predates the official
+// VocationSpecificPlayerData layout (the June-2026 Redemption build the user watches with) reads the
+// monk Virtue entry (0xC1 0x02 count u16:spellId) as ONE value byte, takes the spell id's low byte
+// (0x12 / 0x13 / 0x14) for the next opcode and drops the REST of that network message. A watched monk
+// bot switches virtue mid-hunt, and the dropped tail held creature add / move / remove packets: the
+// camera's map desynced (ghost creatures, invisible monsters) until relog. Sent as the only packet of
+// its own message, the misread costs that client nothing; a correct client (OTClient 4.2) sees the
+// same bytes as before. Same write path as writeToOutputBuffer (barrier-parallel deferral included),
+// so the order relative to the packets around it is unchanged.
+void ProtocolGame::writeIsolatedToOutputBuffer(NetworkMessage &msg) {
+	m_castPacketsSent++;
+	auto writeMessage = [self = getThis(), msg]() mutable {
+		if (auto &pending = self->getCurrentBuffer()) {
+			self->send(std::move(pending)); // close the message that precedes it
+		}
+		self->getOutputBuffer(msg.getLength())->append(msg);
+		if (auto &own = self->getCurrentBuffer()) {
+			self->send(std::move(own)); // ... and the one it is alone in
+		}
+		self->m_castIsolatedPackets++;
+	};
+
+	if (g_dispatcher().context().isBarrierParallel()) {
+		dispatchProtocolTask(std::move(writeMessage), __FUNCTION__);
+	} else {
+		writeMessage();
+	}
+}
+
 void ProtocolGame::writeToOutputBuffer(NetworkMessage &msg) {
+	m_castPacketsSent++;
 	g_dispatcher().safeCall([self = getThis(), msg = std::move(msg)] {
 		self->getOutputBuffer(msg.getLength())->append(msg);
 	});
 }
 
+// Run /cavebot on behalf of a cast operator, as the watched bot.
+//
+// The bot IS the executing Player — it is the only Player a viewer session has (protocolgame.cpp
+// sets `player = foundPlayer` in botCameraLogin). Two consequences worth knowing:
+//   * `player:getPosition()` inside the talkaction is the BOT's tile, which is exactly what you
+//     want for /cavebot routeadd|poiadd — you record where the bot you are watching stands.
+//   * replies go through Player::sendTextMessage, which already fans out to every cast viewer
+//     of that bot, so no output plumbing is needed here (and other viewers see the output too).
+//
+// TalkActions::checkWord is deliberately NOT used: its gate is on account type (talkaction.cpp:67)
+// and bot account 65000 is type 1. We look the talkaction up directly and call the public
+// executeSay, so no permission-bypass parameter has to be threaded through the talkaction API.
+void ProtocolGame::executeCastOperatorCommand(const std::string &text) {
+	if (!m_castOperator || !player || player->isRemoved() || !player->isBotPlayer()) {
+		return;
+	}
+
+	const auto &talkActionsMap = g_talkActions().getTalkActionsMap();
+	const auto it = talkActionsMap.find(std::string(CAST_OPERATOR_TALKACTION));
+	if (it == talkActionsMap.end()) {
+		sendChannelMessage("", "Cast operator: /cavebot is not registered on this server.",
+			TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		return;
+	}
+
+	// Same param split TalkActions::checkWord performs: everything after the word, left-trimmed.
+	// /cavebot registers separator(" "), so checkWord's separator branch is a no-op for it.
+	std::string param;
+	if (text.size() > CAST_OPERATOR_TALKACTION.size()) {
+		param = text.substr(CAST_OPERATOR_TALKACTION.size());
+		trim_left(param, ' ');
+	}
+
+	// Echo the command back — the client does not echo a line we intercept.
+	sendChannelMessage("", "> " + text, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+
+	const auto elevatedGroup = g_game().groups.getGroup(CAST_OPERATOR_GROUP_ID);
+	if (!elevatedGroup) {
+		g_logger().error("[Cast][OP] group {} is not defined — cannot elevate", CAST_OPERATOR_GROUP_ID);
+		sendChannelMessage("", "Cast operator: server misconfiguration (missing group).",
+			TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		return;
+	}
+
+	// Keep the bot alive for the whole call even if the command removes it from the game
+	// (e.g. `/cavebot <this bot> hibernate`), and audit before running so the record survives a
+	// command that tears down this very connection.
+	auto executor = player;
+	const uint16_t priorGroupId = executor->getGroup() ? executor->getGroup()->id : 0;
+	g_logger().info("[Cast][OP] {} ip={} as={} group={}->{} cmd='{}'",
+		getCastViewerName(), convertIPToString(getIP()), executor->getName(),
+		priorGroupId, CAST_OPERATOR_GROUP_ID, text);
+
+	bool handled = false;
+	{
+		CastOperatorElevation elevation(executor, elevatedGroup);
+		handled = it->second->executeSay(executor, std::string(CAST_OPERATOR_TALKACTION), param, TALKTYPE_CHANNEL_Y);
+	}
+
+	g_logger().info("[Cast][OP] {} finished cmd='{}' handled={} groupRestored={}",
+		getCastViewerName(), text, handled,
+		executor->getGroup() ? executor->getGroup()->id : 0);
+
+	// The command may have hibernated the bot or reloaded the engine, either of which calls
+	// disconnectAllCastViewers() on this very protocol (bot_engine.cpp -> player.cpp
+	// disconnectAllCastViewers -> disconnectClient). Connection::send already no-ops on a closed
+	// connection, but check explicitly so we do not pretend to have replied.
+	if (!handled && player && !player->isRemoved() && !isConnectionExpired()) {
+		sendChannelMessage("", "Cast operator: /cavebot did not handle that command.",
+			TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	}
+}
+
 void ProtocolGame::parsePacket(NetworkMessage &msg) {
 	if (!acceptPackets || g_game().getGameState() == GAME_STATE_SHUTDOWN || msg.getLength() <= 0) {
+		return;
+	}
+
+	// Cast viewers can only ping/pong, disconnect, or chat in Cast Chat — block all other input
+	if (m_isCastViewer) {
+		uint8_t recvbyte = msg.getByte();
+		if (recvbyte == 0x1D) {
+			sendPingBack();
+		} else if (recvbyte == 0x1E) {
+			sendPing();
+		} else if (recvbyte == 0x14) {
+			disconnect();
+		} else if (recvbyte == 0x96 && player) {
+			// Cast Chat message from viewer
+			auto type = static_cast<SpeakClasses>(msg.getByte());
+			uint16_t channelId = 0;
+			if (type == TALKTYPE_CHANNEL_Y || type == TALKTYPE_CHANNEL_R1) {
+				channelId = msg.get<uint16_t>();
+			}
+			std::string text = msg.getString();
+			if (channelId == CHANNEL_CAST && !text.empty() && text.length() <= 255) {
+				std::string viewerName = getCastViewerName();
+
+				// Cast viewer /lagmark — diagnostic, don't forward as chat. Mirrors the
+				// god-only TalkAction (data/scripts/talkactions/god/lagmark.lua) so cast
+				// viewers watching a high-level hunt can mark felt jitter timestamps.
+				// 200ms debounce per-viewer caps journal log volume on accidental spam.
+				if (text == "/lagmark" || text.starts_with("/lagmark ")) {
+					int64_t ms = OTSYS_TIME();
+					if (ms - m_lastLagmarkMs >= 200) {
+						m_lastLagmarkMs = ms;
+						g_logger().info("[LAGMARK] viewer={} watching={} t={}",
+							viewerName, player->getName(), ms);
+						// Echo to only this viewer (sendChannelMessage on `this` targets self).
+						sendChannelMessage("", "lagmark @ " + std::to_string(ms),
+							TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+					}
+					return;
+				}
+
+				// Cast operator: dispatch /cavebot into the watched bot instead of forwarding it
+				// as chat. Gated on isBotPlayer so a human caster is never driven or elevated.
+				// text is non-empty (checked above), so front() is safe. Already on the dispatcher
+				// thread — Protocol::sendRecvMessageCallback hops there before parsePacket.
+				if (m_castOperator && player->isBotPlayer()
+					&& text.starts_with(CAST_OPERATOR_TALKACTION)
+					&& (text.size() == CAST_OPERATOR_TALKACTION.size()
+						|| text[CAST_OPERATOR_TALKACTION.size()] == ' ')) {
+					executeCastOperatorCommand(text);
+					return;
+				}
+
+				// Forward to caster
+				if (player->client) {
+					player->client->sendChannelMessage(viewerName, text, TALKTYPE_CHANNEL_Y, CHANNEL_CAST);
+				}
+				// Forward to all viewers (including sender)
+				player->forwardToCastViewers([&viewerName, &text](ProtocolGame* v) {
+					v->sendChannelMessage(viewerName, text, TALKTYPE_CHANNEL_Y, CHANNEL_CAST);
+				});
+			}
+		}
 		return;
 	}
 
@@ -1922,6 +2487,10 @@ void ProtocolGame::parseOpenChannel(NetworkMessage &msg) {
 
 void ProtocolGame::parseCloseChannel(NetworkMessage &msg) {
 	auto channelId = msg.get<uint16_t>();
+	// Don't close the virtual Cast Chat channel through normal channel logic
+	if (channelId == CHANNEL_CAST) {
+		return;
+	}
 	g_game().playerCloseChannel(player->getID(), channelId);
 }
 
@@ -2271,6 +2840,17 @@ void ProtocolGame::parseSay(NetworkMessage &msg) {
 		}
 	} else {
 		player->clearSpellAimPosition();
+	}
+
+	// If caster sends to Cast Chat, forward to viewers and echo back (don't process through normal chat)
+	// Uses TALKTYPE_CHANNEL_O (dark yellow) to distinguish caster messages from viewer messages
+	if (channelId == CHANNEL_CAST && player->isCastBroadcasting()) {
+		std::string casterName = player->getName();
+		player->forwardToCastViewers([&casterName, &text](ProtocolGame* v) {
+			v->sendChannelMessage(casterName, text, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		});
+		sendChannelMessage(casterName, text, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		return;
 	}
 
 	g_game().playerSay(player->getID(), channelId, type, receiver, text);
@@ -11919,6 +12499,13 @@ void ProtocolGame::sendCyclopediaHouseList(HouseMap houses) {
 		}
 	}
 
+	// FORK(cast) #215: see writeIsolatedToOutputBuffer. Only a bot camera, and only the one entry
+	// whose official layout an older 15.25 client misreads.
+	if (m_isCastViewer && type == MonkData_t::Virtue && hasProtocolFeature(protocolProfile, ProtocolFeature::OfficialVocationSpecificPlayerData)) {
+		writeIsolatedToOutputBuffer(msg);
+		g_logger().info("[CAST_ISOLATE] {} of '{}' packet=virtue value={}", getCastViewerName(), player ? player->getName() : "?", value);
+		return;
+	}
 	writeToOutputBuffer(msg);
 }
 
@@ -12141,6 +12728,17 @@ void ProtocolGame::parseWeaponProficiency(NetworkMessage &msg) {
 			msg.getByte();
 		}
 		player->pickReshapeWeaponProficiencyOffer(itemId, offerIndex);
+
+	// FORK(P5 #160): the caster's packets are mirrored to viewers byte for byte, so a creature the
+	// caster's protocol already "knows" is written as id-only. This viewer only knows what its own
+	// bootstrap above sent it; a creature the caster saw before the viewer joined would arrive as
+	// "known" and OTClient drops the viewer ("server said that a creature is known, but it's not").
+	// Narrow the caster's known set to this viewer's: every creature in it is in view, so the caster's
+	// client and every earlier viewer know it too, and anything else is sent in full again.
+	// Mirroring starts at addViewer below, so nothing built with the old set reaches this viewer.
+	if (ownerClient) {
+		ownerClient->knownCreatureSet = knownCreatureSet;
+	}
 
 	} else if (type == WEAPON_PROFICIENCY_CLEAR_SLOT) {
 		const uint16_t itemId = msg.get<uint16_t>();

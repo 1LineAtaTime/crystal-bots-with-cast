@@ -25,6 +25,12 @@ function playerLogout.onLogout(player)
 		_G.OnExerciseTraining[playerId] = nil
 		player:setTraining(false)
 	end
+
+	-- Clean up cast broadcasting on logout (setCastBroadcasting also withdraws the cast_broadcasters row)
+	if player:isCastBroadcasting() then
+		player:setCastBroadcasting(false)
+	end
+
 	return true
 end
 

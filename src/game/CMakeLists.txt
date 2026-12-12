@@ -2,6 +2,7 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     functions/game_reload.cpp
     game.cpp
     bank/bank.cpp
+            game_bot_market.cpp
     movement/position.cpp
     movement/teleport.cpp
     scheduling/events_scheduler.cpp

@@ -19,6 +19,7 @@
 
 #include "config/configmanager.hpp"
 #include "core.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
 #include "creatures/players/player.hpp"
 #include "game/game.hpp"
 #include "game/scheduling/dispatcher.hpp"

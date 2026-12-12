@@ -363,6 +363,11 @@ local questTable = {
 	{ storageName = "TheNewFrontier.Mission02[1]", storage = Storage.Quest.U8_54.TheNewFrontier.Mission02[1], storageValue = 4 },
 	{ storageName = "TheNewFrontier.Mission03", storage = Storage.Quest.U8_54.TheNewFrontier.Mission03, storageValue = 3 },
 	{ storageName = "TheNewFrontier.Mission04", storage = Storage.Quest.U8_54.TheNewFrontier.Mission04, storageValue = 2 },
+-- Exposed so a GOD/admin grant can reuse this exact list as the single source of
+-- truth for classic quest-access storages (see customs/god_grant_access.lua).
+-- This does not enable the free-quest system; that is still gated by toggleFreeQuest.
+FreeQuestAccessTable = questTable
+
 	{ storageName = "TheNewFrontier.Mission05[1]", storage = Storage.Quest.U8_54.TheNewFrontier.Mission05[1], storageValue = 2 },
 	{ storageName = "TheNewFrontier.Mission06", storage = Storage.Quest.U8_54.TheNewFrontier.Mission06, storageValue = 5 },
 	{ storageName = "TheNewFrontier.Mission07[1]", storage = Storage.Quest.U8_54.TheNewFrontier.Mission07[1], storageValue = 2 },

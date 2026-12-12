@@ -47,6 +47,7 @@ public:
 	static uint32_t getPlayerOfferCountPerSide(uint32_t playerId, MarketAction_t action);
 	static uint32_t getItemOfferCountPerSide(uint16_t itemId, uint8_t tier, MarketAction_t action);
 	static MarketOfferEx getOfferByCounter(uint32_t timestamp, uint16_t counter);
+	static MarketOfferEx getOfferById(uint32_t offerId);
 
 	static void createOffer(uint32_t playerId, MarketAction_t action, uint32_t itemId, uint16_t amount, uint64_t price, uint8_t tier, bool anonymous);
 	static void acceptOffer(uint32_t offerId, uint16_t amount);

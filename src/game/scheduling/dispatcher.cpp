@@ -21,6 +21,13 @@
 #include "lib/di/container.hpp"
 #include "utils/tools.hpp"
 
+#include "database/database.hpp" // FORK(bot) O5t: DbDispatcherStats
+
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
 thread_local DispatcherContext Dispatcher::dispacherContext;
 
 Dispatcher &Dispatcher::getInstance() {
@@ -117,6 +124,69 @@ void Dispatcher::asyncWait(size_t requestSize, std::function<void(size_t i)> &&f
 		retFuture.wait();
 		asyncWaitDisabled = false;
 	}
+}
+
+// ============================================================================================
+// FORK(bot) O5t: bot-server dispatcher telemetry, re-instrumented on upstream's lane loop
+// (#4023/#4030/#4036). It sits ALONGSIDE upstream's lane telemetry (queue latency, lane
+// runtime, adaptive budgets; logged by logRuntimeTelemetry when dispatcher telemetry is on):
+// both lenses are kept on purpose (user directive, July). Ours is always on for the slow-path
+// warnings and gated by BOT_PERF_TELEMETRY=1 for the per-API rates.
+//
+//   [CYCLE_SLOW]  one dispatcher pass > 10 ms: total, exec (executeReadyEvents), sched
+//                 (promoteScheduledEvents + budgets), merge, gap since the previous pass, tasks
+//                 run, the worst task, sync-DB time drained from DbDispatcherStats, asyncWait time
+//   [CYCLE_GAP]   > 400 ms between two passes, with the intended wait and the last task's name
+//   [DISP_SLOW]   one serial task > 20 ms (kind=serial|scheduled|cycle)
+//   [ASYNC_WAIT]  one asyncWait fork-join > 100 ms
+//   [DISP_RATES]  per-API enqueue rates every 30 s (BOT_PERF_TELEMETRY=1 only)
+//
+// Field names are what the perf collector and the test harness parse.
+// All durations use a real monotonic clock: OTSYS_TIME() is cached once per pass, so anything
+// measured with it inside a pass reads 0 (JITTER FIX 2026-06-10).
+// ============================================================================================
+namespace {
+	std::atomic<std::thread::id> s_dispatcherThreadId {};
+
+	bool perfTelemetryEnabled() {
+		static const bool enabled = []() {
+			const char* v = std::getenv("BOT_PERF_TELEMETRY");
+			return v != nullptr && v[0] == '1';
+		}();
+		return enabled;
+	}
+
+	std::atomic<uint64_t> s_addEventCount { 0 };
+	std::atomic<uint64_t> s_addWalkEventCount { 0 };
+	std::atomic<uint64_t> s_scheduleEventCount { 0 };
+	std::atomic<uint64_t> s_asyncEventCount { 0 };
+	std::atomic<uint64_t> s_stopEventCount { 0 };
+
+	inline int64_t monoMs() {
+		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	// Dispatcher-thread only (executeTask checks isOnDispatcherThread(): parallel lanes run it on workers too).
+	std::string s_lastDispTaskCtx = "none";
+	uint32_t s_cycleTaskCount = 0;
+	int64_t s_cycleMaxTaskMs = 0;
+	std::string s_cycleMaxTaskCtx = "none";
+	int64_t s_cycleAsyncWaitMs = 0;
+
+	void observeBotTask(std::string_view context, const char* kind, int64_t durationMs) {
+		s_cycleTaskCount++;
+		if (durationMs > s_cycleMaxTaskMs) {
+			s_cycleMaxTaskMs = durationMs;
+			s_cycleMaxTaskCtx.assign(context);
+		}
+		if (durationMs > 20) {
+			g_logger().warn("[DISP_SLOW] kind={} name={} duration={}ms", kind, context, durationMs);
+		}
+	}
+}
+
+bool Dispatcher::isOnDispatcherThread() {
+	return std::this_thread::get_id() == s_dispatcherThreadId.load(std::memory_order_relaxed);
 }
 
 void Dispatcher::executeEvents(const TaskGroup startGroup) {
@@ -272,3 +342,4 @@ void Dispatcher::safeCall(std::function<void(void)> &&f) {
 bool DispatcherContext::isOn() {
 	return OTSYS_TIME() != 0;
 }
+	observeBot();

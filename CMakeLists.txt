@@ -113,3 +113,14 @@ add_subdirectory(src)
 if(BUILD_TESTS OR PACKAGE_TESTS)
     add_subdirectory(tests)
 endif()
+# Explicit -march target used by GNU/Clang Release optimization for the core
+# binary and libbot_engine (both consume the same value). The default keeps the
+# historical host-tuned behavior; release profiles that must stay portable
+# (e.g. the ARM64 release Dockerfile) override it with an explicit target.
+set(
+    CANARY_TARGET_ARCH
+    "native"
+    CACHE
+    STRING
+    "GCC/Clang -march value for Release/RelWithDebInfo optimization (e.g. armv8-a)"
+)

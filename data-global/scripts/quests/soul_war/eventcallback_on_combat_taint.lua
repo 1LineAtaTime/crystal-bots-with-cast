@@ -98,7 +98,7 @@ callback = EventCallback("PlayerOnThinkTaint")
 local accumulatedTime = {}
 
 function callback.playerOnThink(player, interval)
-	if not player then
+	if not player or player:isBotPlayer() then -- BOT PERF FIX 2026-06-10: see creatureOnCombat above
 		return
 	end
 

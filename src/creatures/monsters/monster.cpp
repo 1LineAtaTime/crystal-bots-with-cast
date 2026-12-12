@@ -59,6 +59,16 @@ Monster::Monster(const std::shared_ptr<MonsterType> &mType) :
 	attackSpells = mType->info.attackSpells;
 	defenseSpells = mType->info.defenseSpells;
 
+	// FORK(bot) #160: a bot player is not a viewer. Upstream counts every Player as "visible for
+	// scheduling", which put every monster near an awake bot on the visible walk/AI lanes. A bot
+	// counts only while someone watches through it (cast viewer, incl. synthetic perf viewers).
+	// Targeting and compute relevance (isPlayerControlledCreature) still count bots, so monsters
+	// that fight bots keep their AI and path priority; only the scheduling lane changes.
+	bool countsAsSchedulingViewer(const std::shared_ptr<Creature> &creature) {
+		const auto* player = creature ? creature->getPlayerRaw() : nullptr;
+		return player && player->countsAsSchedulingViewer();
+	}
+
 	// Register creature events
 	for (const std::string &scriptName : mType->info.scripts) {
 		if (!registerCreatureEvent(scriptName)) {

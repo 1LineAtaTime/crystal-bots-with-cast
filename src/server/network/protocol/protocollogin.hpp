@@ -36,6 +36,9 @@ public:
 		Protocol(loginConnection) { }
 
 	void onRecvFirstMessage(NetworkMessage &msg) override;
+	// FORK(cast) #153: the viewer character list for "@cast" (bot camera) and "@livestream"
+	// (upstream livestream + bots). One wire format for both: upstream's livestream list.
+	void sendViewerCharacterList(const std::string &accountDescriptor, const std::string &password, const std::string &motd, const std::vector<std::string> &names) const;
 
 private:
 	void disconnectClient(const std::string &message) const;

@@ -24,6 +24,7 @@
 #include "map/map_const.hpp"
 #include "utils/utils_definitions.hpp"
 
+class BotEngine;
 class CreatureEvent;
 class Condition;
 class Map;
@@ -51,6 +52,8 @@ using CreatureEventList = std::list<std::shared_ptr<CreatureEvent>>;
 static constexpr uint8_t WALK_TARGET_NEARBY_EXTRA_COST = 2;
 static constexpr uint8_t WALK_FLOOR_CHANGE_EXTRA_COST = 2;
 static constexpr uint8_t WALK_DIAGONAL_EXTRA_COST = 3;
+// FORK(bot): extra ms per step for a cast-watched bot = OTClient's local-player step overhead (see getStepDuration).
+static constexpr uint16_t BOT_CAST_STEP_EXTRA_MS = 10;
 static constexpr int32_t EVENT_CREATURECOUNT = 10;
 static constexpr int32_t EVENT_CREATURE_THINK_INTERVAL = 1000;
 static constexpr int32_t EVENT_CHECK_CREATURE_INTERVAL = (EVENT_CREATURE_THINK_INTERVAL / EVENT_CREATURECOUNT);
@@ -134,6 +137,22 @@ public:
 	virtual void setID() = 0;
 	void setRemoved() {
 		isInternalRemoved = true;
+	}
+	// Bot hibernation v5: clear the removed flag when waking a Player from the
+	// hibernation pool. Without this, woken bots retain isInternalRemoved=true
+	// (set by removeCreature during hibernate), which makes them invisible to
+	// monster targeting and excludes them from the cast viewer list filter
+	// (protocollogin.cpp filters by `!p->isRemoved()`).
+	void setNotRemoved() {
+		isInternalRemoved = false;
+	}
+	// Bot hibernation v5: reset the tile parent ref. Game::removeCreature does
+	// NOT clear m_tile, and setParent(empty) is a no-op (no else-branch in
+	// creature.cpp:1593). Without this, getParent() keeps returning the old tile,
+	// and Game::internalPlaceCreature (game.cpp:1162) rejects the placement —
+	// causing every pool-hit wake to fall back to the slow DB-load path.
+	void clearTileParent() {
+		m_tile.reset();
 	}
 
 	uint32_t getID() const {
@@ -854,6 +873,7 @@ protected:
 	friend class Game;
 	friend class Map;
 	friend class CreatureFunctions;
+	friend class BotEngine;
 
 	void addAsyncTask(std::function<void()> &&fnc) {
 		asyncTasks.emplace_back(std::move(fnc));
