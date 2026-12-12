@@ -23,7 +23,7 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     players/management/waitlist.cpp
     players/storages/storages.cpp
     players/player.cpp
-            players/cast/cast_publisher.cpp
+    players/cast/cast_publisher.cpp
     players/achievement/player_achievement.cpp
     players/attached_effects/player_attached_effects.cpp
     players/cyclopedia/player_badge.cpp
@@ -35,14 +35,26 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     players/vocations/vocation.cpp
     players/vip/player_vip.cpp
     players/proficiencies/proficiencies.cpp
-            players/bot/bot_engine_loader.cpp
-            # BOT_TEST_HARNESS Phase 2: the audit sink lives in the MAIN binary (not the .so) so
-            # its settings survive /cavebot reload; libbot_engine.so resolves it via -rdynamic.
-            players/bot/bot_audit_sink.cpp
-            # #50: objects that can outlive libbot_engine.so (dispatcher Tasks, Players) are
-            # allocated here, so their shared_ptr control blocks use the executable's vtables.
-            players/bot/bot_host.cpp
+    players/bot/bot_engine_loader.cpp
+    # BOT_TEST_HARNESS Phase 2: the audit sink lives in the MAIN binary (not the .so) so
+    # its settings survive /cavebot reload; libbot_engine.so resolves it via -rdynamic.
+    players/bot/bot_audit_sink.cpp
+    # #50: objects that can outlive libbot_engine.so (dispatcher Tasks, Players) are
+    # allocated here, so their shared_ptr control blocks use the executable's vtables.
+    players/bot/bot_host.cpp
 )
+
+# PORT(crystal): canary names the core target ${CORE_TARGET_NAME}; Crystal's is ${PROJECT_NAME}_lib
+# (static library, linked WHOLE into the ${PROJECT_NAME} executable with -rdynamic, src/CMakeLists.txt).
+set(CORE_TARGET_NAME ${PROJECT_NAME}_lib)
+# PORT(crystal): canary passes -march=${CANARY_TARGET_ARCH} to core and engine alike. Crystal adds
+# -march=native to its core only with OPTIONS_ENABLE_NATIVE_ARCH; the engine follows the same switch,
+# so both images are always compiled for the same target.
+if(OPTIONS_ENABLE_NATIVE_ARCH)
+    set(BOT_ENGINE_MARCH "native")
+else()
+    set(BOT_ENGINE_MARCH "")
+endif()
 
 # ===========================================================================
 # Bot engine ABI tag (#58)
@@ -70,7 +82,7 @@ set(BOT_ABI_DIR "${CMAKE_CURRENT_BINARY_DIR}/bot_abi")
 set(BOT_ABI_HEADER_OUT "${BOT_ABI_DIR}/bot_engine_abi_tag.hpp")
 set(BOT_ABI_INPUTS "${BOT_ABI_DIR}/bot_abi_inputs.cmake")
 set(BOT_ABI_TOOLCHAIN
-    "${CMAKE_CXX_COMPILER_ID};${CMAKE_CXX_COMPILER_VERSION};${CMAKE_CXX_FLAGS};${CMAKE_BUILD_TYPE};${CANARY_TARGET_ARCH}")
+    "${CMAKE_CXX_COMPILER_ID};${CMAKE_CXX_COMPILER_VERSION};${CMAKE_CXX_FLAGS};${CMAKE_BUILD_TYPE};${BOT_ENGINE_MARCH}")
 # file(CONFIGURE) rewrites the inputs file only when its content changes, so a plain
 # reconfigure does not force the tag script (or anything downstream) to re-run.
 file(CONFIGURE
@@ -156,6 +168,7 @@ if(UNIX)
         PRIVATE ${CMAKE_SOURCE_DIR}/src
                 "${BOT_ABI_DIR}"
                 ${BOOST_DI_INCLUDE_DIRS}
+                ${GMP_INCLUDE_DIRS}
                 ${LUAJIT_INCLUDE_DIRS}
                 ${PARALLEL_HASHMAP_INCLUDE_DIRS}
                 ${ATOMIC_QUEUE_INCLUDE_DIRS}
@@ -182,8 +195,13 @@ if(UNIX)
     target_compile_options(bot_engine
         PRIVATE -fno-lto
                 $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>
-                $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-O3 -march=${CANARY_TARGET_ARCH}>
+                $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-O3>
     )
+    if(BOT_ENGINE_MARCH)
+        target_compile_options(bot_engine
+            PRIVATE $<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>:-march=${BOT_ENGINE_MARCH}>
+        )
+    endif()
     target_link_options(bot_engine PRIVATE -fno-lto)
     # #50 review: the gate must not vanish silently. Without readelf there is no way to prove
     # the library unloads, so a Linux build without one fails at configure time.
@@ -219,6 +237,16 @@ if(UNIX)
                     players/bot/bot_engine_impl.hpp
         )
         target_compile_definitions(bot_engine PUBLIC USE_PRECOMPILED_HEADERS)
+    else()
+        # PORT(crystal): Crystal defines USE_PRECOMPILED_HEADERS on its core even without a PCH and
+        # force-includes pch.hpp instead (src/CMakeLists.txt); the engine does the same.
+        target_compile_options(bot_engine PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/pch.hpp>")
+        target_compile_definitions(bot_engine PUBLIC USE_PRECOMPILED_HEADERS)
+    endif()
+    # PORT(crystal): FEATURE_METRICS is an add_definitions() in Crystal's src/ scope, which this
+    # directory does not inherit. Mirror it so headers shared across the dlopen boundary match.
+    if(FEATURE_METRICS)
+        target_compile_definitions(bot_engine PRIVATE FEATURE_METRICS)
     endif()
 
     # Compiler warnings matching main target
@@ -267,6 +295,7 @@ elseif(WIN32)
         PRIVATE ${CMAKE_SOURCE_DIR}/src
                 "${BOT_ABI_DIR}"
                 ${BOOST_DI_INCLUDE_DIRS}
+                ${GMP_INCLUDE_DIRS}
                 ${LUAJIT_INCLUDE_DIRS}
                 ${PARALLEL_HASHMAP_INCLUDE_DIRS}
                 ${ATOMIC_QUEUE_INCLUDE_DIRS}

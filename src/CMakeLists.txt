@@ -17,7 +17,22 @@ endif()
 
 setup_target(${PROJECT_NAME})
 set_output_directory(${PROJECT_NAME})
-target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_lib)
+if(UNIX AND NOT APPLE)
+    # PORT(crystal) playerbots: libbot_engine.so is dlopen'ed at runtime and resolves Player, Game,
+    # Map, ... from the executable (canary: -rdynamic in cmake/modules/CanaryLib.cmake). On canary the
+    # core sources compile straight into the executable; Crystal links them from the static
+    # ${PROJECT_NAME}_lib, where the linker would drop every object the executable itself never
+    # references (bot_host.cpp, botdatabasetasks.cpp, ... are called only from the .so). Link the
+    # core library whole and export its symbols.
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+        target_link_libraries(${PROJECT_NAME} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${PROJECT_NAME}_lib>")
+    else()
+        target_link_libraries(${PROJECT_NAME} PRIVATE -Wl,--whole-archive ${PROJECT_NAME}_lib -Wl,--no-whole-archive)
+    endif()
+    target_link_options(${PROJECT_NAME} PRIVATE -rdynamic)
+else()
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_lib)
+endif()
 
 # Configurar IPO e Linkagem Incremental para o executável
 configure_linking(${PROJECT_NAME})
