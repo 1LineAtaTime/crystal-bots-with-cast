@@ -86,7 +86,7 @@ suite<"cast_publisher"> castPublisherTest = [] {
 		publisher.publish(7, "Caster");
 		table.drain();
 		expect(table.listed(7));
-		expect(eq(table.rows[7], "Caster"));
+		expect(eq(table.rows[7], std::string("Caster")));
 
 		publisher.unpublish(7);
 		table.drain();
