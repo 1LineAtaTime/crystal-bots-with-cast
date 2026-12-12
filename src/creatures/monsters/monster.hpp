@@ -256,6 +256,7 @@ public:
 
 protected:
 	void onExecuteAsyncTasks() override;
+	bool isAsyncBackground() const override; // FORK(bot) PORT(crystal) #160
 
 private:
 	auto getTargetIterator(const std::shared_ptr<Creature> &creature) {

@@ -1932,6 +1932,9 @@ void Creature::sendAsyncTasks() {
 	}
 
 	setAsyncTaskFlag(AsyncTaskRunning, true);
+	// FORK(bot) PORT(crystal) #160: background batches (see Monster::isAsyncBackground) run inline.
+	// The spectator query is only made from a non-async context.
+	const auto group = !g_dispatcher().context().isAsync() && isAsyncBackground() ? TaskGroup::WalkBackground : TaskGroup::WalkParallel;
 	g_dispatcher().asyncEvent([self = std::weak_ptr<Creature>(getCreature())] {
 		if (const auto &creature = self.lock()) {
 			if (!creature->isRemoved() && creature->isAlive()) {
@@ -1950,7 +1953,7 @@ void Creature::sendAsyncTasks() {
 			creature->m_flagAsyncTask = 0;
 		}
 	},
-	                          TaskGroup::WalkParallel);
+	                          group);
 }
 
 void Creature::safeCall(std::function<void(void)> &&action) const {

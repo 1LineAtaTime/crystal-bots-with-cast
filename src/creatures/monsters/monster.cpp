@@ -115,6 +115,20 @@ void Monster::setName(const std::string &name) {
 	}
 }
 
+// FORK(bot) PORT(crystal) #160 (Canary 6ef6ae29d): a bot player is not a viewer. A monster whose
+// screen holds no real player and no bot with a cast viewer (incl. synthetic perf viewers) is
+// "background": its async batch runs inline on the dispatcher thread. Targeting still counts bots,
+// so monsters fighting bots keep their AI; only where the batch executes changes.
+bool Monster::isAsyncBackground() const {
+	for (const auto &spectator : Spectators().find<Player>(position, true)) {
+		const auto &player = spectator->getPlayer();
+		if (player && player->countsAsSchedulingViewer()) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // Real monster name, set on monster creation "createMonsterType(typeName)"
 
 const std::string &Monster::getTypeName() const {

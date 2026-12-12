@@ -268,10 +268,34 @@ void Dispatcher::asyncWait(size_t requestSize, std::function<void(size_t i)> &&f
 }
 
 
+void Dispatcher::executeInlineAsyncEvents(const uint8_t groupId) {
+	auto &tasks = m_tasks[groupId];
+	if (tasks.empty()) {
+		return;
+	}
+
+	// FORK(bot) PORT(crystal) #160: asyncWait's single-partition path, i.e. the same async context
+	// and the same nested-asyncWait guard, without the fork-join across the pool.
+	const bool wasDisabled = asyncWaitDisabled;
+	asyncWaitDisabled = true;
+	for (auto &task : tasks) {
+		dispacherContext.type = DispatcherType::AsyncEvent;
+		dispacherContext.group = static_cast<TaskGroup>(groupId);
+		dispacherContext.taskName = task.getContext();
+		task.execute();
+		dispacherContext.reset();
+	}
+	asyncWaitDisabled = wasDisabled;
+
+	tasks.clear();
+}
+
 void Dispatcher::executeEvents(const TaskGroup startGroup) {
 	for (uint_fast8_t groupId = static_cast<uint8_t>(startGroup); groupId < static_cast<uint8_t>(TaskGroup::Last); ++groupId) {
 		if (groupId == static_cast<uint8_t>(TaskGroup::Serial) || groupId == static_cast<uint8_t>(TaskGroup::Walk)) {
 			executeSerialEvents(groupId);
+		} else if (groupId == static_cast<uint8_t>(TaskGroup::WalkBackground)) {
+			executeInlineAsyncEvents(groupId);
 		} else {
 			executeParallelEvents(groupId);
 		}

@@ -28,6 +28,10 @@ enum class TaskGroup : int8_t {
 	ThreadPool = -1,
 	Walk,
 	WalkParallel,
+	// FORK(bot) PORT(crystal) #160: creature async batches of monsters no real player (and no
+	// cast-watched bot) can see. Run inline on the dispatcher thread, still in the async context:
+	// forking these small, frequent batches woke every pool worker for almost no work.
+	WalkBackground,
 	Serial,
 	GenericParallel,
 	Last
@@ -204,6 +208,7 @@ private:
 
 	inline void executeSerialEvents(const uint8_t groupId);
 	inline void executeParallelEvents(const uint8_t groupId);
+	inline void executeInlineAsyncEvents(const uint8_t groupId); // FORK(bot) PORT(crystal) #160
 	inline std::chrono::milliseconds timeUntilNextScheduledTask() const;
 
 	inline void checkPendingTasks() {

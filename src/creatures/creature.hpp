@@ -894,6 +894,11 @@ protected:
 	}
 
 	virtual void onExecuteAsyncTasks() {};
+	// FORK(bot) PORT(crystal) #160: true when nobody watches this creature, so its async batch
+	// may run inline instead of forking to the thread pool. Only Monster overrides it.
+	virtual bool isAsyncBackground() const {
+		return false;
+	}
 
 	// This method maintains safety in asynchronous calls, avoiding competition between threads.
 	void safeCall(std::function<void(void)> &&action) const;
