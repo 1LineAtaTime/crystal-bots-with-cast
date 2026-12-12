@@ -2,6 +2,8 @@
 
 #include <boost/ut.hpp>
 
+#include "lib/logging/in_memory_logger.hpp"
+
 #include "creatures/players/cast/cast_publisher.hpp"
 
 #include <deque>
@@ -79,6 +81,10 @@ namespace {
 } // namespace
 
 suite<"cast_publisher"> castPublisherTest = [] {
+	// CastPublisher logs failed writes through g_logger(): give it the test logger (as networkmessage_test).
+	di::extension::injector<> injector {};
+	DI::setTestContainer(&InMemoryLogger::install(injector));
+
 	test("StartThenStopListsAndWithdrawsTheCast") = [] {
 		FakeCastTable table;
 		CastPublisher publisher(table.executor(), table.scheduler());
