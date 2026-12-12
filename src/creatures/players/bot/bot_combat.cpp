@@ -1784,6 +1784,27 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 		return;
 	}
 
+	// PORT(crystal) Phase D: ask the core's own PvP gate up front for a player target. A real player
+	// never gets this far (Game::playerSetAttackedCreature refuses the target); a bot sets its target
+	// directly and relied on every spell path re-checking. Crystal's Combat::doCombatChain applies the
+	// first link through CombatHealthFunc without canDoCombat, so a chain spell (before
+	// this: a level-857 EK one-shot a real player on a No-PvP world) hit where melee and every other
+	// spell were refused. Same answer the core gives on Canary, so no behaviour change there.
+	if (target->getPlayer()) {
+		const ReturnValue pvpRet = Combat::canDoCombat(player, target, true);
+		if (pvpRet != RETURNVALUE_NOERROR) {
+			static std::unordered_map<uint32_t, int64_t> s_pvpRefusedLogAt;
+			int64_t& at = s_pvpRefusedLogAt[bot.guid];
+			if (now - at >= 10000) {
+				at = now;
+				g_logger().info("[PVP_REFUSED] bot='{}' target='{}' ret={} ({}) state={}", bot.name, target->getName(),
+					static_cast<int>(pvpRet), getReturnMessage(pvpRet), botStateName(bot.state));
+			}
+			bot.lastAttackTime = now; // same 2 s pacing as a rejected cast
+			return;
+		}
+	}
+
 	// Gang-PK single-target lock + nuke-hold (Feature 1). A gang member only ever nukes the
 	// victim with single-target spells/runes (no AoE -> no collateral on nearby bots/players).
 	// In engage-then-trap mode (openMode 1) nukes are held until the trap is up.
