@@ -7035,7 +7035,7 @@ private:
 	// force a full rebuild — a BotEngine member does not.
 	struct MountRoll {
 		bool wants = false;
-		uint8_t mountId = 0;
+		uint16_t mountId = 0; // Crystal mount ids exceed 255
 		int64_t lastRollMs = 0;
 	};
 	std::unordered_map<uint32_t, MountRoll> botMountWants_;

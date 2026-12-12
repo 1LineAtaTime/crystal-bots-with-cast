@@ -198,4 +198,16 @@ namespace botcompat {
 		}
 	}
 
+	// ---- 14. Random owned mount ------------------------------------------------------------------
+	// Canary: player->getRandomMountId() returns 0 when the player owns no mount (uint8_t ids).
+	// Crystal: uint16_t ids (up to ~2000) and playerMounts.at(0) on an EMPTY list throws
+	// std::out_of_range -- on the dispatcher thread, where BS::thread_pool swallows it and the
+	// dispatcher loop is gone (server alive, nothing ticks). Return 0 for "no mount" as Canary does.
+	inline uint16_t randomMountId(const std::shared_ptr<Player> &player) {
+		if (!player || !player->hasAnyMount()) {
+			return 0;
+		}
+		return player->getRandomMountId();
+	}
+
 } // namespace botcompat

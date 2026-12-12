@@ -1074,7 +1074,7 @@ void BotEngine::rollMountForReconnect(BotState& bot, const std::shared_ptr<Playe
 	// livenessCfg_ is the per-tick cache — a live g_configManager().getNumber() here is what
 	// commit 30a503cc5 removed from the per-bot paths to fix dispatcher saturation.
 	const bool wants = uniform_random(1, 100) <= livenessCfg_.mountChancePct;
-	const uint8_t mountId = wants ? player->getRandomMountId() : 0;
+	const uint16_t mountId = wants ? botcompat::randomMountId(player) : 0;
 	const bool finalWants = wants && mountId > 0;
 	botMountWants_[bot.guid] = { finalWants, mountId, now };
 
