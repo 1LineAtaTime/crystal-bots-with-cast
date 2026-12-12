@@ -6781,8 +6781,11 @@ bool Player::onKilledMonster(const std::shared_ptr<Monster> &monster) {
 		addBosstiaryKill(mType);
 		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), false);
 
-		g_iobountytasks().onCreatureKill(getPlayer(), mType->info.raceid);
-		g_ioweeklytasks().onCreatureKill(getPlayer(), mType->info.raceid);
+		// Bots never use the task board (canary fork: on_kill_taskboard.lua bot guard).
+		if (!isBotPlayer()) {
+			g_iobountytasks().onCreatureKill(getPlayer(), mType->info.raceid);
+			g_ioweeklytasks().onCreatureKill(getPlayer(), mType->info.raceid);
+		}
 	} else if (monster->getForgeStack() == 40) {
 		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), true);
 	}
