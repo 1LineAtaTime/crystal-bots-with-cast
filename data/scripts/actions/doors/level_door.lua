@@ -16,9 +16,9 @@ function levelDoor.onUse(player, item, fromPosition, target, toPosition, isHotke
 			if item.actionid > 0 and (player:isBotPlayer() or player:getLevel() >= item.actionid - 1000) then
 				item:transform(value.openDoor)
 				local pos = item:getPosition()
-			if pos then
-				pos:sendSingleSoundEffect(SOUND_EFFECT_TYPE_ACTION_OPEN_DOOR)
-			end
+				if pos then
+					pos:sendSingleSoundEffect(SOUND_EFFECT_TYPE_ACTION_OPEN_DOOR)
+				end
 				player:teleportTo(toPosition, true)
 				return true
 			else

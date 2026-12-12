@@ -1077,12 +1077,6 @@ TileAction = {
 	},
 	-- tiled floor
 	[34319] = {
-	-- Sea turtle on Meriana (to the Laguna Islands). The map has it as a plain ground tile without its uid.
-	-- Script: data-otservbr-global/scripts/movements/teleport/turtles.lua
-	[3206] = {
-		itemId = 5756,
-		itemPos = { x = 32340, y = 32537, z = 7 },
-	},
 		itemId = 417,
 		itemPos = {
 			{ x = 33626, y = 32701, z = 12 },
@@ -2075,6 +2069,12 @@ TileAction = {
 }
 
 TileUnique = {
+	-- Sea turtle on Meriana (to the Laguna Islands). The map has it as a plain ground tile without its uid.
+	-- Script: data-global/scripts/movements/teleport/turtles.lua
+	[3206] = {
+		itemId = 5756,
+		itemPos = { x = 32340, y = 32537, z = 7 },
+	},
 	-- dirt floor
 	[3103] = {
 		itemId = 353,

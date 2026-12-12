@@ -77,15 +77,25 @@ function callback.creatureOnCombat(caster, target, primaryValue, primaryType, se
 		return primaryValue, primaryType, secondaryValue, secondaryType
 	end
 
+	-- BOT PERF FIX 2026-06-10 (same pattern as the ImbuementDecay bot skip):
+	-- this callback fires on EVERY combat damage event in the game, and
+	-- getTaintNameByNumber() does a kv_store lookup. Bots never have soul-war
+	-- taints, so the key never exists, nothing gets cached, and every hit
+	-- by/against a hunting bot became a SYNCHRONOUS kv SELECT on the
+	-- dispatcher. Skip the taint logic entirely for bot players.
+
 	-- Second taint
 	local attackerPlayer = caster:getPlayer()
-	if attackerPlayer and target:isMonster() then
+	if attackerPlayer and not attackerPlayer:isBotPlayer() and target:isMonster() then
 		onPlayerAttackMonster(attackerPlayer, target)
 	end
 
 	-- Third taint
 	if caster:getMonster() then
-		primaryValue, secondaryValue = onMonsterAttackPlayer(target, primaryValue, secondaryValue)
+		local targetPlayer = target:getPlayer()
+		if not targetPlayer or not targetPlayer:isBotPlayer() then
+			primaryValue, secondaryValue = onMonsterAttackPlayer(target, primaryValue, secondaryValue)
+		end
 	end
 
 	return primaryValue, primaryType, secondaryValue, secondaryType
