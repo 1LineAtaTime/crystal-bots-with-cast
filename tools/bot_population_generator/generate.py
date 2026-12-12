@@ -23,9 +23,11 @@ Design:
   RNG keyed by bot id. The runtime engine reshuffles these on every server
   restart (see BOT_LIVENESS_PACK.md Phase C.1).
 
-Run:
+Run (Canary datapack: data-otservbr-global/world/otservbr-npc.xml; Crystal Server:
+data-global/world/world-npc.xml plus --world-id N, which writes `players.world_id` and scopes
+the wipe to that world):
     python tools/bot_population_generator/generate.py \\
-        --npc-xml data-otservbr-global/world/otservbr-npc.xml \\
+        --npc-xml data-global/world/world-npc.xml --world-id 1 \\
         --outfits-xml data/XML/outfits.xml \\
         --mounts-xml data/XML/mounts.xml \\
         --out tools/bot_population_generator/bot_population_setup.sql
@@ -64,6 +66,10 @@ def sql_test_db_guard() -> list[str]:
 TOTAL_BOTS = 997
 BOT_ACCOUNT_ID = 65000
 BOT_ID_START = 65001
+
+# Multi-world core (Crystal Server): the world the population belongs to. None = single-world
+# schema (Canary, no `world_id` column). Set from --world-id.
+WORLD_ID: int | None = None
 
 # IDs in the bot range that are already in use by non-bot characters
 # (admin/test accounts). The generator skips these when allocating bot IDs so
@@ -472,15 +478,22 @@ def emit_sql(bots: list[dict], mount_ids: list[int],
         "",
         "-- Wipe all existing bot characters by account (cascades to player_items,",
         "-- player_storage, etc. via FK ON DELETE CASCADE).",
-        f"DELETE FROM `players` WHERE `account_id` = {BOT_ACCOUNT_ID};",
-        "",
-        "-- Stale bot AI-state and command-queue rows reference names/guids that may",
-        "-- not exist after repopulation. Truncate so the new bots start clean.",
-        "TRUNCATE `bot_state_persistence`;",
-        "TRUNCATE `bot_commands`;",
+        *([
+            "-- Stale bot AI-state and command-queue rows reference names/guids that may",
+            "-- not exist after repopulation. Truncate so the new bots start clean.",
+            f"DELETE FROM `players` WHERE `account_id` = {BOT_ACCOUNT_ID};",
+            "TRUNCATE `bot_state_persistence`;",
+            "TRUNCATE `bot_commands`;",
+        ] if WORLD_ID is None else [
+            f"-- Multi-world: only world {WORLD_ID}'s bot rows (another world keeps its own population).",
+            f"DELETE FROM `bot_state_persistence` WHERE `guid` IN (SELECT `id` FROM `players` "
+            f"WHERE `account_id` = {BOT_ACCOUNT_ID} AND `world_id` = {WORLD_ID});",
+            f"DELETE FROM `bot_commands` WHERE `world_id` = {WORLD_ID};",
+            f"DELETE FROM `players` WHERE `account_id` = {BOT_ACCOUNT_ID} AND `world_id` = {WORLD_ID};",
+        ]),
         "",
         "-- Bot character rows.",
-        f"INSERT INTO `players` ({INSERT_COLUMNS}) VALUES",
+        f"INSERT INTO `players` ({INSERT_COLUMNS}{', `world_id`' if WORLD_ID is not None else ''}) VALUES",
     ]
     value_rows = []
     for b in bots:
@@ -503,7 +516,7 @@ def emit_sql(bots: list[dict], mount_ids: list[int],
                 b["dist"], 0,
                 b["shield"], 0,
                 b["fishing"], 0,
-            )) + ")"
+            ) + ((WORLD_ID,) if WORLD_ID is not None else ())) + ")"
         )
     lines.append(",\n".join(value_rows) + ";")
 
@@ -866,7 +879,11 @@ def emit_monk_conversion(roster_path: Path, out_path: Path, seed: int, pct: int,
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--npc-xml", type=Path,
-                   help="Path to otservbr-npc.xml for the name corpus (full regen only)")
+                   help="NPC XML for the name corpus (full regen only): Canary "
+                        "data-otservbr-global/world/otservbr-npc.xml, Crystal data-global/world/world-npc.xml")
+    p.add_argument("--world-id", type=int, default=None,
+                   help="Crystal Server (multi-world): write players.world_id and scope the wipe "
+                        "to this world. Omit on Canary (single-world schema).")
     p.add_argument("--outfits-xml", type=Path,
                    default=Path("data/XML/outfits.xml"),
                    help="Path to data/XML/outfits.xml for visual catalog grants")
@@ -896,6 +913,8 @@ def main() -> int:
                         "migration that rewrites only level-derived columns. Skips "
                         "the full INSERT regen entirely.")
     args = p.parse_args()
+    global WORLD_ID
+    WORLD_ID = args.world_id
 
     if args.emit_monk_conversion:
         return emit_monk_conversion(args.emit_monk_conversion, args.out, args.seed,
