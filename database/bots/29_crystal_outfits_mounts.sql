@@ -9,7 +9,10 @@
 -- every login (about 140 lines per bot). The runtime identity reroll (bot_manager.lua) reads
 -- whichever format the database has.
 --
--- Run after 03_player_storage.sql (import.sh does). Idempotent.
+-- Run after 03_player_storage.sql and BEFORE THE FIRST SERVER START (import.sh does). Crystal's
+-- first boot runs its game migrations, which load and SAVE every player: the reserved-range rows
+-- are not kept in memory, so that save deletes them from player_storage and writes empty
+-- player_outfits / player_mounts. Running this file afterwards converts nothing. Idempotent.
 
 INSERT IGNORE INTO `player_outfits` (`player_id`, `outfit_id`, `addons`)
 SELECT `player_id`, FLOOR(`value` / 65536), (`value` MOD 65536) & 3
@@ -30,7 +33,7 @@ UPDATE `players` `p`
 
 DELETE FROM `player_storage` WHERE `key` BETWEEN 10001000 AND 10002011;
 
--- Verify (bot account): ~248 outfits and 235 mounts per bot, one current mount each.
+-- Verify (bot account): 124 outfits and 235 mounts per bot, one current mount each.
 --   SELECT COUNT(*) / COUNT(DISTINCT player_id) FROM player_outfits;
 --   SELECT COUNT(*) / COUNT(DISTINCT player_id) FROM player_mounts;
 --   SELECT COUNT(*) FROM players WHERE account_id = 65000 AND currentmount > 0;
