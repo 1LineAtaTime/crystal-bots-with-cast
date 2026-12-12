@@ -74,7 +74,7 @@ int32_t BotEngine::getHitReach(const BotState& bot, const std::shared_ptr<Player
 		const auto type = weapon->getWeaponType();
 		if (type == WEAPON_WAND || type == WEAPON_DISTANCE || type == WEAPON_MISSILE) {
 			weaponRange = static_cast<int32_t>(weapon->getShootRange())
-				+ static_cast<int32_t>(player->weaponProficiency().getStat(WeaponProficiencyBonus_t::ATTACK_RANGE));
+				+ static_cast<int32_t>(botcompat::weaponProficiencyAttackRange(player));
 		}
 	}
 	return botnav::hitReach(getAttackRange(getBaseVocation(bot.vocationId)), weaponRange);
@@ -2916,7 +2916,7 @@ std::string BotEngine::aoeClipsBystander(BotState& bot, const ResolvedSpell* spe
 	// Expert-PvP area-spell decision on an expert-pvp world. So bot-only party hunts keep full AoE
 	// (partners are party-protected), and a bot in secure mode does not refuse over an unmarked
 	// passer-by it cannot hurt.
-	if (g_game().getWorldType() == WORLD_TYPE_NO_PVP) return {}; // no player takes area damage there
+	if (botcompat::worldIsNoPvp()) return {}; // no player takes area damage there
 	for (const auto& spec : Spectators().find<Player>(me, false, 8, 8, 6, 6)) {
 		const auto p = spec ? spec->getPlayer() : nullptr;
 		// The target itself (spareId) is NOT exempt: it must pass isAoeEnemyPlayer like everyone else.
@@ -2952,11 +2952,7 @@ std::string BotEngine::aoeClipsBystander(BotState& bot, const ResolvedSpell* spe
 bool BotEngine::aoeWouldDamage(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& p) {
 	if (!self || !p || p.get() == self.get()) return false;
 	if (Combat::canDoCombat(self, p, true) != RETURNVALUE_NOERROR) return false;
-	if (ExpertPvp::isEnabled() && Combat::isPlayerCombat(p)) {
-		const auto relation = ExpertPvp::classifyRelation(self, p);
-		const auto decision = ExpertPvp::evaluateCombatAction(ExpertPvpActionKind::AreaSpell, relation.facts);
-		if (decision.handled && !decision.allowed) return false;
-	}
+	if (botcompat::expertPvpBlocksArea(self, p)) return false;
 	return true;
 }
 
@@ -2980,7 +2976,7 @@ bool BotEngine::isPvpBystander(BotState& bot, const std::shared_ptr<Player>& sel
 // The target count the spell's getChainValue returns (Executioner's Throw: by its wheel stage).
 static int32_t chainMaxTargets(const std::shared_ptr<Player>& self, const ResolvedSpell& spell) {
 	if (spell.words == "exori amp kor") {
-		const int32_t stage = std::max<int32_t>(self->wheel().getStage(WheelStage_t::EXECUTIONERS_THROW), 1);
+		const int32_t stage = std::max<int32_t>(botcompat::wheel(self).getStage(WheelStage_t::EXECUTIONERS_THROW), 1);
 		return std::min(stage, 3) + 2; // 2/3/4 bounces, + 1
 	}
 	return spell.words == "exori gran mas nia" ? 6 : 10;
@@ -2989,7 +2985,7 @@ static int32_t chainMaxTargets(const std::shared_ptr<Player>& self, const Resolv
 std::string BotEngine::chainReachesBystander(BotState& bot, const ResolvedSpell& spell,
 	const std::shared_ptr<Creature>& target, const char* site) {
 	const auto self = bot.getPlayer();
-	if (!self || !target || !spell.isChain || g_game().getWorldType() == WORLD_TYPE_NO_PVP) return {};
+	if (!self || !target || !spell.isChain || botcompat::worldIsNoPvp()) return {};
 
 	// Combat::pickChainTargets as it really runs: doCombatChain passes (aggressive, backtracking) into
 	// parameters defined the other way round, so a link is picked with canDoCombat(aggressive = false),
@@ -3059,7 +3055,7 @@ std::shared_ptr<Item> BotEngine::pvpSafeAmmo(const std::shared_ptr<Player>& self
 	const bool diamond = id == ITEM_DIAMOND_ARROW || id == ITEM_OLD_DIAMOND_ARROW; // 5x5 minus the corners
 	if (!diamond && id != BURST_ARROW) return nullptr;
 	auto* bot = getBotState(self->getGUID());
-	if (!bot || g_game().getWorldType() == WORLD_TYPE_NO_PVP) return nullptr;
+	if (!bot || botcompat::worldIsNoPvp()) return nullptr;
 
 	// A MISS still explodes: WeaponDistance sends it to a random tile beside the target (to the target's
 	// own tile when adjacent), so every tile the blast can be centred on counts.
@@ -3946,7 +3942,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 	// paralyze and chase the victim. Real players are never raid targets there, whatever
 	// botGangTargetPlayers says.
 	const bool targetPlayers = g_configManager().getBoolean(BOT_GANG_TARGET_PLAYERS)
-		&& g_game().getWorldType() != WORLD_TYPE_NO_PVP;
+		&& !botcompat::worldIsNoPvp();
 	const int32_t victimBand = static_cast<int32_t>(g_configManager().getNumber(BOT_GANG_VICTIM_BAND));
 	// #123: a trivially weak victim never draws a raid (baseline: 5 bots on a level-8 character).
 	const int32_t minVictimLevel = static_cast<int32_t>(g_configManager().getNumber(BOT_GANG_MIN_VICTIM_LEVEL));
@@ -5667,7 +5663,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 		if (!p) continue;
 		if (p->getGroup() && p->getGroup()->access) continue;
 		// No-PvP worlds: never pick a real player (the damage is refused anyway; the walls are not).
-		if (!p->isBotPlayer() && g_game().getWorldType() == WORLD_TYPE_NO_PVP) continue;
+		if (!p->isBotPlayer() && botcompat::worldIsNoPvp()) continue;
 		if (gangIsRecentAlly(bot.guid, p->getGUID())) continue; // never PK a recent gang-mate
 		if (guildPvpRefused(bot, p, "random_pk")) continue; // #79: never a guild ally (enemies stay candidates)
 		auto tpos = creature->getPosition();
@@ -5805,7 +5801,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 	if (st.empowerCheckMs != 0 && now >= st.empowerCheckMs) {
 		st.empowerCheckMs = 0;
 		g_logger().info("[DIVINE_EMP] check bot='{}' dmgBonus={} sameTile={}", bot.name,
-			player->wheel().getMajorStatConditional("Divine Empowerment", WheelMajor_t::DAMAGE), me == st.stillPos ? 1 : 0);
+			botcompat::wheel(player).getMajorStatConditional("Divine Empowerment", WheelMajor_t::DAMAGE), me == st.stillPos ? 1 : 0);
 	}
 	const Position tp = target->getPosition();
 	if (tp.z != me.z) return false;

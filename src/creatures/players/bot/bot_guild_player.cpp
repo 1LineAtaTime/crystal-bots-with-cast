@@ -370,7 +370,7 @@ void BotEngine::startGuildPlayerJob(int64_t nowMs) {
 		switch (op.kind) {
 			case GpOpKind::INVITE:
 				ops.push_back(op.guildId != 0 ? botguild::inviteStatements(op.botGuid, op.guildId)
-				                              : botguild::inviteByNameStatements(op.botGuid, op.guildName, acct));
+				                              : botguild::inviteByNameStatements(op.botGuid, op.guildName, acct, botcompat::worldId()));
 				break;
 			case GpOpKind::ACCEPT:
 				ops.push_back(botguild::acceptStatements(op.botGuid, op.guildId, op.rankId));
@@ -663,7 +663,7 @@ bool BotEngine::applyPlayerGuild(const std::shared_ptr<Player>& player, uint32_t
 	}
 	if (made) {
 		if (info != gpGuilds_.end()) {
-			guild->setMotd(info->second.motd);
+			botcompat::setGuildMotd(guild, info->second.motd);
 		}
 		g_game().addGuild(guild);
 	}

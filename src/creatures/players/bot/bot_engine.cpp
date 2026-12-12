@@ -955,8 +955,8 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 			// removeCreature below schedules) writes loginPosition AFTER this UPDATE; let it agree.
 			player->loginPosition = pos;
 			g_botDatabaseTasks().execute(fmt::format(
-				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-				pos.x, pos.y, pos.z, guid));
+				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}{}",
+				pos.x, pos.y, pos.z, guid, botcompat::worldFilter()));
 		}
 
 		// #423: activateBot re-loads a deactivated bot from the DB (materializePlayerFromDb), and nothing

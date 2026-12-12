@@ -78,6 +78,7 @@
 #include <nlohmann/json.hpp>
 #include "creatures/interactions/chat.hpp"
 #include "game/scheduling/dispatcher.hpp"
+#include "creatures/players/bot/bot_core_compat.hpp" // the ONE place core API drift lives (Canary vs Crystal)
 #include <numeric>  // std::iota (PERF_INVESTIGATION_2026-05-24 Phase B union-find)
 #include <fstream>
 #include <regex>

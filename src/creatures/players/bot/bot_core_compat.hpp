@@ -1,0 +1,186 @@
+/**
+ * Bot players - core compatibility layer (Crystal Server side).
+ *
+ * The bot engine TUs are shared with the Canary tree and must stay byte-close to it. Every API
+ * that differs between the two cores ("drift", PLAYERBOTS_TWO_CORE_PORT.md section 1.1) is reached
+ * through THIS header only, so the engine TUs carry no #ifdef. The Canary tree ships the same
+ * header with Canary's one-line implementations; this copy maps each name onto Crystal.
+ *
+ * Rules:
+ *  - behaviour parity: each helper reproduces what the Canary call does, never a degraded subset;
+ *  - no state here: plain inline forwarding functions and type aliases;
+ *  - included once, from bot_engine_impl.hpp, after the core headers.
+ *
+ * Every engine call site that was rewritten goes through botcompat.
+ */
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "creatures/creature.hpp"
+#include "creatures/creatures_definitions.hpp"
+#include "creatures/players/player.hpp"
+#include "creatures/players/wheel/player_wheel.hpp"
+#include "creatures/combat/spells.hpp"
+#include "creatures/npcs/npc.hpp"
+#include "game/game.hpp"
+#include "game/worlds/gameworlds.hpp"
+#include "items/item.hpp"
+#include "map/utils/mapsector.hpp"
+#include "map/mapcache.hpp"
+#include "utils/tools.hpp"
+#include "utils/utils_definitions.hpp"
+
+class Guild;
+
+// ---- 1. Monk virtue -------------------------------------------------------------------------------
+// Canary: `enum class Virtue_t : uint8_t { None, Harmony, Justice, Sustain }` + Player::getVirtue().
+// Crystal: unscoped `VirtueMonk_t { VIRTUE_NONE .. VIRTUE_SUSTAIN }` with the same numeric values.
+enum class Virtue_t : uint8_t {
+	None = VIRTUE_NONE,
+	Harmony = VIRTUE_HARMONY,
+	Justice = VIRTUE_JUSTICE,
+	Sustain = VIRTUE_SUSTAIN,
+};
+
+// ITEM_BACKPACK (2854) is a Canary ItemsId_t enumerator; Crystal only has ITEM_BAG (2853). Same
+// item id, used as an item type id.
+inline constexpr uint16_t ITEM_BACKPACK = 2854;
+
+namespace botcompat {
+
+	inline Virtue_t getVirtue(const std::shared_ptr<Player> &player) {
+		return player ? static_cast<Virtue_t>(player->getVirtue()) : Virtue_t::None;
+	}
+
+	// ---- 2. Monk serenity: Canary is CONDITION_SERENE, Crystal a player flag ---------------------
+	inline bool isSerene(const std::shared_ptr<Player> &player) {
+		return player && player->isSerene();
+	}
+
+	// ---- 3. World type: Canary WORLD_TYPE_NO_PVP == Crystal WORLDTYPE_OPTIONAL -------------------
+	// (Crystal's combat code treats WORLDTYPE_OPTIONAL as the no-PvP world: combat.cpp canDoCombat.)
+	inline bool worldIsNoPvp() {
+		const auto &world = g_game().worlds().getCurrentWorld();
+		return world && world->type == WORLDTYPE_OPTIONAL;
+	}
+
+	// ---- 4. World id: Crystal is multi-world; world-scoped tables carry `world_id` ---------------
+	// Canary has no such column (its header returns 0 and an empty filter).
+	inline uint8_t worldId() {
+		const auto &world = g_game().worlds().getCurrentWorld();
+		return world ? world->id : 1;
+	}
+
+	// " AND <col> = <id>" for a WHERE clause on a world-scoped table; col may be qualified ("`p`.`world_id`").
+	inline std::string worldFilter(const char* col = "`world_id`") {
+		return std::string(" AND ") + col + " = " + std::to_string(worldId());
+	}
+
+	// ---- 5. Expert PvP (Canary-only feature). Crystal has no Expert-PvP world, so the area-spell
+	// relation never blocks: identical to Canary with ExpertPvp::isEnabled() == false.
+	inline bool expertPvpBlocksArea(const std::shared_ptr<Player> & /*self*/, const std::shared_ptr<Player> & /*target*/) {
+		return false;
+	}
+
+	// ---- 6. Wheel of Destiny: Canary `PlayerWheel &wheel()`, Crystal `unique_ptr<PlayerWheel> &` -
+	inline PlayerWheel &wheel(const std::shared_ptr<Player> &player) {
+		return *player->wheel();
+	}
+
+	// ---- 7. Weapon proficiency attack-range bonus -----------------------------------------------
+	// Canary: player->weaponProficiency().getStat(WeaponProficiencyBonus_t::ATTACK_RANGE).
+	// Crystal: the equipped bonus block, the same value Weapon::playerWeaponCheck adds to the range.
+	inline int32_t weaponProficiencyAttackRange(const std::shared_ptr<Player> &player) {
+		return player ? static_cast<int32_t>(player->getEquippedWeaponProficiency().attackRange) : 0;
+	}
+
+	// ---- 8. Live NPC list: Canary returns a container of shared_ptr<Npc>, Crystal a map by id ----
+	inline std::vector<std::shared_ptr<Npc>> npcList() {
+		std::vector<std::shared_ptr<Npc>> out;
+		const auto &npcs = g_game().getNpcs();
+		out.reserve(npcs.size());
+		for (const auto &[id, npc] : npcs) {
+			out.push_back(npc);
+		}
+		return out;
+	}
+
+	// ---- 9. Floor tile + basic-tile cache (Canary upstream #4023 `Floor::getTileAndCache`) --------
+	// The cached BasicTile is owned by the map cache (static tile cache + the floor's shared_ptr),
+	// so the raw pointer stays valid for the dispatcher task that reads it, as on Canary.
+	struct TileAndCache {
+		std::shared_ptr<Tile> tile;
+		const BasicTile* cachedTile = nullptr;
+	};
+
+	inline TileAndCache getTileAndCache(const std::shared_ptr<Floor> &floor, uint16_t x, uint16_t y) {
+		TileAndCache tc;
+		if (!floor) {
+			return tc;
+		}
+		tc.tile = floor->getTile(x, y);
+		tc.cachedTile = floor->getTileCache(x, y).get();
+		return tc;
+	}
+
+	// ---- 10. First free imbuement slot (Canary Item::getFreeImbuementSlot, same loop) ------------
+	inline int8_t freeImbuementSlot(const std::shared_ptr<Item> &item) {
+		if (!item || item->getImbuementSlot() == 0) {
+			return -1;
+		}
+		for (uint8_t slotId = 0; slotId < item->getImbuementSlot(); slotId++) {
+			ImbuementInfo imbuementInfo;
+			if (!item->getImbuementInfo(slotId, &imbuementInfo)) {
+				return static_cast<int8_t>(slotId);
+			}
+		}
+		return -1;
+	}
+
+	// ---- 11. Spell cast through the spell registry ------------------------------------------------
+	// Canary: Spells::playerSaySpell(player, words). Crystal also takes the lower-cased words, which
+	// Game::playerSaySpell computes with asLowerCaseString before the call; do the same here.
+	inline TalkActionResult_t saySpell(const std::shared_ptr<Player> &player, std::string &words) {
+		const std::string lowerWords = asLowerCaseString(words);
+		return g_spells().playerSaySpell(player, words, lowerWords);
+	}
+
+	// ---- 12. Guild MOTD -------------------------------------------------------------------------
+	// Canary caches the motd on the Guild object (Guild::setMotd). Crystal keeps no in-memory motd:
+	// the guild channel reads `guilds.motd` from the DB on join (Chat, IOGuild::getMotd). The engine
+	// takes the value FROM that column (BotGuildStore snapshot), so the visible motd is identical and
+	// there is nothing to cache. Writing it back here would be a synchronous DB write on the
+	// dispatcher for a value the DB already holds.
+	inline void setGuildMotd(const std::shared_ptr<Guild> & /*guild*/, const std::string & /*motd*/) { }
+
+	// ---- 13. Auto-walk with the first step taken as soon as the walk delay allows ----------------
+	// Canary: startAutoWalk(dirs, false, Creature::WalkStartPolicy::ImmediateWhenReady), where the
+	// first event fires after getWalkDelay() (or at once when it is <= 0) instead of a full step.
+	// Crystal's startAutoWalk does that only for a 1-step list (addEventWalk(firstStep = size == 1)),
+	// so for a longer list re-arm the walk event with firstStep = true: getEventStepTicks(true) is
+	// exactly "walk delay, or 1 ms when ready".
+	inline void startAutoWalkImmediate(const std::shared_ptr<Creature> &creature, const std::vector<Direction> &dirs) {
+		if (!creature) {
+			return;
+		}
+		// startAutoWalk's own precondition (it clears the list and returns when rooted/feared).
+		if (dirs.empty() || creature->hasCondition(CONDITION_ROOTED) || creature->hasCondition(CONDITION_FEARED)) {
+			creature->startAutoWalk(dirs, false);
+			return;
+		}
+		creature->startAutoWalk(dirs, false);
+		if (dirs.size() > 1) {
+			// Note: Canary keeps an already-pending walk event; re-arming it here schedules the same
+			// moment (getWalkDelay() is the time left until the next step is allowed).
+
+			creature->stopEventWalk();
+			creature->addEventWalk(true);
+		}
+	}
+
+} // namespace botcompat

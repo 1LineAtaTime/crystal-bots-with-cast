@@ -408,7 +408,7 @@ void BotEngine::tickGuilds(int64_t nowMs) {
 					gp.skipReason == "player_owned" ? " (a player owns a guild of that name; it is never touched)" : "");
 			}
 		}
-		auto stmts = botguild::statements(plan, guildSpecs_);
+		auto stmts = botguild::statements(plan, guildSpecs_, botcompat::worldId());
 		if (!stmts.empty()) {
 			++guildAttempt_;
 			guildStatus_ = fmt::format("writing {} statement(s), attempt {}/{}", stmts.size(), guildAttempt_, GUILD_MAX_ATTEMPTS);
@@ -496,7 +496,7 @@ void BotEngine::tickGuilds(int64_t nowMs) {
 		}
 		for (const auto& g : guildSnap_.guilds) {
 			if (g.id == gid) {
-				guild->setMotd(g.motd);
+				botcompat::setGuildMotd(guild, g.motd);
 				break;
 			}
 		}

@@ -392,7 +392,7 @@ void BotEngine::issueAutoWalk(BotState& bot, const std::shared_ptr<Player>& play
 	// a 1-step path). The engine re-issues a queue at every chunk end / re-plan, so RespectDelay put a
 	// 100-300 ms hitch into every re-issue. The policy still honours a live walk delay, so a bot never
 	// steps faster than its speed allows.
-	player->startAutoWalk(dirs, false, Creature::WalkStartPolicy::ImmediateWhenReady);
+	botcompat::startAutoWalkImmediate(player, dirs);
 	// Arm from what the server actually queued (startAutoWalk refuses while rooted/feared, and
 	// may already have taken a first step), and from where the bot stands NOW -- not
 	// bot.currentPos, which is the tick-start snapshot.

@@ -73,7 +73,7 @@ ZCell zCellAt(int32_t x, int32_t y, int32_t z) {
 	if (!floor) {
 		return c;
 	}
-	auto tc = floor->getTileAndCache(static_cast<uint16_t>(x), static_cast<uint16_t>(y));
+	auto tc = botcompat::getTileAndCache(floor, static_cast<uint16_t>(x), static_cast<uint16_t>(y));
 	c.tile = std::move(tc.tile);
 	c.cached = tc.cachedTile;
 	c.x = x;
@@ -2677,10 +2677,10 @@ bool zMapFingerprint(int64_t& outSize, int64_t& outMtime) {
 		return false;
 	}
 	const std::string dataDir = g_configManager().getString(DATA_DIRECTORY);
-	// Canary composes the map path the same way in Map::load.
+	// The core composes the map path the same way (Game::loadMap: dataPackDirectory/world/<mapName>.otbm).
+	// No hard-coded datapack name: the datapack directory comes from the core config only.
 	const std::vector<std::string> candidates = {
 		dataDir + "/world/" + mapName + ".otbm",
-		"data-otservbr-global/world/" + mapName + ".otbm",
 		mapName + ".otbm",
 	};
 	for (const auto& p : candidates) {
@@ -3711,7 +3711,7 @@ void BotEngine::buildZPortalGraph() {
 					for (int32_t j = 0; j < SECTOR_SIZE; ++j) {
 						// Upstream #4023 split the floor's (tile, cache) pair grid into a tile grid and
 						// a raw BasicTile* cache grid; read both under one shared lock per cell.
-						auto pairTC = floor->getTileAndCache(static_cast<uint16_t>(sx + i), static_cast<uint16_t>(sy + j));
+						auto pairTC = botcompat::getTileAndCache(floor, static_cast<uint16_t>(sx + i), static_cast<uint16_t>(sy + j));
 						if (!pairTC.tile && !pairTC.cachedTile) {
 							continue;
 						}
@@ -6473,7 +6473,7 @@ std::string BotEngine::navDumpWorldStart(const std::string& path) {
 				meta.anchors.push_back({ poi.pos.x, poi.pos.y, poi.pos.z, fmt::format("town{}:poi:{}", townId, poi.name) });
 			}
 		}
-		for (const auto& npc : g_game().getNpcs()) {
+		for (const auto& npc : botcompat::npcList()) {
 			if (npc) {
 				const Position np = npc->getPosition();
 				meta.npcs.push_back({ np.x, np.y, np.z, npc->getName() });

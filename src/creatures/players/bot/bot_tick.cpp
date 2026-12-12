@@ -2850,8 +2850,8 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 		// Save current position to players table before removing
 		auto pos = player->getPosition();
 		g_botDatabaseTasks().execute(fmt::format(
-			"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-			pos.x, pos.y, pos.z, guid));
+			"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}{}",
+			pos.x, pos.y, pos.z, guid, botcompat::worldFilter()));
 		player->loginPosition = pos; // #423: the save below writes the same position
 		saveBotPlayerOnLeave(bot, player, false, "force_deactivate"); // #423
 
@@ -2881,8 +2881,8 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 			auto pos = bot.currentPos.x > 0 ? bot.currentPos : poolPlayer->getPosition();
 			poolPlayer->loginPosition = pos; // #284: a save still queued must not write the hibernation tile after this
 			g_botDatabaseTasks().execute(fmt::format(
-				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-				pos.x, pos.y, pos.z, guid));
+				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}{}",
+				pos.x, pos.y, pos.z, guid, botcompat::worldFilter()));
 			saveBotPlayerOnLeave(bot, poolPlayer, true, "force_deactivate"); // #423
 		}
 	}
@@ -7192,7 +7192,7 @@ void BotEngine::doIdle(BotState& bot) {
 			// No-PvP worlds: never resume a fight against a real player (see checkRandomPK).
 			const auto rePlayer = reTarget ? reTarget->getPlayer() : nullptr;
 			const bool blockedByNoPvp = rePlayer && !rePlayer->isBotPlayer()
-				&& g_game().getWorldType() == WORLD_TYPE_NO_PVP;
+				&& botcompat::worldIsNoPvp();
 			if (reTarget && !blockedByNoPvp && !reTarget->isRemoved() && reTarget->getHealth() > 0) {
 				auto tpos = reTarget->getPosition();
 				int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(tpos.x));

@@ -302,7 +302,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 		if (!watched) return;
 		g_logger().info("[MONK] {} bot='{}' lvl={} h={}->{} spell='{}' n={} target='{}' hp={}% dist={} pvp={} serene={} virtue={} state={}",
 			kind, bot.name, level, hBefore, player->getHarmony(), words, n, target->getName(), tHp, dist, pvp ? 1 : 0,
-			player->hasCondition(CONDITION_SERENE) ? 1 : 0, virtueName(player->getVirtue()), botStateName(bot.state));
+			botcompat::isSerene(player) ? 1 : 0, virtueName(botcompat::getVirtue(player)), botStateName(bot.state));
 	};
 
 	// Attack cast. `kind`: build / spend. Faces `dir` first for the directional areas.
@@ -664,7 +664,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 bool BotEngine::monkEnsureVirtue(BotState& bot, Virtue_t want, const char* why, bool urgent) {
 	auto player = bot.getPlayer();
 	if (!player || player->getLevel() < 20) return false;
-	if (player->getVirtue() == want) return false;
+	if (botcompat::getVirtue(player) == want) return false;
 	const char* words = virtueWords(want);
 	if (!words) return false;
 	const int64_t now = OTSYS_TIME();
@@ -678,7 +678,7 @@ bool BotEngine::monkEnsureVirtue(BotState& bot, Virtue_t want, const char* why, 
 		next = now + 5000;
 		return false;
 	}
-	const Virtue_t before = player->getVirtue();
+	const Virtue_t before = botcompat::getVirtue(player);
 	std::string w = words;
 	if (botSaySpell(player, w) != TALKACTION_BREAK) {
 		next = now + 5000;
@@ -785,7 +785,7 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 
 	// [BOT_SERENE]: the core fix (Player::onThink bot block) drives the condition; this only reports it.
 	{
-		const uint8_t v = player->hasCondition(CONDITION_SERENE) ? 2 : 1;
+		const uint8_t v = botcompat::isSerene(player) ? 2 : 1;
 		auto& seen = s_monkSereneSeen[bot.guid];
 		if (seen != v) {
 			if (watched) {
@@ -829,7 +829,7 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 			} else if (seenMs != 0 && now - seenMs < MONK_HEALER_GRACE_MS && hp > MONK_HEALER_DANGER_PCT) {
 				if (!held && watched) {
 					g_logger().info("[MONK_VIRTUE] grace_hold bot='{}' virtue={} hp={}% party=#{}", bot.name,
-						virtueName(player->getVirtue()), hp, bot.partyHuntId);
+						virtueName(botcompat::getVirtue(player)), hp, bot.partyHuntId);
 				}
 				held = 1;
 				why = "party_healer_grace";
@@ -1042,7 +1042,7 @@ std::string BotEngine::describeMonk(BotState& bot) {
 	}
 	return fmt::format("MONK bot='{}' lvl={} voc={} h={} serene={} virtue={} party={} role={} state={}",
 		bot.name, player->getLevel(), player->getVocationId(), player->getHarmony(),
-		player->hasCondition(CONDITION_SERENE) ? 1 : 0, virtueName(player->getVirtue()),
+		botcompat::isSerene(player) ? 1 : 0, virtueName(botcompat::getVirtue(player)),
 		player->getParty() ? 1 : 0, static_cast<int>(bot.partyRole), botStateName(bot.state));
 }
 

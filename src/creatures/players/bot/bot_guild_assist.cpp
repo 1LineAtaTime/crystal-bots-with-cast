@@ -267,7 +267,7 @@ uint32_t BotEngine::openGuildAssistCall(const AssistVictim& victim, const std::s
 		why = "staff";
 		return 0;
 	}
-	if (!attacker->isBotPlayer() && g_game().getWorldType() == WORLD_TYPE_NO_PVP) {
+	if (!attacker->isBotPlayer() && botcompat::worldIsNoPvp()) {
 		why = "no_pvp";
 		return 0;
 	}

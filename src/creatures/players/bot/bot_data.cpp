@@ -1135,7 +1135,7 @@ void BotEngine::buildNpcApproachAnchors() {
 	constexpr size_t MAX_APPROACH_TILES = 6; // K
 	uint32_t npcsSeen = 0, npcsAnchored = 0, npcsNoTile = 0, tilesKept = 0;
 
-	for (const auto& npc : g_game().getNpcs()) {
+	for (const auto& npc : botcompat::npcList()) {
 		if (!npc || npc->isRemoved()) {
 			continue;
 		}
@@ -2181,7 +2181,7 @@ static void ensureKnightManaLeech(BotState& bot, const std::shared_ptr<Player>& 
 		if (!item || item->getImbuementSlot() == 0) continue;
 		if (!item->hasImbuementType(static_cast<ImbuementTypes_t>(CAT_MANA_LEECH), 3)) continue;
 		const bool equipped = item->getParent() == player;
-		int8_t freeIdx = item->getFreeImbuementSlot();
+		int8_t freeIdx = botcompat::freeImbuementSlot(item);
 		std::string swapped = "-";
 		if (freeIdx < 0) {
 			for (uint8_t i = 0; i < item->getImbuementSlot(); ++i) {
@@ -2254,7 +2254,7 @@ void BotEngine::applyHuntProtections(BotState& bot, const std::shared_ptr<Player
 		for (uint16_t cat : sw.want) {
 			if (cat == 0 || item->hasImbuementCategoryId(cat)) continue;
 			if (!item->hasImbuementType(static_cast<ImbuementTypes_t>(cat), 3)) continue;
-			const int8_t free = item->getFreeImbuementSlot();
+			const int8_t free = botcompat::freeImbuementSlot(item);
 			if (free < 0) break;
 			const auto idIt = protIdByCat.find(cat);
 			if (idIt == protIdByCat.end()) continue;
@@ -3787,7 +3787,7 @@ uint32_t botSpellSkipDue(const char* spell, const char* why) {
 }
 
 TalkActionResult_t botSaySpell(const std::shared_ptr<Player>& player, std::string& words) {
-	const auto result = g_spells().playerSaySpell(player, words);
+	const auto result = botcompat::saySpell(player, words);
 	if (result != TALKACTION_BREAK || !player) {
 		return result;
 	}
