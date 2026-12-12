@@ -8808,10 +8808,8 @@ void Player::onThink(uint32_t interval) {
 
 	// Bot players: skip all client/wheel/idle systems — AI runs via BotEngine::tick()
 	if (botPlayer) {
-		// #197: Serene is per-think state with no client dependency. Without this a monk bot was
-		// never Serene (sustain heal, auto-attack, harmony and Justice bonuses all halved).
-		// Returns at once for every non-monk.
-		updateSerenityState();
+		// #197 (Canary: updateSerenityState() here). Crystal computes Serene for every player,
+		// bots included, in Game::checkImbuementsAndSereneStatus, so there is nothing to do here.
 		// #197: the forge Momentum (helmet) / Transcendence (legs) procs are per-think too, so the
 		// tiers applyBotForgeTiers puts on HEAD and LEGS never fired for any bot. botForgeProcs=false
 		// restores the old behaviour.
@@ -8828,7 +8826,7 @@ void Player::onThink(uint32_t interval) {
 	// Stop the cast: disconnects its viewers and withdraws the cast_broadcasters row.
 	if (castBroadcasting && !canCastBroadcast()) {
 		setCastBroadcasting(false);
-		sendTextMessage(MESSAGE_STATUS, "Player cast has been disabled on this server. Use !livestream on to stream.");
+		sendTextMessage(MESSAGE_STATUS, "Player cast has been disabled on this server.");
 		g_logger().info("[Cast] {}: cast stopped, allowPlayerCast is now false", getName());
 	}
 

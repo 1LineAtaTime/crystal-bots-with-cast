@@ -5382,6 +5382,11 @@ int PlayerFunctions::luaPlayerUpgradeSpellWOD(lua_State* L) {
 
 	const std::string name = Lua::getString(L, 2);
 	if (lua_gettop(L) == 2) {
+		// Bots have all WoD spells at grade 1 (base)
+		if (player->isBotPlayer()) {
+			lua_pushnumber(L, 1);
+			return 1;
+		}
 		lua_pushnumber(L, static_cast<lua_Number>(player->wheel()->getSpellUpgrade(name)));
 		return 1;
 	}
@@ -5401,11 +5406,6 @@ int PlayerFunctions::luaPlayerRevelationStageWOD(lua_State* L) {
 	// player:revelationStageWOD([name[, set]])
 	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (!player) {
-		// Bots have all WoD spells at grade 1 (base)
-		if (player->isBotPlayer()) {
-			lua_pushnumber(L, 1);
-			return 1;
-		}
 		lua_pushnil(L);
 		return 1;
 	}
@@ -5417,6 +5417,11 @@ int PlayerFunctions::luaPlayerRevelationStageWOD(lua_State* L) {
 
 	const std::string name = Lua::getString(L, 2);
 	if (lua_gettop(L) == 2) {
+		// Bots have all WoD revelation spells at stage 1 (base)
+		if (player->isBotPlayer()) {
+			lua_pushnumber(L, 1);
+			return 1;
+		}
 		lua_pushnumber(L, static_cast<lua_Number>(player->wheel()->getStage(name)));
 		return 1;
 	}
@@ -5436,11 +5441,6 @@ int PlayerFunctions::luaPlayerReloadData(lua_State* L) {
 		return 1;
 	}
 
-		// Bots have all WoD revelation spells at stage 1 (base)
-		if (player->isBotPlayer()) {
-			lua_pushnumber(L, 1);
-			return 1;
-		}
 	player->sendSkills();
 	player->sendStats();
 	player->sendBasicData();

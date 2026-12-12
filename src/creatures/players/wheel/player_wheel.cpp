@@ -40,6 +40,23 @@ static PlayerWheelGem emptyGem = {};
 
 const std::array<int32_t, COMBAT_COUNT> m_resistance = { 0 };
 
+// Fork (bot players, FORK_DELTA): bots have no Wheel of Destiny, yet the Lua `revelationStageWOD` bot hook
+// (player_functions.cpp) lets a bot paladin cast Divine Empowerment at stage 1. The bonus itself is read back
+// from the wheel stage (checkDivineEmpowerment, the onThink guards, getMajorStatConditional), which is 0 for a
+// bot, so the cast laid the 3x3 tiles and gave nothing. This answers stage 1 for a bot paladin, for THIS spell
+// only; a real player (and every other spell's stage) still reads getStage() unchanged.
+static uint8_t divineEmpowermentStage(const PlayerWheel &wheel, const Player &player) {
+	const uint8_t stage = wheel.getStage(WheelStage_t::DIVINE_EMPOWERMENT);
+	if (stage == 0 && player.isBotPlayer() && player.getPlayerVocationEnum() == Vocation_t::VOCATION_PALADIN_CIP) {
+		return 1;
+	}
+	return stage;
+}
+
+static bool botDivineEmpowerment(const PlayerWheel &wheel, const Player &player) {
+	return player.isBotPlayer() && divineEmpowermentStage(wheel, player) > 0;
+}
+
 const static std::vector<WheelGemBasicModifier_t> wheelGemBasicSlot1Allowed = {
 	WheelGemBasicModifier_t::General_FireResistance,
 	WheelGemBasicModifier_t::General_IceResistance,
@@ -3176,7 +3193,7 @@ bool PlayerWheel::checkDivineEmpowerment() {
 	}
 
 	if (isOwner) {
-		const uint8_t stage = getStage(WheelStage_t::DIVINE_EMPOWERMENT);
+		const uint8_t stage = divineEmpowermentStage(*this, m_player);
 		if (stage >= 3) {
 			damageBonus = 12;
 		} else if (stage >= 2) {
@@ -3422,7 +3439,7 @@ void PlayerWheel::onThink(bool force /* = false*/) {
 		m_player.sendMagicEffect(m_player.getPosition(), 260);
 	}
 
-	if (!m_player.hasCondition(CONDITION_INFIGHT) || m_player.getZoneType() == ZONE_PROTECTION || (!getInstant(WheelInstant_t::BATTLE_INSTINCT) && !getInstant(WheelInstant_t::POSITIONAL_TACTICS) && !getInstant(WheelInstant_t::BALLISTIC_MASTERY) && !getInstant("Gift of Life") && !getInstant("Combat Mastery") && !getInstant("Divine Empowerment") && getGiftOfCooldown() == 0 && !getInstant("Ascetic"))) {
+	if (!m_player.hasCondition(CONDITION_INFIGHT) || m_player.getZoneType() == ZONE_PROTECTION || (!getInstant(WheelInstant_t::BATTLE_INSTINCT) && !getInstant(WheelInstant_t::POSITIONAL_TACTICS) && !getInstant(WheelInstant_t::BALLISTIC_MASTERY) && !getInstant("Gift of Life") && !getInstant("Combat Mastery") && !getInstant("Divine Empowerment") && !botDivineEmpowerment(*this, m_player) && getGiftOfCooldown() == 0 && !getInstant("Ascetic"))) {
 		bool mustReset = false;
 		for (int i = 0; i < static_cast<int>(WheelMajor_t::TOTAL_COUNT); i++) {
 			if (getMajorStat(static_cast<WheelMajor_t>(i)) != 0) {
@@ -3460,7 +3477,7 @@ void PlayerWheel::onThink(bool force /* = false*/) {
 		updateClient = true;
 	}
 	// Divine Empowerment
-	if (getInstant("Divine Empowerment") && (force || getOnThinkTimer(WheelOnThink_t::DIVINE_EMPOWERMENT) < OTSYS_TIME()) && checkDivineEmpowerment()) {
+	if ((getInstant("Divine Empowerment") || botDivineEmpowerment(*this, m_player)) && (force || getOnThinkTimer(WheelOnThink_t::DIVINE_EMPOWERMENT) < OTSYS_TIME()) && checkDivineEmpowerment()) {
 		updateClient = true;
 	}
 	if (updateClient) {
@@ -3939,6 +3956,9 @@ bool PlayerWheel::getHealingLinkUpgrade(const std::string &spell) const {
 }
 
 int32_t PlayerWheel::getMajorStatConditional(const std::string &instant, WheelMajor_t major) const {
+	if (instant == "Divine Empowerment" && botDivineEmpowerment(*this, m_player)) { // fork: bot paladins only
+		return PlayerWheel::getMajorStat(major);
+	}
 	return PlayerWheel::getInstant(instant) ? PlayerWheel::getMajorStat(major) : 0;
 }
 
