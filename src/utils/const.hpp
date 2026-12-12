@@ -27,8 +27,12 @@ static constexpr int32_t INPUTMESSAGE_MAXSIZE = 4096;
 
 static constexpr int32_t CHANNEL_GUILD = 0x00;
 static constexpr int32_t CHANNEL_PARTY = 0x01;
+// PORT(crystal) playerbots #153: the bot camera's Cast Chat. Crystal has no livestream channel
+// (canary asserts CHANNEL_CAST != CHANNEL_LIVESTREAM); keep it distinct from every reserved id here.
+static constexpr int32_t CHANNEL_CAST = 0x50;
 static constexpr int32_t CHANNEL_PRIVATE = 0xFFFF;
 static constexpr int32_t CHANNEL_DEFAULT = 0xFFFE; // internal usage only, there is no such channel
+static_assert(CHANNEL_CAST != CHANNEL_DEFAULT && CHANNEL_CAST != CHANNEL_PRIVATE, "bot camera Cast Chat must not share a reserved channel id");
 
 // This is in miliseconds
 static constexpr int32_t EVENT_IMBUEMENT_AND_SERENE_STATUS_INTERVAL = 1000;

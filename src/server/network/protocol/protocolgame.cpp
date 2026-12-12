@@ -776,7 +776,24 @@ void ProtocolGame::AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &ite
 
 void ProtocolGame::release() {
 	// dispatcher thread
-	if (player && player->client == shared_from_this()) {
+	if (m_isCastViewer && player) {
+		player->removeCastViewer(std::static_pointer_cast<ProtocolGame>(shared_from_this()));
+		// Notify remaining viewers and caster about viewer leaving
+		std::string leaveMsg = getCastViewerName() + " has left the cast.";
+		if (player->client) {
+			player->client->sendChannelMessage("", leaveMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		}
+		player->forwardToCastViewers([&leaveMsg](ProtocolGame* v) {
+			v->sendChannelMessage("", leaveMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		});
+		// isolated= #215: packets this camera got alone in their own message (monk Virtue updates).
+		g_logger().info("[Cast] {} disconnected from {} ({} remaining) isolated={}",
+			getCastViewerName(), player->getName(), player->getRealCastViewerCount(), m_castIsolatedPackets);
+		player = nullptr;
+	} else if (player && player->client == shared_from_this()) {
+		if (player->isCastBroadcasting()) {
+			player->setCastBroadcasting(false); // Also disconnects all viewers
+		}
 		player->client.reset();
 		player = nullptr;
 	}
@@ -1030,7 +1047,9 @@ void ProtocolGame::routeViewerLogin(const std::string &accountDescriptor, const 
 		return;
 	}
 
-	castViewerLogin(characterName, password, operatingSystem);
+	// PORT(crystal): canary hands a human caster to upstream's livestream here (castViewerLogin).
+	// Crystal has no livestream system, so there is nothing to watch.
+	disconnectClient("There is no cast for this character.");
 }
 
 void ProtocolGame::botCameraLogin(const std::string &characterName, OperatingSystem_t operatingSystem) {
@@ -1388,6 +1407,14 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 		password = sessionKey.substr(pos + 1);
 	}
 
+	// FORK(cast) #153: "@cast" / "@livestream" are viewer descriptors. They parse exactly like a
+	// normal login (layout, session hints, challenge, OTCv8 probe, version, ban) and are routed
+	// below, where upstream routes @livestream: a bot goes to our bot camera, a human caster to
+	// upstream's livestream. No password check: anyone may watch.
+	// PORT(crystal): Crystal has no livestream system; both descriptors go to routeViewerLogin,
+	// which sends every viewer of a bot (and, with allowPlayerCast, of a human /cast) to the bot camera.
+	const bool isViewerDescriptor = accountDescriptor == "@cast" || accountDescriptor == "@livestream";
+
 	// CipSoft's login block is the same on every OS: no extra Linux strings
 	// follow the session key (CLIENTOS_NEW_LINUX included).
 	std::string characterName = msg.getString();
@@ -1439,6 +1466,14 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 		return;
 	}
 
+	if (isViewerDescriptor) {
+		g_dispatcher().addEvent([self = getThis(), accountDescriptor, characterName, password, operatingSystem] {
+			self->routeViewerLogin(accountDescriptor, characterName, password, operatingSystem);
+		},
+		                        "ProtocolGame::routeViewerLogin");
+		return;
+	}
+
 	uint32_t accountId;
 	if (!IOLoginData::gameWorldAuthentication(accountDescriptor, password, characterName, accountId, oldProtocol, getIP())) {
 		ss.str(std::string());
@@ -1446,12 +1481,6 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 			ss << "Your session has expired. Please log in again.";
 		} else { // authType == "password"
 			ss << "Your " << (oldProtocol ? "username" : "email") << " or password is not correct.";
-	// FORK(cast) #153: "@cast" / "@livestream" are viewer descriptors. They parse exactly like a
-	// normal login (layout, session hints, challenge, OTCv8 probe, version, ban) and are routed
-	// below, where upstream routes @livestream: a bot goes to our bot camera, a human caster to
-	// upstream's livestream. No password check: anyone may watch.
-	const bool isViewerDescriptor = accountDescriptor == "@cast" || accountDescriptor == "@livestream";
-
 		}
 
 		disconnectClient(ss.str(), DisconnectClient_t::Default);

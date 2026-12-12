@@ -78,19 +78,22 @@ void ProtocolLogin::sendViewerCharacterList(const std::string &accountDescriptor
 	output->addByte(0x28);
 	output->addString(fmt::format("{}\n{}", accountDescriptor, password));
 
+	// PORT(crystal): Crystal is multi-world; the casters live on THIS world, so the list carries
+	// the current world (id, name, ip, port) the way Crystal's getCharacterList writes it.
+	const auto &world = g_game().worlds().getCurrentWorld();
 	output->addByte(0x64);
 	output->addByte(0x01); // worlds
-	output->addByte(0x00);
-	output->addString(g_configManager().getString(SERVER_NAME));
-	output->addString(g_configManager().getString(IP));
-	output->add<uint16_t>(g_configManager().getNumber(GAME_PORT));
+	output->addByte(world->id);
+	output->addString(world->name);
+	output->addString(world->ip);
+	output->add<uint16_t>(world->port);
 	output->addByte(0x00);
 
 	// uint8 count: past 255 the list is truncated (direct name login still works).
 	const auto count = static_cast<uint8_t>(std::min<size_t>(std::numeric_limits<uint8_t>::max(), names.size()));
 	output->addByte(count);
 	for (size_t index = 0; index < count; ++index) {
-		output->addByte(0x00);
+		output->addByte(world->id);
 		output->addString(names[index]);
 	}
 
@@ -103,9 +106,9 @@ void ProtocolLogin::sendViewerCharacterList(const std::string &accountDescriptor
 }
 
 void ProtocolLogin::getCharacterList(const std::string &accountDescriptor, const std::string &password) const {
-	// FORK(cast) #153: "@cast" lists the bot camera's casters. "@livestream" never gets here: it
-	// goes to getLivestreamCharacterList (upstream's list plus the active bots).
-	if (accountDescriptor == "@cast") {
+	// FORK(cast) #153: "@cast" lists the bot camera's casters. PORT(crystal): Crystal has no
+	// livestream list, so "@livestream" gets the same bot camera list.
+	if (accountDescriptor == "@cast" || accountDescriptor == "@livestream") {
 		const auto casters = collectBotCameraCasters();
 		g_logger().info("[Cast] Character list: {} broadcasting players found", casters.size());
 		sendViewerCharacterList("@cast", password, fmt::format("{}\nCast Viewer - Select a player to watch", g_game().getMotdNum()), casters);
@@ -252,9 +255,9 @@ void ProtocolLogin::onRecvFirstMessage(NetworkMessage &msg) {
 	std::string accountDescriptor = msg.getString();
 	g_logger().info("[ProtocolLogin] accountDescriptor='{}' len={}", accountDescriptor, accountDescriptor.length());
 
-	// FORK(cast) #153: "@cast" (bot camera list) skips password validation. "@livestream" takes
-	// upstream's path below, which adds the active bots to its list.
-	if (accountDescriptor == "@cast") {
+	// FORK(cast) #153: "@cast" (bot camera list) skips password validation.
+	// PORT(crystal): no livestream in Crystal, "@livestream" lists the bot camera too.
+	if (accountDescriptor == "@cast" || accountDescriptor == "@livestream") {
 		std::string password = msg.getString(); // consume password field
 		g_dispatcher().addEvent(
 			[self = std::static_pointer_cast<ProtocolLogin>(shared_from_this()), accountDescriptor, password] {

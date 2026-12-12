@@ -131,7 +131,15 @@ void ProtocolStatus::sendStatusString() {
 			}
 		}
 	}
-	players.append_attribute("online") = std::to_string(real).c_str();
+	// FORK(bot): unified with sendInfo()'s binary 0x20 path: same formula so the XML probe and the
+	// binary probe report the same count, bots included (awake bots have IP 0, so the IP-dedup
+	// filter above dropped them). PORT(crystal): Crystal's loop still supplies `unique`.
+	(void)real;
+	size_t playerCount = g_game().getPlayersOnline();
+	if (g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE) && isBotEngineReady()) {
+		playerCount += g_botEngine().getHibernatedBotCount();
+	}
+	players.append_attribute("online") = std::to_string(playerCount).c_str();
 	players.append_attribute("unique") = std::to_string(ips).c_str();
 	players.append_attribute("max") = std::to_string(g_configManager().getNumber(MAX_PLAYERS)).c_str();
 	players.append_attribute("peak") = std::to_string(g_game().getPlayersRecord()).c_str();
@@ -199,7 +207,11 @@ void ProtocolStatus::sendInfo(uint16_t requestedInfo, const std::string &charact
 
 	if (requestedInfo & REQUEST_PLAYERS_INFO) {
 		output->addByte(0x20);
-		output->add<uint32_t>(static_cast<uint32_t>(g_game().getPlayersOnline()));
+		size_t playerCount = g_game().getPlayersOnline();
+		if (g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE) && isBotEngineReady()) {
+			playerCount += g_botEngine().getHibernatedBotCount();
+		}
+		output->add<uint32_t>(static_cast<uint32_t>(playerCount));
 		output->add<uint32_t>(g_configManager().getNumber(MAX_PLAYERS));
 		output->add<uint32_t>(g_game().getPlayersRecord());
 	}
