@@ -154,8 +154,6 @@ private:
 
 	bool canSee(int32_t x, int32_t y, int32_t z) const;
 	bool canSee(const std::shared_ptr<Creature> &) const;
-	// FORK(cast) #215: `msg` as the only packet of its own network message (see sendMonkData).
-	void writeIsolatedToOutputBuffer(NetworkMessage &msg);
 	bool canSee(const Position &pos) const;
 
 	// we have all the parse methods

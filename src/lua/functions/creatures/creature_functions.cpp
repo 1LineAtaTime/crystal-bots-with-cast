@@ -1095,7 +1095,7 @@ int CreatureFunctions::luaCreatureMove(lua_State* L) {
 
 int CreatureFunctions::luaCreatureStartAutoWalk(lua_State* L) {
 	// creature:startAutoWalk(dirTable)
-	const auto &creature = Lua::getUserdataShared<Creature>(L, 1, "Creature");
+	const auto &creature = Lua::getUserdataShared<Creature>(L, 1);
 	if (!creature) {
 		lua_pushnil(L);
 		return 1;
@@ -1125,7 +1125,7 @@ int CreatureFunctions::luaCreatureStartAutoWalk(lua_State* L) {
 
 int CreatureFunctions::luaCreatureIsWalking(lua_State* L) {
 	// creature:isWalking()
-	const auto &creature = Lua::getUserdataShared<Creature>(L, 1, "Creature");
+	const auto &creature = Lua::getUserdataShared<Creature>(L, 1);
 	if (creature) {
 		Lua::pushBoolean(L, creature->getWalkSize() > 0);
 	} else {

@@ -1053,9 +1053,23 @@ void ProtocolGame::routeViewerLogin(const std::string &accountDescriptor, const 
 }
 
 void ProtocolGame::botCameraLogin(const std::string &characterName, OperatingSystem_t operatingSystem) {
-	// OTCv8 features, OTCR features and the extended-opcode packet, exactly as a normal 15.25
-	// login sends them (sets isOTC).
-	sendClientLoginPreamble(operatingSystem);
+	// OTCv8 features, OTCR features and the extended-opcode packet, exactly as a normal login
+	// sends them (sets isOTC). PORT(crystal): Crystal's ProtocolGame::login preamble, inline
+	// (canary factored it into sendClientLoginPreamble).
+	if (otclientV8 > 0) {
+		sendFeatures();
+	}
+	if (operatingSystem >= CLIENTOS_OTCLIENT_LINUX) {
+		isOTC = true;
+		if (isOTC && otclientV8 == 0) {
+			sendOTCRFeatures();
+		}
+		NetworkMessage opcodeMessage;
+		opcodeMessage.addByte(0x32);
+		opcodeMessage.addByte(0x00);
+		opcodeMessage.add<uint16_t>(0x00);
+		writeToOutputBuffer(opcodeMessage);
+	}
 
 	auto foundPlayer = g_game().getPlayerByName(characterName);
 	bool wakeAttempted = false;
@@ -1171,34 +1185,27 @@ void ProtocolGame::sendCastViewerInit() {
 
 	// 0x17 — Game world join packet (same as sendAddCreature for creature==player)
 	NetworkMessage msg;
-	// Field-for-field the self branch of sendAddCreature (15.25): keep the two in step.
-	msg.addByte(version >= 980 ? 0x17 : 0x0A);
+	// Field-for-field the self branch of Crystal's sendAddCreature: keep the two in step.
+	msg.addByte(0x17);
 	msg.add<uint32_t>(player->getID());
 	msg.add<uint16_t>(SERVER_BEAT);
-	if (version >= 981 && hasProtocolFeature(protocolProfile, ProtocolFeature::LoginSpeedFormula)) {
-		msg.addDouble(Creature::speedA, 3);
-		msg.addDouble(Creature::speedB, 3);
-		msg.addDouble(Creature::speedC, 3);
-	}
+	msg.addDouble(Creature::speedA, 3);
+	msg.addDouble(Creature::speedB, 3);
+	msg.addDouble(Creature::speedC, 3);
 
-	const bool hasInlineBugReportFlag = oldProtocol && (version >= 1054 || (protocolProfile && protocolProfile->hasFeature(ProtocolFeature::InlineLoginBugReportFlag)));
-	if (hasInlineBugReportFlag) {
+	if (oldProtocol) {
 		msg.addByte(player->getAccountType() >= ACCOUNT_TYPE_NORMAL ? 0x01 : 0x00);
 	}
 
-	if (version >= 1054) {
-		msg.addByte(0x00); // can change pvp framing option
-	}
-	if (version >= 1058) {
-		msg.addByte(0x00); // expert mode button enabled
-	}
-	if (version >= 1080) {
-		msg.addString(g_configManager().getString(STORE_IMAGES_URL));
-		msg.add<uint16_t>(static_cast<uint16_t>(g_configManager().getNumber(STORE_COIN_PACKET)));
-	}
+	msg.addByte(0x00); // can change pvp framing option
+	msg.addByte(0x00); // expert mode button enabled
 
-	const bool exivaEnabled = !oldProtocol && g_game().getWorldType() == WORLD_TYPE_NO_PVP;
+	msg.addString(g_configManager().getString(STORE_IMAGES_URL));
+	msg.add<uint16_t>(static_cast<uint16_t>(g_configManager().getNumber(STORE_COIN_PACKET)));
+
+	bool exivaEnabled = false;
 	if (!oldProtocol) {
+		exivaEnabled = g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || !g_configManager().getBoolean(EXIVA_RESTRICTIONS_ONLY_OPTIONAL_WORLDS);
 		msg.addByte(exivaEnabled ? 0x01 : 0x00); // exiva button enabled
 	}
 
@@ -1231,23 +1238,17 @@ void ProtocolGame::sendCastViewerInit() {
 	// Player state. Only this->send* (the camera's own stream) -- never player->send*.
 	sendStats();
 	sendSkills();
-	if (version >= 1100) {
-		if (hasProtocolFeature(protocolProfile, ProtocolFeature::ModernLoginSideSystems)) {
-			// 15.11+ weapon proficiency panel. Read-only here: upstream's login also clears and
-			// re-applies the perks, which must not happen to a bot because a camera joined.
-			sendWeaponProficiency(player->getWeaponId(true));
-		}
-		sendBlessStatus();
-		sendPremiumTrigger();
-	}
+	// PORT(crystal): Crystal's login sends no weapon-proficiency panel (it answers client requests),
+	// so neither does the camera.
+	sendBlessStatus();
+	sendPremiumTrigger();
 	sendBasicData();
 
+	// PORT(crystal): Crystal's monk state on login is harmony + serene (ProtocolGame::login); it has
+	// no virtue packet.
 	if (player->getPlayerVocationEnum() == Vocation_t::VOCATION_MONK_CIP) {
-		sendMonkData(MonkData_t::Harmony, player->getHarmony());
-		auto virtue = player->getVirtue();
-		virtue = virtue != Virtue_t::None ? virtue : Virtue_t::Harmony;
-		sendMonkData(MonkData_t::Virtue, enumToValue(virtue));
-		sendMonkData(MonkData_t::Serenity, 1);
+		sendHarmonyProtocol(player->getHarmony());
+		sendSereneProtocol(player->isSerene());
 	}
 
 	// World light
@@ -1544,35 +1545,6 @@ void ProtocolGame::disconnectClient(const std::string &message, DisconnectClient
 	disconnect();
 }
 
-// FORK(cast) #215: a camera client whose 15.25 support predates the official
-// VocationSpecificPlayerData layout (the June-2026 Redemption build the user watches with) reads the
-// monk Virtue entry (0xC1 0x02 count u16:spellId) as ONE value byte, takes the spell id's low byte
-// (0x12 / 0x13 / 0x14) for the next opcode and drops the REST of that network message. A watched monk
-// bot switches virtue mid-hunt, and the dropped tail held creature add / move / remove packets: the
-// camera's map desynced (ghost creatures, invisible monsters) until relog. Sent as the only packet of
-// its own message, the misread costs that client nothing; a correct client (OTClient 4.2) sees the
-// same bytes as before. Same write path as writeToOutputBuffer (barrier-parallel deferral included),
-// so the order relative to the packets around it is unchanged.
-void ProtocolGame::writeIsolatedToOutputBuffer(NetworkMessage &msg) {
-	m_castPacketsSent++;
-	auto writeMessage = [self = getThis(), msg]() mutable {
-		if (auto &pending = self->getCurrentBuffer()) {
-			self->send(std::move(pending)); // close the message that precedes it
-		}
-		self->getOutputBuffer(msg.getLength())->append(msg);
-		if (auto &own = self->getCurrentBuffer()) {
-			self->send(std::move(own)); // ... and the one it is alone in
-		}
-		self->m_castIsolatedPackets++;
-	};
-
-	if (g_dispatcher().context().isBarrierParallel()) {
-		dispatchProtocolTask(std::move(writeMessage), __FUNCTION__);
-	} else {
-		writeMessage();
-	}
-}
-
 void ProtocolGame::writeToOutputBuffer(NetworkMessage &msg) {
 	m_castPacketsSent++;
 	g_dispatcher().safeCall([self = getThis(), msg = std::move(msg)] {
@@ -1636,7 +1608,7 @@ void ProtocolGame::executeCastOperatorCommand(const std::string &text) {
 	bool handled = false;
 	{
 		CastOperatorElevation elevation(executor, elevatedGroup);
-		handled = it->second->executeSay(executor, std::string(CAST_OPERATOR_TALKACTION), param, TALKTYPE_CHANNEL_Y);
+		handled = it->second->executeSay(executor, std::string(CAST_OPERATOR_TALKACTION), param, TALKTYPE_CHANNEL_Y, CHANNEL_CAST);
 	}
 
 	g_logger().info("[Cast][OP] {} finished cmd='{}' handled={} groupRestored={}",
@@ -12528,13 +12500,6 @@ void ProtocolGame::sendCyclopediaHouseList(HouseMap houses) {
 		}
 	}
 
-	// FORK(cast) #215: see writeIsolatedToOutputBuffer. Only a bot camera, and only the one entry
-	// whose official layout an older 15.25 client misreads.
-	if (m_isCastViewer && type == MonkData_t::Virtue && hasProtocolFeature(protocolProfile, ProtocolFeature::OfficialVocationSpecificPlayerData)) {
-		writeIsolatedToOutputBuffer(msg);
-		g_logger().info("[CAST_ISOLATE] {} of '{}' packet=virtue value={}", getCastViewerName(), player ? player->getName() : "?", value);
-		return;
-	}
 	writeToOutputBuffer(msg);
 }
 
@@ -12757,17 +12722,6 @@ void ProtocolGame::parseWeaponProficiency(NetworkMessage &msg) {
 			msg.getByte();
 		}
 		player->pickReshapeWeaponProficiencyOffer(itemId, offerIndex);
-
-	// FORK(P5 #160): the caster's packets are mirrored to viewers byte for byte, so a creature the
-	// caster's protocol already "knows" is written as id-only. This viewer only knows what its own
-	// bootstrap above sent it; a creature the caster saw before the viewer joined would arrive as
-	// "known" and OTClient drops the viewer ("server said that a creature is known, but it's not").
-	// Narrow the caster's known set to this viewer's: every creature in it is in view, so the caster's
-	// client and every earlier viewer know it too, and anything else is sent in full again.
-	// Mirroring starts at addViewer below, so nothing built with the old set reaches this viewer.
-	if (ownerClient) {
-		ownerClient->knownCreatureSet = knownCreatureSet;
-	}
 
 	} else if (type == WEAPON_PROFICIENCY_CLEAR_SLOT) {
 		const uint16_t itemId = msg.get<uint16_t>();

@@ -8687,11 +8687,8 @@ void Player::sendNetworkMessage(NetworkMessage &message) const {
 
 void Player::receivePing() {
 	lastPong = OTSYS_TIME();
-	// Re-arm the ping-timeout kick. shouldForceLogout is a one-way latch in stock code:
-	// once a canLogout() refusal clears it (e.g. the player was in fight at the 60s mark)
-	// nothing ever sets it back, so that player is immune to the timeout kick for the rest
-	// of the session. A pong proves the client is alive again, so the latch can reset.
-	shouldForceLogout = true;
+	// PORT(crystal): canary re-arms its shouldForceLogout latch here; Crystal's sendPing has no
+	// such latch (it re-evaluates canLogout() every ping), so there is nothing to reset.
 }
 
 void Player::sendOpenStash(bool isNpc) const {

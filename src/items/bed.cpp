@@ -179,11 +179,6 @@ bool BedItem::sleep(const std::shared_ptr<Player> &player) {
 	if (house == nullptr) {
 		return false;
 	}
-		if (!client) {
-			// #27 bot players have no client to log out through. The bot engine takes the body
-			// off the map itself (hibernation) and keeps the sleeper on the bed until it wakes.
-			return;
-		}
 
 	if (sleeperGUID != 0) {
 		return false;
@@ -209,9 +204,13 @@ bool BedItem::sleep(const std::shared_ptr<Player> &player) {
 	g_game().addMagicEffect(player->getPosition(), CONST_ME_SLEEP);
 
 	// logout player after he sees himself walk onto the bed and it change id
-	g_dispatcher().scheduleEvent(
-		SCHEDULER_MINTICKS, [client = player->client] { client->logout(false, false); }, "ProtocolGame::logout"
-	);
+	// #27 bot players have no client to log out through. The bot engine takes the body
+	// off the map itself (hibernation) and keeps the sleeper on the bed until it wakes.
+	if (player->client) {
+		g_dispatcher().scheduleEvent(
+			SCHEDULER_MINTICKS, [client = player->client] { client->logout(false, false); }, "ProtocolGame::logout"
+		);
+	}
 
 	// change self and partner's appearance
 	updateAppearance(player);

@@ -1219,7 +1219,7 @@ int GameFunctions::luaGameBotRecoverOrphanForReload(lua_State* L) {
 		return 1;
 	}
 	uint32_t guid = Lua::getNumber<uint32_t>(L, 1);
-	auto player = Lua::getUserdataShared<Player>(L, 2, "Player");
+	auto player = Lua::getUserdataShared<Player>(L, 2);
 	if (!player) {
 		Lua::reportErrorFunc("Player is nullptr");
 		lua_pushboolean(L, false);

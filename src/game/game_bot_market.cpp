@@ -70,7 +70,34 @@ void botProcessItemInsertion(
 		totalPrice = 0;
 		return;
 	}
-	ReturnValue rv = recipient->addItemBatchToPaginedContainer(inbox, itemId, amount, actuallyAdded, FLAG_NOLIMIT, tier);
+	// PORT(crystal): Crystal has no Player::addItemBatchToPaginedContainer; deliver the way its own
+	// market does (game.cpp deliverMarketItemsToInbox: whole stacks / single units through
+	// internalAddItem, tier as an attribute), counting what landed so a partial delivery is priced
+	// by actuallyAdded exactly as the batch helper reports it.
+	ReturnValue rv = RETURNVALUE_NOERROR;
+	const ItemType &itemType = Item::items[itemId];
+	if (itemType.id == 0) {
+		rv = RETURNVALUE_NOTPOSSIBLE;
+	} else {
+		const uint32_t unit = itemType.stackable ? std::max<uint32_t>(1, itemType.stackSize) : 1;
+		const int32_t subType = itemType.charges != 0 ? itemType.charges : -1;
+		while (actuallyAdded < amount) {
+			const uint32_t count = std::min<uint32_t>(unit, amount - actuallyAdded);
+			const auto item = Item::CreateItem(itemId, itemType.stackable ? static_cast<uint16_t>(count) : subType);
+			if (!item) {
+				rv = RETURNVALUE_NOTPOSSIBLE;
+				break;
+			}
+			if (tier > 0) {
+				item->setAttribute(ItemAttribute_t::TIER, tier);
+			}
+			rv = g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT);
+			if (rv != RETURNVALUE_NOERROR) {
+				break;
+			}
+			actuallyAdded += count;
+		}
+	}
 	if (rv != RETURNVALUE_NOERROR) {
 		g_logger().warn(
 			"[botProcessItemInsertion] add to inbox returned {} for player {} item {} amount {}",

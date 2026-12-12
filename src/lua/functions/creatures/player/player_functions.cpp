@@ -879,7 +879,7 @@ int PlayerFunctions::luaPlayerGetSpellAimPosition(lua_State* L) {
 
 int PlayerFunctions::luaPlayerIsBotPlayer(lua_State* L) {
 	// player:isBotPlayer()
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (player) {
 		Lua::pushBoolean(L, player->isBotPlayer());
 	} else {
@@ -890,7 +890,7 @@ int PlayerFunctions::luaPlayerIsBotPlayer(lua_State* L) {
 
 int PlayerFunctions::luaPlayerSetBotPlayer(lua_State* L) {
 	// player:setBotPlayer(value)
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (player) {
 		player->setBotPlayer(Lua::getBoolean(L, 2));
 		Lua::pushBoolean(L, true);
@@ -902,7 +902,7 @@ int PlayerFunctions::luaPlayerSetBotPlayer(lua_State* L) {
 
 int PlayerFunctions::luaPlayerIsCastBroadcasting(lua_State* L) {
 	// player:isCastBroadcasting()
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (player) {
 		Lua::pushBoolean(L, player->isCastBroadcasting());
 	} else {
@@ -913,7 +913,7 @@ int PlayerFunctions::luaPlayerIsCastBroadcasting(lua_State* L) {
 
 int PlayerFunctions::luaPlayerSetCastBroadcasting(lua_State* L) {
 	// player:setCastBroadcasting(value)
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (player) {
 		bool enable = Lua::getBoolean(L, 2);
 		player->setCastBroadcasting(enable);
@@ -926,7 +926,7 @@ int PlayerFunctions::luaPlayerSetCastBroadcasting(lua_State* L) {
 
 int PlayerFunctions::luaPlayerGetCastViewerCount(lua_State* L) {
 	// player:getCastViewerCount()
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (player) {
 		lua_pushnumber(L, player->getCastViewerCount());
 	} else {
@@ -1902,7 +1902,7 @@ int PlayerFunctions::luaPlayerGetSkullTime(lua_State* L) {
 
 int PlayerFunctions::luaPlayerGetSkullClient(lua_State* L) {
 	// player:getSkullClient(target)
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	const auto &target = Lua::getCreature(L, 2);
 	if (player && target) {
 		lua_pushnumber(L, player->getSkullClient(target));
@@ -3413,7 +3413,7 @@ int PlayerFunctions::luaPlayerSetSlotItem(lua_State* L) {
 	// Directly sets an item in a player's equipment slot, bypassing all checks
 	// (vocation, level, onEquip hooks). Used for bot player equipment.
 	// Removes any existing item in the slot first.
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (!player) {
 		Lua::pushBoolean(L, false);
 		return 1;
@@ -3458,7 +3458,7 @@ int PlayerFunctions::luaPlayerCastSpell(lua_State* L) {
 	// player:castSpell(words[, target])
 	// Casts a spell through the real spell system (same as when a player types it).
 	// Optionally sets attack target and faces toward it before casting.
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (!player) {
 		Lua::pushBoolean(L, false);
 		return 1;
@@ -4514,7 +4514,7 @@ int PlayerFunctions::luaPlayerHasChaseMode(lua_State* L) {
 
 int PlayerFunctions::luaPlayerSetChaseMode(lua_State* L) {
 	// player:setChaseMode(enabled)
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (!player) {
 		Lua::pushBoolean(L, false);
 		return 1;
@@ -4548,7 +4548,7 @@ int PlayerFunctions::luaPlayerGetFightMode(lua_State* L) {
 
 int PlayerFunctions::luaPlayerSetFightMode(lua_State* L) {
 	// player:setFightMode(mode) -- 1=attack, 2=balanced, 3=defense
-	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
 	if (!player) {
 		Lua::pushBoolean(L, false);
 		return 1;
