@@ -3488,7 +3488,8 @@ int PlayerFunctions::luaPlayerCastSpell(lua_State* L) {
 		}
 	}
 
-	auto result = g_spells().playerSaySpell(player, words);
+	// Crystal's playerSaySpell also takes the lower-cased words (as Game::playerSaySpell computes them).
+	auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 	if (result == TALKACTION_BREAK) {
 		// Broadcast spell text to nearby players (same as Game::playerSaySpell)
 		player->saySpell(TALKTYPE_SAY, words, false);
