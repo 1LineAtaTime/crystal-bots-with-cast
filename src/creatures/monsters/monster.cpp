@@ -59,16 +59,6 @@ Monster::Monster(const std::shared_ptr<MonsterType> &mType) :
 	attackSpells = mType->info.attackSpells;
 	defenseSpells = mType->info.defenseSpells;
 
-	// FORK(bot) #160: a bot player is not a viewer. Upstream counts every Player as "visible for
-	// scheduling", which put every monster near an awake bot on the visible walk/AI lanes. A bot
-	// counts only while someone watches through it (cast viewer, incl. synthetic perf viewers).
-	// Targeting and compute relevance (isPlayerControlledCreature) still count bots, so monsters
-	// that fight bots keep their AI and path priority; only the scheduling lane changes.
-	bool countsAsSchedulingViewer(const std::shared_ptr<Creature> &creature) {
-		const auto* player = creature ? creature->getPlayerRaw() : nullptr;
-		return player && player->countsAsSchedulingViewer();
-	}
-
 	// Register creature events
 	for (const std::string &scriptName : mType->info.scripts) {
 		if (!registerCreatureEvent(scriptName)) {
@@ -992,7 +982,9 @@ bool Monster::isTarget(const std::shared_ptr<Creature> &creature) {
 	}
 
 	if (!isSummon()) {
-		if (creature->getPlayer() && creature->getPlayer()->isDisconnected()) {
+		// PORT(crystal) playerbots: a bot has no client, so isDisconnected() is always true for it.
+		// Canary has no such filter; without the guard no monster would ever target a bot.
+		if (const auto &targetPlayer = creature->getPlayer(); targetPlayer && targetPlayer->isDisconnected() && !targetPlayer->isBotPlayer()) {
 			return false;
 		}
 
@@ -1177,7 +1169,8 @@ void Monster::onThink(uint32_t interval) {
 			setFollowCreature(master);
 		}
 	} else if (!targetList.empty()) {
-		const bool attackedCreatureIsDisconnected = attackedCreature && attackedCreature->getPlayer() && attackedCreature->getPlayer()->isDisconnected();
+		// PORT(crystal) playerbots: a clientless bot is not "disconnected" (see isTarget).
+		const bool attackedCreatureIsDisconnected = attackedCreature && attackedCreature->getPlayer() && attackedCreature->getPlayer()->isDisconnected() && !attackedCreature->getPlayer()->isBotPlayer();
 		const bool attackedCreatureIsUnattackable = attackedCreature && !canUseAttack(getPosition(), attackedCreature);
 		const bool attackedCreatureIsUnreachable = targetDistance <= 1 && attackedCreature && followCreature && !hasFollowPath;
 		if (!attackedCreature || attackedCreatureIsDisconnected || attackedCreatureIsUnattackable || attackedCreatureIsUnreachable) {

@@ -1510,7 +1510,7 @@ uint16_t Creature::getStepDuration(Direction dir) {
 	// server steps it every `duration`, and a @cast camera -- which renders the bot as its local
 	// player -- gets every step 10 ms before it finished drawing the last one. That is a hitch on
 	// every tile, 10 % of the step for a 100 ms (level 800+) walker. Real players are untouched.
-	if (const auto* player = getPlayerRaw(); player && player->isBotPlayer() && player->hasRealCastViewers()) {
+	if (const auto &player = getPlayer(); player && player->isBotPlayer() && player->hasRealCastViewers()) {
 		duration += BOT_CAST_STEP_EXTRA_MS;
 	}
 	if ((dir & DIRECTION_DIAGONAL_MASK) != 0) {

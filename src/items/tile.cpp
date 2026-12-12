@@ -732,8 +732,19 @@ ReturnValue Tile::queryAdd(int32_t, const std::shared_ptr<Thing> &thing, uint32_
 				}
 			}
 
-			if (hasBitSet(FLAG_PATHFINDING, tileFlags) && hasFlag(TILESTATE_BLOCKPATH)) {
-				return RETURNVALUE_NOTPOSSIBLE;
+			// FORK(bot): bot pathing flags. PORT(crystal): Crystal has no Expert PvP field step, so the
+			// plain BLOCKPATH branch is Crystal's original check.
+			if (hasBitSet(FLAG_PATHFINDING, tileFlags)) {
+				if (hasBitSet(FLAG_IGNOREBLOCKITEM, tileFlags)) {
+					// Bot players: ignore all blocking items (will push them aside)
+				} else if (hasBitSet(FLAG_IGNOREFIELDDAMAGE, tileFlags)) {
+					// Ignoring field damage: only check non-field blocking items
+					if (hasFlag(TILESTATE_NOFIELDBLOCKPATH)) {
+						return RETURNVALUE_NOTPOSSIBLE;
+					}
+				} else if (hasFlag(TILESTATE_BLOCKPATH)) {
+					return RETURNVALUE_NOTPOSSIBLE;
+				}
 			}
 
 			if (player->getParent() == nullptr && hasFlag(TILESTATE_NOLOGOUT)) {

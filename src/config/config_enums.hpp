@@ -520,4 +520,57 @@ enum ConfigKey_t : uint16_t {
 	WORLD_LOCATION,
 	WORLD_TYPE,
 	XP_DISPLAY_MODE,
+
+	// BOT_NAV_REALISM (Phases 4a/4b/6/7/8/9/10). Enumerators and their configmanager.cpp
+	// load calls are generated from ONE table so the two can never drift — see
+	// src/config/bot_config_keys.hpp for the list and for how to add a tunable.
+#define BOT_CFG_ENUMERATOR(enumKey, luaKey, defaultValue) enumKey,
+	BOT_NAV_REALISM_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_ACTIVITY_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_MARKET_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_PARTY_TRAIL_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_AMBIENT_ROAM_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_CORPSE_LOOT_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_ACTIVITY_PCT_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	BOT_LURE_KITE_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// Expanded LAST on purpose — see the header comment on BOT_SHRINE_CONFIG_KEYS. Any new BOT_*
+	// table goes here, after this one, never inserted above: the .so reads bot keys by ordinal.
+	BOT_SHRINE_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+#undef BOT_CFG_ENUMERATOR
+
+	// Keep non-bot keys added after this point at the END of the enum, not in the
+	// alphabetical list above: the hot-reloaded libbot_engine.so reads the BOT_* keys
+	// by ordinal, so an insertion higher up shifts every one of them and a binary/.so
+	// deploy skew then silently misreads all bot config. Appending here cannot shift
+	// anything. Note this ordinal is past MAGIC_ENUM_RANGE_MAX (src/pch.hpp, 500), so
+	// the key is NOT registered in Lua's `configKeys` table — it is read from C++ only.
+	FORCE_LOGOUT_ON_CONNECTION_LOSS,
+
+	// BOT_TEST_HARNESS Phase 2 audit keys. Appended at the very END for the same reason as the
+	// key above: nothing before this point shifts. See BOT_AUDIT_CONFIG_KEYS.
+#define BOT_CFG_ENUMERATOR(enumKey, luaKey, defaultValue) enumKey,
+	BOT_AUDIT_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #123 PvP sanity keys. Appended after the audit keys for the same reason: nothing shifts.
+	BOT_PVP_SANITY_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #153 bot camera keys. Appended last for the same reason: nothing shifts.
+	BOT_CAMERA_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #87 spar keys (batch 7). Appended last: nothing shifts.
+	BOT_SPAR_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #102 realism keys (batch 7). Appended last for the same reason: nothing shifts.
+	BOT_REALISM_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// Batch 7 learning keys (#30, #96). Appended last for the same reason: nothing shifts.
+	BOT_LEARNING_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #198 movement realism keys. Appended last for the same reason: nothing shifts.
+	BOT_MOVEMENT_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #80 guild assist keys. Appended last for the same reason: nothing shifts.
+	BOT_GUILD_ASSIST_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #81 player-guild opt-in keys. Appended last for the same reason: nothing shifts.
+	BOT_GUILD_PLAYERS_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #450 trade delivery keys. Appended last for the same reason: nothing shifts.
+	BOT_TRADE_DELIVERY_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #482 boot warm start keys. Appended last for the same reason: nothing shifts.
+	BOT_BOOT_WARM_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// #416 human chat corpus keys. Appended last for the same reason: nothing shifts.
+	BOT_CHAT_CORPUS_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+#undef BOT_CFG_ENUMERATOR
 };

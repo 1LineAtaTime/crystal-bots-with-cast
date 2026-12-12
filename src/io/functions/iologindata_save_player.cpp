@@ -13,12 +13,12 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#include "database/botpositionstore.hpp"
 ////////////////////////////////////////////////////////////////////////
 
 #include "io/functions/iologindata_save_player.hpp"
 
 #include "config/configmanager.hpp"
+#include "database/botpositionstore.hpp"
 #include "creatures/combat/condition.hpp"
 #include "creatures/monsters/monsters.hpp"
 #include "creatures/players/animus_mastery/animus_mastery.hpp"
@@ -242,10 +242,15 @@ bool IOLoginDataSave::savePlayerFirst(const std::shared_ptr<Player> &player) {
 		query << "`town_id` = " << player->town->getID() << ",";
 	}
 
-	const Position &loginPosition = player->getLoginPosition();
-	query << "`posx` = " << loginPosition.getX() << ",";
-	query << "`posy` = " << loginPosition.getY() << ",";
-	query << "`posz` = " << loginPosition.getZ() << ",";
+	// FORK(bot) #284: while a bot is hibernated the position flush owns these columns, and a save of an
+	// awake one is ordered against a flush already running. Must stay in scope until the UPDATE below.
+	const BotPositionStore::SaveGuard positionGuard(player->getGUID(), player->isBotPlayer());
+	if (positionGuard.writesPosition()) {
+		const Position &loginPosition = player->getLoginPosition();
+		query << "`posx` = " << loginPosition.getX() << ",";
+		query << "`posy` = " << loginPosition.getY() << ",";
+		query << "`posz` = " << loginPosition.getZ() << ",";
+	}
 
 	query << "`prey_wildcard` = " << player->getPreyCards() << ",";
 	query << "`task_points` = " << player->getTaskHuntingPoints() << ",";

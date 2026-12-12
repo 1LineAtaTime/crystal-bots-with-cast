@@ -469,7 +469,12 @@ bool Spell::playerSpellCheck(const std::shared_ptr<Player> &player) const {
 		return false;
 	}
 
-	if (player->getSoul() < soul && !player->hasFlag(PlayerFlags_t::HasInfiniteSoul)) {
+	// Bot players have infinite soul, same bypass shape as the rune-charge one below
+	// (RuneSpell::executeUse). Conjuring costs 1-3 soul a cast and soul only regenerates while
+	// resting, so without this a rune-crafting bot goes quiet within a couple of minutes and
+	// stays quiet — the behaviour would look broken rather than paced.
+	if (player->getSoul() < soul && !player->hasFlag(PlayerFlags_t::HasInfiniteSoul)
+	    && !player->isBotPlayer()) {
 		player->sendCancelMessage(RETURNVALUE_NOTENOUGHSOUL);
 		g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
 		return false;
@@ -481,10 +486,11 @@ bool Spell::playerSpellCheck(const std::shared_ptr<Player> &player) const {
 		return false;
 	}
 
+	// FORK(bot): bots cast without learning spells, under either learning rule (#3971).
 	if (g_configManager().getBoolean(LEARN_SPELLS)) {
 
 		if (isInstant()) {
-			if (!player->hasLearnedInstantSpell(getName())) {
+			if (!player->isBotPlayer() && !player->hasLearnedInstantSpell(getName())) {
 				player->sendCancelMessage(RETURNVALUE_YOUNEEDTOLEARNTHISSPELL);
 				g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
 				return false;
@@ -1553,7 +1559,8 @@ bool RuneSpell::executeUse(const std::shared_ptr<Player> &player, const std::sha
 	}
 
 	postCastSpell(player);
-	if (hasCharges && item) {
+	// FORK(bot): bots never use up rune charges. PORT(crystal): also covers Crystal's removeOnUse runes.
+	if (hasCharges && item && !player->isBotPlayer()) {
 		if (g_configManager().getBoolean(REMOVE_RUNE_CHARGES) || removeOnUse) {
 			int32_t newCount = std::max<int32_t>(0, item->getItemCount() - 1);
 			g_game().transformItem(item, item->getID(), newCount);

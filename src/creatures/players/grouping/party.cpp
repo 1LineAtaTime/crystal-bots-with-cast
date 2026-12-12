@@ -313,6 +313,11 @@ bool Party::joinParty(const std::shared_ptr<Player> &player) {
 
 	memberList.emplace_back(player);
 
+	// Seed fight ticks for bot players so shared exp works immediately
+	if (player->isBotPlayer()) {
+		ticksMap[player->getID()] = OTSYS_TIME();
+	}
+
 	g_game().updatePlayerHelpers(player);
 
 	updatePlayerStatus(player);
@@ -389,11 +394,6 @@ bool Party::invitePlayer(const std::shared_ptr<Player> &player) {
 	}
 
 	std::ostringstream ss;
-	// Seed fight ticks for bot players so shared exp works immediately
-	if (player->isBotPlayer()) {
-		ticksMap[player->getID()] = OTSYS_TIME();
-	}
-
 	ss << player->getName() << " has been invited to join the party (Share range: " << getMinLevel() << "-" << getMaxLevel() << ").";
 
 	if (empty()) {

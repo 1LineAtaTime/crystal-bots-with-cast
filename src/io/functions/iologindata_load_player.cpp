@@ -1045,9 +1045,16 @@ void IOLoginDataLoad::loadPlayerInitializeSystem(const std::shared_ptr<Player> &
 	player->wheel()->initializePlayerData();
 
 	player->achiev()->loadUnlockedAchievements();
-	player->badge()->checkAndUpdateNewBadges();
-	player->title()->checkAndUpdateNewTitles();
-	player->cyclopedia()->loadSummaryData();
+
+	// FORK(bot): bot players are clientless and can never display a badge, title or cyclopedia
+	// summary. checkAndUpdateNewBadges/checkAndUpdateNewTitles run getPlayersInfoByAccount, a
+	// synchronous query over every character on the account -- 997 for the shared bot account
+	// 65000 -- once per qualifying badge, on every bot load/wake. Real players are untouched.
+	if (!player->isBotPlayer()) {
+		player->badge()->checkAndUpdateNewBadges();
+		player->title()->checkAndUpdateNewTitles();
+		player->cyclopedia()->loadSummaryData();
+	}
 
 	player->initializePrey();
 	player->initializeTaskHunting();

@@ -1372,10 +1372,16 @@ int32_t Player::getStorageValue(const uint32_t key) const {
 	int32_t value = -1;
 	const auto it = storageMap.find(key);
 	if (it == storageMap.end()) {
+		if (isBotPlayer()) {
+			return 999999; // FORK(bot): bots bypass all quest/storage checks
+		}
 		return value;
 	}
 
 	value = it->second;
+	if (value == -1 && isBotPlayer()) {
+		return 999999; // FORK(bot): bots bypass all quest/storage checks
+	}
 	return value;
 }
 
@@ -1476,7 +1482,20 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 	} else if (npc) {
 		const auto &tile = npc->getTile();
 		const auto &houseTile = std::dynamic_pointer_cast<HouseTile>(tile);
-		return (houseTile != nullptr);
+		if (houseTile != nullptr) {
+			return true;
+		}
+		// Bot players may squeeze past an NPC standing in a protection / no-pvp zone, mirroring
+		// the player-vs-player PZ walkthrough rule above. In a PZ the bot's A* already routes
+		// through occupied tiles (Map::canWalkTo sets FLAG_IGNOREBLOCKCREATURE), so without this
+		// the planned step onto the NPC's tile is cancelled every tick and the bot freezes —
+		// e.g. bots clustering behind Zedrulon The Fallen in the Roshamuul temple corridor.
+		// Non-PZ corridors are handled engine-side by BotEngine::tryStepPastBlockingNpc, so this
+		// stays scoped to PZ/NOPVP and never lets bots phase through NPCs in the open world.
+		if (isBotPlayer() && tile && (tile->hasFlag(TILESTATE_PROTECTIONZONE) || tile->hasFlag(TILESTATE_NOPVPZONE))) {
+			return true;
+		}
+		return false;
 	}
 
 	return false;
@@ -2246,7 +2265,10 @@ void Player::sendIcons() {
 		iconSet = std::unordered_set<PlayerIcon>(tempVector.begin(), tempVector.end());
 	}
 
-	client->sendIcons(iconSet, iconBakragore);
+	if (client) {
+		client->sendIcons(iconSet, iconBakragore);
+	}
+	forwardToCastViewers([iconSet, iconBakragore](ProtocolGame* v) { v->sendIcons(iconSet, iconBakragore); });
 }
 
 void Player::sendIconBakragore(IconBakragore icon) {
@@ -3761,8 +3783,9 @@ void Player::addExperience(const std::shared_ptr<Creature> &target, uint64_t exp
 		}
 	}
 
+	// FORK(bot): bot players never level up -- the loop (and so the level-up block below) is skipped.
 	const uint32_t prevLevel = level;
-	while (experience >= nextLevelExp) {
+	while (!isBotPlayer() && experience >= nextLevelExp) {
 		++level;
 		healthMax += vocation->getHPGain();
 		health += vocation->getHPGain();
@@ -7177,37 +7200,57 @@ size_t Player::getMaxDepotItems() const {
 // tile
 // send methods
 void Player::sendAddTileItem(const std::shared_ptr<Tile> &itemTile, const Position &pos, const std::shared_ptr<Item> &item) {
-	if (client) {
-		int32_t stackpos = itemTile->getStackposOfItem(static_self_cast<Player>(), item);
-		if (stackpos != -1) {
+	if (!client && castViewers.empty()) {
+		return;
+	}
+	int32_t stackpos = itemTile->getStackposOfItem(static_self_cast<Player>(), item);
+	if (stackpos != -1) {
+		if (client) {
 			client->sendAddTileItem(pos, stackpos, item);
 		}
+		forwardToCastViewers([pos, stackpos, item](ProtocolGame* v) { v->sendAddTileItem(pos, stackpos, item); });
 	}
 }
 
 void Player::sendUpdateTileItem(const std::shared_ptr<Tile> &updateTile, const Position &pos, const std::shared_ptr<Item> &item) {
-	if (client) {
-		int32_t stackpos = updateTile->getStackposOfItem(static_self_cast<Player>(), item);
-		if (stackpos != -1) {
+	if (!client && castViewers.empty()) {
+		return;
+	}
+	int32_t stackpos = updateTile->getStackposOfItem(static_self_cast<Player>(), item);
+	if (stackpos != -1) {
+		if (client) {
 			client->sendUpdateTileItem(pos, stackpos, item);
 		}
+		forwardToCastViewers([pos, stackpos, item](ProtocolGame* v) { v->sendUpdateTileItem(pos, stackpos, item); });
 	}
 }
 
 void Player::sendRemoveTileThing(const Position &pos, int32_t stackpos) const {
+	if (!client && castViewers.empty()) {
+		return;
+	}
 	if (stackpos != -1 && client) {
 		client->sendRemoveTileThing(pos, stackpos);
+	}
+	if (stackpos != -1) {
+		forwardToCastViewers([pos, stackpos](ProtocolGame* v) { v->sendRemoveTileThing(pos, stackpos); });
 	}
 }
 
 void Player::sendUpdateTileCreature(const std::shared_ptr<Creature> &creature) {
-	if (client) {
-		const auto &tile = creature->getTile();
-		if (!tile) {
-			return;
-		}
-		client->sendUpdateTileCreature(creature->getPosition(), tile->getClientIndexOfCreature(static_self_cast<Player>(), creature), creature);
+	if (!client && castViewers.empty()) {
+		return;
 	}
+	const auto &tile = creature->getTile();
+	if (!tile) {
+		return;
+	}
+	auto creaturePos = creature->getPosition();
+	auto stackpos = tile->getClientIndexOfCreature(static_self_cast<Player>(), creature);
+	if (client) {
+		client->sendUpdateTileCreature(creaturePos, stackpos, creature);
+	}
+	forwardToCastViewers([creaturePos, stackpos, creature](ProtocolGame* v) { v->sendUpdateTileCreature(creaturePos, stackpos, creature); });
 }
 
 std::string Player::getObjectPronoun() const {
@@ -9015,23 +9058,32 @@ void Player::sendCreatureAppear(const std::shared_ptr<Creature> &creature, const
 	}
 
 	auto tile = creature->getTile();
-	if (!tile) {
+	// FORK(cast): a clientless bot still feeds its cameras.
+	if (!tile || (!client && castViewers.empty())) {
 		return;
 	}
 
+	const int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
 	if (client) {
-		client->sendAddCreature(creature, pos, tile->getStackposOfCreature(static_self_cast<Player>(), creature), isLogin);
+		client->sendAddCreature(creature, pos, stackpos, isLogin);
 	}
+	// Cameras watch from this player's point of view, so they share its stack position.
+	forwardToCastViewers([creature, pos, stackpos, isLogin](ProtocolGame* v) { v->sendAddCreature(creature, pos, stackpos, isLogin); });
 }
 
 void Player::sendCreatureMove(const std::shared_ptr<Creature> &creature, const Position &newPos, int32_t newStackPos, const Position &oldPos, int32_t oldStackPos, bool teleport) const {
 	if (client) {
 		client->sendMoveCreature(creature, newPos, newStackPos, oldPos, oldStackPos, teleport);
 	}
+	forwardToCastViewers([creature, newPos, newStackPos, oldPos, oldStackPos, teleport](ProtocolGame* v) { v->sendMoveCreature(creature, newPos, newStackPos, oldPos, oldStackPos, teleport); });
 }
 
 void Player::sendCreatureTurn(const std::shared_ptr<Creature> &creature) {
 	if (!creature) {
+		return;
+	}
+
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9040,10 +9092,13 @@ void Player::sendCreatureTurn(const std::shared_ptr<Creature> &creature) {
 		return;
 	}
 
-	if (client && canSeeCreature(creature)) {
+	if (canSeeCreature(creature)) {
 		int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
 		if (stackpos != -1) {
-			client->sendCreatureTurn(creature, stackpos);
+			if (client) {
+				client->sendCreatureTurn(creature, stackpos);
+			}
+			forwardToCastViewers([creature, stackpos](ProtocolGame* v) { v->sendCreatureTurn(creature, stackpos); });
 		}
 	}
 }
@@ -9072,28 +9127,47 @@ void Player::sendCreatureSquare(const std::shared_ptr<Creature> &creature, Squar
 	if (client) {
 		client->sendCreatureSquare(creature, markType, weaponType);
 	}
+	forwardToCastViewers([creature, markType, weaponType](ProtocolGame* v) { v->sendCreatureSquare(creature, markType, weaponType); });
 }
 
 void Player::sendCreatureChangeOutfit(const std::shared_ptr<Creature> &creature, const Outfit_t &outfit) const {
 	if (client) {
 		client->sendCreatureOutfit(creature, outfit);
 	}
+	forwardToCastViewers([creature, outfit](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 }
 
 void Player::sendCreatureChangeVisible(const std::shared_ptr<Creature> &creature, bool visible) {
-	if (!client || !creature) {
+	if (!creature) {
+		return;
+	}
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
 	if (creature->getPlayer()) {
 		if (visible) {
-			client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
+			auto outfit = creature->getCurrentOutfit();
+			if (client) {
+				client->sendCreatureOutfit(creature, outfit);
+			}
+			forwardToCastViewers([creature, outfit](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 		} else {
-			static Outfit_t outfit;
-			client->sendCreatureOutfit(creature, outfit);
+			// Static: the zeroed "invisible" outfit, never mutated. It must NOT appear in
+			// the capture list below -- a variable with static storage duration cannot be
+			// captured (MSVC C3495), and the lambda reaches it directly anyway.
+			static const Outfit_t outfit;
+			if (client) {
+				client->sendCreatureOutfit(creature, outfit);
+			}
+			forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 		}
 	} else if (canSeeInvisibility()) {
-		client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
+		auto outfit = creature->getCurrentOutfit();
+		if (client) {
+			client->sendCreatureOutfit(creature, outfit);
+		}
+		forwardToCastViewers([creature, outfit](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 	} else {
 		auto tile = creature->getTile();
 		if (!tile) {
@@ -9104,10 +9178,17 @@ void Player::sendCreatureChangeVisible(const std::shared_ptr<Creature> &creature
 			return;
 		}
 
+		auto creaturePos = creature->getPosition();
 		if (visible) {
-			client->sendAddCreature(creature, creature->getPosition(), stackpos, false);
+			if (client) {
+				client->sendAddCreature(creature, creaturePos, stackpos, false);
+			}
+			forwardToCastViewers([creature, creaturePos, stackpos](ProtocolGame* v) { v->sendAddCreature(creature, creaturePos, stackpos, false); });
 		} else {
-			client->sendRemoveTileThing(creature->getPosition(), stackpos);
+			if (client) {
+				client->sendRemoveTileThing(creaturePos, stackpos);
+			}
+			forwardToCastViewers([creaturePos, stackpos](ProtocolGame* v) { v->sendRemoveTileThing(creaturePos, stackpos); });
 		}
 	}
 }
@@ -9356,12 +9437,14 @@ void Player::sendInventoryItem(Slots_t slot, const std::shared_ptr<Item> &item) 
 	if (client) {
 		client->sendInventoryItem(slot, item);
 	}
+	forwardToCastViewers([slot, item](ProtocolGame* v) { v->sendInventoryItem(slot, item); });
 }
 
 void Player::sendInventoryIds() const {
 	if (client) {
 		client->sendInventoryIds();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendInventoryIds(); });
 }
 
 std::vector<std::shared_ptr<Condition>> Player::getMuteConditions() const {
@@ -9410,7 +9493,6 @@ void Player::setGuild(const std::shared_ptr<Guild> &newGuild) {
 		guildRank = rank;
 		newGuild->addMember(static_self_cast<Player>());
 	}
-	forwardToCastViewers([type, value](ProtocolGame* v) { v->sendMonkData(type, value); });
 }
 
 [[nodiscard]] GuildRank_ptr Player::getGuildRank() const {
@@ -12872,6 +12954,9 @@ void Player::sendHarmonyProtocol() const {
 	if (client) {
 		client->sendHarmonyProtocol(m_harmony);
 	}
+	// FORK(cast) PORT(crystal): canary forwards sendMonkData(type, value); Crystal sends harmony
+	// and serene as two packets, each forwarded to the bot camera.
+	forwardToCastViewers([harmony = m_harmony](ProtocolGame* v) { v->sendHarmonyProtocol(harmony); });
 }
 
 uint8_t Player::getHarmony() const {
@@ -12897,6 +12982,7 @@ void Player::sendSereneProtocol() const {
 	if (client) {
 		client->sendSereneProtocol(m_serene);
 	}
+	forwardToCastViewers([serene = m_serene](ProtocolGame* v) { v->sendSereneProtocol(serene); });
 }
 
 bool Player::isSerene() const {

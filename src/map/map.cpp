@@ -28,7 +28,6 @@
 #include "lua/callbacks/events_callbacks.hpp"
 #include "map/spectators.hpp"
 #include "utils/astarnodes.hpp"
-#include "config/configmanager.hpp"
 
 void Map::load(const std::string &identifier, const Position &pos) {
 	try {
@@ -588,7 +587,18 @@ std::shared_ptr<Tile> Map::canWalkTo(const std::shared_ptr<Creature> &creature, 
 
 	const auto &tile = getTile(pos.x, pos.y, pos.z);
 	if (creature->getTile() != tile) {
-		if (!tile || tile->queryAdd(0, creature, 1, FLAG_PATHFINDING | FLAG_IGNOREFIELDDAMAGE) != RETURNVALUE_NOERROR) {
+		uint32_t flags = FLAG_PATHFINDING | FLAG_IGNOREFIELDDAMAGE;
+		// FORK(bot): bot players push items like strong monsters, so A* paths through blocked
+		// tiles, and through creatures inside a PZ (push behaviour, like real Tibia).
+		// PORT(crystal): canary has this in its per-node getPathfindingTile; Crystal's A* node test
+		// is this function (used by getPathMatching), as it was on canary before that refactor.
+		if (const auto &player = creature->getPlayer(); player && player->isBotPlayer()) {
+			flags |= FLAG_IGNOREBLOCKITEM;
+			if (tile && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+				flags |= FLAG_IGNOREBLOCKCREATURE;
+			}
+		}
+		if (!tile || tile->queryAdd(0, creature, 1, flags) != RETURNVALUE_NOERROR) {
 			return nullptr;
 		}
 	}

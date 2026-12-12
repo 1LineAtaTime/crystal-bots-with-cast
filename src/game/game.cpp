@@ -668,6 +668,41 @@ void Game::start(ServiceManager* manager) {
 			marketItemsPriceIntervalMS, [this] { loadItemsPrice(); }, "Game::loadItemsPrice"
 		);
 	}
+
+	// Bot AI engine — load shared library (Linux) or bind the statically-linked
+	// engine (Windows; the path argument is ignored there), then start batch tick
+	auto& botLoader = BotEngineLoader::getInstance();
+	if (botLoader.load("./libbot_engine.so")) {
+		g_botEngine().loadHuntData();
+		restartBotTickLoop();
+	} else {
+		g_logger().error("[Game] Failed to load bot engine — bots disabled");
+	}
+}
+
+// JITTER FIX 2026-06-10: single owner for the BotEngine::tick cycleEvent.
+// Game.botStartTickLoop() (called on every /cavebot reload) used to create a new
+// 100ms loop WITHOUT stopping the previous one — leaked loops accumulated (3 were
+// measured live: VT_HEARTBEAT 14,649 advances/s = 3x the 487-hibernated x 10Hz
+// single-loop ceiling), so every bot AI cadence ran 3x fast. All creation paths
+// now route through here; the previous loop is cancelled first. Dispatcher-thread
+// callers only (boot init + Lua reload path), so the static needs no locking.
+void Game::restartBotTickLoop() {
+	static uint64_t botTickEventId = 0;
+	if (botTickEventId != 0) {
+		g_dispatcher().stopEvent(botTickEventId);
+		g_logger().info("[BotEngine] Stopped previous tick loop (eventId={})", botTickEventId);
+	}
+	// PORT(crystal): canary pins this loop to DispatcherLane::WorldCommit; Crystal's dispatcher has
+	// no lanes, every scheduled/cycle task runs serially on the dispatcher thread (same effect).
+	botTickEventId = g_dispatcher().cycleEvent(
+		100, [] {
+			if (BotEngineLoader::getInstance().isLoaded()) {
+				g_botEngine().tick();
+			}
+		}, "BotEngine::tick"
+	);
+	g_logger().info("[BotEngine] Tick loop started (eventId={})", botTickEventId);
 }
 
 GameState_t Game::getGameState() const {
@@ -3273,6 +3308,15 @@ ReturnValue Game::internalTeleport(const std::shared_ptr<Thing> &thing, const Po
 		}
 
 		map.moveCreature(creature, toTile, !pushMove);
+
+		// Pre-wake hibernated bots near a real player's teleport destination so the
+		// world looks populated immediately (instead of trickling in over 1-2s once the
+		// 300ms-cadence hibernation monitor catches up). Combined with BotState::wakeQuietTicks
+		// stagger, the AI burst spreads across multiple dispatcher windows. The !isBotPlayer
+		// guard prevents recursion (wakeBot itself calls internalTeleport for the bot creature).
+		if (auto p = creature->getPlayer(); p && !p->isBotPlayer() && isBotEngineReady()) {
+			g_botEngine().wakeBotsInRadius(newPos, 100);
+		}
 
 		return RETURNVALUE_NOERROR;
 	} else if (const auto &item = thing->getItem()) {
@@ -6875,6 +6919,12 @@ void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, c
 	switch (type) {
 		case TALKTYPE_SAY:
 			internalCreatureSay(player, TALKTYPE_SAY, text, false);
+			// BOT_CHAT_LIVENESS_V2 Phase F: a real player spoke in local chat —
+			// let the bot engine keyword-match it and maybe schedule one nearby
+			// idle bot to answer (delayed, throttled). Bots never react to bots.
+			if (!player->isBotPlayer() && isBotEngineReady()) {
+				g_botEngine().onPlayerSayNearBots(player->getID(), player->getPosition(), text);
+			}
 			break;
 
 		case TALKTYPE_WHISPER:
@@ -6892,9 +6942,25 @@ void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, c
 
 		case TALKTYPE_CHANNEL_O:
 		case TALKTYPE_CHANNEL_Y:
-		case TALKTYPE_CHANNEL_R1:
-			g_chat().talkToChannel(player, type, text, channelId);
+		case TALKTYPE_CHANNEL_R1: {
+			// #72: a public "wtb X" / "wts X" that was actually posted goes to the bot trade router
+			// (bot_trade.cpp; it filters the channel ids itself). Bots never route bots.
+			const bool posted = g_chat().talkToChannel(player, type, text, channelId);
+			if (posted && channelId != CHANNEL_PARTY && channelId != CHANNEL_GUILD && !player->isBotPlayer() && isBotEngineReady()) {
+				g_botEngine().executeCommand("_global", fmt::format("trade hear {} #{};{}", channelId, player->getID(), text));
+			}
+			// #81: a real member's line in a guild channel; bots in that PLAYER guild may answer (bot_guild_player.cpp,
+			// rate limited; the engine ignores guilds without a bot member and does nothing while the switch is off).
+			if (posted && channelId == CHANNEL_GUILD && !player->isBotPlayer() && player->getGuild() && isBotEngineReady()) {
+				g_botEngine().executeCommand("_global", fmt::format("guilds hear {} {}", player->getID(), text));
+			}
+			// #91: party-channel command verbs ("@ek follow", "stay", "heal me") for the bots in the
+			// speaker's party. The engine ignores ordinary chat; bots never command bots.
+			if (channelId == CHANNEL_PARTY && !player->isBotPlayer() && player->getParty() && isBotEngineReady()) {
+				g_botEngine().executeCommand("_global", fmt::format("verb party {} {}", player->getID(), text));
+			}
 			break;
+		}
 
 		case TALKTYPE_PRIVATE_PN:
 			playerSpeakToNpc(player, text);
@@ -6978,8 +7044,20 @@ bool Game::playerYell(const std::shared_ptr<Player> &player, const std::string &
 bool Game::playerSpeakTo(const std::shared_ptr<Player> &player, SpeakClasses type, const std::string &receiver, const std::string &text) {
 	std::shared_ptr<Player> toPlayer = getPlayerByName(receiver);
 	if (!toPlayer) {
-		player->sendTextMessage(MESSAGE_FAILURE, "A player with this name is not online.");
-		return false;
+		// PMs to hibernated bots (ported from feat/bot-llm-chat Phase 6). Hibernated
+		// bots are removed from g_game().getPlayers() but their Player object lives in
+		// the bot engine's hibernation pool with full state preserved. Check there
+		// before declaring not-online so PMs route to the bot's onCreatureSay handler.
+		// exiva is intentionally left alone — hibernated bots remain spatially absent,
+		// matching the Edron Library "ignore exiva" social pattern.
+		uint32_t hibGuid = isBotEngineReady() ? g_botEngine().getHibernatedBotGuidByName(receiver) : 0;
+		if (hibGuid != 0) {
+			toPlayer = g_botEngine().getHibernatedBotPlayer(hibGuid);
+		}
+		if (!toPlayer) {
+			player->sendTextMessage(MESSAGE_FAILURE, "A player with this name is not online.");
+			return false;
+		}
 	}
 
 	if (type == TALKTYPE_PRIVATE_RED_TO && (player->hasFlag(PlayerFlags_t::CanTalkRedPrivate) || player->getAccountType() >= AccountType::ACCOUNT_TYPE_GAMEMASTER)) {
@@ -6990,6 +7068,16 @@ bool Game::playerSpeakTo(const std::shared_ptr<Player> &player, SpeakClasses typ
 
 	toPlayer->sendPrivateMessage(player, type, text);
 	toPlayer->onCreatureSay(player, type, text);
+
+	// BOT_CHAT_LIVENESS_V2 Phase F: real player PMed a bot (awake or hibernated
+	// — the pool lookup above already resolved hibernated receivers). The engine
+	// schedules a delayed keyword reply back via sendPrivateMessage.
+	// Ghost-mode guard: the sender is about to be told "not online" below — a
+	// bot reply seconds later would contradict that. (Bots are never ghosted in
+	// practice; this is belt-and-braces.)
+	if (toPlayer->isBotPlayer() && !player->isBotPlayer() && !toPlayer->isInGhostMode() && isBotEngineReady()) {
+		g_botEngine().onPlayerPmToBot(toPlayer->getGUID(), player->getID(), text);
+	}
 
 	if (toPlayer->isInGhostMode() && !player->isAccessPlayer()) {
 		player->sendTextMessage(MESSAGE_FAILURE, "A player with this name is not online.");
@@ -7153,6 +7241,13 @@ void Game::checkCreatures() {
 
 	auto &bucket = checkCreatureLists[index];
 
+	// FORK(bot) JITTER DIAGNOSTIC: [CHECKCREATURES_SLOW] when one bucket pass exceeds 5 ms.
+	// PORT(crystal): canary's #464 detached-copy fix is not needed here: Crystal's
+	// addCreatureCheck defers the emplace through addEvent, so nothing appends during the pass.
+	int64_t jitter_ccStart = OTSYS_TIME();
+	size_t jitter_ccIndex = index;
+	size_t jitter_ccCount = bucket.size();
+
 	// Skip empty buckets early
 	if (bucket.empty()) {
 		index = (index + 1) % EVENT_CREATURECOUNT;
@@ -7197,6 +7292,14 @@ void Game::checkCreatures() {
 
 	checkCreatureSizes[index] = writeIndex;
 	index = (index + 1) % EVENT_CREATURECOUNT;
+
+	// JITTER DIAGNOSTIC: bot players short-circuit onThink but iteration overhead per creature is
+	// still paid. 5ms = 5% tick budget.
+	int64_t jitter_ccDt = OTSYS_TIME() - jitter_ccStart;
+	if (jitter_ccDt > 5) {
+		g_logger().warn("[CHECKCREATURES_SLOW] bucket={} count={} duration={}ms",
+			jitter_ccIndex, jitter_ccCount, jitter_ccDt);
+	}
 }
 
 void Game::changeSpeed(const std::shared_ptr<Creature> &creature, int32_t varSpeedDelta) {
@@ -9153,7 +9256,14 @@ void Game::checkImbuementsAndSereneStatus() {
 			continue;
 		}
 
-		mapPlayer->updateInventoryImbuement();
+		// FORK(bot) PERF Tier 1-B: bot players carry effectively-permanent imbuements
+		// (BOT_IMBUE_DURATION = 0xFFFFFF, applyBotImbuements), and the 1 Hz decay scan over their
+		// imbued subslots was 35-50 % of CPU at 500 bots. PORT(crystal): canary erases bots from
+		// ImbuementDecay's list; Crystal decays inside this loop, so bots skip the decay call here.
+		// Serene (below) still runs for monk bots.
+		if (!mapPlayer->isBotPlayer()) {
+			mapPlayer->updateInventoryImbuement();
+		}
 		if (mapPlayer->getVocation()->getBaseId() != 5) {
 			continue;
 		}
@@ -9327,6 +9437,14 @@ void Game::dieSafely(const std::string &errorMsg /* = "" */) {
 }
 
 void Game::shutdown() {
+	// FORK(bot): stop the dispatcher from firing scheduled events BEFORE we clear collections
+	// whose elements are referenced by [this]-capturing lambdas in queued tasks
+	// (SpawnMonster::checkSpawnMonster, SpawnNpc::checkSpawnNpc, ...). Game::shutdown() runs as a
+	// serial dispatcher task, on the dispatcher thread. Combined with the guard in
+	// Dispatcher::executeScheduledEvents and the loop check, no further scheduled [this] lambda
+	// executes after this point. friend class Game in dispatcher.hpp permits the call.
+	g_dispatcher().shutdown();
+
 	g_webhook().sendMessage(":red_circle: Server is shutting down...");
 
 	g_logger().info("Shutting down...");
@@ -12255,42 +12373,6 @@ void Game::playerCheckActivity(const std::string &playerName, int interval) {
 	g_dispatcher().scheduleEvent(
 		1000, [this, playerName, interval] { playerCheckActivity(playerName, interval); }, "Game::playerCheckActivity"
 	);
-
-	// Bot AI engine — load shared library (Linux) or bind the statically-linked
-	// engine (Windows; the path argument is ignored there), then start batch tick
-	auto& botLoader = BotEngineLoader::getInstance();
-	if (botLoader.load("./libbot_engine.so")) {
-		g_botEngine().loadHuntData();
-		restartBotTickLoop();
-	} else {
-		g_logger().error("[Game] Failed to load bot engine — bots disabled");
-	}
-}
-
-// JITTER FIX 2026-06-10: single owner for the BotEngine::tick cycleEvent.
-// Game.botStartTickLoop() (called on every /cavebot reload) used to create a new
-// 100ms loop WITHOUT stopping the previous one — leaked loops accumulated (3 were
-// measured live: VT_HEARTBEAT 14,649 advances/s = 3x the 487-hibernated x 10Hz
-// single-loop ceiling), so every bot AI cadence ran 3x fast. All creation paths
-// now route through here; the previous loop is cancelled first. Dispatcher-thread
-// callers only (boot init + Lua reload path), so the static needs no locking.
-void Game::restartBotTickLoop() {
-	static uint64_t botTickEventId = 0;
-	if (botTickEventId != 0) {
-		g_dispatcher().stopEvent(botTickEventId);
-		g_logger().info("[BotEngine] Stopped previous tick loop (eventId={})", botTickEventId);
-	}
-	// Explicit lane (15.25 fair-lane dispatcher, #4023): WorldCommit, the lane every untagged
-	// world-mutating task (and so this loop, before lanes existed) runs in. The bot tick moves
-	// creatures and sends packets, so it must not sit in a deferrable/background lane.
-	botTickEventId = g_dispatcher().cycleEvent(
-		100, [] {
-			if (BotEngineLoader::getInstance().isLoaded()) {
-				g_botEngine().tick();
-			}
-		}, "BotEngine::tick", DispatcherLane::WorldCommit
-	);
-	g_logger().info("[BotEngine] Tick loop started (eventId={})", botTickEventId);
 }
 
 void Game::playerRewardChestCollect(uint32_t playerId, const Position &pos, uint16_t itemId, uint8_t stackPos, uint32_t maxMoveItems /* = 0*/) {
@@ -13368,12 +13450,3 @@ void Game::refreshItem(const std::shared_ptr<Item> &item) {
 		return;
 	}
 }
-		// Pre-wake hibernated bots near a real player's teleport destination so the
-		// world looks populated immediately (instead of trickling in over 1-2s once the
-		// 300ms-cadence hibernation monitor catches up). Combined with BotState::wakeQuietTicks
-		// stagger, the AI burst spreads across multiple dispatcher windows. The !isBotPlayer
-		// guard prevents recursion (wakeBot itself calls internalTeleport for the bot creature).
-		if (auto p = creature->getPlayer(); p && !p->isBotPlayer() && isBotEngineReady()) {
-			g_botEngine().wakeBotsInRadius(newPos, 100);
-		}
-
