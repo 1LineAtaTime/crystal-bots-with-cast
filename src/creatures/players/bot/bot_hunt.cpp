@@ -1964,10 +1964,10 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 			// for a newly imported script id has no stats row yet, and a bare UPDATE
 			// would silently update zero rows and lose the count forever.
 			g_botDatabaseTasks().execute(fmt::format(
-				"INSERT INTO `bot_hunt_script_stats` (`script_id`, `successful_hunts`, `total_kills`) "
-				"VALUES ({}, 1, {}) ON DUPLICATE KEY UPDATE "
+				"INSERT INTO `bot_hunt_script_stats` (`script_id`, `successful_hunts`, `total_kills`{}) "
+				"VALUES ({}, 1, {}{}) ON DUPLICATE KEY UPDATE "
 				"`successful_hunts` = `successful_hunts` + 1, `total_kills` = `total_kills` + {}",
-				bot.huntScriptId, bot.huntKillCount, bot.huntKillCount));
+				botcompat::worldInsertCol(), bot.huntScriptId, bot.huntKillCount, botcompat::worldInsertVal(), bot.huntKillCount));
 		}
 		beginHuntPhase(bot, HuntPhase::LEAVING);
 		return;

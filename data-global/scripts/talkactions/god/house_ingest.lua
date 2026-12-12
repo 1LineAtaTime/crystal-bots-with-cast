@@ -36,7 +36,7 @@ local function buildBotPool()
     -- bots by town, then filter out bots already owning houses
     local botsByTown = {}
     local q = db.storeQuery(string.format(
-        "SELECT `id`, `town_id` FROM `players` WHERE `account_id` = %d", BOT_ACCOUNT_ID
+        "SELECT `id`, `town_id` FROM `players` WHERE `account_id` = %d%s", BOT_ACCOUNT_ID, BotWorldSql()
     ))
     if q then
         repeat
@@ -49,7 +49,7 @@ local function buildBotPool()
     end
 
     local owned = {}
-    local q2 = db.storeQuery("SELECT `owner` FROM `houses` WHERE `owner` > 0")
+    local q2 = db.storeQuery("SELECT `owner` FROM `houses` WHERE `owner` > 0" .. BotWorldSql())
     if q2 then
         repeat
             owned[result.getNumber(q2, "owner")] = true

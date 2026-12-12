@@ -4,7 +4,12 @@ local function cleanupDatabase()
 	-- bot_active_players mirrors the in-memory BotEngine bots_ vector. TRUNCATE here so
 	-- a crash that left stale rows doesn't pollute the @cast list — bots will re-INSERT
 	-- via bot_engine.cpp::registerBot as BotStartup loads them.
-	db.query("TRUNCATE TABLE `bot_active_players`")
+	-- Multi-world (Crystal): only this world's rows; another world's server owns the rest.
+	if BOT_WORLD_ID then
+		db.query("DELETE FROM `bot_active_players` WHERE 1 = 1" .. BotWorldGuidSql("`player_id`"))
+	else
+		db.query("TRUNCATE TABLE `bot_active_players`")
+	end
 
 	local currentTime = os.time()
 	-- delete canceled and rejected guilds

@@ -81,6 +81,21 @@ namespace botcompat {
 		return std::string(" AND ") + col + " = " + std::to_string(worldId());
 	}
 
+	// " AND <guidCol> IN (players of this world)" for guid-keyed bot tables (bot_state_persistence):
+	// the guid already names one world, but a whole-table DELETE must not wipe another world's rows.
+	inline std::string worldGuidFilter(const char* guidCol = "`guid`") {
+		return std::string(" AND ") + guidCol + " IN (SELECT `id` FROM `players` WHERE `world_id` = " + std::to_string(worldId()) + ")";
+	}
+
+	// INSERT fragments for the world-scoped bot tables (bot_hunt_danger, bot_hunt_script_stats):
+	// ", `world_id`" and ", <id>". Canary: both empty.
+	inline std::string worldInsertCol() {
+		return ", `world_id`";
+	}
+	inline std::string worldInsertVal() {
+		return ", " + std::to_string(worldId());
+	}
+
 	// ---- 5. Expert PvP (Canary-only feature). Crystal has no Expert-PvP world, so the area-spell
 	// relation never blocks: identical to Canary with ExpertPvp::isEnabled() == false.
 	inline bool expertPvpBlocksArea(const std::shared_ptr<Player> & /*self*/, const std::shared_ptr<Player> & /*target*/) {

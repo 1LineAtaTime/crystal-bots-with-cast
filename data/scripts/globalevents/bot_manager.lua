@@ -32,7 +32,7 @@ local botStartup = GlobalEvent("BotStartup")
 function botStartup.onStartup()
 	-- Clear stale cast_broadcasters from previous run/crash. Runs even with bots disabled:
 	-- human casts lost at shutdown or in a crash rely on it (CastPublisher, issue #13).
-	db.query("DELETE FROM `cast_broadcasters`")
+	db.query("DELETE FROM `cast_broadcasters` WHERE 1 = 1" .. BotWorldGuidSql("`player_id`"))
 
 	if BOT_CONFIG.MASTER_DISABLE then
 		logger.warn("[BotManager] MASTER_DISABLE=true — bot startup skipped (lag-investigation Test 1)")
@@ -64,7 +64,7 @@ function botStartup.onStartup()
 			) s ON p.id = s.player_id AND s.rn = 1
 			   SET p.looktype = FLOOR(s.value / 65536),
 			       p.lookaddons = FLOOR(RAND() * 4)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID)
+			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`"))
 		-- 2. Randomize the four outfit-color bytes + four mount-color bytes (palette 0..132).
 		db.query([[
 			UPDATE players SET
@@ -76,14 +76,14 @@ function botStartup.onStartup()
 			  lookmountfeet = FLOOR(RAND() * 133),
 			  lookmounthead = FLOOR(RAND() * 133),
 			  lookmountlegs = FLOOR(RAND() * 133)
-			WHERE account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID)
+			WHERE account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql())
 		-- 3. Pick a random mount id 1..235 as the current mount. mountChancePct (in
 		--    bot_engine.cpp activateBot) decides whether the bot is actually mounted.
 		db.query([[
 			UPDATE player_storage ps
 			INNER JOIN players p ON p.id = ps.player_id
 			   SET ps.value = FLOOR(1 + RAND() * 235)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. [[
+			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`") .. [[
 			   AND ps.`key` = 10002011]])
 		logger.info("[BotManager] Visual identity reroll complete.")
 	end
@@ -95,7 +95,7 @@ function botStartup.onStartup()
 	-- We fetch all then stratify in Lua so any TARGET_ONLINE < total still covers the full
 	-- level/vocation range (otherwise LIMIT N would clip to the lowest-level slice).
 	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID
-		.. " AND `deletion` = 0 ORDER BY `id` ASC"
+		.. " AND `deletion` = 0" .. BotWorldSql() .. " ORDER BY `id` ASC"
 
 	local resultId = db.storeQuery(query)
 
@@ -209,13 +209,13 @@ function botStartup.onStartup()
 			if #botGuids > 0 then
 				local guidList = table.concat(botGuids, ",")
 				db.botAsyncQuery(string.format(
-					"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = 65000) AND `player_id` NOT IN (%s)",
-					guidList))
+					"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s) AND `player_id` NOT IN (%s)",
+					BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), guidList))
 				local valueRows = {}
 				for _, g in ipairs(botGuids) do
-					table.insert(valueRows, "(" .. g .. ")")
+					table.insert(valueRows, "(" .. g .. BotWorldVal() .. ")")
 				end
-				db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`) VALUES " .. table.concat(valueRows, ","))
+				db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(valueRows, ","))
 				logger.info("[BotManager] Synced " .. #botGuids .. " bot rows to players_online (async)")
 			end
 		end
@@ -234,7 +234,7 @@ function botStartup.onStartup()
 			-- Check for persisted state restore (500ms after last bot is registered)
 			addEvent(function()
 				local cfgResult = db.storeQuery(
-					"SELECT `config_value` FROM `bot_startup_config` WHERE `config_key` = 'should_restore_states'"
+					"SELECT `config_value` FROM `bot_startup_config` WHERE `config_key` = 'should_restore_states'" .. BotWorldSql()
 				)
 				if cfgResult then
 					local val = Result.getString(cfgResult, "config_value")
@@ -244,7 +244,7 @@ function botStartup.onStartup()
 						Game.botRestoreStates()
 						-- Restored rows are consumed; tasks for unloaded bots remain persisted.
 						-- Clear the flag so a crash before next graceful shutdown doesn't re-restore stale data.
-						db.botAsyncQuery("UPDATE `bot_startup_config` SET `config_value`='0' WHERE `config_key`='should_restore_states'")
+						db.botAsyncQuery("UPDATE `bot_startup_config` SET `config_value`='0' WHERE `config_key`='should_restore_states'" .. BotWorldSql())
 						logger.info("[BotManager] Bot state restore complete. Restore flag cleared.")
 					else
 						logger.info("[BotManager] No restore flag — bots activating fresh.")
@@ -424,7 +424,7 @@ function botManager.onThink(interval)
 	end
 	botCmdPollSince = nowMs
 	db.botAsyncStoreQuery(
-		"SELECT `id`, `bot_name`, `command` FROM `bot_commands` WHERE `processed` = 0 ORDER BY `id` ASC LIMIT 10",
+		"SELECT `id`, `bot_name`, `command` FROM `bot_commands` WHERE `processed` = 0" .. BotWorldSql() .. " ORDER BY `id` ASC LIMIT 10",
 		function(cmdResult)
 			botCmdPollSince = nil
 			if cmdResult then
@@ -450,8 +450,8 @@ function botShutdown.onShutdown()
 	logger.info("[BotManager] Server shutting down — saving bot states...")
 	Game.botSaveStates()
 	db.query(
-		"INSERT INTO `bot_startup_config` (`config_key`, `config_value`) "
-		.. "VALUES ('should_restore_states', '1') "
+		"INSERT INTO `bot_startup_config` (`config_key`, `config_value`" .. BotWorldCol() .. ") "
+		.. "VALUES ('should_restore_states', '1'" .. BotWorldVal() .. ") "
 		.. "ON DUPLICATE KEY UPDATE `config_value` = '1'"
 	)
 	logger.info("[BotManager] Bot states saved. Restore flag set for next boot.")

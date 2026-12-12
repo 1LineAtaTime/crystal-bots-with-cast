@@ -339,7 +339,7 @@ void BotEngine::loadDangerZones() {
 	auto& db = Database::getInstance();
 	auto result = db.storeQuery(
 		"SELECT `script_id`, `pos_x`, `pos_y`, `pos_z`, `radius`, `min_party`, `score`, `deaths`, "
-		"`near_deaths`, `last_seen`, `expires_at` FROM `bot_hunt_danger` WHERE `expires_at` > UNIX_TIMESTAMP()");
+		"`near_deaths`, `last_seen`, `expires_at` FROM `bot_hunt_danger` WHERE `expires_at` > UNIX_TIMESTAMP()" + botcompat::worldFilter());
 	if (result) {
 		do {
 			DangerZone z;
@@ -355,7 +355,7 @@ void BotEngine::loadDangerZones() {
 			dangerZones_.push_back(z);
 		} while (result->next());
 	}
-	g_botDatabaseTasks().execute("DELETE FROM `bot_hunt_danger` WHERE `expires_at` <= UNIX_TIMESTAMP()");
+	g_botDatabaseTasks().execute("DELETE FROM `bot_hunt_danger` WHERE `expires_at` <= UNIX_TIMESTAMP()" + botcompat::worldFilter());
 	rebuildDangerSummary();
 	g_logger().info("[DANGER] load zones={} scripts={} (bot_hunt_danger)", dangerZones_.size(), dangerSummary_.size());
 }
@@ -451,12 +451,12 @@ void BotEngine::recordDanger(const BotState& bot, uint32_t scriptId, const Posit
 
 	g_botDatabaseTasks().execute(fmt::format(
 		"INSERT INTO `bot_hunt_danger` (`script_id`, `pos_x`, `pos_y`, `pos_z`, `radius`, `min_party`, `score`, "
-		"`deaths`, `near_deaths`, `last_seen`, `expires_at`) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) "
+		"`deaths`, `near_deaths`, `last_seen`, `expires_at`{}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}{}) "
 		"ON DUPLICATE KEY UPDATE `radius`=VALUES(`radius`), `min_party`=VALUES(`min_party`), `score`=VALUES(`score`), "
 		"`deaths`=VALUES(`deaths`), `near_deaths`=VALUES(`near_deaths`), `last_seen`=VALUES(`last_seen`), "
 		"`expires_at`=VALUES(`expires_at`)",
-		snap.scriptId, snap.center.x, snap.center.y, static_cast<int>(snap.center.z), snap.radius, snap.minParty,
-		snap.score, snap.deaths, snap.nearDeaths, snap.lastSeenS, snap.expiresAtS));
+		botcompat::worldInsertCol(), snap.scriptId, snap.center.x, snap.center.y, static_cast<int>(snap.center.z), snap.radius,
+		snap.minParty, snap.score, snap.deaths, snap.nearDeaths, snap.lastSeenS, snap.expiresAtS, botcompat::worldInsertVal()));
 
 	std::string scriptName;
 	for (const auto& s : huntScripts_) {
@@ -625,10 +625,10 @@ std::string BotEngine::dangerCommand(const std::string& args) {
 		const size_t before = dangerZones_.size();
 		if (sid == 0) {
 			dangerZones_.clear();
-			g_botDatabaseTasks().execute("DELETE FROM `bot_hunt_danger`");
+			g_botDatabaseTasks().execute("DELETE FROM `bot_hunt_danger` WHERE 1 = 1" + botcompat::worldFilter());
 		} else {
 			std::erase_if(dangerZones_, [sid](const DangerZone& z) { return z.scriptId == sid; });
-			g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_hunt_danger` WHERE `script_id`={}", sid));
+			g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_hunt_danger` WHERE `script_id`={}{}", sid, botcompat::worldFilter()));
 		}
 		rebuildDangerSummary();
 		return fmt::format("[DANGER] cleared {} zone(s)", before - dangerZones_.size());

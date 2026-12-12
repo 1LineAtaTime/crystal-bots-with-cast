@@ -4145,7 +4145,7 @@ bool BotEngine::advTripResume(BotState& bot, const std::shared_ptr<Player>& play
 
 void BotEngine::clearPersistedStates() {
 	auto& db = Database::getInstance();
-	db.executeQuery("DELETE FROM `bot_state_persistence`");
+	db.executeQuery("DELETE FROM `bot_state_persistence` WHERE 1 = 1" + botcompat::worldGuidFilter());
 	g_logger().info("[BotEngine] clearPersistedStates: table cleared");
 }
 
@@ -4619,7 +4619,7 @@ void BotEngine::saveAllStates() {
 	if (ok) {
 		g_logger().info("[BotEngine] saveAllStates: saved {} bot states", savedCount);
 		// Garbage-collect rows nothing will restore any more (#47 review).
-		db.executeQuery(fmt::format("DELETE FROM `bot_state_persistence` WHERE NOT ({})", BOT_PERSIST_FRESH_SQL));
+		db.executeQuery(fmt::format("DELETE FROM `bot_state_persistence` WHERE NOT ({}){}", BOT_PERSIST_FRESH_SQL, botcompat::worldGuidFilter()));
 	} else {
 		g_logger().error("[BotEngine] saveAllStates: DB query failed");
 	}
@@ -4640,11 +4640,11 @@ void BotEngine::restoreAllStates() {
 	// Stale rows (bots outside earlier populations, a crash long ago) are dropped, not
 	// restored (#47 review); fresh rows of bots not loaded this boot are kept (#47).
 	// #364 A: on the bot DB worker, not the dispatcher; the SELECT below filters stale rows itself.
-	g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_state_persistence` WHERE NOT ({})", BOT_PERSIST_FRESH_SQL));
+	g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_state_persistence` WHERE NOT ({}){}", BOT_PERSIST_FRESH_SQL, botcompat::worldGuidFilter()));
 	auto result = db.storeQuery(fmt::format(
 		"SELECT `guid`, `ai_state`, `hunt_script_id`, `hunt_phase`, `waypoint_idx`, `kill_count`, "
-		"`travel_dest_town_id`, UNIX_TIMESTAMP(`saved_at`) AS `saved_ts` FROM `bot_state_persistence` WHERE {}",
-		BOT_PERSIST_FRESH_SQL));
+		"`travel_dest_town_id`, UNIX_TIMESTAMP(`saved_at`) AS `saved_ts` FROM `bot_state_persistence` WHERE {}{}",
+		BOT_PERSIST_FRESH_SQL, botcompat::worldGuidFilter()));
 
 	if (!result) {
 		g_logger().info("[BotEngine] restoreAllStates: no persisted states found");

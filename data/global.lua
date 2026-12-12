@@ -68,6 +68,35 @@ AUTH_TYPE = configManager.getString(configKeys.AUTH_TYPE)
 -- Bot player system
 BotPlayers = {} -- {[guid] = playerRef}
 
+-- Multi-world core (Crystal Server): `players`, `players_online`, `houses`, `market_offers`, ... and
+-- the world-scoped bot tables carry `world_id`; every bot query on them filters the current world.
+-- BOT_WORLD_ID is nil on a single-world core, and every helper below then returns "".
+BOT_WORLD_ID = configKeys.WORLD_ID and configManager.getNumber(configKeys.WORLD_ID) or nil
+if BOT_WORLD_ID and BOT_WORLD_ID < 1 then
+	BOT_WORLD_ID = 1
+end
+-- " AND <col> = <world id>" (col defaults to `world_id`; may be qualified, e.g. "p.`world_id`").
+function BotWorldSql(col)
+	if not BOT_WORLD_ID then
+		return ""
+	end
+	return string.format(" AND %s = %d", col or "`world_id`", BOT_WORLD_ID)
+end
+-- " AND <guidCol> IN (players of the current world)" for guid-keyed tables (cast_broadcasters, ...).
+function BotWorldGuidSql(guidCol)
+	if not BOT_WORLD_ID then
+		return ""
+	end
+	return string.format(" AND %s IN (SELECT `id` FROM `players` WHERE `world_id` = %d)", guidCol, BOT_WORLD_ID)
+end
+-- INSERT helpers: ", `world_id`" and ", <world id>" (both "" on a single-world core).
+function BotWorldCol()
+	return BOT_WORLD_ID and ", `world_id`" or ""
+end
+function BotWorldVal()
+	return BOT_WORLD_ID and (", " .. BOT_WORLD_ID) or ""
+end
+
 -- Event Schedule
 SCHEDULE_LOOT_RATE = 100
 SCHEDULE_EXP_RATE = 100
