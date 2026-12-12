@@ -547,6 +547,26 @@ def emit_sql(bots: list[dict], mount_ids: list[int],
         for key, val in outfits_by_sex[b["sex"]]:
             storage_rows.append(f"({pid}, {key}, {val})")
 
+    if WORLD_ID is not None:
+        # Crystal Server: ownership lives in player_outfits / player_mounts / players.currentmount
+        # (the reserved storage ranges are Canary-only; Crystal logs "Unknown reserved key").
+        outfit_rows, mount_rows_t, current = [], [], []
+        mount_set = sorted(m for m in mount_ids if m >= 1)
+        for b in bots:
+            pid = b["id"]
+            for _key, val in outfits_by_sex[b["sex"]]:
+                outfit_rows.append(f"({pid}, {val >> 16}, {val & 3})")
+            for mid in mount_set:
+                mount_rows_t.append(f"({pid}, {mid})")
+            current.append(f"UPDATE `players` SET `currentmount` = {b['chosen_mount']} WHERE `id` = {pid};")
+        lines[-1] = "-- Crystal: outfit / mount ownership tables (see database/bots/29_crystal_outfits_mounts.sql)."
+        CHUNK = 2000
+        for table, cols, rows in (("player_outfits", "(`player_id`, `outfit_id`, `addons`)", outfit_rows),
+                                  ("player_mounts", "(`player_id`, `mount_id`)", mount_rows_t)):
+            for i in range(0, len(rows), CHUNK):
+                lines.append(f"INSERT INTO `{table}` {cols} VALUES\n" + ",\n".join(rows[i:i + CHUNK]) + ";")
+        lines.extend(current)
+        storage_rows = []
     # Emit in chunks to keep individual statement size reasonable.
     CHUNK = 2000
     for i in range(0, len(storage_rows), CHUNK):

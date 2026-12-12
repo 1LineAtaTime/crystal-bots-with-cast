@@ -57,12 +57,14 @@ FILES=(
   15_tile_store.sql
   16_ice_fishing_waypoints.sql
   16_runtime_compatibility.sql
+  21_hunt_script_stats.sql
   23_bot_onlinetime_reset.sql
   24_bot_state_persistence_saved_at.sql
   25_bot_hunt_danger.sql
   26_monk_conversion.sql
   27_bot_state_persistence_adv_trip.sql
   28_bot_level_redistribution_1800.sql
+  29_crystal_outfits_mounts.sql
 )
 
 for f in "${FILES[@]}"; do run "$f"; done

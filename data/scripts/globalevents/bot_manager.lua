@@ -52,19 +52,42 @@ function botStartup.onStartup()
 	-- this onStartup), which matches the user's "reroll every daily restart" intent.
 	if configManager.getBoolean(configKeys.BOT_PERSONALITY_REROLL_ON_RESTART) then
 		logger.info("[BotManager] Rerolling visual identity (looktype + addons + colors + mount) for all bots...")
-		-- 1. Pick a random OWNED outfit (lookType<<16|addons) per bot from player_storage.
-		--    MySQL 8.0 window function — runs in <100ms for ~123k storage rows.
-		db.query([[
-			UPDATE players p
-			INNER JOIN (
-				SELECT player_id, value,
-				       ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY RAND()) AS rn
-				  FROM player_storage
-				 WHERE `key` BETWEEN 10001001 AND 10001500
-			) s ON p.id = s.player_id AND s.rn = 1
-			   SET p.looktype = FLOOR(s.value / 65536),
-			       p.lookaddons = FLOOR(RAND() * 4)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`"))
+		-- Crystal Server keeps outfit / mount ownership in `player_outfits` / `player_mounts` and the
+		-- selected mount in `players.currentmount` (database/bots/29_crystal_outfits_mounts.sql converts
+		-- the Canary storage rows); Canary keeps them in reserved player_storage ranges.
+		local ownershipTables = false
+		local tablesResult = db.storeQuery("SHOW TABLES LIKE 'player_outfits'")
+		if tablesResult then
+			ownershipTables = true
+			Result.free(tablesResult)
+		end
+		if ownershipTables then
+			-- 1. A random OWNED outfit per bot, random addons (as below).
+			db.query([[
+				UPDATE players p
+				INNER JOIN (
+					SELECT player_id, outfit_id,
+					       ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY RAND()) AS rn
+					  FROM player_outfits
+				) o ON p.id = o.player_id AND o.rn = 1
+				   SET p.looktype = o.outfit_id,
+				       p.lookaddons = FLOOR(RAND() * 4)
+				 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`"))
+		else
+			-- 1. Pick a random OWNED outfit (lookType<<16|addons) per bot from player_storage.
+			--    MySQL 8.0 window function — runs in <100ms for ~123k storage rows.
+			db.query([[
+				UPDATE players p
+				INNER JOIN (
+					SELECT player_id, value,
+					       ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY RAND()) AS rn
+					  FROM player_storage
+					 WHERE `key` BETWEEN 10001001 AND 10001500
+				) s ON p.id = s.player_id AND s.rn = 1
+				   SET p.looktype = FLOOR(s.value / 65536),
+				       p.lookaddons = FLOOR(RAND() * 4)
+				 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`"))
+		end
 		-- 2. Randomize the four outfit-color bytes + four mount-color bytes (palette 0..132).
 		db.query([[
 			UPDATE players SET
@@ -77,14 +100,27 @@ function botStartup.onStartup()
 			  lookmounthead = FLOOR(RAND() * 133),
 			  lookmountlegs = FLOOR(RAND() * 133)
 			WHERE account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql())
-		-- 3. Pick a random mount id 1..235 as the current mount. mountChancePct (in
-		--    bot_engine.cpp activateBot) decides whether the bot is actually mounted.
-		db.query([[
-			UPDATE player_storage ps
-			INNER JOIN players p ON p.id = ps.player_id
-			   SET ps.value = FLOOR(1 + RAND() * 235)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`") .. [[
-			   AND ps.`key` = 10002011]])
+		if ownershipTables then
+			-- 3. A random OWNED mount as the current mount (see the storage branch for mountChancePct).
+			db.query([[
+				UPDATE players p
+				INNER JOIN (
+					SELECT player_id, mount_id,
+					       ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY RAND()) AS rn
+					  FROM player_mounts
+				) m ON p.id = m.player_id AND m.rn = 1
+				   SET p.currentmount = m.mount_id
+				 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`"))
+		else
+			-- 3. Pick a random mount id 1..235 as the current mount. mountChancePct (in
+			--    bot_engine.cpp activateBot) decides whether the bot is actually mounted.
+			db.query([[
+				UPDATE player_storage ps
+				INNER JOIN players p ON p.id = ps.player_id
+				   SET ps.value = FLOOR(1 + RAND() * 235)
+				 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`") .. [[
+				   AND ps.`key` = 10002011]])
+		end
 		logger.info("[BotManager] Visual identity reroll complete.")
 	end
 

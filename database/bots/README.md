@@ -1,6 +1,6 @@
 # Bot data — `database/bots/`
 
-This folder seeds a fresh Canary database with the bot system's data: the admin
+This folder seeds a fresh Crystal Server database with the bot system's data: the admin
 account, the bot account and its ~997 bot players, and all hunt / city-route /
 market / equipment reference data.
 
@@ -22,11 +22,21 @@ market / equipment reference data.
 ## Quick import
 
 ```bash
-DB_HOST=127.0.0.1 DB_USER=root DB_PASS=yourpass DB_NAME=canary ./import.sh
+DB_HOST=127.0.0.1 DB_USER=root DB_PASS=yourpass DB_NAME=crystal ./import.sh
 ```
 
+**Multi-world (Crystal).** The dumps load into world 1 (`players.world_id`, `houses`,
+`house_lists`, `tile_store` default to 1). For another world, create its `worlds` row first and
+run `WORLD_ID=<id> ./import.sh`: the bot players, houses, house lists and tile_store rows are
+re-tagged afterwards. Player names and ids are global in Crystal's schema, so a SECOND world on
+the same database needs its own population (`tools/bot_population_generator/generate.py
+--world-id <id>` with a different id range and names), not a second copy of these dumps. The
+world-scoped bot tables (`bot_hunt_danger`, `bot_hunt_script_stats`, `bot_startup_config`,
+`bot_commands`, `bot_test_commands`, `bot_house_origin*`) carry `world_id`; a queued
+`bot_commands` row runs on the server of its `world_id` (default 1).
+
 Defaults if you omit the variables: host `127.0.0.1`, port `3306`, user `root`,
-empty password, database `canary`. Import into a **fresh** database (the data
+empty password, database `crystal`, world 1. Import into a **fresh** database (the data
 files use plain `INSERT`s and will conflict on a re-import).
 
 After import, the default admin login is **`god` / `god`** — change the password
@@ -56,6 +66,7 @@ Run the files in this exact order (foreign-key / dependency order):
 | 15 | `15_tile_store.sql` | house furniture/items (per-house serialized tile blobs) |
 | 16 | `16_ice_fishing_waypoints.sql` | `UPDATE`s (not inserts) — tags the 25 Ice Fishing Svargrond stands with the `fish:0,1` marker. Must run after `05_bot_hunt_waypoints.sql`. The live equivalent is already baked into `data/bot/authored/hunt_waypoints/28.csv`. |
 | 16 | `16_runtime_compatibility.sql` | runtime tables the engine/Lua write (`bot_state_persistence`, `bot_startup_config`, `bot_nav_events`, `bot_test_commands`) + widens `players.onlinetime` and the `player_charms` counters on databases created from an older `schema.sql`. Safe to re-run. |
+| 21 | `21_hunt_script_stats.sql` | `bot_hunt_script_stats` (per-world successful hunts / kills the engine counts at the end of a hunt). Without it those counters are lost (async INSERT error). Idempotent. |
 | 23 | `23_bot_onlinetime_reset.sql` | zeroes the bot account's garbage `onlinetime`. Run with canary stopped. |
 | 24 | `24_bot_state_persistence_saved_at.sql` | adds `bot_state_persistence.saved_at` (review); the engine restores only tasks saved within 24 h. Idempotent. **Must run before** an engine built with it starts. |
 | 25 | `25_bot_hunt_danger.sql` | creates `bot_hunt_danger` (learned hunt-danger zones; also in `00_bot_schema.sql`). Idempotent; safe with canary up. Without it zones are memory-only. |
@@ -93,7 +104,7 @@ ALTER TABLE `players`  AUTO_INCREMENT = 66100;
   of `11_bot_market_item_prices.sql` and `THIRD_PARTY_NOTICES.md`.
 - **House data** (`14_houses.sql` / `15_tile_store.sql`) pre-seeds bot house
   ownership and the furniture in those houses. House ids match the bundled
-  `otservbr` map, so import these into the same map distribution. All owned
+  map (`data-global/world/world.otbm`; the same 993 houses and entries as Canary's `otservbr` map), so import these into the same map distribution. All owned
   houses belong to bots (account `65000`); there is no real-player ownership or
   bid data. Houses left unowned (owner `0`) simply won't render their stored
   items until a bot claims them.
