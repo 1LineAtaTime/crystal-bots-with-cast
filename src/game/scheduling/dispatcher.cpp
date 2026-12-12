@@ -28,113 +28,13 @@
 #include <cstdlib>
 #include <thread>
 
-thread_local DispatcherContext Dispatcher::dispacherContext;
-
-Dispatcher &Dispatcher::getInstance() {
-	return inject<Dispatcher>();
-}
-
-void Dispatcher::init() {
-	threadPool.detach_task([this] {
-		std::unique_lock asyncLock(dummyMutex);
-
-		while (!threadPool.isStopped()) {
-			UPDATE_OTSYS_TIME();
-
-			mergeEvents();
-			executeEvents();
-			executeScheduledEvents();
-
-			if (!hasPendingTasks) {
-				signalSchedule.wait_for(asyncLock, timeUntilNextScheduledTask());
-			}
-		}
-	});
-}
-
-void Dispatcher::executeSerialEvents(const uint8_t groupId) {
-	auto &tasks = m_tasks[groupId];
-	if (tasks.empty()) {
-		return;
-	}
-
-	dispacherContext.group = static_cast<TaskGroup>(groupId);
-	dispacherContext.type = DispatcherType::Event;
-
-	for (const auto &task : tasks) {
-		dispacherContext.taskName = task.getContext();
-		if (task.execute()) {
-			++dispatcherCycle;
-		}
-	}
-	tasks.clear();
-
-	dispacherContext.reset();
-}
-
-void Dispatcher::executeParallelEvents(const uint8_t groupId) {
-	auto &tasks = m_tasks[groupId];
-	if (tasks.empty()) {
-		return;
-	}
-
-	asyncWait(tasks.size(), [groupId, &tasks](size_t i) {
-		dispacherContext.type = DispatcherType::AsyncEvent;
-		dispacherContext.group = static_cast<TaskGroup>(groupId);
-		dispacherContext.taskName = tasks[i].getContext();
-		tasks[i].execute();
-
-		dispacherContext.reset();
-	});
-
-	tasks.clear();
-}
-
-void Dispatcher::asyncWait(size_t requestSize, std::function<void(size_t i)> &&f) {
-	if (requestSize == 0) {
-		return;
-	}
-
-	// This prevents an async call from running inside another async call.
-	if (asyncWaitDisabled) {
-		for (uint_fast64_t i = 0; i < requestSize; ++i) {
-			f(i);
-		}
-		return;
-	}
-
-	const auto &partitions = generatePartition(requestSize);
-	const auto pSize = partitions.size();
-
-	BS::multi_future<void> retFuture;
-
-	if (pSize > 1) {
-		asyncWaitDisabled = true;
-		const auto min = partitions[1].first;
-		const auto max = partitions[partitions.size() - 1].second;
-		retFuture = threadPool.submit_loop(min, max, [&f](const unsigned int i) { f(i); });
-	}
-
-	const auto &[min, max] = partitions[0];
-	for (uint_fast64_t i = min; i < max; ++i) {
-		f(i);
-	}
-
-	if (pSize > 1) {
-		retFuture.wait();
-		asyncWaitDisabled = false;
-	}
-}
-
 // ============================================================================================
-// FORK(bot) O5t: bot-server dispatcher telemetry, re-instrumented on upstream's lane loop
-// (#4023/#4030/#4036). It sits ALONGSIDE upstream's lane telemetry (queue latency, lane
-// runtime, adaptive budgets; logged by logRuntimeTelemetry when dispatcher telemetry is on):
-// both lenses are kept on purpose (user directive, July). Ours is always on for the slow-path
-// warnings and gated by BOT_PERF_TELEMETRY=1 for the per-API rates.
+// FORK(bot) O5t: bot-server dispatcher telemetry. PORT(crystal): re-instrumented on Crystal's
+// loop (merge -> executeEvents -> executeScheduledEvents; no WDRR lanes, no lane telemetry). Always
+// on for the slow-path warnings and gated by BOT_PERF_TELEMETRY=1 for the per-API rates.
 //
-//   [CYCLE_SLOW]  one dispatcher pass > 10 ms: total, exec (executeReadyEvents), sched
-//                 (promoteScheduledEvents + budgets), merge, gap since the previous pass, tasks
+//   [CYCLE_SLOW]  one dispatcher pass > 10 ms: total, exec (executeEvents), sched
+//                 (executeScheduledEvents), merge, gap since the previous pass, tasks
 //                 run, the worst task, sync-DB time drained from DbDispatcherStats, asyncWait time
 //   [CYCLE_GAP]   > 400 ms between two passes, with the intended wait and the last task's name
 //   [DISP_SLOW]   one serial task > 20 ms (kind=serial|scheduled|cycle)
@@ -189,6 +89,185 @@ bool Dispatcher::isOnDispatcherThread() {
 	return std::this_thread::get_id() == s_dispatcherThreadId.load(std::memory_order_relaxed);
 }
 
+thread_local DispatcherContext Dispatcher::dispacherContext;
+
+Dispatcher &Dispatcher::getInstance() {
+	return inject<Dispatcher>();
+}
+
+void Dispatcher::init() {
+	threadPool.detach_task([this] {
+		std::unique_lock asyncLock(dummyMutex);
+
+		// FORK(bot) O5t: captured for isOnDispatcherThread().
+		s_dispatcherThreadId.store(std::this_thread::get_id(), std::memory_order_relaxed);
+
+		// FORK(bot) O5t state (see the telemetry block above).
+		int64_t prevPassEnd = monoMs();
+		int64_t lastIntendedWaitMs = 0;
+		int64_t lastPerfFlushMs = prevPassEnd;
+
+		while (!threadPool.isStopped() && !shuttingDown.load(std::memory_order_acquire)) {
+			UPDATE_OTSYS_TIME();
+
+			// FORK(bot) O5t: [DISP_RATES], once per 30 s, BOT_PERF_TELEMETRY=1 only.
+			if (perfTelemetryEnabled()) {
+				const int64_t nowMs = monoMs();
+				if (nowMs - lastPerfFlushMs >= 30000) {
+					const double secs = static_cast<double>(nowMs - lastPerfFlushMs) / 1000.0;
+					const uint64_t adds = s_addEventCount.exchange(0, std::memory_order_relaxed);
+					const uint64_t walks = s_addWalkEventCount.exchange(0, std::memory_order_relaxed);
+					const uint64_t scheds = s_scheduleEventCount.exchange(0, std::memory_order_relaxed);
+					const uint64_t asyncs = s_asyncEventCount.exchange(0, std::memory_order_relaxed);
+					const uint64_t stops = s_stopEventCount.exchange(0, std::memory_order_relaxed);
+					if (adds + walks + scheds + asyncs + stops > 0) {
+						g_logger().info(
+							"[DISP_RATES] window={:.1f}s add={}({:.1f}/s) walk={}({:.1f}/s) sched={}({:.1f}/s) async={}({:.1f}/s) stop={}({:.1f}/s)",
+							secs, adds, adds / secs, walks, walks / secs, scheds, scheds / secs, asyncs, asyncs / secs, stops, stops / secs
+						);
+					}
+					lastPerfFlushMs = nowMs;
+				}
+			}
+
+			// FORK(bot) O5t: per-pass accounting, filled by the task loops / asyncWait.
+			const int64_t passT0 = monoMs();
+			const int64_t betweenPasses = passT0 - prevPassEnd;
+			s_cycleTaskCount = 0;
+			s_cycleMaxTaskMs = 0;
+			s_cycleMaxTaskCtx.assign("none");
+			s_cycleAsyncWaitMs = 0;
+
+			mergeEvents();
+			const int64_t passT1 = monoMs();
+			executeEvents();
+			const int64_t passT2 = monoMs();
+			executeScheduledEvents();
+			const int64_t passT3 = monoMs();
+			prevPassEnd = passT3;
+
+			// FORK(bot) O5t: [CYCLE_SLOW] / [CYCLE_GAP]. The sync-DB counter is drained every pass,
+			// logged or not, so the next pass starts from zero.
+			const int64_t passTotal = passT3 - passT0;
+			const int64_t passDbSyncMs = DbDispatcherStats::fetchResetSyncDbUs() / 1000;
+			if (passTotal > 10) {
+				g_logger().warn("[CYCLE_SLOW] total={}ms exec={}ms sched={}ms merge={}ms gap={}ms tasks={} max={}ms:{} dbsync={}ms await={}ms",
+					passTotal, (passT2 - passT1), (passT3 - passT2), (passT1 - passT0),
+					betweenPasses, s_cycleTaskCount, s_cycleMaxTaskMs, s_cycleMaxTaskCtx,
+					passDbSyncMs, s_cycleAsyncWaitMs);
+			}
+			// > 400 ms between passes: the dispatcher thread slept too long. Compare `between`
+			// (actual) with `intended` (what wait_for was asked): actual >> intended means the
+			// wait overshot; a large intended means the scheduled-task head was wrong.
+			if (betweenPasses > 400) {
+				g_logger().warn("[CYCLE_GAP] between={}ms intended={}ms last_task={}",
+					betweenPasses, lastIntendedWaitMs, s_lastDispTaskCtx);
+			}
+
+			if (!hasPendingTasks) {
+				const auto intended = timeUntilNextScheduledTask();
+				lastIntendedWaitMs = intended.count() > 60000 ? 60000 : intended.count();
+				signalSchedule.wait_for(asyncLock, intended);
+			} else {
+				lastIntendedWaitMs = 0;
+			}
+		}
+	});
+}
+
+void Dispatcher::executeSerialEvents(const uint8_t groupId) {
+	auto &tasks = m_tasks[groupId];
+	if (tasks.empty()) {
+		return;
+	}
+
+	dispacherContext.group = static_cast<TaskGroup>(groupId);
+	dispacherContext.type = DispatcherType::Event;
+
+	for (const auto &task : tasks) {
+		dispacherContext.taskName = task.getContext();
+		// FORK(bot) O5t: name + time every serial task ([DISP_SLOW], CYCLE_SLOW tasks/max,
+		// CYCLE_GAP last_task). Serial groups only ever run on the dispatcher thread.
+		s_lastDispTaskCtx.assign(task.getContext());
+		const int64_t botTaskStart = monoMs();
+		if (task.execute()) {
+			++dispatcherCycle;
+		}
+		observeBotTask(task.getContext(), "serial", monoMs() - botTaskStart);
+	}
+	tasks.clear();
+
+	dispacherContext.reset();
+}
+
+void Dispatcher::executeParallelEvents(const uint8_t groupId) {
+	auto &tasks = m_tasks[groupId];
+	if (tasks.empty()) {
+		return;
+	}
+
+	asyncWait(tasks.size(), [groupId, &tasks](size_t i) {
+		dispacherContext.type = DispatcherType::AsyncEvent;
+		dispacherContext.group = static_cast<TaskGroup>(groupId);
+		dispacherContext.taskName = tasks[i].getContext();
+		tasks[i].execute();
+
+		dispacherContext.reset();
+	});
+
+	tasks.clear();
+}
+
+void Dispatcher::asyncWait(size_t requestSize, std::function<void(size_t i)> &&f) {
+	if (requestSize == 0) {
+		return;
+	}
+
+	// This prevents an async call from running inside another async call.
+	if (asyncWaitDisabled) {
+		for (uint_fast64_t i = 0; i < requestSize; ++i) {
+			f(i);
+		}
+		return;
+	}
+
+	// FORK(bot) O5t: time the fork-join (local partition + retFuture.wait on the pool workers).
+	// Accumulated into CYCLE_SLOW await=; big barriers also log on their own.
+	const bool awTimed = isOnDispatcherThread();
+	const int64_t awStart = awTimed ? monoMs() : 0;
+
+	const auto &partitions = generatePartition(requestSize);
+	const auto pSize = partitions.size();
+
+	BS::multi_future<void> retFuture;
+
+	if (pSize > 1) {
+		asyncWaitDisabled = true;
+		const auto min = partitions[1].first;
+		const auto max = partitions[partitions.size() - 1].second;
+		retFuture = threadPool.submit_loop(min, max, [&f](const unsigned int i) { f(i); });
+	}
+
+	const auto &[min, max] = partitions[0];
+	for (uint_fast64_t i = min; i < max; ++i) {
+		f(i);
+	}
+
+	if (pSize > 1) {
+		retFuture.wait();
+		asyncWaitDisabled = false;
+	}
+
+	if (awTimed) {
+		const int64_t awWall = monoMs() - awStart;
+		s_cycleAsyncWaitMs += awWall;
+		if (awWall > 100) {
+			g_logger().warn("[ASYNC_WAIT] n={} wall={}ms", requestSize, awWall);
+		}
+	}
+}
+
+
 void Dispatcher::executeEvents(const TaskGroup startGroup) {
 	for (uint_fast8_t groupId = static_cast<uint8_t>(startGroup); groupId < static_cast<uint8_t>(TaskGroup::Last); ++groupId) {
 		if (groupId == static_cast<uint8_t>(TaskGroup::Serial) || groupId == static_cast<uint8_t>(TaskGroup::Walk)) {
@@ -209,11 +288,24 @@ void Dispatcher::executeScheduledEvents() {
 			break;
 		}
 
+		// FORK(bot): Game::shutdown() flips shuttingDown as a task of this same pass. The loop only
+		// re-checks the flag between passes, so without this guard the rest of the pass would still
+		// run promoted scheduled/cycle tasks while Game::shutdown destroys what they capture.
+		if (shuttingDown.load(std::memory_order_acquire)) {
+			scheduledTasksRef.erase(task->getId());
+			++it;
+			continue;
+		}
+
 		dispacherContext.type = task->isCycle() ? DispatcherType::CycleEvent : DispatcherType::ScheduledEvent;
 		dispacherContext.group = TaskGroup::Serial;
 		dispacherContext.taskName = task->getContext();
 
-		if (task->execute() && task->isCycle()) {
+		s_lastDispTaskCtx.assign(task->getContext()); // FORK(bot) O5t
+		const int64_t botTaskStart = monoMs();
+		const bool executed = task->execute();
+		observeBotTask(task->getContext(), task->isCycle() ? "cycle" : "scheduled", monoMs() - botTaskStart);
+		if (executed && task->isCycle()) {
 			task->updateTime();
 			threadScheduledTasks.emplace_back(task);
 		} else {
@@ -283,6 +375,7 @@ std::chrono::milliseconds Dispatcher::timeUntilNextScheduledTask() const {
 }
 
 void Dispatcher::addEvent(std::function<void(void)> &&f, std::string_view context, uint32_t expiresAfterMs) {
+	s_addEventCount.fetch_add(1, std::memory_order_relaxed); // FORK(bot) O5t [DISP_RATES] add=
 	const auto &thread = getThreadTask();
 	std::scoped_lock lock(thread->mutex);
 	thread->tasks[static_cast<uint8_t>(TaskGroup::Serial)].emplace_back(expiresAfterMs, std::move(f), context);
@@ -290,6 +383,7 @@ void Dispatcher::addEvent(std::function<void(void)> &&f, std::string_view contex
 }
 
 void Dispatcher::addWalkEvent(std::function<void(void)> &&f, uint32_t expiresAfterMs) {
+	s_addWalkEventCount.fetch_add(1, std::memory_order_relaxed); // FORK(bot) O5t [DISP_RATES] walk=
 	const auto &thread = getThreadTask();
 	std::scoped_lock lock(thread->mutex);
 	auto context = this->context().taskName;
@@ -301,6 +395,7 @@ void Dispatcher::addWalkEvent(std::function<void(void)> &&f, uint32_t expiresAft
 }
 
 uint64_t Dispatcher::scheduleEvent(const std::shared_ptr<Task> &task) {
+	s_scheduleEventCount.fetch_add(1, std::memory_order_relaxed); // FORK(bot) O5t [DISP_RATES] sched=
 	const auto &thread = getThreadTask();
 	std::scoped_lock lock(thread->mutex);
 
@@ -313,6 +408,7 @@ uint64_t Dispatcher::scheduleEvent(const std::shared_ptr<Task> &task) {
 }
 
 void Dispatcher::asyncEvent(std::function<void(void)> &&f, TaskGroup group) {
+	s_asyncEventCount.fetch_add(1, std::memory_order_relaxed); // FORK(bot) O5t [DISP_RATES] async=
 	const auto &thread = getThreadTask();
 	std::scoped_lock lock(thread->mutex);
 	auto context = dispacherContext.taskName;
@@ -324,6 +420,7 @@ void Dispatcher::asyncEvent(std::function<void(void)> &&f, TaskGroup group) {
 }
 
 void Dispatcher::stopEvent(uint64_t eventId) {
+	s_stopEventCount.fetch_add(1, std::memory_order_relaxed); // FORK(bot) O5t [DISP_RATES] stop=
 	auto it = scheduledTasksRef.find(eventId);
 	if (it != scheduledTasksRef.end()) {
 		it->second->cancel();
@@ -342,4 +439,3 @@ void Dispatcher::safeCall(std::function<void(void)> &&f) {
 bool DispatcherContext::isOn() {
 	return OTSYS_TIME() != 0;
 }
-	observeBot();

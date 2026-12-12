@@ -165,6 +165,10 @@ public:
 		return dispacherContext;
 	}
 
+	[[nodiscard]] bool isShuttingDown() const noexcept {
+		return shuttingDown.load(std::memory_order_acquire);
+	}
+
 	// FORK(bot) O5t: true when called from the dispatcher loop thread. database.cpp uses it to
 	// time synchronous MariaDB queries that run on the dispatcher (they block every lane).
 	// Compares std::this_thread::get_id() with the id captured in init(); free to call.
@@ -183,6 +187,11 @@ private:
 
 	void init();
 	void shutdown() {
+		// FORK(bot) PORT(crystal): canary's dispatcher has a shuttingDown flag (upstream #3527) that
+		// Game::shutdown() flips at its START, so no scheduled [this] lambda (spawn checks, ...) runs
+		// on the objects Game::shutdown is destroying. Crystal had none; this is the same rule:
+		// scheduled/cycle tasks are dropped and the loop stops after the current pass.
+		shuttingDown.store(true, std::memory_order_release);
 		signalSchedule.notify_all();
 	}
 
@@ -236,6 +245,7 @@ private:
 	ThreadPool &threadPool;
 	std::condition_variable signalSchedule;
 	std::atomic_bool hasPendingTasks = false;
+	std::atomic_bool shuttingDown = false; // FORK(bot) PORT(crystal), see shutdown()
 	std::mutex dummyMutex; // This is only used for signaling the condition variable and not as an actual lock.
 
 	// Thread Events
@@ -262,9 +272,9 @@ private:
 	bool asyncWaitDisabled = false;
 
 	friend class CrystalServer;
-};
-
-constexpr auto g_dispatcher = Dispatcher::getInstance;
 	// FORK(bot): Game::shutdown() calls shutdown() at its START, before map.spawnsMonster.clear()
 	// destroys the spawns, so no queued task can run on them (see Game::shutdown).
 	friend class Game;
+};
+
+constexpr auto g_dispatcher = Dispatcher::getInstance;
