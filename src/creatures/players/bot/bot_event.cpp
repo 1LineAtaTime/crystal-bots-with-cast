@@ -785,7 +785,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		// A tile chased for CAKE_REACH_MS without getting next to it is skipped for the rest of the run.
 		if (run.cakePos.x != 0) {
 			auto &ch = s_ev.cakeChase[bot.guid];
-			if (ch.first != run.cakePos) {
+			// Only time spent walking counts: a bot waiting out the 90 s bite cooldown holds its tile
+			// (scale run 2: 349 false "unreachable" verdicts two tiles from the cake).
+			if (ch.first != run.cakePos || c.biteCooldownLeftSec > 0 || c.bitesThisWindow >= c.maxBites) {
 				ch = { run.cakePos, now };
 			} else if (now - ch.second > CAKE_REACH_MS && !(run.cakePos.z == bot.currentPos.z && evCheb(run.cakePos, bot.currentPos) <= 1)) {
 				s_ev.cakeSkip[bot.guid].push_back(run.cakePos);
