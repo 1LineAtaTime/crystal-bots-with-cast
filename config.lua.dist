@@ -82,7 +82,7 @@ cleanProtectionZones = false
 -- NOTE: MaxPacketsPerSeconds if you change you will be subject to bugs by WPE, keep the default value of 25,
 -- It's recommended to use a range like min 50 in this function, otherwise you will be disconnected after equipping two-handed distance weapons.
 ip = "127.0.0.1"
-allowOldProtocol = false
+allowOldProtocol = true -- #17 Canary production value (Crystal default false): prod; lets older clients log in alongside CrystalOTC
 bindOnlyGlobalAddress = false
 loginProtocolPort = 7171
 gameProtocolPort = 7172
@@ -93,8 +93,8 @@ serverMotd = "Welcome to the Crystal Server!"
 statusTimeout = 5 * 1000
 replaceKickOnLogin = true
 maxPacketsPerSecond = 25
-maxPlayersOnlinePerAccount = 1
-maxPlayersOutsidePZPerAccount = 1
+maxPlayersOnlinePerAccount = 10 -- #17 Canary production value (Crystal default 1): prod; bots are exempt in code, this is the human limit the server ran with
+maxPlayersOutsidePZPerAccount = 10 -- #17 Canary production value (Crystal default 1): prod; same as above
 toggleMaxConnectionsByIP = false
 maxIPConnections = 3
 
@@ -149,7 +149,7 @@ augmentStrongImpactPercent = 10
 -- NOTE: preyBonusTime: Time in seconds that players will have of prey bonus.
 -- NOTE: preyFreeRerollTime: Time in seconds that players will have to wait to get a new free prey list.
 preySystemEnabled = true
-preyFreeThirdSlot = false
+preyFreeThirdSlot = true -- #17 Canary production value (Crystal default false): prod server rule
 preyRerollPricePerLevel = 200
 preySelectListPrice = 5
 preyBonusRerollPrice = 1
@@ -161,7 +161,7 @@ preyFreeRerollTime = 20 * 60 * 60
 -- NOTE: taskHuntingRerollPricePerLevel: Price multiplier in gold coin for rerolling task hunting list.
 -- NOTE: taskHuntingFreeRerollTime: Time in seconds that players will have to wait to get a new free task hunting list.
 taskHuntingSystemEnabled = true
-taskHuntingFreeThirdSlot = false
+taskHuntingFreeThirdSlot = true -- #17 Canary production value (Crystal default false): prod server rule
 taskHuntingLimitedTasksExhaust = 20 * 60 * 60
 taskHuntingRerollPricePerLevel = 200
 taskHuntingSelectListPrice = 5
@@ -341,7 +341,7 @@ toggleReceiveReward = false
 randomMonsterSpawn = false
 lootPouchMaxLimit = 2000
 storeInboxMaxLimit = 2000
-enablePlayerPutItemInAmmoSlot = false
+enablePlayerPutItemInAmmoSlot = true -- #17 Canary production value (Crystal default false): prod server rule
 startStreakLevel = 0
 showLootsInBestiary = false
 minTownIdToBankTransferFromMain = 4
@@ -392,7 +392,7 @@ toggleSaveAsync = false
 toggleSaveInterval = true
 saveIntervalType = "hour"
 toggleSaveIntervalCleanMap = true
-saveIntervalTime = 1
+saveIntervalTime = 24 -- #17 Canary production value (Crystal default 1): prod saved the world every 24 h, not hourly (each periodic save stalls the dispatcher with 500+ bots online)
 
 -- Imbuement
 toggleImbuementShrineStorage = false
@@ -411,7 +411,7 @@ freeQuestStage = 1
 -- death penalty formula. For the old formula, set it to 10. For
 -- no skill/experience loss, set it to 0.
 -- When `halfLoss*` is active, the player will lose 50% less experience, skills, and magic level upon death.
-deathLosePercent = -1
+deathLosePercent = 0 -- #17 Canary production value (Crystal default -1): prod server rule (no death loss); bots were tuned on it
 halfLossExp = false
 halfLossSkill = false
 halfLossMagicLevel = false
@@ -435,11 +435,11 @@ Setting this to false may pose risks; if a house is abandoned and contains a lar
 -- NOTE: When toggleCyclopediaHouseAuction = true, the !buyhouse commmand does not work.
 -- Periods: daily/weekly/monthly/yearly/never
 -- Base: sqm,rent,sqm+rent
-toggleCyclopediaHouseAuction = false
-daysToCloseBid = 7
+toggleCyclopediaHouseAuction = true -- #17 Canary production value (Crystal default false): prod: houses via the Cyclopedia auction, as on Canary
+daysToCloseBid = 1 -- #17 Canary production value (Crystal default 7): prod
 housePriceRentMultiplier = 0.0
 housePriceEachSQM = 1000
-houseRentPeriod = "monthly"
+houseRentPeriod = "never" -- #17 Canary production value (Crystal default "monthly"): prod: bot houses have paid = 0 and no bank balance, monthly rent evicted all bot owners on the first boot (Phase D: 421 houses)
 houseRentRate = 1.0
 houseOwnedByAccount = false
 houseBuyLevel = 100
@@ -491,7 +491,7 @@ marketOfferDuration = 30 * 24 * 60 * 60
 marketRefreshPricesInterval = 30
 premiumToCreateMarketOffer = true
 checkExpiredMarketOffersEachMinutes = 60
-maxMarketOffersAtATimePerPlayer = 100
+maxMarketOffersAtATimePerPlayer = 200 -- #17 Canary production value (Crystal default 100): prod: bot market depth was tuned on 200
 toggleWebMarketOrders = true
 webMarketOrdersInterval = 2000
 
@@ -543,8 +543,8 @@ resetSessionsOnStartup = false
 -- NOTE: disableLegacyRaids: set to true to disable legacy XML raids
 -- NOTE: logPlayersStatements will log all player statements.
 allowChangeOutfit = true
-freePremium = false
-kickIdlePlayerAfterMinutes = 15
+freePremium = true -- #17 Canary production value (Crystal default false): prod (bot account premium is also set by database/bots/30)
+kickIdlePlayerAfterMinutes = 30 -- #17 Canary production value (Crystal default 15): prod
 maxMessageBuffer = 4
 classicAttackSpeed = false
 showScriptsLogInConsole = false
@@ -575,7 +575,7 @@ toggleChainSystem = false
 chainSystemVipOnly = true
 combatChainDelay = 50
 combatChainTargets = 5
-combatChainSkillFormulaFist = 1.0
+combatChainSkillFormulaFist = 1.1 -- #17 Canary production value (Crystal default 1.0): prod (monk fist chain formula)
 combatChainSkillFormulaAxe = 0.9
 combatChainSkillFormulaClub = 0.7
 combatChainSkillFormulaSword = 1.1
@@ -598,7 +598,7 @@ maxExivaWhitelist = 100
 -- NOTE: globalServerSaveNotifyDuration in minutes
 globalServerSaveNotifyMessage = true
 globalServerSaveNotifyDuration = 5
-globalServerSaveCleanMap = false
+globalServerSaveCleanMap = true -- #17 Canary production value (Crystal default false): prod
 globalServerSaveClose = false
 globalServerSaveShutdown = true
 globalServerSaveTime = "06:00:00"
@@ -616,7 +616,7 @@ sortLootByChance = false
 -- To configure rates see file data/stages.lua
 -- lowLevelBonusExp works up to level 50
 rateUseStages = false
-lowLevelBonusExp = 50
+lowLevelBonusExp = 500 -- #17 Canary production value (Crystal default 50): prod server rule
 rateExp = 1
 rateSkill = 1
 rateLoot = 1
@@ -1003,6 +1003,12 @@ botDepotLockerPct = 40
 -- Number of bot players to load on startup. Default 200 (matches pre-997 behavior).
 -- Stratified-pick by level/voc/town from the bot pool (account_id=65000, currently 997 bots).
 botPlayersOnline = 500
+-- #17 boot warm start (Canary production 60/70/900; header default 0 = off): of the bots
+-- activated in the first botBootWarmStartWindowSec seconds with no saved task, botBootWarmStartPct %
+-- start mid-activity instead of all idle in a temple, and botBootWarmStartHuntPct % of those mid-hunt.
+botBootWarmStartPct = 60
+botBootWarmStartHuntPct = 70
+botBootWarmStartWindowSec = 900
 -- Nav jitter mask (bitfield) — de-trains routes so bots do not walk identical lanes.
 botNavJitterMask = 3
 -- Lane reservation: bots claim the tile they are stepping into, so a queue forms
