@@ -1,7 +1,9 @@
 phase,waypoint_type,pos_x,pos_y,pos_z,label,extra_data
-# Seasonal event leg (bot_event.cpp): Cormaya -> Edron, the way home from A Piece of Cake. town_id 0: never picked by tryStartCityWalk. Rows copied from hunt 31's travel_from (the #401 Pemaret ride); the event walks the bot from the isle to the first row.
+# Seasonal event leg (bot_event.cpp): Cormaya -> Edron, the way home from A Piece of Cake. town_id 0: never picked by tryStartCityWalk. Rows copied from hunt 31's travel_from (the #401 Pemaret ride); the event walks the bot from the isle to the first row (33307,32037, north of the bridge).
 
-# --- travel_to (8 waypoints) ---
+# --- travel_to (10 waypoints) ---
+travel_to,node,33307,32037,7,,
+travel_to,node,33302,32018,7,,
 travel_to,node,33289,31996,7,,
 travel_to,node,33298,31984,7,,
 travel_to,ladder,33293,31960,7,,

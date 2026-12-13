@@ -44,7 +44,7 @@ namespace {
 	// (Pemaret 'edron'). Stand: between the bridge (33301-33305, 32052-32059) and the tower.
 	const botevent::Site kCakeIsle { "Cake Keep Isle", TOWN_EDRON, { 33255, 31940, 33400, 32110, 5, 8 }, 2156,
 		                             { 33303, 32062, 7 }, 4, 2157, { 33202, 31807, 7 } };
-	constexpr botevent::Pt kCakeBackLegStart { 33289, 31996, 7 };
+	constexpr botevent::Pt kCakeBackLegStart { 33307, 32037, 7 }; // first row of leg 2157, north of the bridge
 	const botevent::Box kCakeTower { 33287, 32065, 33330, 32103, 7, 7 }; // CakeQuest.Config.TowerBoundingBox, EatingFloorZ
 	constexpr uint16_t kCakeEdible[2] = { 12085, 12086 }; // CakeQuest.Items.CakeEdibleIds
 	constexpr uint16_t kSubstance = 12143; // CakeQuest.Items.SweetAndSugarySubstance
@@ -1351,8 +1351,20 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		if (!isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is not on an event.", bot.name);
 		}
-		endEventRun(bot, "command", true);
-		return fmt::format("Bot '{}' left its event.", bot.name);
+		// `leave` walks the way back (the LEAVE phase, as perform_time would); `leave now` drops the run in place.
+		auto &r = eventRuns_[bot.guid];
+		if (a1 == "now" || r.phase == Phase::LEAVE) {
+			endEventRun(bot, "command", true);
+			return fmt::format("Bot '{}' left its event (in place).", bot.name);
+		}
+		eventStopAttack(bot, bot.getPlayer());
+		r.phase = Phase::LEAVE;
+		r.lastAct = "command";
+		r.leaveTries = {};
+		r.virtArriveMs = 0;
+		g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason=command bites={} kills={} looted={} delivered={}", bot.name, bot.guid,
+		                botevent::eventName(r.ev), r.bites, r.kills, r.looted, r.delivered);
+		return fmt::format("Bot '{}' leaves its event (walks the way back).", bot.name);
 	}
 	const auto it = eventRuns_.find(bot.guid);
 	if (it == eventRuns_.end()) {
