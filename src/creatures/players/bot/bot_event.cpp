@@ -72,9 +72,11 @@ namespace {
 	};
 
 	// Halloween: The Mutated Pumpkin spawns at one of three tiles west of Darashia (halloween.lua).
-	// Darashia's surface is inside the region, so a bot in Darashia simply walks out.
+	// Darashia's surface is inside the region, so a bot in Darashia simply walks out. home = the
+	// Darashia west exit (city_routes 'west.exit'): a bot that leaves (low health, time up) walks off
+	// the fight before its next task instead of rerolling inside the pumpkin's area (debug arm 1).
 	const botevent::Site kPumpkinSite { "Darashia west", TOWN_DARASHIA, { 33040, 32340, 33300, 32520, 7, 7 }, 0,
-		                                { 33102, 32399, 7 }, 8, 0, {} };
+		                                { 33102, 32399, 7 }, 8, 0, { 33194, 32431, 7 } };
 	const Position kPumpkinSpawns[3] = { Position(33115, 32397, 7), Position(33095, 32382, 7), Position(33091, 32417, 7) };
 	constexpr const char* kPumpkinName = "the mutated pumpkin";
 	constexpr const char* kGolemName = "cake golem";
@@ -412,6 +414,7 @@ bool BotEngine::tryJoinEvent(BotState &bot) {
 	in.level = player ? static_cast<int32_t>(player->getLevel()) : static_cast<int32_t>(bot.cachedLevel);
 	in.premium = player ? player->isPremium() : true; // the bot account is premium; a hibernated bot has no Player to ask
 	in.vocBit = static_cast<uint8_t>(huntVocBit(getBaseVocation(bot.vocationId)));
+	in.maxHp = player ? static_cast<int32_t>(player->getMaxHealth()) : botevent::estimatedMaxHp(in.vocBit, in.level);
 	in.running = running;
 	in.cap = std::max(0, std::min(spec->cap, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_MAX_BOTS))));
 	in.chancePct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_JOIN_CHANCE_PCT));
@@ -689,12 +692,25 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.corpseUntilMs = now + 10000;
 			g_logger().info("[EVENT] kill bot='{}' guid={} ev=cake target=golem kills={} at=({},{},{})", bot.name, bot.guid, run.kills,
 			                run.corpsePos.x, run.corpsePos.y, run.corpsePos.z);
+		} else if (run.targetId == s_ev.pumpkinId) {
+			// The pumpkin died under this bot's attack: say so now (the world scan notices 0-3 s later,
+			// and in between the strategy would read "not found" instead of "killed").
+			run.kills++;
+			g_logger().info("[EVENT] kill bot='{}' guid={} ev=halloween target=pumpkin id={} at=({},{},{})", bot.name, bot.guid, run.targetId,
+			                s_ev.pumpkinPos.x, s_ev.pumpkinPos.y, s_ev.pumpkinPos.z);
+			s_ev.pumpkinKills++;
+			s_ev.pumpkinId = 0;
 		}
 		eventStopAttack(bot, player);
 		run.targetId = 0;
 		target = nullptr;
 	}
-	if (now < run.nextActMs) {
+	// Low health is checked every tick, not on the 500 ms decision cadence: one area hit plus the
+	// global healer can cross the retreat line and back inside a single decision gap (debug arm 1).
+	const int64_t maxHpNow = player->getMaxHealth();
+	const bool lowNow = maxHpNow > 0
+		&& static_cast<int64_t>(player->getHealth()) * 100 < maxHpNow * g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT);
+	if (now < run.nextActMs && !lowNow) {
 		if (targetAlive && run.targetId != 0) {
 			eventAttack(bot, run, player, target);
 		}
@@ -1325,7 +1341,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	const auto &r = it->second;
 	const int64_t now = OTSYS_TIME();
 	return fmt::format("Bot '{}': ev={} stage={} phase={} leg={} virt={} joined={}s ago tries town:{} script:{} walk:{} stayLeft={}s act={} bites={} kills={} looted={} delivered={} target={} cake=({},{},{})",
-	                   bot.name, botevent::eventName(r.ev), r.stage, botevent::phaseName(r.phase), botevent::legName(r.leg), r.virt ? 1 : 0,
+	                   bot.name, botevent::eventName(r.ev), r.stage, botevent::phaseName(r.phase), r.phase == Phase::PERFORM ? "-" : botevent::legName(r.leg), r.virt ? 1 : 0,
 	                   (now - r.joinedMs) / 1000, r.tries.town, r.tries.script, r.tries.walk,
 	                   r.phase == Phase::PERFORM ? (r.performUntilMs - now) / 1000 : 0, r.lastAct, r.bites, r.kills, r.looted, r.delivered, r.targetId,
 	                   r.cakePos.x, r.cakePos.y, r.cakePos.z);

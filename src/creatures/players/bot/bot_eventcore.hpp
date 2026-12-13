@@ -172,11 +172,13 @@ namespace botevent {
 		int32_t maxLevel = 0; // 0 = no cap
 		bool premium = false;
 		uint8_t vocMask = 0; // bits 1 MS, 2 ED, 4 RP, 8 EK, 16 MK; 0 = every vocation
+		int32_t minMaxHp = 0; // the bot's max health must reach this (a boss whose area hits outdo a level floor)
 	};
 	struct JoinIn {
 		bool enabled = true;
 		bool active = false;
 		int32_t level = 0;
+		int32_t maxHp = 0;
 		bool premium = true;
 		uint8_t vocBit = 0;
 		int32_t running = 0;
@@ -196,6 +198,13 @@ namespace botevent {
 		static const char* n[] = { "yes", "off", "inactive", "level", "premium", "vocation", "cap", "roll" };
 		return n[static_cast<uint8_t>(j)];
 	}
+	// Max health of a level-L character by vocation bit (the vocations.xml gains: 185 hp at level 8,
+	// then +5 MS/ED, +10 RP/MK, +15 EK per level). For a hibernated bot, which has no Player to ask;
+	// gear (+hp items) is ignored, so the estimate errs low, i.e. on the side of not joining.
+	inline int32_t estimatedMaxHp(uint8_t vocBit, int32_t level) {
+		const int32_t gain = (vocBit & 8) ? 15 : (vocBit & (4 | 16)) ? 10 : 5;
+		return 185 + std::max(0, level - 8) * gain;
+	}
 	// Order matters only for telemetry: the cheapest world-wide reasons first.
 	inline Join decideJoin(const Eligibility &e, const JoinIn &in) {
 		if (!in.enabled) {
@@ -204,7 +213,8 @@ namespace botevent {
 		if (!in.active) {
 			return Join::INACTIVE;
 		}
-		if (in.level < e.minLevel || (e.maxLevel > 0 && in.level > e.maxLevel)) {
+		// LEVEL also covers the max-health floor (the "strong enough" verdict; telemetry keeps 8 slots).
+		if (in.level < e.minLevel || (e.maxLevel > 0 && in.level > e.maxLevel) || in.maxHp < e.minMaxHp) {
 			return Join::LEVEL;
 		}
 		if (e.premium && !in.premium) {
@@ -421,8 +431,9 @@ namespace botevent {
 		static const std::array<EventSpec, 2> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
-			// Crystal's pumpkin hits hard: level 80 floor keeps the crowd alive.
-			{ EventId::HALLOWEEN, "Halloween (The Mutated Pumpkin)", { 80, 0, false, 0 }, 40, 100 },
+			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
+			// so two area hits in a row never kill a bot (measured: a level 95 mage, 655 hp, fell to 19 hp).
+			{ EventId::HALLOWEEN, "Halloween (The Mutated Pumpkin)", { 80, 0, false, 0, 1000 }, 40, 100 },
 		} };
 		return t;
 	}
