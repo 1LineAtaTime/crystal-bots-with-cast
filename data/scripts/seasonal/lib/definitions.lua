@@ -1,0 +1,210 @@
+--[[
+	Seasonal events: the calendar of events (PURE data, no game API).
+
+	Returns function(Calendar) -> list of definitions. Behaviour (NPCs, waves, overlays, hooks)
+	is attached by the event files in ../events/ through Seasonal.content(id, {...}); this file
+	only says WHEN, so the golden test can load it with a plain Lua interpreter.
+
+	Fields
+	  id          stable key; also the KV key in scope `seasonal` (C++ bots read it, never rename)
+	  name        display name (client calendar, /seasonal list)
+	  kind        "bar" (world quest / task), "season" (month-long holiday), "bonus" (rates),
+	              "mwc" (mini world change, daily roll), "raid"
+	  rule        a Calendar.rules.* rule
+	  rewardDays  days after the end during which rewards/aftermath stay valid (rewardUntil)
+	  external    true = an existing datapack script does the work; the window is metadata
+	              only (display, bots, /seasonal list). No hooks ever run for it.
+	  planned     true = calendar only, nothing drives it yet: never active, not in the client
+	              calendar. Kept so the golden test covers the whole official schedule and a
+	              later phase only has to flip the flag.
+	  official true = listed as a bar on the official the official site Event Schedule (golden test)
+	  rates       { exp, skill, loot, bossloot, spawn } percent, applied while active
+	  display     client calendar (data/XML/events.xml): description, colors, priority
+	              (higher wins the 4-per-day cap), seasonal (isseasonal=1 day icon)
+
+	Windows: "A -> B" = from the server save of A to the server save of B, the official notation.
+	Externals mirror their script's own active days, except where the official calendar lists
+	the event (A Piece of Cake), where the official window wins.
+]]
+
+return function(Calendar)
+	local R = Calendar.rules
+	local FRIDAY = Calendar.FRIDAY
+
+	local function disp(description, light, dark, priority, seasonal)
+		return { description = description, colorlight = light, colordark = dark, priority = priority, seasonal = seasonal and true or false }
+	end
+
+	return {
+		-- -------------------------------------------------------------------------------------
+		-- External: Crystal's working seasonal scripts (behaviour untouched)
+		-- -------------------------------------------------------------------------------------
+		{
+			id = "piece_of_cake",
+			name = "A Piece of Cake",
+			kind = "bar",
+			external = true,
+			official = true,
+			rule = R.fixed({ "02-21", "02-26" }),
+			rewardDays = 7,
+			display = disp("World Quest: Cake Golems raid the cities. Deliver sweet substances, lure golems into the extraction machines and eat the cake on Cake Keep Isle.", "#d77b9b", "#8a4560", 8),
+		},
+		{
+			id = "christmas",
+			name = "Christmas",
+			kind = "season",
+			external = true,
+			-- christmas.lua: Santa + Messengers Dec 12..31, Grynch Clan raids Dec 20..28
+			rule = R.fixed({ "12-12", "01-01" }),
+			display = disp("Santa Claus and his messengers visit the major cities. Grynch Clan goblins raid the cities from Dec 20 to Dec 28.", "#c0392b", "#7b241c", 4, true),
+		},
+		{
+			id = "halloween",
+			name = "Halloween",
+			kind = "season",
+			external = true,
+			-- halloween.lua: Oct 31 (Hare) .. Nov 3 (Mutated Pumpkin every 4 h)
+			rule = R.fixed({ "10-31", "11-04" }),
+			display = disp("The Halloween Hare and the Mutated Pumpkin west of Darashia.", "#e67e22", "#9a5216", 4, true),
+		},
+		{
+			id = "month_of_pranks",
+			name = "Month of Pranks",
+			kind = "season",
+			external = true,
+			-- april_month_of_pranks.lua: Undead Jester raids Apr 1..15
+			rule = R.fixed({ "04-01", "04-16" }),
+			display = disp("Undead Jesters haunt the cities from Apr 1 to Apr 15.", "#8e44ad", "#5b2c6f", 4, true),
+		},
+		{
+			id = "flower_month",
+			name = "Flower Month",
+			kind = "season",
+			external = true,
+			-- flower_month.lua: Rosemarie + dryad waves in June
+			rule = R.fixed({ "06-01", "07-01" }),
+			display = disp("Rosemarie visits Tiquanda and dryads raid the forests.", "#e84393", "#93285d", 4, true),
+		},
+
+		-- -------------------------------------------------------------------------------------
+		-- Driven by Seasonal
+		-- -------------------------------------------------------------------------------------
+		{
+			id = "new_year",
+			name = "New Year",
+			kind = "season",
+			rule = R.fixed({ "12-31", "01-04" }),
+			display = disp("Happy New Year! Fireworks over the temples.", "#f1c40f", "#9a7d0a", 2, true),
+		},
+		{
+			id = "first_dragon",
+			name = "The First Dragon",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "01-14", "02-12" }),
+			display = disp("World Quest: Tamoril in Yalahar sends you after the four Archfoes and the First Dragon. The quest can only be started now.", "#a93226", "#641e16", 8),
+		},
+		{
+			id = "valentine",
+			name = "Valentine's Day",
+			kind = "season",
+			rule = R.fixed({ "02-14", "02-15" }),
+			display = disp("Valentina sells cakes, cards, roses and Heart Backpacks in Greenshore.", "#ff6b81", "#a33f4f", 3, true),
+		},
+		{
+			id = "masquerade",
+			name = "Masquerade Days",
+			kind = "season",
+			rule = R.fixed({ "02-01", "03-01" }),
+			display = disp("Carnival: Stan sells costume bags in Venore.", "#9b59b6", "#5e3370", 2, true),
+		},
+		{
+			id = "double_daily_reward",
+			name = "Double Daily Reward",
+			kind = "season",
+			rule = R.fixed({ "03-01", "04-01" }),
+			display = disp("Every daily reward is doubled this month.", "#27ae60", "#196f3d", 3, true),
+		},
+		{
+			id = "cooking_month",
+			name = "Hot Cuisine",
+			kind = "season",
+			rule = R.fixed({ "08-01", "09-01" }),
+			display = disp("Jean Pierre is at home near the Blue Djinn Fortress and teaches the Hot Cuisine recipes.", "#d35400", "#873600", 3, true),
+		},
+		{
+			id = "full_moon",
+			name = "Full Moon",
+			kind = "bar",
+			official = true,
+			rule = R.monthly({ from = 12, to = 15 }),
+			display = disp("Full moon on Grimvale: werecreatures roam and Feroxa may rise.", "#5d6d7e", "#34495e", 5),
+		},
+		{
+			id = "winterlight",
+			name = "Winterlight Solstice",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "12-22", "01-10" }),
+			rewardDays = 7,
+			display = disp("World Quest: Percht Island is reachable near Svargrond. Craft a Percht disguise and face the Percht Queen.", "#5dade2", "#2e86c1", 8),
+		},
+
+		-- Bonus weekends: announced by CipSoft, no rule. Operators edit these lists.
+		{
+			id = "bonus_xp_skill",
+			name = "XP/Skill Event",
+			kind = "bonus",
+			official = true,
+			rule = R.dates({
+				{ "2026-12-23", "2026-12-28" },
+			}),
+			rates = { exp = 200, skill = 200 },
+			display = disp("Double experience and skill progression.", "#f39c12", "#b9770e", 9),
+		},
+		{
+			id = "bonus_rapid_respawn",
+			name = "Rapid Respawn",
+			kind = "bonus",
+			official = true,
+			rule = R.dates({
+				{ "2026-12-04", "2026-12-07" },
+			}),
+			rates = { spawn = 500 },
+			display = disp("Creatures respawn five times faster.", "#16a085", "#0e6655", 9),
+		},
+		{
+			id = "bonus_double_loot",
+			name = "Double Loot",
+			kind = "bonus",
+			rule = R.dates({}),
+			rates = { loot = 200 },
+			display = disp("Creatures drop twice the loot.", "#b7950b", "#7d6608", 9),
+		},
+
+		-- Mini world changes: rolled at server save, persisted (a restart never re-rolls).
+		-- The chances are the ones the scripts used before (behaviour kept).
+		{ id = "mwc_thawing", name = "Thawing", kind = "mwc", rule = R.dailyChance({ pct = 10 }) },
+		{ id = "mwc_oriental_trader", name = "Oriental Trader", kind = "mwc", rule = R.dailyChance({ pct = 33 }) },
+		{ id = "mwc_fury_gates", name = "Fury Gates", kind = "mwc", rule = R.dailyChance({ pct = 100 }) },
+		{ id = "mwc_nightmare_isles", name = "Nightmare Isles", kind = "mwc", rule = R.dailyChance({ pct = 100 }) },
+		{ id = "mwc_their_masters_voice", name = "Their Master's Voice", kind = "mwc", rule = R.dailyChance({ pct = 20 }) },
+
+		-- -------------------------------------------------------------------------------------
+		-- Planned: calendar only (later phases). Never active, not shown in the client.
+		-- -------------------------------------------------------------------------------------
+		{ id = "anniversary", name = "Tibia Anniversary", kind = "season", planned = true, rule = R.fixed({ "12-01", "01-08" }) },
+		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
+		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", planned = true, official = true, rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }), rewardDays = 7 },
+		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", planned = true, official = true, rule = R.fixed({ "04-16", "04-23" }) },
+		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", planned = true, official = true, rule = R.fixed({ "05-07", "05-14" }), rewardDays = 7 },
+		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
+		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
+		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
+		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", planned = true, official = true, rule = R.fixed({ { "10-01", "10-08" }, { "10-17", "10-24" } }), rewardDays = 7 },
+		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", planned = true, official = true, rule = R.fixed({ "11-11", "11-15" }), rewardDays = 15 },
+		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
+		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
+		{ id = "nimmersatt", name = "Nimmersatt's Lair", kind = "raid", planned = true, rule = R.interval({ days = 180, randomTime = true }) },
+	}
+end
