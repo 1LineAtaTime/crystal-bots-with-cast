@@ -1,7 +1,14 @@
 local theirMastersVoiceEvent = GlobalEvent("TheirMastersVoice")
 
 function theirMastersVoiceEvent.onStartup()
-	if math.random(100) <= 20 then
+	-- persisted daily roll (a restart never re-rolls) when the seasonal calendar is loaded
+	local active
+	if Seasonal then
+		active = Seasonal.isActive("mwc_their_masters_voice")
+	else
+		active = math.random(100) <= 20
+	end
+	if active then
 		for x = 33306, 33369 do
 			for y = 31847, 31919 do
 				local position = Position(x, y, 9)

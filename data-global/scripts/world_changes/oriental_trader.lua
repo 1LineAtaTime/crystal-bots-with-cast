@@ -40,8 +40,17 @@ local orientalTrader = GlobalEvent("Oriental Trader")
 function orientalTrader.onStartup()
 	local message = "Yasir: not spawned today"
 
-	if config.enableSpawn and math.random(100) <= config.spawnChance then
-		local randTown = config.towns[math.random(#config.towns)]
+	-- persisted daily roll + town (a restart never re-rolls) when the seasonal calendar is loaded
+	local active, townIndex
+	if Seasonal then
+		active = Seasonal.isActive("mwc_oriental_trader")
+		townIndex = active and Seasonal.variant("mwc_oriental_trader", #config.towns)
+	else
+		active = math.random(100) <= config.spawnChance
+		townIndex = math.random(#config.towns)
+	end
+	if config.enableSpawn and active then
+		local randTown = config.towns[townIndex]
 		if not randTown then
 			return false
 		end
