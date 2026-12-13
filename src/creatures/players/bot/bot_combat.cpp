@@ -1713,6 +1713,53 @@ bool BotEngine::inHumanLedParty(const BotState& bot) const {
 }
 
 // One [PVP_SKIP] line per bot per 5 s.
+// Phase D (Crystal port): a spell the server keeps refusing (botSaySpell != TALKACTION_BREAK) is
+// benched per bot. Crystal ships Lua-gated attack spells the selector cannot see the gate of (knight
+// `exori ico scu` / `exori scu` need a wielded shield, refused in onCastSpell): a two-hander knight
+// picked them every 2 s for a whole hunt and cast nothing (debug arm: 3,400 dead picks in 30 min).
+// Three refusals in a row bench the spell for 60 s, doubling per repeat up to 10 min; a cast that
+// goes out clears the record. One transient refusal (exhaust race) never benches anything.
+namespace {
+struct SpellRefusal {
+	uint8_t streak = 0;
+	uint8_t benches = 0;
+	int64_t until = 0;
+};
+std::unordered_map<uint64_t, SpellRefusal> s_spellRefusals; // (guid << 16 | spellId)
+std::unordered_map<uint32_t, int64_t> s_spellRefusedLogMs;
+inline uint64_t spellRefusalKey(uint32_t guid, uint16_t spellId) {
+	return (static_cast<uint64_t>(guid) << 16) | spellId;
+}
+} // namespace
+
+static bool spellBenched(const BotState& bot, const ResolvedSpell& spell) {
+	if (spell.spellId == 0) return false;
+	const auto it = s_spellRefusals.find(spellRefusalKey(bot.guid, spell.spellId));
+	return it != s_spellRefusals.end() && it->second.until > OTSYS_TIME();
+}
+
+static void noteSpellCastResult(const BotState& bot, const ResolvedSpell& spell, bool castOk) {
+	if (spell.spellId == 0) return;
+	const uint64_t key = spellRefusalKey(bot.guid, spell.spellId);
+	if (castOk) {
+		s_spellRefusals.erase(key);
+		return;
+	}
+	auto& r = s_spellRefusals[key];
+	if (++r.streak < 3) return;
+	r.streak = 0;
+	const int64_t benchMs = std::min<int64_t>(60000LL << std::min<uint8_t>(r.benches, 4), 600000);
+	if (r.benches < 255) ++r.benches;
+	const int64_t now = OTSYS_TIME();
+	r.until = now + benchMs;
+	auto& last = s_spellRefusedLogMs[bot.guid];
+	if (now - last >= 10000) {
+		last = now;
+		g_logger().info("[SPELL_REFUSED] bot='{}' spell='{}' benchMs={} benches={} state={}", bot.name, spell.words,
+			benchMs, r.benches, botStateName(bot.state));
+	}
+}
+
 static std::unordered_map<uint32_t, int64_t> s_pvpSkipLogMs;
 
 bool BotEngine::humanPartyPvpBlocked(BotState& bot, const std::shared_ptr<Creature>& target, const char* site) {
@@ -2153,6 +2200,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 			std::string words = winnerSingleSpell->words;
 			auto result = botSaySpell(player, words);
 			bot.lastAttackTime = OTSYS_TIME();
+			noteSpellCastResult(bot, *winnerSingleSpell, result == TALKACTION_BREAK);
 
 			if (result == TALKACTION_BREAK) {
 				singleCast = true;
@@ -2284,6 +2332,7 @@ const ResolvedSpell* BotEngine::selectAttackSpell(BotState& bot, const std::shar
 			watchSkip(spell, "range", 0);
 			continue;
 		}
+		if (spellBenched(bot, spell)) continue; // server kept refusing it (Lua gate)
 		// Check server-managed cooldowns (primary + secondary group)
 		if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell.spellId)) continue;
 		if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.group)) continue;
@@ -2761,6 +2810,7 @@ const ResolvedSpell* BotEngine::selectAoeSpell(BotState& bot, Direction& outBest
 		// Skip trivially weak spells (infir tier) for bots over level 10
 		if (spell.level > 0 && spell.level < 10 && level >= 10) continue;
 
+		if (spellBenched(bot, spell)) continue; // server kept refusing it (Lua gate)
 		// Check server-managed cooldowns (primary + secondary group)
 		if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell.spellId)) continue;
 		if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.group)) continue;
@@ -3314,6 +3364,7 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 	// Cast via server spell system — handles area damage, effects, cooldowns, mana, everything
 	std::string words = spell->words;
 	auto result = botSaySpell(player, words);
+	noteSpellCastResult(bot, *spell, result == TALKACTION_BREAK);
 
 	if (result == TALKACTION_BREAK) {
 		int64_t now = OTSYS_TIME();
