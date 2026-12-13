@@ -27,7 +27,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 26,Hero Fortress Box,11,100,500,15,0,3,3,3,1,0,hunt,cloud_bot,hero_fortress_box/waypoints.in,Edron,,0
 27,Hero Old Fortress -2,11,250,600,12,0,3,3,3,1,0,hunt,cloud_bot,hero_fortress_down/waypoints.in,Edron,,3
 28,Ice Fishing Svargrond,16,8,250,15,0,3,3,3,1,0,hunt,cloud_bot,ice_fishing/waypoints.in,Svargrond,,0
-29,Ice Witch Svargrond,16,150,450,3,0,3,3,3,1,0,hunt,cloud_bot,ice_witch/waypoints.in,Svargrond,,0
+29,Ice Witch Svargrond,16,150,450,3,0,3,3,3,0,0,hunt,cloud_bot,ice_witch/waypoints.in,Svargrond,,0
 30,Kazordoon Mountain Dragons,7,65,195,8,0,3,3,3,1,0,hunt,cloud_bot,kazz_dragon/waypoints.in,Kazordoon,,0
 31,Killer Caimans,11,15,100,15,0,3,3,3,1,0,hunt,cloud_bot,killer_caimans/waypoints.in,Edron,,0
 32,Krailos Nightmare,11,180,540,4,0,3,3,3,0,0,hunt,cloud_bot,krailos_nightmare/waypoints.in,Edron,,0
@@ -89,8 +89,8 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 305,Edron Earth Elementals,11,35,105,3,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Edron Earth Elementals (ED).xbst,Edron,powergamer,0
 307,Edron Hero Fortress  1,11,65,200,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Edron Hero Fortress -1 (ED).xbst,Edron,casual,0
 311,"Edron Vampire Crypt  3,  4",11,130,350,15,0,3,3,3,1,0,hunt,tibia_bot,"waypoints/Edron Vampire Crypt -3, -4 (ED).xbst",Edron,powergamer,0
-315,Elemental Spheres - ED,11,150,450,2,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Elemental Spheres (ED).xbst,Edron,moneymaker,0
-316,Elemental Spheres - EK,11,175,525,40,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Elemental Spheres (EK).xbst,Edron,moneymaker,0
+315,Elemental Spheres - ED,11,150,450,2,0,3,3,3,0,0,hunt,tibia_bot,waypoints/Elemental Spheres (ED).xbst,Edron,moneymaker,0
+316,Elemental Spheres - EK,11,175,525,40,0,3,3,3,0,0,hunt,tibia_bot,waypoints/Elemental Spheres (EK).xbst,Edron,moneymaker,0
 319,Fenrock Dragon Lords,17,130,390,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Fenrock Dragon Lords (ED).xbst,Yalahar,powergamer,0
 323,Fenrock Turtles,17,25,150,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Fenrock Turtles (ED).xbst,Yalahar,,0
 341,Liberty Bay Bonelords,14,60,180,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Liberty Bay Bonelords (ED).xbst,Liberty Bay,,0
@@ -152,7 +152,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1244,Ankrahmun - Hydras for Paladins,10,158,350,4,0,3,3,3,1,0,hunt,wind_bot,hunts/Ankrahmun - Hydras for Paladins v1.1.xml,Ankrahmun,,0
 1245,Deepling Scout,7,100,450,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Deepling Scout v1.0.xml,Kazordoon,,0
 1246,Edron - Bog Raiders Stonehome for EKs,11,90,270,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Edron - Bog Raiders Stonehome for EKs v1.0.xml,Edron,,0
-1247,Edron - Soils Elder Druid,11,130,390,2,0,3,3,3,1,0,hunt,wind_bot,hunts/Edron - Soils Elder Druid 2.0.xml,Edron,,0
+1247,Edron - Soils Elder Druid,11,130,390,2,0,3,3,3,0,0,hunt,wind_bot,hunts/Edron - Soils Elder Druid 2.0.xml,Edron,,0
 1248,Farmine - Brimstone Bugs Keeper Cave,12,180,540,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Farmine - Brimstone Bugs Keeper Cave.xml,Farmine,,0
 1249,Farmine - Dragon Lords West in MP for Mages,12,120,360,3,0,3,3,3,1,0,hunt,wind_bot,hunts/Farmine - Dragon Lords West in MP for Mages 1.0.xml,Farmine,,0
 1250,Farmine - Hidden Lizards for RP,12,140,300,4,0,3,3,3,1,0,hunt,wind_bot,hunts/Farmine - Hidden Lizards for RP 1.0.xml,Farmine,,0
@@ -169,8 +169,8 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1261,Port Hope - Hydras Forbidden Lands for RPs,10,158,350,4,0,3,3,3,1,0,hunt,wind_bot,hunts/Port Hope - Hydras Forbidden Lands for RPs v1.1.xml,Ankrahmun,,0
 1262,Robsons Isle,7,41,200,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Robsons Isle.xml,Kazordoon,,0
 1263,Svargrond - Hidden Crystal Spiders for Knights,16,80,350,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Svargrond - Hidden Crystal Spiders for Knights v1.1.xml,Svargrond,,0
-1264,Svargrond - Ice Witch Temple for Mages,16,115,345,3,0,3,3,3,1,0,hunt,wind_bot,hunts/Svargrond - Ice Witch Temple for Mages v1.0.xml,Svargrond,,0
-1265,Svargrond - Quaras West Hrodmir for Knights,16,70,210,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Svargrond - Quaras West Hrodmir for Knights v1.0.xml,Svargrond,,0
+1264,Svargrond - Ice Witch Temple for Mages,16,115,345,3,0,3,3,3,0,0,hunt,wind_bot,hunts/Svargrond - Ice Witch Temple for Mages v1.0.xml,Svargrond,,0
+1265,Svargrond - Quaras West Hrodmir for Knights,16,70,210,8,0,3,3,3,0,0,hunt,wind_bot,hunts/Svargrond - Quaras West Hrodmir for Knights v1.0.xml,Svargrond,,0
 1266,Svargrond - Sea Serpent New for Knights,16,150,450,8,0,3,3,3,0,0,hunt,wind_bot,hunts/Svargrond - Sea Serpent New for Knights v1.0.xml,Svargrond,,0
 1267,Svargrond Mammoth Shearing Factory,16,41,123,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Svargrond Mammoth Shearing Factory v1.0.xml,Svargrond,,0
 1268,Folda Frost Trolls,6,15,60,8,0,3,3,3,1,0,hunt,wind_bot,hunts/TheOneHundred - Folda Frost Trolls 1.0.3.xml,Carlin,,0
