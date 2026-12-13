@@ -3782,6 +3782,22 @@ uint32_t BotEngine::pickBotTown(const BotState& bot, const char* site) {
 			why = chosen == straight ? "straight" : "hunt";
 		}
 	}
+	// (a2) inside an event site's region the bot is in the site's town. The authored event leg
+	// ends as a city walk (huntScriptId = 0, IDLE), so (a) stops covering it on arrival; Cake Keep Isle
+	// (33305,32066,7) is > TOWN_PICK_NEAR from every temple and no town routes from it (the boat is an NPC
+	// ride), so the pick fell back to the straight-line temple: Feyrist. Only inside the region: on the way
+	// there the run's nextLeg reads bot.townId to decide whether a town leg is still needed.
+	if (chosen == 0 && !townPickOff_ && !eventRuns_.empty()) {
+		if (const auto eit = eventRuns_.find(bot.guid); eit != eventRuns_.end()) {
+			const auto* site = eventSite(eit->second);
+			const botevent::Pt p { static_cast<int32_t>(pos.x), static_cast<int32_t>(pos.y), static_cast<int32_t>(pos.z) };
+			if (site && site->townId != 0 && isServiceableTown(site->townId) && site->region.contains(p)) {
+				townPickCore(pos, 0, straight, why); // cache only: the straight pick for the log
+				chosen = site->townId;
+				why = chosen == straight ? "straight" : "event";
+			}
+		}
+	}
 	if (chosen == 0) {
 		bool pending = false;
 		chosen = townPickCore(pos, bot.guid, straight, why, &est, &pending);
@@ -3823,7 +3839,7 @@ uint32_t BotEngine::pickBotTown(const BotState& bot, const char* site) {
 		townPickLast_.erase(bot.guid);
 		return chosen;
 	}
-	(!std::strcmp(why, "hunt") ? townPick5m_.hunt : townPick5m_.reach)++;
+	(!std::strcmp(why, "hunt") ? townPick5m_.hunt : (!std::strcmp(why, "event") ? townPick5m_.event : townPick5m_.reach))++;
 	const uint64_t key = (static_cast<uint64_t>(straight) << 32) | chosen;
 	if (auto& last = townPickLast_[bot.guid]; last != key) {
 		last = key;
@@ -3859,10 +3875,10 @@ void BotEngine::townPickSummaryTick() {
 	// failSafe = straight kept because no other town was routed; queued/waiting/slices/maxSliceUs = the
 	// background search (one at a time, TOWN_PICK_SLICE_MS per tick); capMiss = searches the settle cap or
 	// slice limit stopped (cached as unknown, never as NO); unclean = personal "no"s (not cached).
-	g_logger().info("[TOWN_PICK] 5m picks={} hunt={} reach={} noalt={} failSafe={} kept={} keepRefused={} switched={} logged={} "
+	g_logger().info("[TOWN_PICK] 5m picks={} hunt={} event={} reach={} noalt={} failSafe={} kept={} keepRefused={} switched={} logged={} "
 		"queued={} queueFull={} waiting={} plans={} planNo={} capMiss={} unclean={} slices={} maxSliceUs={} slowSlices={} skippedBusy={} "
 		"rebased={} rebasedMax={} queue={} cache={} overriding={} table={}{}",
-		s.picks, s.hunt, s.reach, s.noAlt, s.failSafe, s.kept, s.keepRefused, s.switched, s.logged, s.queued, s.queueFull, s.waiting,
+		s.picks, s.hunt, s.event, s.reach, s.noAlt, s.failSafe, s.kept, s.keepRefused, s.switched, s.logged, s.queued, s.queueFull, s.waiting,
 		s.plans, s.planNo, s.capMiss, s.unclean, s.slices, s.maxSliceUs, s.slowSlices, s.skippedBusy, s.rebased, s.rebasedMax,
 		townPickQueue_.size(), townPickPlans_.size(),
 		townPickLast_.size(), zTownReach_.empty() ? "none" : "on", townPickOff_ ? " OFF" : "");

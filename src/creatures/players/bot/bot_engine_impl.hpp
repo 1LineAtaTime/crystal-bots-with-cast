@@ -9702,6 +9702,7 @@ private:
 	struct TownPickStats {
 		uint32_t picks = 0;     // pickBotTown calls
 		uint32_t hunt = 0;      // ... answered with the hunt's town over a different straight pick
+		uint32_t event = 0;     // ... answered with an event site's town (bot inside the site region)
 		uint32_t reach = 0;     // ... answered with another town than the straight one by reachability
 		uint32_t noAlt = 0;     // straight ruled out by the table and no temple allowed (kept straight)
 		uint32_t failSafe = 0;  // straight kept because no other town was positively routed
