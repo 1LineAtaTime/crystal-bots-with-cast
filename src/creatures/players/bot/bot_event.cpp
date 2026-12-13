@@ -35,15 +35,15 @@ namespace {
 	// ---------------------------------------------------------------------------------------
 	// Strategy table: locations and ids, copied from the core's own event config
 	// (data-global/scripts/lib/a_piece_of_cake_config.lua, globalevents/others/halloween.lua,
-	// startup/tables/tile.lua for the extraction spots) and the authored legs 9001/9002.
+	// startup/tables/tile.lua for the extraction spots) and the authored legs 2156/2157.
 	// ---------------------------------------------------------------------------------------
 	constexpr uint32_t TOWN_CARLIN = 6, TOWN_THAIS = 8, TOWN_EDRON = 11, TOWN_DARASHIA = 13, TOWN_LIBERTY = 14;
 
 	// Cake Keep Isle: served from Edron. Region = Cormaya + the isle (past Captain Seahorse's boat).
-	// Leg 9001: Edron -> Captain Seahorse 'cormaya' -> Cormaya south road. Leg 9002 the way back
+	// Leg 2156: Edron -> Captain Seahorse 'cormaya' -> Cormaya south road. Leg 2157 the way back
 	// (Pemaret 'edron'). Stand: between the bridge (33301-33305, 32052-32059) and the tower.
-	const botevent::Site kCakeIsle { "Cake Keep Isle", TOWN_EDRON, { 33255, 31940, 33400, 32110, 5, 8 }, 9001,
-		                             { 33303, 32062, 7 }, 4, 9002, { 33202, 31807, 7 } };
+	const botevent::Site kCakeIsle { "Cake Keep Isle", TOWN_EDRON, { 33255, 31940, 33400, 32110, 5, 8 }, 2156,
+		                             { 33303, 32062, 7 }, 4, 2157, { 33202, 31807, 7 } };
 	constexpr botevent::Pt kCakeBackLegStart { 33289, 31996, 7 };
 	const botevent::Box kCakeTower { 33287, 32065, 33330, 32103, 7, 7 }; // CakeQuest.Config.TowerBoundingBox, EatingFloorZ
 	constexpr uint16_t kCakeEdible[2] = { 12085, 12086 }; // CakeQuest.Items.CakeEdibleIds
