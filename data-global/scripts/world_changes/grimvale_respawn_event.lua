@@ -32,8 +32,17 @@ end
 
 local grimvaleRespawnEvent = GlobalEvent("GrimvaleRespawnEvent")
 
+-- Full moon = the seasonal calendar's `full_moon` (12th -> 15th monthly, server save to server
+-- save) when it is loaded (data/scripts/seasonal); the single spawnDay is the fallback.
+local function isFullMoon()
+	if Seasonal then
+		return Seasonal.isActive("full_moon")
+	end
+	return grimvaleConfig.spawnDay == tonumber(os.date("%d"))
+end
+
 function grimvaleRespawnEvent.onStartup()
-	spawnMonsters(grimvaleConfig.spawnDay == tonumber(os.date("%d")) and { "wereboar", "werebadger" } or { "bandit", "badger", "blue butterfly", "yellow butterfly" })
+	spawnMonsters(isFullMoon() and { "wereboar", "werebadger" } or { "bandit", "badger", "blue butterfly", "yellow butterfly" })
 	return true
 end
 

@@ -801,9 +801,6 @@
 	<npc centerx="33021" centery="32109" centerz="6" radius="1">
 		<npc name="Bob The Worker" x="0" y="0" z="6" spawntime="60" />
 	</npc>
-	<npc centerx="32944" centery="32110" centerz="6" radius="1">
-		<npc name="Stan" x="0" y="0" z="6" spawntime="60" />
-	</npc>
 	<npc centerx="32952" centery="32110" centerz="6" radius="1">
 		<npc name="Aldo" x="0" y="0" z="6" spawntime="60" />
 	</npc>
@@ -1809,9 +1806,6 @@
 	</npc>
 	<npc centerx="32940" centery="32030" centerz="7" radius="1">
 		<npc name="Eustacio" x="-1" y="0" z="7" spawntime="60" direction="2" />
-	</npc>
-	<npc centerx="32271" centery="32052" centerz="7" radius="1">
-		<npc name="Valentina" x="0" y="0" z="7" spawntime="60" />
 	</npc>
 	<npc centerx="32253" centery="32055" centerz="7" radius="1">
 		<npc name="Tokel" x="0" y="0" z="7" spawntime="60" />

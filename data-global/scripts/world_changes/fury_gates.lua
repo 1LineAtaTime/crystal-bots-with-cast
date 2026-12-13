@@ -23,7 +23,13 @@ function furyGates.onStartup(interval)
 		return true
 	end
 
-	local gateId = math.random(1, totalGates)
+	-- persisted daily city (a restart never re-rolls) when the seasonal calendar is loaded
+	if Seasonal and not Seasonal.isActive("mwc_fury_gates") then
+		Game.setStorageValue(GlobalStorage.FuryGates, -1)
+		logger.info("[World Change] Fury Gates: not today")
+		return true
+	end
+	local gateId = Seasonal and Seasonal.variant("mwc_fury_gates", totalGates) or math.random(1, totalGates)
 	local selectedGate = gates[gateId]
 	Game.loadMap(DATA_DIRECTORY .. "/world/world_changes/fury_gates/" .. selectedGate.mapName .. ".otbm")
 	Game.setStorageValue(GlobalStorage.FuryGates, gateId)

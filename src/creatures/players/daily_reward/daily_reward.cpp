@@ -25,6 +25,7 @@
 #include "game/scheduling/dispatcher.hpp"
 #include "items/containers/container.hpp"
 #include "items/item.hpp"
+#include "kv/kv.hpp"
 #include "kv/value_wrapper.hpp"
 #include "lib/di/container.hpp"
 #include "server/network/message/networkmessage.hpp"
@@ -307,6 +308,16 @@ bool DailyRewards::loadFromXml(bool /*reloading*/) {
 
 	loaded = true;
 	return true;
+}
+
+uint16_t DailyRewards::getRewardCount(const DailyRewardDayConfig &day, bool premium) const {
+	const uint16_t base = premium ? day.premiumAccount : day.freeAccount;
+	uint32_t multiplier = 1;
+	if (const auto value = g_kv().scoped("eventscheduler")->get("daily-reward-multiplier"); value && value.has_value()) {
+		multiplier = static_cast<uint32_t>(std::clamp(value->getNumber(), 1.0, 4.0));
+	}
+	// item counts travel as one byte to the client
+	return static_cast<uint16_t>(std::min<uint32_t>(base * multiplier, day.type == DAILY_REWARD_TYPE_XP_BOOST ? 65535 : 255));
 }
 
 bool DailyRewards::isShrineItem(uint16_t itemId) const {
@@ -690,10 +701,8 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 	}
 
 	const auto &dailyTable = rewardIt->second;
-	uint16_t rewardCount = dailyTable.freeAccount;
-	if ((g_configManager().getBoolean(VIP_SYSTEM_ENABLED) && player->isVip()) || player->isPremium()) {
-		rewardCount = dailyTable.premiumAccount;
-	}
+	const bool premiumReward = (g_configManager().getBoolean(VIP_SYSTEM_ENABLED) && player->isVip()) || player->isPremium();
+	const uint16_t rewardCount = getRewardCount(dailyTable, premiumReward);
 
 	std::string dailyRewardMessage;
 	if (dailyTable.type == DAILY_REWARD_TYPE_ITEM) {

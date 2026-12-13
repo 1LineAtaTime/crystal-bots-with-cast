@@ -167,8 +167,14 @@ local function greetCallback(npc, creature)
 
 	local currentDate = os.time()
 	local currentDateTable = os.date("*t", currentDate)
+	-- Hot Cuisine month (August, server save to server save) from the seasonal calendar when it
+	-- is loaded (data/scripts/seasonal); the yearly dish periods below keep their own check.
+	local atHome = currentDateTable.month == 8
+	if Seasonal then
+		atHome = Seasonal.isActive("cooking_month")
+	end
 
-	if currentDateTable.month == 8 then
+	if atHome then
 		npcHandler:setMessage(MESSAGE_GREET, "Greetings, |PLAYERNAME|. What are you doing out here?")
 	else
 		endConversationWithDelay(npcHandler, npc, creature)

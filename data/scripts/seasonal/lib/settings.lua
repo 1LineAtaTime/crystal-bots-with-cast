@@ -1,0 +1,11 @@
+-- Seasonal events: this system's own settings (lib/settings.lua) (no ConfigManager keys; extension-ready).
+return {
+	-- regenerate data/XML/events.xml (client Event Schedule) at every evaluation
+	writeSchedule = true,
+	-- nil = <CORE_DIRECTORY>/XML/events.xml
+	scheduleFile = nil,
+	-- the generated calendar covers the current month up to today + this many days
+	scheduleHorizonDays = 60,
+	-- per-event content files in ../events/, loaded in this order
+	eventFiles = { "new_year", "first_dragon", "valentine", "masquerade", "bonus", "winterlight" },
+}
