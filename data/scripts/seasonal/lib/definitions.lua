@@ -123,6 +123,7 @@ return function(Calendar)
 			name = "Double Daily Reward",
 			kind = "season",
 			rule = R.fixed({ "03-01", "04-01" }),
+			rates = { dailyReward = 200 },
 			display = disp("Every daily reward is doubled this month.", "#27ae60", "#196f3d", 3, true),
 		},
 		{

@@ -1,0 +1,115 @@
+--[[
+	Seasonal events system - entry point (issue #525, architecture v2).
+
+	The script loader skips files whose folder is named "lib" or "events" (they load only when
+	something includes them), so this is the ONLY file the loader runs from this folder. It
+	includes the rest in a fixed order: the pure calendar first, then the runtime, helpers,
+	schedule generator and command, then every event's content. Self-contained so the folder
+	can later move verbatim to extensions/seasonal/ (Lua only, no ConfigManager keys).
+
+	  lib/settings.lua      this system's own settings
+	  lib/calendar.lua      PURE rules + day arithmetic
+	  lib/definitions.lua   PURE list of events (when)
+	  lib/runtime.lua       KV state, evaluation, hooks, rates, query API (Seasonal.*)
+	  lib/helpers.lua       npcs / cityWaves / overlay
+	  lib/command.lua       /seasonal text
+	  events/*.lua          per-event content (what), via Seasonal.content(id, {...})
+]]
+
+local function baseDir()
+	local src = debug and debug.getinfo and debug.getinfo(1, "S").source or ""
+	local dir = src:match("^@(.*)[/\\][^/\\]+$")
+	if dir then
+		local f = io.open(dir .. "/lib/calendar.lua", "rb")
+		if f then
+			f:close()
+			return dir
+		end
+	end
+	return (CORE_DIRECTORY or "data") .. "/scripts/seasonal"
+end
+
+local BASE = baseDir()
+local config = dofile(BASE .. "/lib/settings.lua")
+local Calendar = dofile(BASE .. "/lib/calendar.lua")
+local defs = dofile(BASE .. "/lib/definitions.lua")(Calendar)
+
+Seasonal = dofile(BASE .. "/lib/runtime.lua")(Calendar, defs, config)
+Seasonal.BASE = BASE
+dofile(BASE .. "/lib/helpers.lua")(Seasonal)
+dofile(BASE .. "/lib/command.lua")(Seasonal)
+
+for _, name in ipairs(config.eventFiles or {}) do
+	local ok, err = pcall(dofile, BASE .. "/events/" .. name .. ".lua")
+	if not ok then
+		Seasonal.warn("event file %s failed to load: %s", name, tostring(err))
+	end
+end
+
+-- Spawn rate is read when the map's spawns load, which happens after the scripts load and
+-- before onStartup: apply it now.
+do
+	local ok, err = pcall(Seasonal.preflightRates)
+	if not ok then
+		Seasonal.warn("rate preflight failed: %s", tostring(err))
+	end
+end
+
+-- Boot evaluation
+local seasonalStartup = GlobalEvent("SeasonalStartup")
+function seasonalStartup.onStartup()
+	Seasonal.evaluate(os.time(), { reason = "boot" })
+	-- server_initialization.lua copies the C++ rates into SCHEDULE_* in its own onStartup,
+	-- in no fixed order with this one: re-apply ours once every startup handler has run.
+	addEvent(function()
+		Seasonal.applyRates({ rows = (function()
+			local rows = {}
+			for _, def in ipairs(Seasonal.defs) do
+				if Seasonal.cache[def.id] then
+					rows[#rows + 1] = Seasonal.cache[def.id]
+				end
+			end
+			return rows
+		end)() })
+	end, 0)
+
+	-- headless test hook: SEASONAL_SELFTEST="list;date 2027-02-22;..." runs /seasonal commands
+	-- at boot and logs their output (no game client needed)
+	local selftest = os.getenv and os.getenv("SEASONAL_SELFTEST")
+	if selftest and selftest ~= "" then
+		addEvent(function()
+			for cmd in selftest:gmatch("[^;]+") do
+				Seasonal.log("selftest /seasonal %s\n%s", cmd, Seasonal.commandText(cmd))
+			end
+		end, 2000)
+	end
+	return true
+end
+seasonalStartup:register()
+
+-- Server save: transitions happen here when the server keeps running (shutdown off); with the
+-- shutdown on it still runs onEnd/onStart before the restart, and the boot after it finds
+-- them done. Evaluated a little past the save so a timer firing early lands on the new day.
+local seasonalServerSave = GlobalEvent("SeasonalServerSave")
+function seasonalServerSave.onTime(interval)
+	Seasonal.evaluate(os.time() + 30, { reason = "serversave" })
+	return true
+end
+seasonalServerSave:time(configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME))
+seasonalServerSave:register()
+
+local seasonalCommand = TalkAction("/seasonal")
+function seasonalCommand.onSay(player, words, param)
+	logCommand(player, words, param)
+	local text = Seasonal.commandText(param)
+	Seasonal.log("%s: /seasonal %s\n%s", player:getName(), param or "", text)
+	if #text > 240 or text:find("\n") then
+		player:showTextDialog(639, text)
+	else
+		player:sendTextMessage(MESSAGE_ADMINISTRATOR, text)
+	end
+	return true
+end
+seasonalCommand:separator(" ")
+seasonalCommand:groupType("god")
+seasonalCommand:register()
