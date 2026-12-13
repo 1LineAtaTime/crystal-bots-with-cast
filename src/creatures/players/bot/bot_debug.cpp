@@ -172,6 +172,26 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 		return fmt::format("AMBIENT ROAM - {} (leg {}){}", task, run.legs, pauseAnnotation);
 	}
 
+	// an event run holds the bot IDLE/DWELLING between strategy actions (bot_event.cpp), and the
+	// generic IDLE arm then rendered "IDLE in <town> -- reroll in Ns". That reroll never fires
+	// (doActivityReroll returns on isEventRunning) -- the timer is the city-walk arrival's 30-120 s dwell
+	// written over the run's own hold. Name the run instead. TRAVELING / HUNTING (the run's legs) and the
+	// fight states keep their own arms.
+	if (!eventRuns_.empty() && (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING)) {
+		if (const auto eit = eventRuns_.find(bot.guid); eit != eventRuns_.end()) {
+			s_idleStartTime.erase(bot.guid);
+			const EventRun& run = eit->second;
+			const auto* site = eventSite(run);
+			std::string tail;
+			if (run.phase == botevent::Phase::PERFORM && run.performUntilMs > now) {
+				tail = fmt::format(", {}s left", (run.performUntilMs - now) / 1000);
+			}
+			return fmt::format("EVENT {} stage {} [{}] at {} -- {}{} (bites {}, kills {}){}", botevent::eventName(run.ev), run.stage,
+				botevent::phaseName(run.phase), site ? site->name : "?", run.lastAct.empty() ? "-" : run.lastAct, tail, run.bites,
+				run.kills, pauseAnnotation);
+		}
+	}
+
 	switch (bot.state) {
 		case BotAIState::IDLE: {
 			std::string town = bot.townName.empty() ? "unknown" : bot.townName;
