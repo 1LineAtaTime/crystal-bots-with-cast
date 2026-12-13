@@ -141,6 +141,7 @@ namespace {
 	constexpr int32_t LURE_DANCE_FIELD = 60; // golem this close (field cost, ~6 steps) -> last steps
 	constexpr int32_t LURE_PICK_RADIUS = 10;
 	constexpr int32_t LURE_MIN_HP_PCT = 70; // a golem below this is being fought: not a lure candidate
+	constexpr int32_t LURE_MAX_HOPS = 2; // city switches per run: past it the bot waits in its city for the next raid
 
 	struct CakeCityLure {
 		std::vector<Position> machine; // the extraction tiles in use
@@ -174,6 +175,7 @@ namespace {
 		int32_t kvAtStart = 0;
 		std::vector<uint32_t> skip; // golems given up on this run
 		int32_t lures = 0, fails = 0;
+		int32_t cityHops = 0; // city switches this run (capped at LURE_MAX_HOPS)
 		Position stand {}, via {};
 		Position planFor {}; // golem tile the stand was planned for
 		int32_t planMoves = 0;
@@ -1146,6 +1148,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		for (size_t i = 0; i < 5; ++i) {
 			c.otherCityGolems += i == ci ? 0 : s_ev.golems[i];
 		}
+		if (s_cakeLure.runs[bot.guid].cityHops >= LURE_MAX_HOPS) {
+			c.otherCityGolems = 0; // hopped enough: wait here for the next raid
+		}
 		int32_t lurersHere = 0, botsHere = 0;
 		for (const auto &[g, r] : eventRuns_) {
 			if (r.ev != EventId::CAKE || r.stage != 1 || r.site != run.site || r.phase != Phase::PERFORM) {
@@ -1448,10 +1453,14 @@ int32_t BotEngine::eventPickCakeCity(const BotState &bot, int32_t exclude) const
 
 bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	const int32_t from = run.site;
+	if (s_cakeLure.runs[bot.guid].cityHops >= LURE_MAX_HOPS) {
+		return false;
+	}
 	const int32_t to = eventPickCakeCity(bot, from);
 	if (to < 0) {
 		return false;
 	}
+	s_cakeLure.runs[bot.guid].cityHops++;
 	if (s_cakeLure.runs.count(bot.guid) && s_cakeLure.runs[bot.guid].phase != CakeLurePhase::NONE) {
 		eventLureEnd(bot, run, false, "city_switch");
 	}
@@ -1468,9 +1477,9 @@ bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	run.virtArriveMs = 0;
 	run.lastAct.clear();
 	s_cakeLure.runs[bot.guid].roleSet = false; // the role is chosen again in the new city
-	g_logger().info("[EVENT] switch bot='{}' guid={} ev=cake from='{}' to='{}' why={} golems={},{},{},{},{} virt={}", bot.name, bot.guid,
-	                kRaid[std::min(from, 4)].site.name, kRaid[to].site.name, why, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3],
-	                s_ev.golems[4], run.virt ? 1 : 0);
+	g_logger().info("[EVENT] switch bot='{}' guid={} ev=cake from='{}' to='{}' why={} hop={} golems={},{},{},{},{} virt={}", bot.name, bot.guid,
+	                kRaid[std::min(from, 4)].site.name, kRaid[to].site.name, why, s_cakeLure.runs[bot.guid].cityHops, s_ev.golems[0], s_ev.golems[1],
+	                s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], run.virt ? 1 : 0);
 	castLog(bot, fmt::format("EVENT: no golems left here, going to {}", kRaid[to].site.name));
 	return true;
 }
