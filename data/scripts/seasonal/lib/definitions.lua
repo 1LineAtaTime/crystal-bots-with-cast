@@ -150,6 +150,16 @@ return function(Calendar)
 			rewardDays = 7,
 			display = disp("World Quest: Percht Island is reachable near Svargrond. Craft a Percht disguise and face the Percht Queen.", "#5dade2", "#2e86c1", 8),
 		},
+		{
+			-- the Winterlight world reward (cannot fail): from the Jan 10 server save, one week of
+			-- 2x respawn (rates) and 2x HP/mana regeneration (events/winterlight.lua)
+			id = "winterlight_bonus",
+			name = "Winterlight Bonus",
+			kind = "bonus",
+			rule = R.fixed({ "01-10", "01-17" }),
+			rates = { spawn = 200 },
+			display = disp("Winterlight Solstice world reward: double respawn and double health and mana regeneration.", "#85c1e9", "#2874a6", 7),
+		},
 
 		-- Bonus weekends: announced by CipSoft, no rule. Operators edit these lists.
 		{

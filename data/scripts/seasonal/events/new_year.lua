@@ -1,6 +1,6 @@
 -- New Year (Dec 31 -> Jan 4): a midnight broadcast on Jan 1 and fireworks over every temple.
--- (The Ned Nobel rocket discount officially is not done: it needs a seasonal price in his
--- shop script.)
+-- Ned Nobel (data-global/npc/ned_nobel.lua, no world spawn) sells the cheapest Fireworks Rocket
+-- (50 gp) north-east of the Ab'Dendriel entrance during the window (officially: Ned Nobel).
 local FIREWORKS = { CONST_ME_FIREWORK_YELLOW, CONST_ME_FIREWORK_RED, CONST_ME_FIREWORK_BLUE }
 
 local function fireworks(rounds)
@@ -25,6 +25,9 @@ local function midnight()
 end
 
 Seasonal.content("new_year", {
+	npcs = {
+		{ name = "Ned Nobel", pos = { x = 32652, y = 31700, z = 7 } },
+	},
 	onActive = function(ctx)
 		-- the next local midnight that falls inside the window (Jan 1 00:00)
 		local now = os.time()

@@ -1,4 +1,5 @@
--- Masquerade Days (all of February): Stan sells costume bags in Venore only during the window.
+-- Masquerade Days (all of February): Stan sells the common, uncommon and deluxe costume bags
+-- (500 / 1000 / 1500 gp, about 5 hours each) in Venore only during the window.
 -- His permanent spawn was removed from data-global/world/world-npc.xml (same position).
 Seasonal.content("masquerade", {
 	npcs = {

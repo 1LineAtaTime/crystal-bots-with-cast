@@ -102,7 +102,20 @@ local function creatureSayCallback(npc, creature, type, message)
 
 	if MsgContains(message, "present") then
 		local player = Player(creature)
-		if player:getStorageValue(840293) == 1 then
+		-- One present per character per Christmas (storage 840293 used to be set once, forever).
+		-- With data/scripts/seasonal loaded: per occurrence of the "christmas" window, and only
+		-- inside it (his home on Vega is permanent). Without it: storage 840293 = the year.
+		if Seasonal and not Seasonal.isActive("christmas") then
+			npcHandler:say("Come back at Christmas time, my child. Then I will have a present for you.", npc, creature)
+			return false
+		end
+		local taken
+		if Seasonal then
+			taken = Seasonal.claimed(player, "christmas", "present")
+		else
+			taken = player:getStorageValue(840293) == tonumber(os.date("%Y"))
+		end
+		if taken then
 			npcHandler:say("You can't get other present.", npc, creature)
 			return false
 		end
@@ -119,7 +132,11 @@ local function creatureSayCallback(npc, creature, type, message)
 			cont:addItem(reward[i], count)
 		end
 
-		player:setStorageValue(840293, 1)
+		if Seasonal then
+			Seasonal.claim(player, "christmas", "present")
+		else
+			player:setStorageValue(840293, tonumber(os.date("%Y")))
+		end
 		npcHandler:say("Merry Christmas!", npc, creature)
 	end
 

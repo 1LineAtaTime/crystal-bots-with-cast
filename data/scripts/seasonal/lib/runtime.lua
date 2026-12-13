@@ -594,6 +594,18 @@ return function(Calendar, defs, config)
 		return v
 	end
 
+	-- Has the player already claimed `what` in the occurrence the public record describes?
+	-- (Peek without claiming: check first, hand the item out, then S.claim.) Callers should
+	-- check S.isActive(id) first: outside the window and its reward days the record describes
+	-- the NEXT occurrence.
+	function S.claimed(player, id, what)
+		local w = S.window(id)
+		if not w or w.occ == 0 then
+			return false
+		end
+		return player:kv():scoped("seasonal"):get(id .. "-" .. (what or "claim")) == w.occ
+	end
+
 	-- Per-player claim keyed by occurrence (Cake's runId pattern; a yearly flag would break for
 	-- events that span New Year). Returns true once per player per occurrence.
 	function S.claim(player, id, what)
