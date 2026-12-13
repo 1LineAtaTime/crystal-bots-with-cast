@@ -12,6 +12,7 @@
 	  lib/definitions.lua   PURE list of events (when)
 	  lib/runtime.lua       KV state, evaluation, hooks, rates, query API (Seasonal.*)
 	  lib/helpers.lua       npcs / cityWaves / overlay
+	  lib/schedule_xml.lua  data/XML/events.xml generator (client Event Schedule)
 	  lib/command.lua       /seasonal text
 	  events/*.lua          per-event content (what), via Seasonal.content(id, {...})
 ]]
@@ -37,6 +38,7 @@ local defs = dofile(BASE .. "/lib/definitions.lua")(Calendar)
 Seasonal = dofile(BASE .. "/lib/runtime.lua")(Calendar, defs, config)
 Seasonal.BASE = BASE
 dofile(BASE .. "/lib/helpers.lua")(Seasonal)
+dofile(BASE .. "/lib/schedule_xml.lua")(Seasonal)
 dofile(BASE .. "/lib/command.lua")(Seasonal)
 
 for _, name in ipairs(config.eventFiles or {}) do
