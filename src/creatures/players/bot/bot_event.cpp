@@ -1132,7 +1132,15 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		c.golemInView = golem != nullptr;
 		c.lootableCorpse = run.corpseUntilMs > now && substanceCorpse(run.corpsePos, nullptr) != nullptr;
 		// Lure machine: role, reserve, candidates (botevent::chooseRole / killAllowed).
-		c.cityGolems = s_ev.golems[ci];
+		// Golems this bot could still work on: the city's live ones less those other lurers hold (debug
+		// arm 2: five bots waited in Edron for the last golem, which one lurer already had on the hook).
+		int32_t heldByOthers = 0;
+		for (const auto &[gid, owner] : s_cakeLure.claim) {
+			(void)gid;
+			const auto rit = eventRuns_.find(owner);
+			heldByOthers += (owner != bot.guid && rit != eventRuns_.end() && rit->second.site == run.site) ? 1 : 0;
+		}
+		c.cityGolems = std::max(0, s_ev.golems[ci] - heldByOthers);
 		c.otherCityGolems = 0;
 		for (size_t i = 0; i < 5; ++i) {
 			c.otherCityGolems += i == ci ? 0 : s_ev.golems[i];
@@ -1169,7 +1177,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				setRole(botevent::Role::KILL, "lures_done");
 			}
 		}
-		c.killAllowed = botevent::killAllowed(c.cityGolems, cl.spawned, cl.luredSince, share, lurersHere + (L.role == botevent::Role::LURE ? 1 : 0));
+		c.killAllowed = botevent::killAllowed(s_ev.golems[ci], cl.spawned, cl.luredSince, share, lurersHere + (L.role == botevent::Role::LURE ? 1 : 0));
 		c.lureRole = L.roleSet && L.role == botevent::Role::LURE;
 		c.lureBusy = L.phase != CakeLurePhase::NONE;
 		if (c.lureRole && !c.lureBusy) {
@@ -1187,7 +1195,20 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			}
 			// A lurer that found nothing to lure for 30 s kills, if the reserve allows it.
 			if (L.noCandSinceMs && now - L.noCandSinceMs > 30000 && share < 100
-			    && botevent::killAllowed(c.cityGolems, cl.spawned, cl.luredSince, share, lurersHere)) {
+			    && botevent::killAllowed(s_ev.golems[ci], cl.spawned, cl.luredSince, share, lurersHere)) {
+				int32_t nNear = 0, inf = 0, claimed = 0, skipped = 0;
+				for (const auto &spec : Spectators().find<Monster>(bot.currentPos, false, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS)) {
+					if (!isGolem(spec)) {
+						continue;
+					}
+					nNear++;
+					inf += lureField(ci, now).at(toPt(spec->getPosition())) == botevent::FIELD_INF ? 1 : 0;
+					claimed += s_cakeLure.claim.count(spec->getID()) ? 1 : 0;
+					skipped += std::find(L.skip.begin(), L.skip.end(), spec->getID()) != L.skip.end() ? 1 : 0;
+				}
+				g_logger().info("[EVENT] lure none bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemsNear={} unreachable={} claimed={} skipped={} cityLive={}",
+				                bot.name, bot.guid, kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+				                lureField(ci, now).at(toPt(bot.currentPos)), nNear, inf, claimed, skipped, c.cityGolems);
 				setRole(botevent::Role::KILL, "no_lure_candidate");
 				c.lureRole = false;
 			}
@@ -1501,7 +1522,13 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 	for (const auto &p : cl.machine) {
 		goals.push_back(toPt(p));
 	}
-	auto stand = [&](botevent::Pt p) { return lurerStand(toPos(p), selfId, L.golemId); };
+	// The bot never parks ON an extraction tile while walking (it would take the golem's tile: a
+	// debug-arm deadlock, two bots on the Carlin machine with golems on both sides). Only a planned
+	// stand may be the second tile of the pair.
+	auto stand = [&](botevent::Pt p) {
+		return std::find(cl.machine.begin(), cl.machine.end(), toPos(p)) == cl.machine.end() && lurerStand(toPos(p), selfId, L.golemId);
+	};
+	auto standPlan = [&](botevent::Pt p) { return lurerStand(toPos(p), selfId, L.golemId); };
 	auto stepTo = [&](const Position &to) {
 		if (to.z != bot.currentPos.z || evCheb(to, bot.currentPos) != 1) {
 			return false;
@@ -1654,6 +1681,19 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		for (const auto &m : cl.machine) {
 			toMachine = std::min(toMachine, evCheb(m, L.golemPos));
 		}
+		// One dance at a machine at a time: the corridor is two tiles wide and a second lurer there
+		// blocks the first (debug arm: 4 dance timeouts in Carlin with two lurers). Wait short of it.
+		bool danceTaken = false;
+		for (const auto &[g, lr] : s_cakeLure.runs) {
+			if (g != bot.guid && lr.phase == CakeLurePhase::DANCE) {
+				const auto rit = eventRuns_.find(g);
+				danceTaken = danceTaken || (rit != eventRuns_.end() && rit->second.site == run.site);
+			}
+		}
+		if (danceTaken && bf != botevent::FIELD_INF && bf <= LURE_DANCE_FIELD * 2) {
+			L.progressMs = now; // waiting is not stalling
+			return;
+		}
 		if (gf <= LURE_DANCE_FIELD || toMachine <= 4) {
 			L.phase = CakeLurePhase::DANCE;
 			L.phaseMs = now;
@@ -1665,8 +1705,10 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			}
 			// Keep 2-3 tiles ahead of the golem down the field: step when it is close, wait when it
 			// falls behind, go back when it is about to lose us.
-			if (dist >= 6) {
-				goTo(bot, L.golemPos, 2);
+			// No progress for 12 s at 3-5 tiles: the golem has no path to us (its follow search is 100
+			// nodes and the raid pack blocks it). Walk back next to it and start over from there.
+			if (dist >= 6 || (dist >= 3 && now - L.progressMs > 12000)) {
+				goTo(bot, L.golemPos, 1);
 			} else if (dist <= 2) {
 				botevent::Pt nx;
 				if (botevent::downhill(field, toPt(bot.currentPos), stand, nx)) {
@@ -1695,7 +1737,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		L.planFor = L.golemPos;
 		const uint32_t gid = L.golemId;
 		auto walkNow = [&](botevent::Pt p) { return golemWalkNow(toPos(p), gid, selfId); };
-		const auto pick = botevent::planStand(toPt(L.golemPos), toPt(bot.currentPos), goals, walkNow, stand, 3);
+		const auto pick = botevent::planStand(toPt(L.golemPos), toPt(bot.currentPos), goals, walkNow, standPlan, 3);
 		if (pick.found) {
 			L.stand = toPos(pick.stand);
 			L.via = toPos(pick.via);
@@ -1710,8 +1752,32 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		return;
 	}
 	if (L.stand.x == 0) {
-		// No stand works from here: keep the golem coming down the field and plan again when it moves.
-		if (dist <= 2) {
+		// No stand works from here. On or next to the machine: cross to the tile within 2 of it that
+		// is farthest from the golem (the golem then has to come over the machine); else keep the
+		// golem coming down the field and plan again when it moves.
+		int32_t toX = INT32_MAX;
+		for (const auto &m : cl.machine) {
+			toX = std::min(toX, evCheb(m, bot.currentPos));
+		}
+		if (toX <= 1) {
+			Position bestP;
+			int32_t bestD = -1;
+			for (const auto &m : cl.machine) {
+				for (int32_t dy = -2; dy <= 2; ++dy) {
+					for (int32_t dx = -2; dx <= 2; ++dx) {
+						const Position p(static_cast<uint16_t>(m.x + dx), static_cast<uint16_t>(m.y + dy), m.z);
+						const int32_t gd = evCheb(p, L.golemPos);
+						if (gd > bestD && stand(toPt(p))) {
+							bestD = gd;
+							bestP = p;
+						}
+					}
+				}
+			}
+			if (bestD >= 2 && bestP != bot.currentPos) {
+				goTo(bot, bestP, 0);
+			}
+		} else if (dist <= 2) {
 			botevent::Pt nx;
 			if (botevent::downhill(field, toPt(bot.currentPos), stand, nx)) {
 				stepTo(toPos(nx));
@@ -2018,8 +2084,8 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	const std::string arg = lower(argIn);
 	const int64_t now = OTSYS_TIME();
 	std::istringstream ss(arg);
-	std::string sub, a1, a2;
-	ss >> sub >> a1 >> a2;
+	std::string sub, a1, a2, a3, a4;
+	ss >> sub >> a1 >> a2 >> a3 >> a4;
 	if (sub.empty() || sub == "status") {
 		const bool enabled = s_ev.enabledOverride >= 0 ? s_ev.enabledOverride == 1 : g_configManager().getBoolean(BOT_EVENT_ENABLE);
 		std::string out = fmt::format("[EVENT] enabled={} (override={}) joinChance={}% maxBots={} perform={}-{}s retreatHp={}%\n", enabled ? 1 : 0,
@@ -2132,8 +2198,11 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		ci = std::clamp(ci, 0, 4);
 		const auto &field = lureField(static_cast<size_t>(ci), now);
 		const auto &cl = s_cakeLure.city[static_cast<size_t>(ci)];
-		const Position m = cl.machine.front();
-		std::string out = fmt::format("[EVENT] lure map {} machine=({},{},{}) verified={} fieldReachable={}\n", kRaid[ci].site.name, m.x, m.y, m.z,
+		Position m = cl.machine.front();
+		if (!a3.empty() && !a4.empty()) { // `lure map <city> <x> <y>`: centre elsewhere (e.g. a raid spot)
+			m = Position(static_cast<uint16_t>(std::atoi(a3.c_str())), static_cast<uint16_t>(std::atoi(a4.c_str())), 7);
+		}
+		std::string out = fmt::format("[EVENT] lure map {} centre=({},{},{}) verified={} fieldReachable={}\n", kRaid[ci].site.name, m.x, m.y, m.z,
 		                              cl.machineFound ? 1 : 0, cl.fieldTiles);
 		for (int32_t dy = -10; dy <= 10; ++dy) {
 			out += fmt::format("{:5} ", m.y + dy);
