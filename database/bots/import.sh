@@ -66,6 +66,7 @@ FILES=(
   28_bot_level_redistribution_1800.sql
   29_crystal_outfits_mounts.sql
   30_bot_account_premium.sql
+  31_bot_hirelings.sql
 )
 
 for f in "${FILES[@]}"; do run "$f"; done
