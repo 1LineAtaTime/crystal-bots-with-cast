@@ -7,5 +7,5 @@ return {
 	-- the generated calendar covers the current month up to today + this many days
 	scheduleHorizonDays = 60,
 	-- per-event content files in ../events/, loaded in this order
-	eventFiles = { "first_dragon", "valentine", "masquerade" },
+	eventFiles = { "new_year", "first_dragon", "valentine", "masquerade" },
 }
