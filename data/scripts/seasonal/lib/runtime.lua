@@ -85,6 +85,14 @@ return function(Calendar, defs, config)
 		return Calendar.eventDay(now or os.time(), S.ssOffset)
 	end
 
+	-- The server-save day as os.date("*t")-like { year, month, day }: the calendar day an event
+	-- day belongs to (before the save time it is still the previous day). External scripts
+	-- with a sub-window inside their Seasonal window (Christmas raids, Halloween Hare) use it.
+	function S.gameDate(now)
+		local y, m, d = Calendar.civil(S.today(now))
+		return { year = y, month = m, day = d }
+	end
+
 	function S.fmtTs(ts)
 		if not ts or ts <= 0 then
 			return "-"
@@ -501,8 +509,25 @@ return function(Calendar, defs, config)
 		if not def then
 			return nil
 		end
-		if S.evaluated and S.cache[id] then
-			return S.cache[id]
+		local c = S.evaluated and S.cache[id]
+		if c then
+			-- The cache is from the last evaluation (boot / server save + 30 s). A window that
+			-- opened or closed since (e.g. a script's own onTime at the save time itself, before
+			-- the evaluation) is recomputed instead of answered stale.
+			local now = os.time()
+			local stale = c.current and c.current.endTs and now >= c.current.endTs
+			if not stale and not c.current then
+				for _, o in ipairs(c.occs or {}) do
+					if (o.ok or o.pending or o.timePending) and o.startTs and o.startTs <= now and now < (o.endTs or 0) then
+						stale = true
+						break
+					end
+				end
+			end
+			if not stale then
+				return c
+			end
+			return S.compute(def, now)
 		end
 		-- before the boot evaluation (another script's onStartup ran first): compute without
 		-- hooks; the roll it draws is persisted, so the evaluation reaches the same answer.

@@ -60,7 +60,14 @@ function dryadRaid.onStartup()
 	local t = os.date("*t")
 	local month = t.month
 
-	if month == 6 then
+	-- With data/scripts/seasonal loaded, the event follows its Seasonal window ("flower_month",
+	-- server save to server save); without it, the calendar month as before.
+	local active = month == 6
+	if Seasonal then
+		active = Seasonal.isActive("flower_month")
+	end
+
+	if active then
 		Game.createNpc("Rosemarie", ROSEMARIE_POS, true)
 		scheduleWave(1)
 		print(string.format("[%04d-%02d-%02d %02d:%02d:%02d.000] [info] [World Change] Flower Month event is active.", t.year, t.month, t.day, t.hour, t.min, t.sec))

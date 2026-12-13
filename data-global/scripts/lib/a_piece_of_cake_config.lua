@@ -544,7 +544,13 @@ function CakeQuest.setStage(value)
 	CakeQuest.set(CakeQuest.Keys.Stage, value)
 end
 
+-- With data/scripts/seasonal loaded, the World Quest window follows its Seasonal window
+-- ("piece_of_cake", server save to server save) and "today" is the server-save day; without it,
+-- the calendar day as before. Only the date decision changes here.
 function CakeQuest.isWithinEventWindow()
+	if Seasonal then
+		return Seasonal.isActive("piece_of_cake")
+	end
 	local date = os.date("*t")
 	local d, m = date.day, date.month
 	if m ~= CakeQuest.Config.EVENT_START_MONTH then
@@ -556,6 +562,11 @@ end
 function CakeQuest.shouldAutoStartToday()
 	local date = os.date("*t")
 	local isStartDay = date.month == CakeQuest.Config.EVENT_START_MONTH and date.day == CakeQuest.Config.EVENT_START_DAY
+	if Seasonal then
+		local w = Seasonal.window("piece_of_cake")
+		date = Seasonal.gameDate()
+		isStartDay = Seasonal.isActive("piece_of_cake") and w ~= nil and Seasonal.today(w.startTs) == Seasonal.today()
+	end
 	if not isStartDay then
 		return false
 	end
@@ -565,7 +576,7 @@ function CakeQuest.shouldAutoStartToday()
 		return true
 	end
 
-	local lastDate = os.date("*t", lastStart)
+	local lastDate = Seasonal and Seasonal.gameDate(lastStart) or os.date("*t", lastStart)
 	if lastDate.year == date.year and lastDate.month == date.month and lastDate.day == date.day then
 		return false
 	end

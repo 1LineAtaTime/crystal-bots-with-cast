@@ -43,10 +43,26 @@ local raidWaves = {
 	{ delay = 3 * 60 * 1000, text = "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward." },
 }
 
+-- With data/scripts/seasonal loaded, the event follows its Seasonal window ("christmas", server
+-- save to server save) and the raid sub-window counts server-save days; without it, the calendar
+-- day as before.
 local function inRange(from, to)
 	local d = os.date("*t")
+	if Seasonal then
+		if not Seasonal.isActive("christmas") then
+			return false
+		end
+		d = Seasonal.gameDate()
+	end
 	local value = d.month * 100 + d.day
 	return value >= from.month * 100 + from.day and value <= to.month * 100 + to.day
+end
+
+local function santaActive()
+	if Seasonal then
+		return Seasonal.isActive("christmas")
+	end
+	return inRange(SANTA_FROM, SANTA_TO)
 end
 
 local function logInfo(text)
@@ -56,7 +72,7 @@ end
 
 local santaStartup = GlobalEvent("SantaNpcsStartup")
 function santaStartup.onStartup()
-	if inRange(SANTA_FROM, SANTA_TO) then
+	if santaActive() then
 		for _, city in ipairs(santaCities) do
 			Game.createNpc("Santa Claus", city.santa, false, true)
 			Game.createNpc("Messenger of Santa", city.messenger, false, true)
