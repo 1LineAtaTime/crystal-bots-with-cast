@@ -162,6 +162,7 @@ bool BotEngine::roamSessionInvariantsHold(BotState& bot, const RoamRun& run) con
 	// recruitable — and roam would walk it off the tile it reserved, mid-visit, with the run and
 	// the claim still standing.
 	if (isShrineVisiting(bot.guid)) return false;
+	if (isEventRunning(bot.guid)) return false; // a seasonal event run owns the bot (bot_event.cpp)
 	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
 	(void)run;
 	return true;

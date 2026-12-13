@@ -369,7 +369,7 @@ uint32_t BotEngine::openGuildAssistCall(const AssistVictim& victim, const std::s
 		if (!isNamed && s_debugPinned.count(b.guid)) return "pinned";
 		if (b.advStoneActive || b.fcState != FloorChangeState::NONE) return "busy_trip";
 		// Errands with their own run state (roam, house, shrine, fishing): left alone rather than torn down.
-		if (s_roam.count(b.guid) || isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid)) return "busy_errand";
+		if (s_roam.count(b.guid) || isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid) || isEventRunning(b.guid)) return "busy_errand";
 		if (tradeHoldsBot(b.guid)) return "trade";
 		if (deadRecently(b)) return "recent_death";
 		if (bp->isPzLocked()) return "pz_locked";
@@ -383,7 +383,7 @@ uint32_t BotEngine::openGuildAssistCall(const AssistVictim& victim, const std::s
 		if (b.state != BotAIState::IDLE && b.state != BotAIState::DWELLING) return "busy_state";
 		if (partyBound(b)) return "party";
 		if (bedSleepRefusesWake(b)) return "bed";
-		if (isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid)) return "busy_errand";
+		if (isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid) || isEventRunning(b.guid)) return "busy_errand";
 		if (!isNamed && s_debugPinned.count(b.guid)) return "pinned";
 		if (deadRecently(b)) return "recent_death";
 		if (allyOfAttacker(b)) return "ally_of_attacker";

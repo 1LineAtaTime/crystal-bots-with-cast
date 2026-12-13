@@ -3071,7 +3071,7 @@ const char* BotEngine::tradeDeliveryRefuses(const BotState &b, uint32_t playerGu
 	    || s_gangByGuid.count(b.guid) || s_reclaimToInactive.count(b.guid) || assistAllies_.count(b.guid)) {
 		return "busy_errand";
 	}
-	if (isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid) || bedSleepRefusesWake(b)) {
+	if (isHouseVisiting(b.guid) || isShrineVisiting(b.guid) || isFishing(b.guid) || isEventRunning(b.guid) || bedSleepRefusesWake(b)) {
 		return "busy_errand";
 	}
 	if (s_deliveries.contains(b.guid) || s_tradeSessions.contains(b.guid)) {

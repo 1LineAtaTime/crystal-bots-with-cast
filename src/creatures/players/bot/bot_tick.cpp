@@ -757,6 +757,10 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		// A house / shrine visit carried into hibernation (hibernateHouseVisit) ends here.
 		if (!s_houseRuns.empty() || !s_shrineRuns.empty()) virtualTickVisitRuns(bot);
 
+		// Seasonal events twin (bot_event.cpp): a hibernated bot on an event run travels / waits /
+		// leaves on timers; legs in flight fall through to the TRAVELING / HUNTING twins below.
+		if (!eventRuns_.empty() && virtualTickEventRun(bot)) continue;
+
 		switch (bot.state) {
 			case BotAIState::IDLE:
 				virtualAdvanceIdle(bot, per_bot_elapsed);
@@ -3000,6 +3004,9 @@ void BotEngine::pauseBotForDeath(uint32_t guid) {
 	if (it == guidToIndex_.end()) return;
 
 	auto& bot = bots_[it->second];
+	// A seasonal event run ends with the death (the bot respawns at its temple, far from the site).
+	// Before preDeathState is saved, so the resume does not restore an event leg's HUNTING state.
+	if (!eventRuns_.empty() && isEventRunning(guid)) endEventRun(bot, "death", true);
 
 	// Save current state so we can resume after the pause
 	bot.preDeathState = bot.state;
@@ -4637,6 +4644,7 @@ bool BotEngine::checkIdleStuck(BotState& bot) {
 
 	// Legitimate long holders: not stuck. Re-evaluated every tick, logged never.
 	if (s_debugPinned.count(bot.guid) || s_rvMember.count(bot.guid) || isRoamingActive(bot.guid)
+	    || isEventRunning(bot.guid) // an event run holds IDLE between actions (bot_event.cpp)
 	    || bot.stopCooldownUntil > now
 	    || (bot.isPartyHuntLeader && bot.partyHuntId > 0 && assemblyActiveForPartyHunt(bot.partyHuntId))) {
 		return false;
@@ -4724,6 +4732,9 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// for e.g. a quest bot) would otherwise freeze this bot's rerolls with nothing to break the
 	// tie except eventual hibernation.
 	if (isRoamingActive(bot.guid)) return;
+	// Seasonal events (bot_event.cpp): a bot on an event run is driven by tickEventRun /
+	// virtualTickEventRun until LEAVE ends the run; the strategy's multiplier switches the roll off.
+	if (isEventRunning(bot.guid)) return;
 	// ...and neither must a BOT_LED leader that is HOLDING at the anchor while its members
 	// converge. It sits IDLE with a reserved huntScriptId, which is exactly what the stale-
 	// state branch below erases from activeHunts_ before sending it somewhere else.
@@ -4806,6 +4817,18 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// Reset stuck-loop counters on reroll
 	s_fcConsecutiveFailures.erase(bot.guid);
 	clearDepotBlacklist(bot.guid);
+
+	// Seasonal events (bot_event.cpp): while one of the core's events runs, an
+	// eligible bot goes there with botEventJoinChancePct per roll, up to the per-event cap. Ahead of
+	// TABLE A so the table's own percentages stay what config.lua says for every other roll. Live
+	// and virtual alike (virtualAdvanceIdle calls this function): a hibernated bot travels with the
+	// virtual sim and waits at the site.
+	// Not counted in s_rerollTotal: the REROLL summary describes TABLE A only; joins are on the
+	// [EVENT] 60s line (joins=).
+	if (tryJoinEvent(bot)) {
+		bot.activatedAt = 0;
+		return;
+	}
 
 	// Bot is picking an activity — activation fallback no longer needed
 	bot.activatedAt = 0;
@@ -5441,6 +5464,8 @@ void BotEngine::tick() {
 	tickPositionFlush();
 	// #275: [INVIEW] 60s line (in-view materialisations / vanishes, holds, walk-ins).
 	inViewRollAndLog(OTSYS_TIME());
+	// Seasonal events: world-state refresh (3 s) + the [EVENT] 60s summary.
+	eventTick(OTSYS_TIME());
 	static int64_t s_lastProximityLog = 0;
 	if (OTSYS_TIME() - s_lastProximityLog > 60000) {
 		s_lastProximityLog = OTSYS_TIME();
@@ -7088,6 +7113,12 @@ void BotEngine::processBot(BotState& bot) {
 	// #80 guild assist: an answering ally walks to the fight, then (a woken one) waits out its PZ lock
 	// and walks off-screen to log out. Owns the tick while approaching or leaving; COMBAT runs the fight.
 	if (!assistAllies_.empty() && tickGuildAssistAlly(bot, player)) {
+		return;
+	}
+	// Seasonal events (bot_event.cpp): a bot on an event run is driven by its strategy until LEAVE.
+	// Returns false (falls through to the state switch) while a leg rides the normal TRAVELING /
+	// HUNTING handlers or the bot is in COMBAT/FLEEING.
+	if (!eventRuns_.empty() && tickEventRun(bot, player)) {
 		return;
 	}
 
