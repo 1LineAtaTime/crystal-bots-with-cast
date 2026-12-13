@@ -83,14 +83,16 @@ local veryRareItems = {
 local function getReward()
 	local rewardTable = {}
 	local random = math.random(100)
-	if random <= 90 then
-		rewardTable = normalItems
-	elseif random <= 70 then
-		rewardTable = semiRareItems
+	-- Rarest first: checking <= 90 first left the other branches unreachable and
+	-- an empty table for rolls 91-100 (math.random(0) -> Lua error, no present).
+	if random <= 10 then
+		rewardTable = veryRareItems
 	elseif random <= 30 then
 		rewardTable = rareItems
-	elseif random <= 10 then
-		rewardTable = veryRareItems
+	elseif random <= 70 then
+		rewardTable = semiRareItems
+	else
+		rewardTable = normalItems
 	end
 
 	local rewardItem = rewardTable[math.random(#rewardTable)]
