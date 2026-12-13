@@ -2,6 +2,15 @@ local spawnByDay = true
 local spawnDay = 13
 local currentDay = os.date("%d")
 
+-- Feroxa can rise only during the full moon: the seasonal calendar's `full_moon` (12th -> 15th)
+-- when it is loaded (data/scripts/seasonal), else the single spawnDay.
+local function isFullMoon()
+	if Seasonal then
+		return Seasonal.isActive("full_moon")
+	end
+	return spawnDay == tonumber(currentDay)
+end
+
 local grimVale = GlobalEvent("grimvale")
 
 function grimVale.onThink(interval, lastExecution)
@@ -12,7 +21,7 @@ function grimVale.onThink(interval, lastExecution)
 
 	if spawnByDay then
 		if Game.getStorageValue(GlobalStorage.Feroxa.Active) < 1 then
-			if spawnDay == tonumber(currentDay) then
+			if isFullMoon() then
 				if chance <= 5 then
 					addEvent(removeItems, 30 * 60 * 1000)
 					addEvent(Game.loadMap, 30 * 60 * 1000, DATA_DIRECTORY .. "/world/world_changes/full_moon/middle.otbm")
