@@ -1210,7 +1210,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	// for testing the walk on its own.
 	// ---- event: seasonal event strategies (bot_event.cpp) ----
 	// status | on | off | force <cake|halloween> [min] | unforce | spawn pumpkin | sites
-	if (command == "event" || command.rfind("event ", 0) == 0) {
+	// Global only when addressed to "_global": the per-bot `event join|leave|status` shares the word.
+	if (botName == "_global" && (command == "event" || command.rfind("event ", 0) == 0)) {
 		const size_t sp = command.find(' ');
 		return eventCommand(sp == std::string::npos ? "" : command.substr(sp + 1));
 	}
