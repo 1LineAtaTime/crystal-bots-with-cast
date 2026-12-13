@@ -8015,7 +8015,9 @@ void BotEngine::doIdle(BotState& bot) {
 				}
 				endShrineVisit(bot.guid, "giveup");
 				bot.consecutivePOIFails++;
-				if (bot.consecutivePOIFails >= STUCK_THRESHOLD) {
+				// An event run walks its own goals (bot_event.cpp): its give-ups are the run's to judge,
+				// never a recovery teleport home (scale run 1: two cake eaters ported off the isle).
+				if (bot.consecutivePOIFails >= STUCK_THRESHOLD && !isEventRunning(bot.guid)) {
 					if (!pzLocked) {
 						if (!findNearestRecoveryRoute(bot)) {
 							castLogError(bot, "IDLE: Too many fails, teleporting to temple");

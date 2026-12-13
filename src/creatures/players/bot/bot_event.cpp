@@ -41,10 +41,11 @@ namespace {
 
 	// Cake Keep Isle: served from Edron. Region = Cormaya + the isle (past Captain Seahorse's boat).
 	// Leg 2156: Edron -> Captain Seahorse 'cormaya' -> Cormaya south road. Leg 2157 the way back
-	// (Pemaret 'edron'). Stand: between the bridge (33301-33305, 32052-32059) and the tower.
+	// (Pemaret 'edron'). Stand: the tower edge past the bridge (33301-33305, 32052-32059), so the crowd
+	// does not block the bridge exit (scale run: a stand at the bridge end made walks detour into a hole).
 	const botevent::Site kCakeIsle { "Cake Keep Isle", TOWN_EDRON, { 33255, 31940, 33400, 32110, 5, 8 }, 2156,
-		                             { 33303, 32062, 7 }, 4, 2157, { 33202, 31807, 7 } };
-	constexpr botevent::Pt kCakeBackLegStart { 33307, 32037, 7 }; // first row of leg 2157, north of the bridge
+		                             { 33305, 32066, 7 }, 6, 2157, { 33202, 31807, 7 } };
+	constexpr botevent::Pt kCakeBackLegStart { 33305, 32066, 7 }; // first row of leg 2157, the tower edge
 	const botevent::Box kCakeTower { 33287, 32065, 33330, 32103, 7, 7 }; // CakeQuest.Config.TowerBoundingBox, EatingFloorZ
 	constexpr uint16_t kCakeEdible[2] = { 12085, 12086 }; // CakeQuest.Items.CakeEdibleIds
 	constexpr uint16_t kSubstance = 12143; // CakeQuest.Items.SweetAndSugarySubstance
@@ -102,8 +103,15 @@ namespace {
 		std::array<std::array<uint64_t, 8>, 3> verdicts {};
 		uint64_t bites = 0, biteMiss = 0, kills = 0, looted = 0, delivered = 0, pumpkinKills = 0;
 		std::map<std::string, uint64_t> endReasons;
+		// Stage-2 cake tiles a bot could not reach (one shared scan feeds every bot, so a tile
+		// walled in from this side would be picked again and again). Per run, cleared at its end.
+		std::unordered_map<uint32_t, std::pair<Position, int64_t>> cakeChase; // guid -> tile, since
+		std::unordered_map<uint32_t, std::vector<Position>> cakeSkip;
+		uint64_t cakeUnreach = 0;
 	};
 	EventWorld s_ev;
+	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
+	constexpr int32_t DISPLACED_MARGIN = 20; // tiles outside the site region before a run is given up
 
 	inline int32_t evCheb(const Position &a, const Position &b) {
 		return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)), std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
@@ -522,7 +530,6 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		return ok;
 	}
 	if (leg == Leg::SCRIPT) {
-		tries.script++;
 		const uint32_t id = leaving ? site.backScriptId : site.legScriptId;
 		const HuntScript* script = nullptr;
 		for (const auto &s : huntScripts_) {
@@ -532,9 +539,32 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 			}
 		}
 		if (!script || script->travelToWaypoints.empty()) {
+			tries.script++;
 			g_logger().warn("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} -> missing", bot.name, bot.guid, botevent::eventName(run.ev), id);
 			return false;
 		}
+		// Walk in first when no row of the leg is near: a bot landing by boat at the Edron harbour
+		// (33255,31840) is in "another component" for the route oracle, which skipped every row up to
+		// the NPC ride and fell back to boarding it with a teleport (runs 4 and 6). A city walk to the
+		// first row is an ordinary planner walk.
+		if (!leaving && tries.walk < 2) { // leaves the final walk to the stand at least 2 of its 4 tries
+			int32_t nearD = INT32_MAX;
+			for (const auto &w : script->travelToWaypoints) {
+				if (w.pos.z == bot.currentPos.z && w.type != WaypointType::NPC_INTERACT) {
+					nearD = std::min(nearD, evCheb(w.pos, bot.currentPos));
+				}
+			}
+			if (nearD > 8) {
+				tries.walk++;
+				const Position first = script->travelToWaypoints.front().pos;
+				eventWalkTo(bot, run, first);
+				run.phase = Phase::APPROACH;
+				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-in to=({},{},{}) script={} near={} try={}", bot.name, bot.guid,
+				                botevent::eventName(run.ev), first.x, first.y, first.z, id, nearD == INT32_MAX ? -1 : nearD, tries.walk);
+				return true;
+			}
+		}
+		tries.script++;
 		// tryStartCityWalk's set-up, without the 1-bot-per-route reservation: a crowd shares the leg.
 		bot.huntScriptId = script->id;
 		bot.huntTownId = site.townId;
@@ -682,6 +712,19 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	}
 	const int64_t now = OTSYS_TIME();
 	const auto* site = eventSite(run);
+	// Moved off the site by something else (a recovery teleport, a death elsewhere, a GM): the
+	// strategy's walk goals are a continent away now. Scale run 1: two bots teleported to their
+	// temples kept walking to a cake tile 1000 tiles off for 14 minutes (top BOTCOST, "poi").
+	if (site) {
+		const auto &r = site->region;
+		const Position &p = bot.currentPos;
+		const bool nearSite = p.x + DISPLACED_MARGIN >= r.x0 && p.x <= r.x1 + DISPLACED_MARGIN && p.y + DISPLACED_MARGIN >= r.y0
+			&& p.y <= r.y1 + DISPLACED_MARGIN && p.z >= r.z0 && p.z <= r.z1;
+		if (!nearSite) {
+			endEventRun(bot, "displaced", true);
+			return false;
+		}
+	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
 	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
@@ -739,12 +782,35 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		const int64_t since = static_cast<int64_t>(std::time(nullptr)) - last;
 		c.biteCooldownLeftSec = (last > 0 && since < BITE_COOLDOWN_S) ? static_cast<int32_t>(BITE_COOLDOWN_S - since) : 0;
 		// Nearest edible tile, spread out: skip tiles another eater has picked.
+		// A tile chased for CAKE_REACH_MS without getting next to it is skipped for the rest of the run.
+		if (run.cakePos.x != 0) {
+			auto &ch = s_ev.cakeChase[bot.guid];
+			if (ch.first != run.cakePos) {
+				ch = { run.cakePos, now };
+			} else if (now - ch.second > CAKE_REACH_MS && !(run.cakePos.z == bot.currentPos.z && evCheb(run.cakePos, bot.currentPos) <= 1)) {
+				s_ev.cakeSkip[bot.guid].push_back(run.cakePos);
+				s_ev.cakeUnreach++;
+				g_logger().info("[EVENT] unreachable bot='{}' guid={} ev=cake tile=({},{},{}) at=({},{},{}) skipped={}", bot.name, bot.guid,
+				                run.cakePos.x, run.cakePos.y, run.cakePos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+				                s_ev.cakeSkip[bot.guid].size());
+				s_ev.cakeChase.erase(bot.guid);
+				run.cakePos = {};
+				if (bot.hasWalkTarget && run.leg == Leg::WALK && bot.walkTarget == run.walkGoal) {
+					bot.hasWalkTarget = false;
+					clearPlannerWalk(bot.guid);
+				}
+			}
+		}
 		if (run.cakePos.x == 0 || !edibleItemAt(run.cakePos)) {
 			run.cakePos = {};
 			int32_t bestD = INT32_MAX;
+			const auto skipIt = s_ev.cakeSkip.find(bot.guid);
 			for (const auto &p : s_ev.cakeEdible) {
 				const int32_t d = evCheb(p, bot.currentPos);
 				if (d >= bestD) {
+					continue;
+				}
+				if (skipIt != s_ev.cakeSkip.end() && std::find(skipIt->second.begin(), skipIt->second.end(), p) != skipIt->second.end()) {
 					continue;
 				}
 				bool taken = false;
@@ -1011,6 +1077,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	                bot.currentPos.y, bot.currentPos.z);
 	castLog(bot, fmt::format("EVENT: {} {} ({})", abort ? "gave up on" : "done with", botevent::eventName(run.ev), why));
 	eventRuns_.erase(it);
+	s_ev.cakeChase.erase(bot.guid);
+	s_ev.cakeSkip.erase(bot.guid);
+	bot.consecutivePOIFails = 0; // the run's walk give-ups do not count against the next POI pick
 	if (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING) {
 		bot.state = BotAIState::IDLE;
 		bot.dwellUntil = 0;
@@ -1248,8 +1317,8 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		                   s_ev.substances, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());
 		out += fmt::format("  halloween world: pumpkin={} hp={}% pos=({},{},{}) kills={}\n", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 		                   s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
-		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={}\n  end reasons:", s_ev.bites, s_ev.biteMiss, s_ev.kills,
-		                   s_ev.looted, s_ev.delivered);
+		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
+		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
 		for (const auto &[k, v] : s_ev.endReasons) {
 			out += fmt::format(" {}={}", k, v);
 		}
