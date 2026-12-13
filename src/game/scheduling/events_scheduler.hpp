@@ -88,6 +88,11 @@ public:
 	void setSpawnMonsterSchedule(uint32_t spawnrate) {
 		spawnMonsterSchedule = (spawnMonsterSchedule * spawnrate) / 100;
 	}
+	// Absolute (not multiplicative) - the Lua seasonal system sets the whole value at script
+	// load, before the map's spawns read it. Re-applying it never compounds.
+	void setSpawnMonsterScheduleAbsolute(uint32_t spawnrate) {
+		spawnMonsterSchedule = spawnrate;
+	}
 
 	uint16_t getFiendishSchedule() const {
 		return fiendishSchedule;

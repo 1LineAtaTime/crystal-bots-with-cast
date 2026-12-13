@@ -95,10 +95,7 @@ namespace {
 		}
 
 		const auto &dailyTable = rewardIt->second;
-		uint16_t itemsToPick = dailyTable.freeAccount;
-		if (accountStatus == DAILY_REWARD_STATUS_PREMIUM) {
-			itemsToPick = dailyTable.premiumAccount;
-		}
+		const uint16_t itemsToPick = g_dailyRewards().getRewardCount(dailyTable, accountStatus == DAILY_REWARD_STATUS_PREMIUM);
 
 		std::vector<uint16_t> rewardItems;
 		const uint8_t baseId = player->getVocation()->getBaseId();

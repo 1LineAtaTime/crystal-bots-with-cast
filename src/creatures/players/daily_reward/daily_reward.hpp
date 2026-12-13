@@ -122,6 +122,10 @@ public:
 		return vocationItems;
 	}
 
+	// Items/minutes/rerolls of one reward day, times the event multiplier (KV
+	// eventscheduler/daily-reward-multiplier, set by the Lua seasonal system; 1 = normal).
+	uint16_t getRewardCount(const DailyRewardDayConfig &day, bool premium) const;
+
 	const std::map<uint8_t, DailyRewardStrikeBonus> &getStrikeBonuses() const {
 		return strikeBonuses;
 	}

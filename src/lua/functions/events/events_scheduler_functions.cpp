@@ -28,6 +28,7 @@ void EventsSchedulerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "EventsScheduler", "getEventSSkill", EventsSchedulerFunctions::luaEventsSchedulergetEventSSkill);
 	Lua::registerMethod(L, "EventsScheduler", "getEventSExp", EventsSchedulerFunctions::luaEventsSchedulergetEventSExp);
 	Lua::registerMethod(L, "EventsScheduler", "getSpawnMonsterSchedule", EventsSchedulerFunctions::luaEventsSchedulergetSpawnMonsterSchedule);
+	Lua::registerMethod(L, "EventsScheduler", "setSpawnMonsterSchedule", EventsSchedulerFunctions::luaEventsSchedulersetSpawnMonsterSchedule);
 	Lua::registerMethod(L, "EventsScheduler", "getEventSFiendish", EventsSchedulerFunctions::luaEventsSchedulergetEventSFiendish);
 	Lua::registerMethod(L, "EventsScheduler", "getEventSInfluenced", EventsSchedulerFunctions::luaEventsSchedulergetEventSInfluenced);
 }
@@ -59,6 +60,14 @@ int EventsSchedulerFunctions::luaEventsSchedulergetEventSExp(lua_State* L) {
 int EventsSchedulerFunctions::luaEventsSchedulergetSpawnMonsterSchedule(lua_State* L) {
 	// EventsScheduler.getSpawnMonsterSchedule
 	lua_pushnumber(L, g_eventsScheduler().getSpawnMonsterSchedule());
+	return 1;
+}
+
+int EventsSchedulerFunctions::luaEventsSchedulersetSpawnMonsterSchedule(lua_State* L) {
+	// EventsScheduler.setSpawnMonsterSchedule(rate) - absolute percent (100 = normal)
+	const auto rate = Lua::getNumber<uint32_t>(L, 1, 100);
+	g_eventsScheduler().setSpawnMonsterScheduleAbsolute(std::max<uint32_t>(1, rate));
+	Lua::pushBoolean(L, true);
 	return 1;
 }
 
