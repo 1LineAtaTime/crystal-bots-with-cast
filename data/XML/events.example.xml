@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Template for data/XML/events.xml, which is not tracked. data/scripts/seasonal writes
+     events.xml at boot and server save: entries WITHOUT seasonal="1" are hand-written and kept
+     as they are; while events.xml does not exist, they are taken from this file. Without the
+     seasonal scripts, copy this file to events.xml to use it. A missing events.xml is an empty
+     schedule; an events.xml that does not parse stops the server. -->
 <events>
 	<event name="Eexample 1" startdate="01/01/2024" enddate="12/31/2024">
 		<ingame exprate="100" lootrate="100" bosslootrate="100" spawnrate="100" skillrate="100"/>

@@ -4,9 +4,18 @@ local PUMPKIN_POSITIONS = {
 	Position(33091, 32417, 7),
 }
 
+-- With data/scripts/seasonal loaded, the event follows its Seasonal window ("halloween", server
+-- save to server save) and "Oct 31" is the server-save day; without it, the calendar day as before.
 local function isHalloween()
+	if Seasonal then
+		return Seasonal.isActive("halloween")
+	end
 	local d = os.date("*t")
 	return (d.month == 10 and d.day >= 31) or (d.month == 11 and d.day <= 3)
+end
+
+local function eventDate()
+	return Seasonal and Seasonal.gameDate() or os.date("*t")
 end
 
 local halloweenStartup = GlobalEvent("HalloweenStartup")
@@ -14,7 +23,8 @@ function halloweenStartup.onStartup()
 	if isHalloween() then
 		local d = os.date("*t")
 		print(string.format("[%04d-%02d-%02d %02d:%02d:%02d.000] [info] [World Change] Halloween Event Active", d.year, d.month, d.day, d.hour, d.min, d.sec))
-		if d.month == 10 and d.day == 31 then
+		local ed = eventDate()
+		if ed.month == 10 and ed.day == 31 then
 			Game.startRaid("Halloween Hare")
 		end
 	end

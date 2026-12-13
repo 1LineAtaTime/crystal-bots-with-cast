@@ -3,9 +3,76 @@
 -- Game.loadMap loads no spawn files, so the island's monster/NPC spawn files are spawned and
 -- respawned from Lua by the overlay helper. It shares coordinates with Orcsoberfest Island:
 -- the `area` tag refuses two overlays on the same area.
--- Not done here: the Svargrond boat to the island (no travel NPC exists in the datapack), the
--- queen-room mechanics check and the post-event world bonus week.
+--
+-- Travel (the official Winterlight Solstice quest details): there is no ferry NPC. A small boat lies at
+-- Svargrond's harbour (world map, 32328,31104..31107) and another at the island's west shore
+-- (island.otbm, 33774,31110..31113). The middle pieces of both are teleport items (1756/1757)
+-- whose destination the mappers left at 0,0,0, so walking onto them does nothing. Inside the
+-- window, once the island is loaded, they are pointed at the landing tile on the other side;
+-- after a live end (GM stop / no restart) the Svargrond boat goes inert again, the island boat
+-- keeps bringing people back.
+--
+-- World reward ("winterlight_bonus", Jan 10 -> Jan 17): 2x respawn through its rates, and 2x
+-- HP/mana regeneration here (a regeneration condition with the vocation's own gain, until the
+-- window's end; reapplied at login).
+--
+-- Not done: the Percht Queen room mechanics (nothing of it exists in the datapack: bonfires,
+-- torches, leaf golem / burning man transforms, warm fires, snowman crafting, the disguise
+-- teleport). That is a quest port of its own, tracked on #525.
 local DIR = DATA_DIRECTORY .. "/world/annual_events/winterlight_solstice/"
+
+local BOATS = {
+	-- teleport pieces of the boat -> where they put you
+	svargrond = {
+		pieces = { { x = 32328, y = 31105, z = 7, id = 1756 }, { x = 32328, y = 31106, z = 7, id = 1756 } },
+		landing = { x = 33775, y = 31111, z = 7 }, -- island shore, east of the island boat
+	},
+	island = {
+		pieces = { { x = 33774, y = 31111, z = 7, id = 1757 }, { x = 33774, y = 31112, z = 7, id = 1756 } },
+		landing = { x = 32327, y = 31105, z = 7 }, -- Svargrond harbour, west of the boat
+	},
+}
+
+local function P(p)
+	return Position(p.x, p.y, p.z)
+end
+
+-- points the boat's teleport pieces at `dest` (nil = inert); returns how many were found
+local function setBoat(boat, dest)
+	local n = 0
+	for _, piece in ipairs(boat.pieces) do
+		local tile = Tile(P(piece))
+		local item = tile and tile:getItemById(piece.id)
+		if item and item:isTeleport() then
+			item:setDestination(dest and P(dest) or Position(0, 0, 0))
+			n = n + 1
+		end
+	end
+	return n
+end
+
+local function openTravel()
+	if not Seasonal.isActive("winterlight") then
+		return
+	end
+	-- only with the island overlay loaded this process (boot inside the window): the base map
+	-- already has tiles (and the boat) at these coordinates, so a tile check alone is not enough
+	local sp = SEASONAL_SPAWNED and SEASONAL_SPAWNED.winterlight
+	if not (sp and sp.overlay) then
+		Seasonal.log("winterlight: island overlay not loaded in this process, boats stay closed until a boot inside the window")
+		return
+	end
+	if not Tile(P(BOATS.svargrond.landing)) or not Tile(P(BOATS.island.landing)) then
+		Seasonal.warn("winterlight: boat landing tile missing (island not loaded?), travel stays closed")
+		return
+	end
+	local a = setBoat(BOATS.svargrond, BOATS.svargrond.landing)
+	local b = setBoat(BOATS.island, BOATS.island.landing)
+	if a == 0 or b == 0 then
+		Seasonal.warn("winterlight: boat teleports not found (svargrond %d, island %d)", a, b)
+	end
+	Seasonal.log("winterlight: boats open (svargrond %d/%d, island %d/%d pieces)", a, #BOATS.svargrond.pieces, b, #BOATS.island.pieces)
+end
 
 Seasonal.content("winterlight", {
 	overlay = {
@@ -14,10 +81,82 @@ Seasonal.content("winterlight", {
 		monsters = DIR .. "island-monster.xml",
 		npcs = DIR .. "island-npc.xml",
 	},
+	onActive = function()
+		-- Game.loadMap (overlay helper) runs on the dispatcher: point the boats once it is in.
+		addEvent(openTravel, 2000)
+	end,
+	onInactive = function()
+		setBoat(BOATS.svargrond, nil)
+		Seasonal.log("winterlight: Svargrond boat closed")
+	end,
 	onStart = function()
 		Game.broadcastMessage("The Winterlight Solstice has begun! Percht Island has emerged from the mist near Svargrond.", MESSAGE_EVENT_ADVANCE)
 	end,
 	onEnd = function()
+		setBoat(BOATS.svargrond, nil)
 		Game.broadcastMessage("The Winterlight Solstice is over. Percht Island will vanish into the mist at the next server save.", MESSAGE_EVENT_ADVANCE)
 	end,
 })
+
+-- ---------------------------------------------------------------------------------------------
+-- World reward week: double HP/mana regeneration
+-- ---------------------------------------------------------------------------------------------
+local REGEN_SUBID = 52201 -- own subId: never replaces food or another event's regeneration
+
+local function applyBonusRegen(player)
+	local w = Seasonal.window("winterlight_bonus")
+	local remaining = (w and Seasonal.isActive("winterlight_bonus")) and (w.endTs - os.time()) or 0
+	if remaining <= 0 then
+		return false
+	end
+	local vocation = player:getVocation()
+	if not vocation then
+		return false
+	end
+	local healthGain, manaGain = vocation:getHealthGainAmount() or 0, vocation:getManaGainAmount() or 0
+	if healthGain <= 0 and manaGain <= 0 then
+		return false
+	end
+	local condition = Condition(CONDITION_REGENERATION, CONDITIONID_COMBAT)
+	condition:setParameter(CONDITION_PARAM_SUBID, REGEN_SUBID)
+	condition:setParameter(CONDITION_PARAM_TICKS, remaining * 1000)
+	if healthGain > 0 then
+		condition:setParameter(CONDITION_PARAM_HEALTHGAIN, healthGain)
+		condition:setParameter(CONDITION_PARAM_HEALTHTICKS, vocation:getHealthGainTicks() or 1000)
+	end
+	if manaGain > 0 then
+		condition:setParameter(CONDITION_PARAM_MANAGAIN, manaGain)
+		condition:setParameter(CONDITION_PARAM_MANATICKS, vocation:getManaGainTicks() or 1000)
+	end
+	player:addCondition(condition)
+	return true
+end
+
+Seasonal.content("winterlight_bonus", {
+	onActive = function()
+		local n = 0
+		for _, player in ipairs(Game.getPlayers()) do
+			if applyBonusRegen(player) then
+				n = n + 1
+			end
+		end
+		Seasonal.log("winterlight_bonus: double regeneration for %d online player(s)", n)
+	end,
+	onInactive = function()
+		for _, player in ipairs(Game.getPlayers()) do
+			player:removeCondition(CONDITION_REGENERATION, CONDITIONID_COMBAT, REGEN_SUBID)
+		end
+	end,
+	onStart = function()
+		Game.broadcastMessage("The Percht Queen's winter is broken! For one week creatures respawn twice as fast and health and mana regenerate twice as fast.", MESSAGE_EVENT_ADVANCE)
+	end,
+})
+
+local bonusLogin = CreatureEvent("SeasonalWinterlightBonusLogin")
+function bonusLogin.onLogin(player)
+	if applyBonusRegen(player) then
+		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Winterlight Solstice reward: creatures respawn twice as fast and your health and mana regenerate twice as fast.")
+	end
+	return true
+end
+bonusLogin:register()

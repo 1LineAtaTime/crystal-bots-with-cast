@@ -39,8 +39,40 @@ npcConfig.shop = {
 	{ itemName = "valentines cake", clientId = 6392, buy = 30 },
 	{ itemName = "valentines card", clientId = 6538, buy = 5 },
 }
+-- One Heart Backpack per character per Valentine's Day. With data/scripts/seasonal
+-- loaded the claim is per occurrence of the "valentine" window (Seasonal.claimed/claim);
+-- without it, per calendar year in the player's KV.
+local HEART_BACKPACK = 10202
+
+local function heartBackpackTaken(player)
+	if Seasonal then
+		return Seasonal.claimed(player, "valentine", "heart-backpack")
+	end
+	return player:kv():scoped("seasonal"):get("valentine-heart-backpack-year") == tonumber(os.date("%Y"))
+end
+
+local function takeHeartBackpack(player)
+	if Seasonal then
+		Seasonal.claim(player, "valentine", "heart-backpack")
+		return
+	end
+	player:kv():scoped("seasonal"):set("valentine-heart-backpack-year", tonumber(os.date("%Y")))
+end
+
 -- On buy npc shop message
 npcType.onBuyItem = function(npc, player, itemId, subType, amount, ignore, inBackpacks, totalCost)
+	if itemId == HEART_BACKPACK then
+		if heartBackpackTaken(player) then
+			player:sendTextMessage(MESSAGE_FAILURE, "You already bought a heart backpack this year. Come back next Valentine's Day!")
+			return
+		end
+		local before = player:getItemCount(HEART_BACKPACK)
+		npc:sellItem(player, itemId, 1, subType, 0, ignore, inBackpacks)
+		if player:getItemCount(HEART_BACKPACK) > before then
+			takeHeartBackpack(player)
+		end
+		return
+	end
 	npc:sellItem(player, itemId, amount, subType, 0, ignore, inBackpacks)
 end
 -- On sell npc shop message

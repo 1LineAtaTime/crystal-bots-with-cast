@@ -17,6 +17,11 @@
 
 	Generated entries carry seasonal="1" and are replaced at every evaluation. Entries without
 	it (hand-written) are kept verbatim, first, and count toward the per-day cap.
+
+	events.xml is NOT tracked (.gitignore): the repo ships data/XML/events.example.xml with the
+	hand-written entries, used as the source of hand-written entries while events.xml does not
+	exist. The C++ reader treats a missing events.xml as an empty schedule (first boot), so rates
+	of a hand-written entry apply from the next boot on.
 ]]
 
 return function(S)
@@ -163,6 +168,16 @@ return function(S)
 		return S.config.scheduleFile or ((CORE_DIRECTORY or "data") .. "/XML/events.xml")
 	end
 
+	-- <dir>/events.xml -> <dir>/events.example.xml
+	function S.exampleSchedulePath()
+		local path = S.schedulePath()
+		local ex = path:gsub("%.xml$", ".example.xml")
+		if ex == path then
+			ex = path .. ".example"
+		end
+		return ex
+	end
+
 	local function readAll(path)
 		local f = io.open(path, "rb")
 		if not f then
@@ -179,7 +194,9 @@ return function(S)
 	function S.writeSchedule(now)
 		local path = S.schedulePath()
 		local old = readAll(path)
-		local preserved = S.preservedEvents(old)
+		-- events.xml is not tracked: until it exists, the hand-written entries come from the
+		-- shipped template next to it (data/XML/events.example.xml).
+		local preserved = S.preservedEvents(old or readAll(S.exampleSchedulePath()))
 		local entries, dropped = S.scheduleEntries(now, preserved)
 		local xml = S.renderSchedule(entries, preserved)
 		if old == xml then

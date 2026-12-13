@@ -17,7 +17,12 @@ local cities = {
 	{ name = "Port Hope", fromPos = Position(32515, 32724, 7), toPos = Position(32708, 32810, 7) },
 }
 
+-- With data/scripts/seasonal loaded, the event follows its Seasonal window ("month_of_pranks",
+-- server save to server save); without it, the calendar day as before.
 local function inRange(from, to)
+	if Seasonal then
+		return Seasonal.isActive("month_of_pranks")
+	end
 	local d = os.date("*t")
 	local value = d.month * 100 + d.day
 	return value >= from.month * 100 + from.day and value <= to.month * 100 + to.day
