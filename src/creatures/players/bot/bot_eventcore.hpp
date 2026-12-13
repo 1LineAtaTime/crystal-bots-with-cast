@@ -443,6 +443,10 @@ namespace botevent {
 		return stage == 1 ? cakeGolems() : cakeEat();
 	}
 
+	// ---- A Piece of Cake stage 1 (cake strategy only): lure budget, roles, city choice, lure geometry.
+	// Kept in botevent::cake so the generic event layer stays event-agnostic.
+	namespace cake {
+
 	// ---- A Piece of Cake stage 1: lure budget, roles, city choice -------------------------------
 	// The core needs BOTH goals (checkStage1Complete): 200 substances delivered and 200 golems
 	// lured. A golem is spent either way, and a raid brings 20 per city per hour, so the golem
@@ -811,6 +815,8 @@ namespace botevent {
 		}
 		return {};
 	}
+
+	} // namespace cake
 
 	// ---- event table -------------------------------------------------------------------------
 	struct EventSpec {
