@@ -32,7 +32,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <climits>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -242,8 +244,14 @@ namespace botevent {
 		int64_t performLeftMs = 0;
 		// cake stage 1
 		int32_t substancesHeld = 0;
-		bool golemInView = false;
+		bool golemInView = false; // a golem this bot may attack (not claimed by a lurer)
 		bool lootableCorpse = false;
+		bool killAllowed = true; // the city's lure reserve leaves golems to kill (killAllowed())
+		bool lureRole = false; // this bot lures (chooseRole())
+		bool lureCandidate = false; // a golem it could start luring
+		bool lureBusy = false; // a lure is in progress (aggro / drag / dance)
+		int32_t cityGolems = -1; // live golems in the run's city (-1 = unknown)
+		int32_t otherCityGolems = 0; // live golems in the other raid cities
 		// cake stage 2
 		int32_t bitesThisWindow = 0;
 		int32_t maxBites = 12;
@@ -266,9 +274,11 @@ namespace botevent {
 		                       SEARCH,
 		                       LOOT,
 		                       DELIVER,
-		                       PATROL };
+		                       PATROL,
+		                       LURE,
+		                       SWITCH_CITY };
 	inline const char* actName(Act a) {
-		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol" };
+		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -324,7 +334,16 @@ namespace botevent {
 			return c.substancesHeld > 0 && (!c.golemInView || c.substancesHeld >= 5);
 		}
 		inline bool golem(const Ctx &c) {
-			return c.golemInView;
+			return c.golemInView && c.killAllowed && !c.lureRole;
+		}
+		inline bool lureBusy(const Ctx &c) {
+			return c.lureBusy;
+		}
+		inline bool lureStart(const Ctx &c) {
+			return c.lureRole && c.lureCandidate;
+		}
+		inline bool cityEmpty(const Ctx &c) {
+			return c.cityGolems == 0 && c.otherCityGolems > 0;
 		}
 		inline bool corpse(const Ctx &c) {
 			return c.lootableCorpse;
@@ -357,16 +376,21 @@ namespace botevent {
 		}
 	} // namespace pred
 
-	// A Piece of Cake, stage 1: kill the raiding Cake Golems, pick up the Sweet and Sugary
-	// Substances they drop and hand them to the city's baker ("substance"). Luring golems onto the
-	// extraction machine is left out.
+	// A Piece of Cake, stage 1: the world needs BOTH 200 substances delivered and 200 golems lured.
+	// KILL role: kill the raiding Cake Golems, pick up the Sweet and Sugary Substances they drop and
+	// hand them to the city's baker ("substance"); never a golem a lurer holds, never below the
+	// city's lure reserve. LURE role: drag a golem onto the city's extraction machine (bot_event.cpp
+	// lure machine). A city with no golem left is left for one that has some.
 	inline const Strategy &cakeGolems() {
 		static const Strategy s { "cake:golems",
 			                      {
 									  { "event_over", pred::over, Act::LEAVE, 99 },
 									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "lure_busy", pred::lureBusy, Act::LURE, 92 }, // a golem on the hook is finished first
 									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
 									  { "deliver_ready", pred::deliverReady, Act::DELIVER, 80 },
+									  { "city_empty", pred::cityEmpty, Act::SWITCH_CITY, 76 },
+									  { "lure_golem", pred::lureStart, Act::LURE, 72 },
 									  { "golem_in_view", pred::golem, Act::ATTACK, 70 },
 									  { "corpse_with_substance", pred::corpse, Act::LOOT, 85 }, // before the next golem: the corpse is lootable for ~10 s
 									  { "patrol", pred::always, Act::PATROL, 10 },
@@ -417,6 +441,375 @@ namespace botevent {
 			return halloweenPumpkin();
 		}
 		return stage == 1 ? cakeGolems() : cakeEat();
+	}
+
+	// ---- A Piece of Cake stage 1: lure budget, roles, city choice -------------------------------
+	// The core needs BOTH goals (checkStage1Complete): 200 substances delivered and 200 golems
+	// lured. A golem is spent either way, and a raid brings 20 per city per hour, so the golem
+	// budget is shared: a killed golem yields a substance only dropPct % of the time (cake_golem.lua
+	// loot chance 50000/100000), a lured one always counts. The share of golems kept back for luring
+	// follows what is still missing.
+	struct LureBudget {
+		int32_t lured = 0, lureGoal = 200;
+		int32_t substances = 0, held = 0, subGoal = 200; // held = substances bots carry, not yet delivered
+		int32_t dropPct = 50;
+	};
+	inline int32_t luresLeft(const LureBudget &b) {
+		return std::max(0, b.lureGoal - b.lured);
+	}
+	// Golem kills still needed for the substance goal (held substances count as delivered).
+	inline int32_t killsLeft(const LureBudget &b) {
+		const int32_t subs = std::max(0, b.subGoal - b.substances - b.held);
+		return b.dropPct > 0 ? (subs * 100 + b.dropPct - 1) / b.dropPct : subs;
+	}
+	// Percent of a city's golems kept back for luring. 0 = lure goal met (kill everything),
+	// 100 = substance goal met (lure everything). In between it is the missing lures' share of the
+	// golems still needed, clamped to 10..90 so neither counter ever stalls while both are open.
+	inline int32_t lureSharePct(const LureBudget &b) {
+		const int32_t l = luresLeft(b), k = killsLeft(b);
+		if (l == 0) {
+			return 0;
+		}
+		if (k == 0) {
+			return 100;
+		}
+		return std::clamp(static_cast<int32_t>(static_cast<int64_t>(l) * 100 / (l + k)), 10, 90);
+	}
+	// May a killer start on a golem in this city? `spawned` = golems the city received since it was
+	// last empty, `luredSince` = lures from it since then. The reserve is the lure share of what was
+	// spawned, less what was already lured; killers stop at the reserve. With no lurer in the city
+	// nobody would use the reserve, so killing goes on (a city never freezes on an idle reserve).
+	inline bool killAllowed(int32_t live, int32_t spawned, int32_t luredSince, int32_t sharePct, int32_t lurersHere) {
+		if (sharePct >= 100) {
+			return false;
+		}
+		if (sharePct <= 0 || lurersHere <= 0) {
+			return live > 0;
+		}
+		const int32_t reserve = std::max(0, (spawned * sharePct + 99) / 100 - luredSince);
+		return live > reserve;
+	}
+	enum class Role : uint8_t { KILL,
+		                        LURE };
+	inline const char* roleName(Role r) {
+		return r == Role::LURE ? "lure" : "kill";
+	}
+	// Bots per lure: a lure takes minutes, a kill seconds, so lurers get 1.5x the golem share of the
+	// city's bots, but never more lurers than golems reserved for them (and at least one while lures
+	// are missing and the city has a golem).
+	inline int32_t wantLurers(int32_t botsHere, int32_t sharePct, int32_t liveHere) {
+		if (sharePct <= 0 || liveHere <= 0) {
+			return 0;
+		}
+		if (sharePct >= 100) {
+			return std::max(1, std::min(botsHere, liveHere));
+		}
+		const int32_t botPct = std::min(90, sharePct * 3 / 2);
+		const int32_t byBots = (botsHere * botPct + 99) / 100;
+		const int32_t byGolems = std::max(1, (liveHere * sharePct + 99) / 100);
+		return std::max(1, std::min(byBots, byGolems));
+	}
+	// The role of one bot in its city: `lurersHere` = other bots of the city already luring,
+	// `botsHere` = every event bot of the city including this one.
+	inline Role chooseRole(int32_t lurersHere, int32_t botsHere, int32_t sharePct, int32_t liveHere) {
+		return lurersHere < wantLurers(botsHere, sharePct, liveHere) ? Role::LURE : Role::KILL;
+	}
+
+	// City choice: live golems weighted against the trip (seconds, ~virtualEtaMs) and against the
+	// crowd already headed there. A city with no golem scores 0 and is never picked. `roll` is any
+	// non-negative number (the engine passes a random one; tests pass fixed ones).
+	struct CityIn {
+		int32_t live = 0;
+		int32_t etaSec = 0;
+		int32_t crowd = 0; // event bots already on this city (any phase)
+	};
+	inline int64_t cityScore(const CityIn &c) {
+		if (c.live <= 0) {
+			return 0;
+		}
+		const int64_t base = static_cast<int64_t>(c.live) * 100000 / (60 + std::max(0, c.etaSec));
+		return std::max<int64_t>(1, base * c.live / (c.live + std::max(0, c.crowd)));
+	}
+	inline int32_t pickCity(const CityIn* cities, int32_t n, int32_t exclude, uint64_t roll) {
+		int64_t sum = 0;
+		for (int32_t i = 0; i < n; ++i) {
+			sum += i == exclude ? 0 : cityScore(cities[i]);
+		}
+		if (sum <= 0) {
+			return -1;
+		}
+		int64_t r = static_cast<int64_t>(roll % static_cast<uint64_t>(sum));
+		for (int32_t i = 0; i < n; ++i) {
+			const int64_t s = i == exclude ? 0 : cityScore(cities[i]);
+			if (r < s) {
+				return i;
+			}
+			r -= s;
+		}
+		return -1;
+	}
+
+	// ---- lure geometry (map-agnostic: the engine passes walkability callbacks) ------------------
+	// The core's creature A* (map.cpp getPathMatching): 10 per straight step, 10 + 25 per diagonal.
+	inline constexpr int32_t STEP_COST = 10, DIAG_COST = 35;
+	inline constexpr uint16_t FIELD_INF = 0xFFFF;
+	inline int32_t stepCost(int32_t dx, int32_t dy) {
+		return (dx != 0 && dy != 0) ? DIAG_COST : STEP_COST;
+	}
+
+	// Walk-cost field to the nearest extraction tile over the tiles a golem can walk (static map:
+	// no creatures). The bot walks it downhill and the golem chasing it follows the same corridor.
+	struct Field {
+		Box box;
+		std::vector<uint16_t> d;
+		int32_t w() const {
+			return box.x1 - box.x0 + 1;
+		}
+		bool inside(Pt p) const {
+			return p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1;
+		}
+		uint16_t at(Pt p) const {
+			return (inside(p) && !d.empty()) ? d[static_cast<size_t>((p.y - box.y0) * w() + (p.x - box.x0))] : FIELD_INF;
+		}
+		bool empty() const {
+			return d.empty();
+		}
+	};
+	template <class Walk>
+	inline Field buildField(const Box &box, const std::vector<Pt> &goals, Walk walk) {
+		Field f;
+		f.box = box;
+		const int32_t w = f.w(), h = box.y1 - box.y0 + 1;
+		if (w <= 0 || h <= 0) {
+			return f;
+		}
+		f.d.assign(static_cast<size_t>(w) * static_cast<size_t>(h), FIELD_INF);
+		// Dijkstra with a bucket-free binary heap of (cost, index).
+		std::vector<std::pair<int32_t, int32_t>> heap;
+		auto push = [&](int32_t c, int32_t i) {
+			heap.emplace_back(c, i);
+			std::push_heap(heap.begin(), heap.end(), std::greater<>());
+		};
+		const int32_t z = goals.empty() ? 7 : goals.front().z;
+		for (const auto &g : goals) {
+			if (f.inside(g)) {
+				const int32_t i = (g.y - box.y0) * w + (g.x - box.x0);
+				f.d[static_cast<size_t>(i)] = 0;
+				push(0, i);
+			}
+		}
+		while (!heap.empty()) {
+			std::pop_heap(heap.begin(), heap.end(), std::greater<>());
+			const auto [c, i] = heap.back();
+			heap.pop_back();
+			if (c > f.d[static_cast<size_t>(i)]) {
+				continue;
+			}
+			const int32_t x = box.x0 + i % w, y = box.y0 + i / w;
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					if (dx == 0 && dy == 0) {
+						continue;
+					}
+					const Pt n { x + dx, y + dy, z };
+					if (!f.inside(n) || !walk(n)) {
+						continue;
+					}
+					const int32_t nc = c + stepCost(dx, dy);
+					const int32_t ni = (n.y - box.y0) * w + (n.x - box.x0);
+					if (nc < f.d[static_cast<size_t>(ni)] && nc < FIELD_INF) {
+						f.d[static_cast<size_t>(ni)] = static_cast<uint16_t>(nc);
+						push(nc, ni);
+					}
+				}
+			}
+		}
+		return f;
+	}
+	// The bot's next step down the field: the neighbour on a cheapest way to the machine that it can
+	// stand on (stand(p) = walkable for the bot and free). False at the bottom or when boxed in.
+	template <class Stand>
+	inline bool downhill(const Field &f, Pt bot, Stand stand, Pt &out) {
+		const uint16_t here = f.at(bot);
+		int64_t best = INT64_MAX;
+		bool found = false;
+		for (int32_t dy = -1; dy <= 1; ++dy) {
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Pt n { bot.x + dx, bot.y + dy, bot.z };
+				const uint16_t v = f.at(n);
+				if (v == FIELD_INF || !stand(n)) {
+					continue;
+				}
+				// Off the field (the bot stands where a golem cannot): the lowest neighbour. On it: the
+				// neighbour on a cheapest way down (v + step == here); a level side-step round a blocker
+				// only when nothing lower is free.
+				if (here != FIELD_INF && v > here) {
+					continue;
+				}
+				const int64_t c = here == FIELD_INF ? v : static_cast<int64_t>(v) + stepCost(dx, dy) + (v == here ? 100000 : 0);
+				if (c < best) {
+					best = c;
+					out = n;
+					found = true;
+				}
+			}
+		}
+		return found;
+	}
+
+	// Where does a chasing golem go next? The core's follow search (Monster::getPathSearchParams:
+	// min = max target distance 1) ends on the FIRST tile it pops at distance 1 from its target, in
+	// order of cost + heuristic. This replays that order on a small window: `walk(p)` = a golem can
+	// step on p right now (static map AND no creature). Returns the tile the golem would end on and
+	// whether it is the only one at that rank (a tie is the core's insertion order: unknown here).
+	struct MatchResult {
+		bool found = false;
+		bool unique = false;
+		bool adjacent = false; // the golem already stands next to `s` and will not move
+		Pt tile;
+	};
+	template <class Walk>
+	inline MatchResult golemFirstMatch(Pt g, Pt s, Walk walk, int32_t radius = 6) {
+		MatchResult r;
+		if (cheb(g, s) <= 1) {
+			r.found = r.unique = r.adjacent = true;
+			r.tile = g;
+			return r;
+		}
+		const int32_t side = radius * 2 + 1;
+		std::vector<int32_t> cost(static_cast<size_t>(side * side), INT32_MAX);
+		auto idx = [&](Pt p) { return (p.y - (g.y - radius)) * side + (p.x - (g.x - radius)); };
+		auto inWin = [&](Pt p) { return std::abs(p.x - g.x) <= radius && std::abs(p.y - g.y) <= radius; };
+		std::vector<std::pair<int32_t, Pt>> open;
+		auto cmp = [](const std::pair<int32_t, Pt> &a, const std::pair<int32_t, Pt> &b) { return a.first > b.first; };
+		cost[static_cast<size_t>(idx(g))] = 0;
+		open.push_back({ 0, g });
+		while (!open.empty()) {
+			std::pop_heap(open.begin(), open.end(), cmp);
+			const auto [c, p] = open.back();
+			open.pop_back();
+			if (c > cost[static_cast<size_t>(idx(p))]) {
+				continue;
+			}
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					if (dx == 0 && dy == 0) {
+						continue;
+					}
+					const Pt n { p.x + dx, p.y + dy, p.z };
+					if (!inWin(n) || (n.x == s.x && n.y == s.y) || !walk(n)) {
+						continue;
+					}
+					const int32_t nc = c + stepCost(dx, dy);
+					if (nc < cost[static_cast<size_t>(idx(n))]) {
+						cost[static_cast<size_t>(idx(n))] = nc;
+						open.push_back({ nc, n });
+						std::push_heap(open.begin(), open.end(), cmp);
+					}
+				}
+			}
+		}
+		const int32_t sX = std::abs(s.x - g.x), sY = std::abs(s.y - g.y);
+		int32_t best = INT32_MAX, second = INT32_MAX;
+		for (int32_t dy = -1; dy <= 1; ++dy) {
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Pt t { s.x + dx, s.y + dy, s.z };
+				if (!inWin(t) || cost[static_cast<size_t>(idx(t))] == INT32_MAX) {
+					continue;
+				}
+				const int32_t tdx = std::abs(s.x - t.x), tdy = std::abs(s.y - t.y);
+				const int32_t rank = cost[static_cast<size_t>(idx(t))] + ((tdx - sX) << 3) + ((tdy - sY) << 3) + (std::max(tdx, tdy) << 3);
+				if (rank < best) {
+					second = best;
+					best = rank;
+					r.tile = t;
+					r.found = true;
+				} else if (rank < second) {
+					second = rank;
+				}
+			}
+		}
+		r.unique = r.found && second > best;
+		return r;
+	}
+	inline bool isGoal(const std::vector<Pt> &goals, Pt p) {
+		return std::any_of(goals.begin(), goals.end(), [&](const Pt &g) { return g.x == p.x && g.y == p.y && g.z == p.z; });
+	}
+	// The stand for the last steps: a tile near the machine from which the golem's follow path ends
+	// ON an extraction tile. When no single stand does it (the machine sits in a niche, or the golem
+	// comes from the wrong side), the golem is walked round first: a breadth-first search over the
+	// tiles the golem would stop on, up to `depth` stands, using only predictable (unique) stops in
+	// between. Candidates are the tiles within 2 of a goal that the bot can stand on (stand(p)), never
+	// next to the golem (it would stop there and hit). Returns the FIRST stand of the shortest plan;
+	// `moves` = stands in the plan (1 = the golem steps on the machine from this stand).
+	struct StandPick {
+		bool found = false;
+		bool unique = false;
+		int32_t moves = 0;
+		Pt stand;
+		Pt via; // where the golem stops next (an extraction tile when moves == 1)
+	};
+	template <class Walk, class Stand>
+	inline StandPick planStand(Pt golem, Pt bot, const std::vector<Pt> &goals, Walk walk, Stand stand, int32_t depth = 3) {
+		std::vector<Pt> cands;
+		for (const auto &x : goals) {
+			for (int32_t dy = -2; dy <= 2; ++dy) {
+				for (int32_t dx = -2; dx <= 2; ++dx) {
+					const Pt s { x.x + dx, x.y + dy, x.z };
+					if (std::none_of(cands.begin(), cands.end(), [&](const Pt &q) { return q.x == s.x && q.y == s.y; }) && stand(s)) {
+						cands.push_back(s);
+					}
+				}
+			}
+		}
+		struct Node {
+			Pt g;
+			Pt firstStand;
+			Pt firstVia;
+			bool firstUnique;
+		};
+		std::vector<Node> frontier { { golem, {}, {}, true } };
+		std::vector<Pt> visited { golem };
+		for (int32_t level = 1; level <= depth && !frontier.empty(); ++level) {
+			StandPick best;
+			int32_t bestScore = INT32_MIN;
+			std::vector<Node> next;
+			for (const auto &node : frontier) {
+				for (const auto &s : cands) {
+					if (cheb(node.g, s) < 2 || (s.x == node.g.x && s.y == node.g.y)) {
+						continue;
+					}
+					const auto m = golemFirstMatch(node.g, s, walk);
+					if (!m.found || m.adjacent) {
+						continue;
+					}
+					const Pt fs = level == 1 ? s : node.firstStand;
+					const Pt fv = level == 1 ? m.tile : node.firstVia;
+					const bool fu = level == 1 ? m.unique : node.firstUnique;
+					if (isGoal(goals, m.tile)) {
+						const int32_t score = (m.unique && fu ? 1000 : 400) - cheb(bot, fs) * 10;
+						if (score > bestScore) {
+							bestScore = score;
+							best = { true, m.unique && fu, level, fs, fv };
+						}
+					} else if (m.unique && std::none_of(visited.begin(), visited.end(), [&](const Pt &q) { return q.x == m.tile.x && q.y == m.tile.y; })) {
+						visited.push_back(m.tile);
+						next.push_back({ m.tile, fs, fv, fu });
+					}
+				}
+			}
+			if (best.found) {
+				return best;
+			}
+			frontier.swap(next);
+		}
+		return {};
 	}
 
 	// ---- event table -------------------------------------------------------------------------
