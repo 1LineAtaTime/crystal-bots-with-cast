@@ -187,6 +187,7 @@ namespace botevent {
 		int32_t cap = 0;
 		int32_t chancePct = 0;
 		int32_t roll = 100; // 1..100
+		bool limitReached = false; // the bot is at this event's own per-player limit (cake: 12 bites this window)
 	};
 	enum class Join : uint8_t { YES,
 		                        OFF,
@@ -195,9 +196,10 @@ namespace botevent {
 		                        PREMIUM,
 		                        VOCATION,
 		                        CAP,
-		                        ROLL };
+		                        ROLL,
+		                        FULL };
 	inline const char* joinName(Join j) {
-		static const char* n[] = { "yes", "off", "inactive", "level", "premium", "vocation", "cap", "roll" };
+		static const char* n[] = { "yes", "off", "inactive", "level", "premium", "vocation", "cap", "roll", "full" };
 		return n[static_cast<uint8_t>(j)];
 	}
 	// Max health of a level-L character by vocation bit (the vocations.xml gains: 185 hp at level 8,
@@ -224,6 +226,9 @@ namespace botevent {
 		}
 		if (e.vocMask != 0 && (e.vocMask & in.vocBit) == 0) {
 			return Join::VOCATION;
+		}
+		if (in.limitReached) {
+			return Join::FULL;
 		}
 		if (in.cap > 0 && in.running >= in.cap) {
 			return Join::CAP;
@@ -252,6 +257,8 @@ namespace botevent {
 		bool lureBusy = false; // a lure is in progress (aggro / drag / dance)
 		int32_t cityGolems = -1; // live golems in the run's city (-1 = unknown)
 		int32_t otherCityGolems = 0; // live golems in the other raid cities
+		bool lureSurplus = false; // no lure slot and no kill left for this bot in its city (cake::lurerCap)
+		int32_t lureSlotsElsewhere = 0; // free lurer slots in the cities it may still switch to
 		// cake stage 2
 		int32_t bitesThisWindow = 0;
 		int32_t maxBites = 12;
@@ -345,6 +352,12 @@ namespace botevent {
 		inline bool cityEmpty(const Ctx &c) {
 			return c.cityGolems == 0 && c.otherCityGolems > 0;
 		}
+		inline bool surplusMove(const Ctx &c) {
+			return c.lureSurplus && c.lureSlotsElsewhere > 0;
+		}
+		inline bool surplusLeave(const Ctx &c) {
+			return c.lureSurplus && c.lureSlotsElsewhere <= 0;
+		}
 		inline bool corpse(const Ctx &c) {
 			return c.lootableCorpse;
 		}
@@ -390,6 +403,8 @@ namespace botevent {
 									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
 									  { "deliver_ready", pred::deliverReady, Act::DELIVER, 80 },
 									  { "city_empty", pred::cityEmpty, Act::SWITCH_CITY, 76 },
+									  { "lurer_cap", pred::surplusMove, Act::SWITCH_CITY, 75 }, // the city has its lurers: go where a slot is free
+									  { "lurer_cap", pred::surplusLeave, Act::LEAVE, 74 }, // ...or end the run (no slot anywhere, or no hop left)
 									  { "lure_golem", pred::lureStart, Act::LURE, 72 },
 									  { "golem_in_view", pred::golem, Act::ATTACK, 70 },
 									  { "corpse_with_substance", pred::corpse, Act::LOOT, 85 }, // before the next golem: the corpse is lootable for ~10 s
@@ -501,22 +516,84 @@ namespace botevent {
 	// Bots per lure: a lure takes minutes, a kill seconds, so lurers get 1.5x the golem share of the
 	// city's bots, but never more lurers than golems reserved for them (and at least one while lures
 	// are missing and the city has a golem).
+	// Lurer cap of a city, by its live golems: one lurer per 2 golems, at
+	// most 6. Every lurer of a city drags to the same 2-tile machine and only one dances at a time;
+	// lurers past that steal each other's aggro (scale2: 33 lurers in Edron, 391 starts, 21 lured).
+	inline constexpr int32_t GOLEMS_PER_LURER = 2, MAX_LURERS_PER_CITY = 6;
+	inline int32_t lurerCap(int32_t liveHere) {
+		if (liveHere <= 0) {
+			return 0;
+		}
+		return std::clamp((liveHere + GOLEMS_PER_LURER - 1) / GOLEMS_PER_LURER, 1, MAX_LURERS_PER_CITY);
+	}
 	inline int32_t wantLurers(int32_t botsHere, int32_t sharePct, int32_t liveHere) {
 		if (sharePct <= 0 || liveHere <= 0) {
 			return 0;
 		}
 		if (sharePct >= 100) {
-			return std::max(1, std::min(botsHere, liveHere));
+			return std::max(1, std::min(botsHere, lurerCap(liveHere)));
 		}
 		const int32_t botPct = std::min(90, sharePct * 3 / 2);
 		const int32_t byBots = (botsHere * botPct + 99) / 100;
 		const int32_t byGolems = std::max(1, (liveHere * sharePct + 99) / 100);
-		return std::max(1, std::min(byBots, byGolems));
+		return std::max(1, std::min({ byBots, byGolems, lurerCap(liveHere) }));
 	}
 	// The role of one bot in its city: `lurersHere` = other bots of the city already luring,
 	// `botsHere` = every event bot of the city including this one.
 	inline Role chooseRole(int32_t lurersHere, int32_t botsHere, int32_t sharePct, int32_t liveHere) {
 		return lurersHere < wantLurers(botsHere, sharePct, liveHere) ? Role::LURE : Role::KILL;
+	}
+
+	// Aggro by blocking (Monster::onCreatureMove, monster.cpp): a monster that follows its target
+	// from 2+ tiles away and finds another opponent standing on the next tile towards it takes
+	// that one as its target (`getDirectionTo(pos, followPos)`, exact diagonals only). A lurer
+	// that wants a golem busy with someone else stands on this tile. False when the golem is
+	// already next to its target (it is fighting it: no step, no switch).
+	inline bool blockTile(Pt golem, Pt target, Pt &out) {
+		if (golem.z != target.z || cheb(golem, target) <= 1) {
+			return false;
+		}
+		const int32_t dx = target.x - golem.x, dy = target.y - golem.y;
+		const int32_t ax = std::abs(dx), ay = std::abs(dy);
+		const int32_t sx = dx > 0 ? 1 : (dx < 0 ? -1 : 0), sy = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+		out = golem;
+		if (ax > ay) {
+			out.x += sx;
+		} else if (ax < ay) {
+			out.y += sy;
+		} else {
+			out.x += sx;
+			out.y += sy;
+		}
+		return true;
+	}
+
+	// ---- A Piece of Cake stage 2: is the bot hungry? --------------------
+	// Crystal's own limits (actions_cake_bite.lua), read from the player's storages: BitesThisWindow
+	// counts only while BitesWindowStart equals the world's eatingWindowStartedAt; a bite needs the
+	// 90 s cooldown since LastBiteAt; a closed window reopens on the next bite (fresh count). The bot
+	// is FULL while it holds the cap in the open window, and it does not roll the cake again until
+	// the next window opens.
+	struct BiteState {
+		int32_t bites = 0; // BitesThisWindow
+		int64_t winStart = 0; // BitesWindowStart
+		int64_t lastBite = 0; // LastBiteAt (os.time)
+	};
+	enum class Hunger : uint8_t { HUNGRY,
+		                          FULL,
+		                          COOLDOWN };
+	inline const char* hungerName(Hunger h) {
+		static const char* n[] = { "hungry", "full", "cooldown" };
+		return n[static_cast<uint8_t>(h)];
+	}
+	inline Hunger hunger(const BiteState &b, bool windowActive, int64_t windowStart, int64_t nowSec, int32_t maxBites = 12, int32_t cooldownSec = 90) {
+		if (windowActive && b.winStart == windowStart && b.bites >= maxBites) {
+			return Hunger::FULL;
+		}
+		if (b.lastBite > 0 && nowSec - b.lastBite < cooldownSec) {
+			return Hunger::COOLDOWN;
+		}
+		return Hunger::HUNGRY;
 	}
 
 	// City choice: live golems weighted against the trip (seconds, ~virtualEtaMs) and against the
