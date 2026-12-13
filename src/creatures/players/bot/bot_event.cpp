@@ -140,6 +140,7 @@ namespace {
 	constexpr int64_t LURE_FIELD_TTL_MS = 10 * 60 * 1000;
 	constexpr int32_t LURE_DANCE_FIELD = 60; // golem this close (field cost, ~6 steps) -> last steps
 	constexpr int32_t LURE_PICK_RADIUS = 10;
+	constexpr int32_t LURE_MIN_HP_PCT = 70; // a golem below this is being fought: not a lure candidate
 
 	struct CakeCityLure {
 		std::vector<Position> machine; // the extraction tiles in use
@@ -1185,7 +1186,8 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			const auto &field = lureField(ci, now);
 			for (const auto &spec : Spectators().find<Monster>(bot.currentPos, false, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS)) {
 				if (isGolem(spec) && spec->getPosition().z == bot.currentPos.z && !s_cakeLure.claim.count(spec->getID())
-				    && std::find(L.skip.begin(), L.skip.end(), spec->getID()) == L.skip.end() && field.at(toPt(spec->getPosition())) != botevent::cake::FIELD_INF) {
+				    && std::find(L.skip.begin(), L.skip.end(), spec->getID()) == L.skip.end() && field.at(toPt(spec->getPosition())) != botevent::cake::FIELD_INF
+				    && spec->getHealth() * 100 >= spec->getMaxHealth() * LURE_MIN_HP_PCT) {
 					c.lureCandidate = true;
 					break;
 				}
@@ -1560,6 +1562,11 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				}
 			}
 			if (killerOn) {
+				continue;
+			}
+			// Not a golem someone (any player or bot, on a run or not) is already beating down: at
+			// scale those die before the drag ends (gone_before_aggro / golem_gone).
+			if (spec->getHealth() * 100 < spec->getMaxHealth() * LURE_MIN_HP_PCT) {
 				continue;
 			}
 			int32_t score = evCheb(spec->getPosition(), bot.currentPos) * 10 + gf / 10;
