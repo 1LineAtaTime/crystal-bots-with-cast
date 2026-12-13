@@ -368,7 +368,7 @@ namespace botevent {
 									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
 									  { "deliver_ready", pred::deliverReady, Act::DELIVER, 80 },
 									  { "golem_in_view", pred::golem, Act::ATTACK, 70 },
-									  { "corpse_with_substance", pred::corpse, Act::LOOT, 60 },
+									  { "corpse_with_substance", pred::corpse, Act::LOOT, 85 }, // before the next golem: the corpse is lootable for ~10 s
 									  { "patrol", pred::always, Act::PATROL, 10 },
 								  },
 			                      { true, true, true } };

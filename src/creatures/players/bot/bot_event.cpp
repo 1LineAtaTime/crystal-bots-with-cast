@@ -234,9 +234,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				s_ev.golemsLured = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "golemsLured", 0));
 				s_ev.substances = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "substancesDelivered", 0));
 			}
-			// A key that does not exist costs KVStore a DB read per get: poll it once a minute until
-			// the quest has written it once (from then on it lives in the KV cache).
-			s_ev.nextKvMs = nowMs + (found ? 3000 : 60000);
+			// A key that does not exist costs KVStore a DB read per get: poll it every 10 s until
+			// the quest has written it once (from then on it lives in the KV cache). 10 s: one cheap query, and
+			// a stage set by `/cakequest` is seen quickly (60 s made the client check race it).
+			s_ev.nextKvMs = nowMs + (found ? 3000 : 10000);
 		}
 		// Live raid golems per city, only while stage 1 runs (or the event is forced).
 		const bool cakeForced = s_ev.forcedUntil[evIdx(EventId::CAKE)] > nowMs;
@@ -800,6 +801,23 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		}
 	};
 
+	// Close a baker dialog: count what the baker took. Also run when the decision moves on mid-dialog
+	// (the baker took everything at "substance", so held hit 0 and the strategy went back to patrol):
+	// a dialog left at step 2 was "finished" later, far from the baker, as a refusal (debug run 4).
+	auto finishDeliver = [&]() {
+		const int32_t held = static_cast<int32_t>(player->getItemTypeCount(kSubstance));
+		const int32_t gave = std::max(0, run.heldBeforeTalk - held);
+		run.delivered += gave;
+		s_ev.delivered += static_cast<uint64_t>(gave);
+		run.biteTries = gave > 0 ? 0 : run.biteTries + 1; // stage 1 reuses the counter for refused deliveries
+		g_logger().info("[EVENT] deliver bot='{}' guid={} gave={} held={} worldSubstances={} refused={}", bot.name, bot.guid, gave, held,
+		                s_ev.substances, run.biteTries);
+		run.talkStep = 0;
+	};
+	if (run.talkStep != 0 && d.act != Act::DELIVER) {
+		finishDeliver();
+	}
+
 	switch (d.act) {
 		case Act::WAIT:
 			return true;
@@ -905,15 +923,8 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				run.talkStep = 2;
 				run.nextActMs = now + 2500;
 			} else {
-				const int32_t held = static_cast<int32_t>(player->getItemTypeCount(kSubstance));
-				const int32_t gave = std::max(0, run.heldBeforeTalk - held);
-				run.delivered += gave;
-				s_ev.delivered += static_cast<uint64_t>(gave);
-				run.biteTries = gave > 0 ? 0 : run.biteTries + 1; // stage 1 reuses the counter for refused deliveries
-				g_logger().info("[EVENT] deliver bot='{}' guid={} gave={} held={} worldSubstances={} refused={}", bot.name, bot.guid, gave, held,
-				                s_ev.substances, run.biteTries);
+				finishDeliver();
 				botSayToNpc(player, "bye");
-				run.talkStep = 0;
 				run.nextActMs = now + 3000;
 			}
 			return true;
@@ -1028,7 +1039,16 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 	auto &run = it->second;
 	if (run.virt) {
 		run.virt = false;
-		run.leg = Leg::STUCK;
+		// A trip the virtual sim was carrying goes on awake (the wake keeps TRAVELING / the leg's
+		// HUNTING state): keep the leg so it is not started a second time. Debug run 4: a bot woken
+		// mid-boat-trip re-issued startTravel, which refused, and the run aborted as stuck.
+		if (bot.state == BotAIState::TRAVELING || bot.travelDestTownId != 0) {
+			run.leg = Leg::TOWN;
+		} else if (run.legScript != 0 && bot.huntScriptId == run.legScript) {
+			run.leg = Leg::SCRIPT;
+		} else {
+			run.leg = Leg::STUCK;
+		}
 		run.virtArriveMs = 0;
 		g_logger().info("[EVENT] wake bot='{}' guid={} ev={} phase={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 		                botevent::phaseName(run.phase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
