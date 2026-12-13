@@ -1358,6 +1358,20 @@ botBedSleepPct = 25
 botBedSleepMinSec = 900
 botBedSleepMaxSec = 3600
 
+-- Seasonal event strategies (bot_event.cpp): while one of the core's
+-- seasonal events runs (A Piece of Cake stage 1/2, the Halloween Mutated Pumpkin), an eligible
+-- bot goes there with botEventJoinChancePct per activity roll, up to botEventMaxBots per event
+-- (and each event's own cap in bot_eventcore.hpp, whichever is lower). Event state is READ from
+-- the core (KV / spawned creatures), never decided here. `/cavebot event status|on|off|force`.
+botEventEnable = true
+botEventJoinChancePct = 25
+botEventMaxBots = 60
+-- How long a bot stays at the event once it has arrived (a random value in between).
+botEventPerformMinSec = 600
+botEventPerformMaxSec = 1500
+-- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
+botEventRetreatHpPct = 35
+
 -- #104 disguised rescues: a rescue teleport (home, patrol start, party catch-up) never happens in
 -- sight of a real player or cast viewer. The bot walks out of view first, or lands off-screen near
 -- the destination; past botRescueMaxDeferSec it teleports anyway, dressed as a teleport scroll.

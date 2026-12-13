@@ -572,5 +572,7 @@ enum ConfigKey_t : uint16_t {
 	BOT_BOOT_WARM_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
 	// #416 human chat corpus keys. Appended last for the same reason: nothing shifts.
 	BOT_CHAT_CORPUS_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
+	// Seasonal event strategies. Appended last: nothing shifts.
+	BOT_EVENT_CONFIG_KEYS(BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR, BOT_CFG_ENUMERATOR)
 #undef BOT_CFG_ENUMERATOR
 };
