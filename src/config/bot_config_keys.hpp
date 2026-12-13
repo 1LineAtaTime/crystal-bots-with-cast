@@ -1087,6 +1087,28 @@
 #endif
 
 // ============================================================================
+// Seasonal event strategies (bot_event.cpp): while one of the core's own
+// seasonal events runs (A Piece of Cake, Halloween's Mutated Pumpkin), a bot's next-task roll may
+// send it there. The event's own state is read from the core (KV keys, storages, spawned
+// creatures); these keys only shape how many bots go and for how long.
+// Expanded at the very END of ConfigKey_t (after BOT_CHAT_CORPUS_CONFIG_KEYS): no ordinal moves.
+// Read by the engine only. Needs a FULL rebuild.
+// ============================================================================
+#define BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)                                        \
+	/* master switch (runtime: /cavebot event on|off) */                             \
+	BOOL(BOT_EVENT_ENABLE,                 "botEventEnable",                true)     \
+	/* per next-task roll, while an event runs and the bot is eligible: the chance    \
+	   that it goes to the event instead of the normal activity table */              \
+	INT (BOT_EVENT_JOIN_CHANCE_PCT,        "botEventJoinChancePct",         25)       \
+	/* most bots on ONE event at once (min'd with the event's own cap) */             \
+	INT (BOT_EVENT_MAX_BOTS,               "botEventMaxBots",               60)       \
+	/* how long a bot stays at the event once it arrived */                           \
+	INT (BOT_EVENT_PERFORM_MIN_SEC,        "botEventPerformMinSec",         600)      \
+	INT (BOT_EVENT_PERFORM_MAX_SEC,        "botEventPerformMaxSec",         1500)     \
+	/* below this HP percent a bot leaves the fight (retreat) */                      \
+	INT (BOT_EVENT_RETREAT_HP_PCT,         "botEventRetreatHpPct",          35)
+
+// ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table
 // is expanded in ConfigKey_t (the order here is NOT the enum order and must not be used as one).
 //
@@ -1126,4 +1148,5 @@
 	BOT_GUILD_PLAYERS_CONFIG_KEYS(INT, BOOL, STR)                                    \
 	BOT_TRADE_DELIVERY_CONFIG_KEYS(INT, BOOL, STR)                               \
 	BOT_BOOT_WARM_CONFIG_KEYS(INT, BOOL, STR)                                \
-	BOT_CHAT_CORPUS_CONFIG_KEYS(INT, BOOL, STR)
+	BOT_CHAT_CORPUS_CONFIG_KEYS(INT, BOOL, STR)          \
+	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)

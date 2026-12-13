@@ -327,3 +327,5 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2153,rotten putrefactory 15,13,3000,0,15,0,3,3,3,1,0,hunt,manual,cfg/rotten_putrefactory_15.cfg,Darashia,,0
 2154,rotten gloom pillars 14 east,13,3000,0,15,0,3,3,3,1,0,hunt,manual,cfg/rotten_gloom_pillars_14_east.cfg,Darashia,,0
 2155,rotten gloom pillars 14 west,13,3000,0,15,0,3,3,3,1,0,hunt,manual,cfg/rotten_gloom_pillars_14_west.cfg,Darashia,,0
+2156,Event leg: Edron to Cake Keep Isle,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0
+2157,Event leg: Cake Keep Isle to Edron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0

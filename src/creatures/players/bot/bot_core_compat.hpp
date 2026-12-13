@@ -30,6 +30,7 @@
 #include "game/game.hpp"
 #include "game/worlds/gameworlds.hpp"
 #include "items/item.hpp"
+#include "kv/kv.hpp"
 #include "map/utils/mapsector.hpp"
 #include "map/mapcache.hpp"
 #include "utils/tools.hpp"
@@ -208,6 +209,29 @@ namespace botcompat {
 			return 0;
 		}
 		return player->getRandomMountId();
+	}
+
+	// ---- seasonal events: read the core's own event state ---------------------------------------
+	// Lua quest scripts keep world-quest state in KV (`kv:scoped("a_piece_of_cake"):set(...)`). The
+	// engine reads it, never writes it. A missing key costs KVStore a DB load on every get, so the
+	// caller rate-limits reads of keys that may not exist yet (bot_event.cpp). `found` tells a
+	// missing key from a stored 0/false.
+	inline double kvNumber(const std::string &scope, const std::string &key, double def, bool* found = nullptr) {
+		const auto v = g_kv().scoped(scope)->get(key);
+		if (found) {
+			*found = v.has_value();
+		}
+		return v ? v->getNumber() : def;
+	}
+	inline bool kvBool(const std::string &scope, const std::string &key, bool def) {
+		const auto v = g_kv().scoped(scope)->get(key);
+		if (!v) {
+			return def;
+		}
+		if (std::holds_alternative<BooleanType>(v->getVariant())) {
+			return v->get<BooleanType>();
+		}
+		return v->getNumber() != 0.0;
 	}
 
 } // namespace botcompat

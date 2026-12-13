@@ -151,7 +151,7 @@ BotEngine::InViewPlan BotEngine::planInViewWalkIn(BotState& bot, const Position&
 	// with its own sub-state machine (travel, prepare/resupply, house/shrine/fishing/spar/bed,
 	// party assembly, gang staging) is held instead.
 	const uint32_t guid = bot.guid;
-	const bool busy = isHouseVisiting(guid) || isShrineVisiting(guid) || isFishing(guid) || isSparring(guid)
+	const bool busy = isHouseVisiting(guid) || isShrineVisiting(guid) || isFishing(guid) || isSparring(guid) || isEventRunning(guid)
 		|| bedSleepers_.count(guid) > 0 || s_rvMember.count(guid) > 0 || s_gangByGuid.count(guid) > 0;
 	bool allowStage = cascade;
 	if (!allowStage && !busy) {

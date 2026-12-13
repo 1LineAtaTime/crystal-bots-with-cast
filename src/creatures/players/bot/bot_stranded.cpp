@@ -284,7 +284,8 @@ bool BotEngine::tickIdleDefense(BotState& bot) {
 		&& bot.huntScriptId == 0 && !bot.advStoneActive
 		&& !isFishing(bot.guid) && !isRoamingActive(bot.guid) && !isSparring(bot.guid)
 		&& s_gangByGuid.count(bot.guid) == 0 && s_rvMember.count(bot.guid) == 0
-		&& s_debugPinned.count(bot.guid) == 0 && pendingRescues_.count(bot.guid) == 0;
+		&& s_debugPinned.count(bot.guid) == 0 && pendingRescues_.count(bot.guid) == 0
+		&& !isEventPerforming(bot.guid); // an event strategy picks its own targets (bot_event.cpp)
 	if (!eligible) {
 		if (engaged) clearIdleDefense(bot, "ineligible");
 		return false;

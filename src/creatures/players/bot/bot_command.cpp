@@ -1208,6 +1208,14 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	// Run this BEFORE raising botShrineVisitPct: it separates "the scan is wrong" from "the walk
 	// is wrong", and the stand positions it prints are valid `/cavebot <bot> goto x,y,z` arguments
 	// for testing the walk on its own.
+	// ---- event: seasonal event strategies (bot_event.cpp) ----
+	// status | on | off | force <cake|halloween> [min] | unforce | spawn pumpkin | sites
+	// Global only when addressed to "_global": the per-bot `event join|leave|status` shares the word.
+	if (botName == "_global" && (command == "event" || command.rfind("event ", 0) == 0)) {
+		const size_t sp = command.find(' ');
+		return eventCommand(sp == std::string::npos ? "" : command.substr(sp + 1));
+	}
+
 	if (command == "shrines" || command.rfind("shrines ", 0) == 0) {
 		const size_t sp = command.find(' ');
 		return describeShrines(sp == std::string::npos ? "" : command.substr(sp + 1));
@@ -2001,6 +2009,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		// #416. Listed here in the SAME commit as the table (see the NOTE above).
 		out += "[BOT_CFG] BOT_CHAT_CORPUS keys (src/config/bot_config_keys.hpp)\n";
 		BOT_CHAT_CORPUS_CONFIG_KEYS(BOT_CFG_DUMP_INT, BOT_CFG_DUMP_BOOL, BOT_CFG_DUMP_STR)
+		// Seasonal event strategies. Listed here in the SAME commit as the table (see the NOTE above).
+		out += "[BOT_CFG] BOT_EVENT keys (src/config/bot_config_keys.hpp; runtime: /cavebot event status)\n";
+		BOT_EVENT_CONFIG_KEYS(BOT_CFG_DUMP_INT, BOT_CFG_DUMP_BOOL, BOT_CFG_DUMP_STR)
 #undef BOT_CFG_DUMP_INT
 #undef BOT_CFG_DUMP_BOOL
 #undef BOT_CFG_DUMP_STR
@@ -3050,6 +3061,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		if (command == "houseinfo" || command.rfind("houseinfo ", 0) == 0) {
 			const size_t sp = command.find(' ');
 			return describeHouseInterior(bot, sp == std::string::npos ? "" : command.substr(sp + 1));
+		}
+		if (command == "event" || command.rfind("event ", 0) == 0) {
+			const size_t sp = command.find(' ');
+			return eventBotCommand(bot, sp == std::string::npos ? "" : command.substr(sp + 1));
 		}
 		if (command == "shrine" || command.rfind("shrine ", 0) == 0) {
 			const size_t sp = command.find(' ');

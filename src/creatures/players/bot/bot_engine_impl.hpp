@@ -79,6 +79,7 @@
 #include "creatures/interactions/chat.hpp"
 #include "game/scheduling/dispatcher.hpp"
 #include "creatures/players/bot/bot_core_compat.hpp" // the ONE place core API drift lives (Canary vs Crystal)
+#include "creatures/players/bot/bot_eventcore.hpp" // seasonal event strategies: dependency-free kernel
 #include <numeric>  // std::iota (PERF_INVESTIGATION_2026-05-24 Phase B union-find)
 #include <fstream>
 #include <regex>
@@ -8880,6 +8881,67 @@ private:
 	std::string forceShrineVisit(BotState& bot, const std::string& arg);
 	// /cavebot shrines [<town>] — force-fill every town's memo and dump it.
 	std::string describeShrines(const std::string& arg);
+
+	// ---- Seasonal event strategies (bot_event.cpp, kernel bot_eventcore.hpp) ----
+	// A run is one bot's trip to one event: TRAVEL -> APPROACH -> PERFORM -> LEAVE. While it exists
+	// the bot is busy to every other subsystem (party, guild assist, roam, trade wake, reroll).
+	struct EventRun {
+		botevent::EventId ev = botevent::EventId::NONE;
+		botevent::Phase phase = botevent::Phase::TRAVEL;
+		botevent::LegTries tries;
+		botevent::LegTries leaveTries;
+		botevent::Leg leg = botevent::Leg::STUCK; // the leg in flight (STUCK = none)
+		uint32_t legScript = 0; // the authored leg running (SCRIPT leg)
+		std::string lastAct; // last strategy action (telemetry on change)
+		int32_t stage = 0; // event stage the site was chosen for (cake 1 / 2)
+		uint8_t site = 0; // index into the event's site list
+		bool virt = false; // carried by the hibernated twin
+		int64_t joinedMs = 0, arrivedMs = 0, performUntilMs = 0, searchUntilMs = 0;
+		int64_t virtArriveMs = 0, nextActMs = 0, legStartMs = 0, nextWalkMs = 0;
+		Position walkGoal {};
+		uint32_t targetId = 0;
+		bool engaged = false;
+		int32_t bites = 0, biteTries = 0, kills = 0, looted = 0, delivered = 0;
+		Position cakePos {}; // the edible tile being eaten
+		Position corpsePos {}; // last golem kill (stage 1 loot)
+		int64_t corpseUntilMs = 0;
+		uint8_t talkStep = 0; // stage 1 baker dialog
+		int64_t talkAtMs = 0;
+		int32_t heldBeforeTalk = 0;
+		uint8_t patrolIdx = 0;
+		uint32_t lastTargetHp = 0;
+		int64_t dmgDealt = 0;
+	};
+	std::unordered_map<uint32_t, EventRun> eventRuns_;
+	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
+	bool isEventPerforming(uint32_t guid) const;
+	// Next-task roll bin (doActivityReroll, live and virtual). True = the bot joined an event.
+	bool tryJoinEvent(BotState& bot);
+	bool startEventRun(BotState& bot, botevent::EventId ev, const char* why, bool force);
+	// Live tick, before the state switch. True = it owned the tick.
+	bool tickEventRun(BotState& bot, const std::shared_ptr<Player>& player);
+	// Hibernated twin, before the virtual state switch. True = it owned the bot this pass.
+	bool virtualTickEventRun(BotState& bot);
+	void hibernateEventRun(BotState& bot);
+	void endEventRun(BotState& bot, const char* reason, bool abort);
+	void dropEventRun(uint32_t guid, const char* reason);
+	// Per engine tick: world-state refresh (self-gated) + the 60 s [EVENT] summary.
+	void eventTick(int64_t nowMs);
+	// /cavebot event status|on|off|force <id> [min]|unforce|spawn pumpkin|sites
+	std::string eventCommand(const std::string& arg);
+	// /cavebot <bot> event join <id>|leave|status
+	std::string eventBotCommand(BotState& bot, const std::string& arg);
+	// helpers (bot_event.cpp)
+	bool eventActive(botevent::EventId ev, int32_t* stage = nullptr) const;
+	const botevent::Site* eventSite(const EventRun& run) const;
+	bool eventStartLeg(BotState& bot, EventRun& run, botevent::Leg leg, const botevent::Site& site, bool leaving);
+	bool eventLegInFlight(BotState& bot, EventRun& run);
+	void eventWalkTo(BotState& bot, EventRun& run, const Position& goal);
+	void eventArrive(BotState& bot, EventRun& run);
+	bool eventPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventLeaveStep(BotState& bot, EventRun& run);
+	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
+	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
 
 	// Navigation helpers (Phase 1+2)
 	bool goTo(BotState& bot, const Position& target, int32_t maxDist = -1);

@@ -56,6 +56,8 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 		if (isHouseVisiting(bot.guid)) { continue; }
 		// And a shrine visit, which a hibernated bot can now carry (hibernateShrineVisit).
 		if (isShrineVisiting(bot.guid)) { continue; }
+		// And a seasonal event run (bot_event.cpp): it holds a slot of the per-event cap.
+		if (isEventRunning(bot.guid)) { continue; }
 		// A pinned bot must not be conscripted either. `pin on` promises "no auto tasks", but
 		// until now only doActivityReroll honoured it, so a pinned IDLE bot was not merely
 		// eligible here -- it was a PREFERRED (tier-2) recruit, and party follow would then

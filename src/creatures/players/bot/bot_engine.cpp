@@ -1019,6 +1019,7 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 	dropIdleDefense(guid);
 	endHouseVisit(guid, "unregister");
 	endShrineVisit(guid, "unregister");
+	dropEventRun(guid, "unregister");
 	clearShrineBlacklist(guid);
 	s_travelFcRecoveryCount.erase(guid);
 	s_travelStartTime.erase(guid);
@@ -1646,6 +1647,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		// session was never erased, its victim stayed "already targeted" and the skull reservation leaked.
 		leaveGang(bot.guid, "hibernate");
 		hibernateShrineVisit(bot);
+		hibernateEventRun(bot); // seasonal event run -> its virtual twin (bot_event.cpp)
 		bot.followingCityRoute = false;
 		bot.cityRouteWps.clear();
 		bot.cityRouteIdx = 0;

@@ -690,6 +690,10 @@ function cavebotCmd.onSay(player, words, param)
 			-- #451, registered in the same commit as the engine command: `lfg [on|off|status]`,
 			-- `lfg hear <player>;<text>` (World Chat test hook), `lfg parse <text>`, `lfg parsecheck`.
 			lfg = true,
+			-- Seasonal event strategies (bot_event.cpp), registered in the same commit as the engine command:
+			-- `event [status|on|off|force <cake|halloween> [min]|unforce|spawn pumpkin|sites]`. The per-bot
+			-- `/cavebot "<bot>" event join|leave|status` goes through the bot-name path below.
+			event = true,
 		}
 		if navHead and navGlobals[navHead] then
 			local result = cavebotCall("_global", param)
