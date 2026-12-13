@@ -55,6 +55,13 @@ local function openTravel()
 	if not Seasonal.isActive("winterlight") then
 		return
 	end
+	-- only with the island overlay loaded this process (boot inside the window): the base map
+	-- already has tiles (and the boat) at these coordinates, so a tile check alone is not enough
+	local sp = SEASONAL_SPAWNED and SEASONAL_SPAWNED.winterlight
+	if not (sp and sp.overlay) then
+		Seasonal.log("winterlight: island overlay not loaded in this process, boats stay closed until a boot inside the window")
+		return
+	end
 	if not Tile(P(BOATS.svargrond.landing)) or not Tile(P(BOATS.island.landing)) then
 		Seasonal.warn("winterlight: boat landing tile missing (island not loaded?), travel stays closed")
 		return
