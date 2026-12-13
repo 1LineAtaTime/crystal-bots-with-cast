@@ -8916,7 +8916,8 @@ private:
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
 	bool isEventPerforming(uint32_t guid) const;
 	// Next-task roll bin (doActivityReroll, live and virtual). True = the bot joined an event.
-	bool tryJoinEvent(BotState& bot);
+	// forceRoll 1..100 replaces the random join roll (the `event tryjoin` test hook); 0 = random.
+	bool tryJoinEvent(BotState& bot, int32_t forceRoll = 0);
 	bool startEventRun(BotState& bot, botevent::EventId ev, const char* why, bool force);
 	// Live tick, before the state switch. True = it owned the tick.
 	bool tickEventRun(BotState& bot, const std::shared_ptr<Player>& player);
@@ -8943,7 +8944,11 @@ private:
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
 	// A Piece of Cake stage 1 lure machine + city choice (bot_event.cpp).
-	int32_t eventPickCakeCity(const BotState& bot, int32_t exclude) const;
+	// needLureSlot: only cities whose lurers are below cake::lurerCap (the #10 surplus move).
+	int32_t eventPickCakeCity(const BotState& bot, int32_t exclude, bool needLureSlot = false) const;
+	// #10: an ambient bot (not performing a cake run) does not fight a Cake Golem during stage 1,
+	// it walks off (tickIdleDefense): the golems are the lurers' and killers' supply.
+	bool eventSparesMonster(const BotState& bot, const std::shared_ptr<Creature>& monster) const;
 	bool eventSwitchCity(BotState& bot, EventRun& run, const char* why);
 	void eventLure(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
 	void eventLureEnd(BotState& bot, EventRun& run, bool success, const char* reason);

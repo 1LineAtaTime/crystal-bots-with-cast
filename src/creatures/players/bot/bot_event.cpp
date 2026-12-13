@@ -23,6 +23,7 @@
 #include "creatures/monsters/monster.hpp"
 #include "lua/creature/actions.hpp"
 
+#include <cstring>
 #include <sstream>
 
 using botevent::Act;
@@ -100,7 +101,7 @@ namespace {
 		std::array<int64_t, 3> forcedUntil {};
 		// telemetry, totals since load
 		std::array<uint64_t, 3> joins {}, arrives {}, leaves {}, aborts {};
-		std::array<std::array<uint64_t, 8>, 3> verdicts {};
+		std::array<std::array<uint64_t, 9>, 3> verdicts {};
 		uint64_t bites = 0, biteMiss = 0, kills = 0, looted = 0, delivered = 0, pumpkinKills = 0;
 		std::map<std::string, uint64_t> endReasons;
 		// Stage-2 cake tiles a bot could not reach (one shared scan feeds every bot, so a tile
@@ -108,6 +109,11 @@ namespace {
 		std::unordered_map<uint32_t, std::pair<Position, int64_t>> cakeChase; // guid -> tile, since
 		std::unordered_map<uint32_t, std::vector<Position>> cakeSkip;
 		uint64_t cakeUnreach = 0;
+		// #3: each bot's cake bite storages as last read from its live Player (a hibernated bot has
+		// none to ask; it takes no bites while hibernated, so the last live read stays true).
+		std::unordered_map<uint32_t, botevent::cake::BiteState> biteCache;
+		uint64_t fullFull = 0, fullCooldown = 0; // the FULL join verdict by cause
+		uint64_t spared = 0; // #10: ambient bots that walked off a Cake Golem instead of fighting it
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
@@ -142,6 +148,7 @@ namespace {
 	constexpr int32_t LURE_PICK_RADIUS = 10;
 	constexpr int32_t LURE_MIN_HP_PCT = 70; // a golem below this is being fought: not a lure candidate
 	constexpr int32_t LURE_MAX_HOPS = 2; // city switches per run: past it the bot waits in its city for the next raid
+	constexpr int32_t LURE_CROWD_RADIUS = 3; // #10: other players this close to a golem make it a worse pick
 
 	struct CakeCityLure {
 		std::vector<Position> machine; // the extraction tiles in use
@@ -152,7 +159,10 @@ namespace {
 		int32_t prevLive = 0, spawned = 0, luredSince = 0;
 		std::vector<Position> golemPos; // live golems of the city (3 s scan)
 		int32_t bots = 0, lurers = 0, busy = 0; // event bots in the city (3 s scan)
+		int32_t incoming = 0; // stage-1 runs on their way to the city (3 s scan): they take a lurer slot on arrival
 		uint64_t starts = 0, aggro = 0, success = 0, failed = 0, switchesOut = 0;
+		uint64_t capMoves = 0, capLeaves = 0, capToKill = 0; // #10 lurer cap: surplus bots moved / ended / turned killer
+		uint64_t blockTries = 0, blockAggro = 0; // #10 aggro by blocking: block-tile approaches, aggro won from one
 		std::map<std::string, uint64_t> fails;
 	};
 	enum class CakeLurePhase : uint8_t { NONE,
@@ -166,6 +176,7 @@ namespace {
 	// Per-bot lure state, next to the bot's EventRun (erased with the run).
 	struct CakeLureRun {
 		bool roleSet = false;
+		bool roleForced = false; // `event role lure|kill` (test hook): the phase never flips it
 		botevent::cake::Role role = botevent::cake::Role::KILL;
 		CakeLurePhase phase = CakeLurePhase::NONE;
 		uint32_t golemId = 0;
@@ -185,7 +196,9 @@ namespace {
 		std::array<CakeCityLure, 5> city;
 		std::unordered_map<uint32_t, uint32_t> claim; // golem creature id -> lurer guid
 		std::unordered_map<uint32_t, CakeLureRun> runs; // bot guid -> lure state
-		int32_t sharePct = 33, held = 0;
+		int32_t sharePct = 0, held = 0;
+		botevent::cake::Stage1Phase phase = botevent::cake::Stage1Phase::KILL;
+		int64_t phaseSinceMs = 0;
 		uint64_t switches = 0, rolesToLure = 0, rolesToKill = 0;
 	};
 	CakeLureWorld s_cakeLure;
@@ -296,6 +309,19 @@ namespace {
 	}
 	void noteEnd(const char* reason) {
 		s_ev.endReasons[reason]++;
+	}
+	// The core's per-player bite bookkeeping (actions_cake_bite.lua), cached per guid (#3).
+	botevent::cake::BiteState cakeBiteRead(uint32_t guid, const std::shared_ptr<Player> &player) {
+		if (!player) {
+			const auto it = s_ev.biteCache.find(guid);
+			return it != s_ev.biteCache.end() ? it->second : botevent::cake::BiteState {};
+		}
+		botevent::cake::BiteState b;
+		b.bites = std::max(0, player->getStorageValue(ST_BITES));
+		b.winStart = player->getStorageValue(ST_WINSTART);
+		b.lastBite = std::max(0, player->getStorageValue(ST_LASTBITE));
+		s_ev.biteCache[guid] = b;
+		return b;
 	}
 
 	// ---- lure helpers ----------------------------------------------------------------------
@@ -489,7 +515,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			it = (!isGolem(c) || !eventRuns_.count(it->second)) ? s_cakeLure.claim.erase(it) : std::next(it);
 		}
 		for (auto &cl : s_cakeLure.city) {
-			cl.bots = cl.lurers = cl.busy = 0;
+			cl.bots = cl.lurers = cl.busy = cl.incoming = 0;
 		}
 		s_cakeLure.held = 0;
 		for (const auto &[g, r] : eventRuns_) {
@@ -497,6 +523,9 @@ void BotEngine::eventTick(int64_t nowMs) {
 				continue;
 			}
 			auto &cl = s_cakeLure.city[std::min<uint8_t>(r.site, 4)];
+			if (r.phase == Phase::TRAVEL || r.phase == Phase::APPROACH) {
+				cl.incoming++;
+			}
 			if (r.phase == Phase::PERFORM) {
 				cl.bots++;
 				const auto lit = s_cakeLure.runs.find(g);
@@ -521,7 +550,16 @@ void BotEngine::eventTick(int64_t nowMs) {
 		lb.held = s_cakeLure.held;
 		lb.subGoal = SUBSTANCE_GOAL;
 		lb.dropPct = GOLEM_DROP_PCT;
-		s_cakeLure.sharePct = botevent::cake::lureSharePct(lb);
+		// Owner decision (#10): sequential phases on the core's counters, not the goals-left split.
+		const auto ph = botevent::cake::stage1Phase(lb);
+		if (ph != s_cakeLure.phase && (s_ev.cakeStage == 1 || cakeForced)) {
+			g_logger().info("[EVENT] cake phase {} -> {} substances={} lured={} held={} afterSec={}", botevent::cake::stage1PhaseName(s_cakeLure.phase),
+			                botevent::cake::stage1PhaseName(ph), lb.substances, lb.lured, lb.held,
+			                s_cakeLure.phaseSinceMs ? (nowMs - s_cakeLure.phaseSinceMs) / 1000 : 0);
+			s_cakeLure.phase = ph;
+			s_cakeLure.phaseSinceMs = nowMs;
+		}
+		s_cakeLure.sharePct = botevent::cake::phaseSharePct(lb);
 		// The edible ground floor of the cake tower (stage 2): one shared scan for every bot.
 		if ((s_ev.cakeStage == 2 || cakeForced) && nowMs >= s_ev.nextCakeScanMs) {
 			s_ev.nextCakeScanMs = nowMs + 5000;
@@ -598,19 +636,20 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 			g_logger().info("[EVENT] 60s ev={} active={} stage={} forced={} runs={} (travel={} approach={} perform={} leave={} virt={}) "
 			                "totals join={} arrive={} leave={} abort={} bites={} biteMiss={} kills={} looted={} delivered={} "
-			                "verdicts yes={} level={} premium={} voc={} cap={} roll={} | {}",
+			                "verdicts yes={} level={} premium={} voc={} cap={} roll={} full={} | {}",
 			                botevent::eventName(spec.id), active ? 1 : 0, stage, s_ev.forcedUntil[i] > nowMs ? 1 : 0, total, ph[0], ph[1], ph[2], ph[3],
 			                virt, s_ev.joins[i], s_ev.arrives[i], s_ev.leaves[i], s_ev.aborts[i], s_ev.bites, s_ev.biteMiss, s_ev.kills, s_ev.looted,
-			                s_ev.delivered, v[0], v[3], v[4], v[5], v[6], v[7], world);
+			                s_ev.delivered, v[0], v[3], v[4], v[5], v[6], v[7], v[8], world);
 			if (spec.id == EventId::CAKE && stage == 1) {
 				std::string cities;
 				for (size_t c = 0; c < 5; ++c) {
 					const auto &cl = s_cakeLure.city[c];
-					cities += fmt::format(" {}:live={},bots={},lurers={},busy={},start={},aggro={},ok={},fail={}", kRaid[c].site.name, s_ev.golems[c], cl.bots,
-					                      cl.lurers, cl.busy, cl.starts, cl.aggro, cl.success, cl.failed);
+					cities += fmt::format(" {}:live={},bots={},lurers={},cap={},incoming={},busy={},start={},aggro={},ok={},fail={},capMove={},capLeave={}", kRaid[c].site.name,
+					                      s_ev.golems[c], cl.bots, cl.lurers, botevent::cake::lurerCap(s_ev.golems[c]), cl.incoming, cl.busy, cl.starts, cl.aggro,
+					                      cl.success, cl.failed, cl.capMoves, cl.capLeaves);
 				}
-				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} |{}", s_cakeLure.sharePct, s_cakeLure.held,
-				                s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, cities);
+				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
+				                s_cakeLure.held, s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared, cities);
 			}
 		}
 	}
@@ -660,11 +699,29 @@ bool BotEngine::isEventPerforming(uint32_t guid) const {
 	return it != eventRuns_.end() && it->second.phase == Phase::PERFORM && !it->second.virt;
 }
 
+// #10 golem supply: during stage 1 a bot that is not performing a cake run does not fight a Cake
+// Golem that attacks it (tickIdleDefense walks it off instead). In scale2 those fights (304) and the
+// killers emptied a 100-golem raid in ~3 min. Golems walk at speed 95, so any bot outwalks them.
+bool BotEngine::eventSparesMonster(const BotState &bot, const std::shared_ptr<Creature> &monster) const {
+	if (!isGolem(monster)) {
+		return false;
+	}
+	const bool forced = s_ev.forcedUntil[evIdx(EventId::CAKE)] > OTSYS_TIME();
+	if (s_ev.cakeStage != 1 && !forced) {
+		return false;
+	}
+	if (isEventPerforming(bot.guid)) {
+		return false; // the cake strategy picks its own targets
+	}
+	s_ev.spared++;
+	return true;
+}
+
 // =============================================================================================
 // Join
 // =============================================================================================
 
-bool BotEngine::tryJoinEvent(BotState &bot) {
+bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 	const bool enabled = s_ev.enabledOverride >= 0 ? s_ev.enabledOverride == 1 : g_configManager().getBoolean(BOT_EVENT_ENABLE);
 	if (!enabled || isEventRunning(bot.guid) || bot.isQuestBot) {
 		return false;
@@ -697,13 +754,40 @@ bool BotEngine::tryJoinEvent(BotState &bot) {
 	in.running = running;
 	in.cap = std::max(0, std::min(spec->cap, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_MAX_BOTS))));
 	in.chancePct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_JOIN_CHANCE_PCT));
-	in.roll = uniform_random(1, 100);
+	in.roll = forceRoll > 0 ? std::clamp(forceRoll, 1, 100) : uniform_random(1, 100);
+	int32_t stage = 0;
+	eventActive(spec->id, &stage);
+	botevent::cake::Hunger hunger = botevent::cake::Hunger::HUNGRY;
+	botevent::cake::BiteState bites;
+	if (spec->id == EventId::CAKE && stage == 2) {
+		// #3: a bot that ate its 12 bites this window does not roll the cake again until the next
+		// window opens; nor inside the 90 s bite cooldown (Crystal's own limits, the player's storages).
+		bites = cakeBiteRead(bot.guid, player);
+		hunger = botevent::cake::hunger(bites, s_ev.cakeWindow, s_ev.cakeWindowStart, static_cast<int64_t>(std::time(nullptr)), MAX_BITES, BITE_COOLDOWN_S);
+		in.limitReached = hunger != botevent::cake::Hunger::HUNGRY;
+	} else if (spec->id == EventId::CAKE && stage == 1 && s_cakeLure.sharePct >= 100) {
+		// #10: substances done, so every stage-1 bot is a lurer: no more of them than the cities' lurer slots.
+		int32_t slots = 0;
+		for (size_t i = 0; i < 5; ++i) {
+			slots += botevent::cake::lurerCap(s_ev.golems[i]);
+		}
+		in.cap = std::min(in.cap, slots);
+	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
+	if (verdict == botevent::Join::FULL) {
+		(hunger == botevent::cake::Hunger::FULL ? s_ev.fullFull : s_ev.fullCooldown)++;
+		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake hunger={} bites={}/{} botWindow={} window={} open={} sinceBite={}s hib={} forced={}", bot.name,
+		                bot.guid, botevent::cake::hungerName(hunger), bites.bites, MAX_BITES, bites.winStart, s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0,
+		                bites.lastBite > 0 ? static_cast<int64_t>(std::time(nullptr)) - bites.lastBite : -1, bot.hibernated ? 1 : 0, forceRoll > 0 ? 1 : 0);
+	}
 	if (verdict != botevent::Join::YES) {
+		if (forceRoll > 0) {
+			g_logger().info("[EVENT] tryjoin bot='{}' guid={} ev={} verdict={}", bot.name, bot.guid, botevent::eventName(spec->id), botevent::joinName(verdict));
+		}
 		return false;
 	}
-	return startEventRun(bot, spec->id, "roll", false);
+	return startEventRun(bot, spec->id, forceRoll > 0 ? "tryjoin" : "roll", false);
 }
 
 bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool force) {
@@ -1038,11 +1122,13 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	std::shared_ptr<Creature> golem;
 	if (run.ev == EventId::CAKE && run.stage == 2) {
 		// The core's own per-player bite bookkeeping (actions_cake_bite.lua): count this window, cooldown.
-		const int32_t winStart = player->getStorageValue(ST_WINSTART);
-		const int32_t bites = player->getStorageValue(ST_BITES);
-		c.bitesThisWindow = (winStart == static_cast<int32_t>(s_ev.cakeWindowStart) && bites > 0) ? bites : 0;
+		const auto bs = cakeBiteRead(bot.guid, player); // also keeps the #3 join cache current
+		// A closed window counts 0: the next bite opens a new one and the core resets the count. (#3
+		// debug arm: a bot that rejoined after the window closed left at once with bite_cap, 0 bites:
+		// eatingWindowStartedAt keeps the old start until the next bite, so the old count matched.)
+		c.bitesThisWindow = (s_ev.cakeWindow && bs.winStart == s_ev.cakeWindowStart && bs.bites > 0) ? bs.bites : 0;
 		c.maxBites = MAX_BITES;
-		const int32_t last = player->getStorageValue(ST_LASTBITE);
+		const int64_t last = bs.lastBite;
 		const int64_t since = static_cast<int64_t>(std::time(nullptr)) - last;
 		c.biteCooldownLeftSec = (last > 0 && since < BITE_COOLDOWN_S) ? static_cast<int32_t>(BITE_COOLDOWN_S - since) : 0;
 		// Nearest edible tile, spread out: skip tiles another eater has picked.
@@ -1151,7 +1237,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		if (s_cakeLure.runs[bot.guid].cityHops >= LURE_MAX_HOPS) {
 			c.otherCityGolems = 0; // hopped enough: wait here for the next raid
 		}
-		int32_t lurersHere = 0, botsHere = 0;
+		int32_t lurersHere = 0, botsHere = 0, lurersAhead = 0;
 		for (const auto &[g, r] : eventRuns_) {
 			if (r.ev != EventId::CAKE || r.stage != 1 || r.site != run.site || r.phase != Phase::PERFORM) {
 				continue;
@@ -1159,9 +1245,15 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			botsHere++;
 			if (g != bot.guid) {
 				const auto lit = s_cakeLure.runs.find(g);
-				lurersHere += (lit != s_cakeLure.runs.end() && lit->second.roleSet && lit->second.role == botevent::cake::Role::LURE) ? 1 : 0;
+				if (lit != s_cakeLure.runs.end() && lit->second.roleSet && lit->second.role == botevent::cake::Role::LURE) {
+					lurersHere++;
+					// Rank for the lurer cap: busy lurers first, then by guid, so every idle lurer of the
+					// city agrees on which of them are the extra ones.
+					lurersAhead += (lit->second.phase != CakeLurePhase::NONE || g < bot.guid) ? 1 : 0;
+				}
 			}
 		}
+		const int32_t lureCap = botevent::cake::lurerCap(s_ev.golems[ci]);
 		const int32_t share = s_cakeLure.sharePct;
 		auto setRole = [&](botevent::cake::Role role, const char* why) {
 			if (L.roleSet && L.role == role) {
@@ -1176,11 +1268,11 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		};
 		if (!L.roleSet) {
 			setRole(botevent::cake::chooseRole(lurersHere, botsHere, share, c.cityGolems), "arrive");
-		} else if (L.phase == CakeLurePhase::NONE) {
+		} else if (L.phase == CakeLurePhase::NONE && !L.roleForced) {
 			if (share >= 100 && L.role != botevent::cake::Role::LURE) {
-				setRole(botevent::cake::Role::LURE, "substances_done");
+				setRole(botevent::cake::Role::LURE, "phase_lure");
 			} else if (share <= 0 && L.role != botevent::cake::Role::KILL) {
-				setRole(botevent::cake::Role::KILL, "lures_done");
+				setRole(botevent::cake::Role::KILL, "phase_kill");
 			}
 		}
 		c.killAllowed = botevent::cake::killAllowed(s_ev.golems[ci], cl.spawned, cl.luredSince, share, lurersHere + (L.role == botevent::cake::Role::LURE ? 1 : 0));
@@ -1201,7 +1293,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				L.noCandSinceMs = L.noCandSinceMs ? L.noCandSinceMs : now; // reset when a lure starts (eventLure)
 			}
 			// A lurer that found nothing to lure for 30 s kills, if the reserve allows it.
-			if (L.noCandSinceMs && now - L.noCandSinceMs > 30000 && share < 100
+			if (L.noCandSinceMs && now - L.noCandSinceMs > 30000 && share < 100 && !L.roleForced
 			    && botevent::cake::killAllowed(s_ev.golems[ci], cl.spawned, cl.luredSince, share, lurersHere)) {
 				int32_t nNear = 0, inf = 0, claimed = 0, skipped = 0;
 				for (const auto &spec : Spectators().find<Monster>(bot.currentPos, false, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS, LURE_PICK_RADIUS)) {
@@ -1220,15 +1312,40 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				c.lureRole = false;
 			}
 		} else if (!c.lureRole) {
-			// A killer that may not kill (the reserve) for 10 s turns lurer while lures are missing.
+			// A killer that may not kill (the reserve) for 10 s turns lurer while lures are missing,
+			// if the city has a lurer slot left (#10); else it is surplus (below).
 			if (!c.killAllowed && c.cityGolems > 0 && share > 0) {
 				L.killIdleSinceMs = L.killIdleSinceMs ? L.killIdleSinceMs : now;
-				if (now - L.killIdleSinceMs > 10000 && run.targetId == 0) {
+				if (now - L.killIdleSinceMs > 10000 && run.targetId == 0 && lurersHere < lureCap && !L.roleForced) {
 					setRole(botevent::cake::Role::LURE, "reserve_reached");
 					c.lureRole = true;
 				}
 			} else {
 				L.killIdleSinceMs = 0;
+			}
+		}
+		// #10 lurer cap per city (cake::lurerCap, by live golems): an idle lurer past the cap kills if
+		// killing is allowed, else it is surplus; so is a killer held by the reserve while the lurer
+		// slots are full. Surplus bots go to a city with a free slot (hops permitting) or end the run.
+		if (!c.lureBusy && share > 0 && run.targetId == 0 && !L.roleForced) {
+			if (c.lureRole && lurersAhead >= lureCap) {
+				if (share < 100 && botevent::cake::killAllowed(s_ev.golems[ci], cl.spawned, cl.luredSince, share, lurersHere)) {
+					setRole(botevent::cake::Role::KILL, "lurer_cap");
+					c.lureRole = false;
+					cl.capToKill++;
+				} else {
+					c.lureSurplus = true;
+				}
+			} else if (!c.lureRole && !c.killAllowed && L.killIdleSinceMs && now - L.killIdleSinceMs > 10000 && lurersHere >= lureCap) {
+				c.lureSurplus = true;
+			}
+		}
+		if (c.lureSurplus && L.cityHops < LURE_MAX_HOPS) {
+			for (size_t i = 0; i < 5; ++i) {
+				if (i != ci) {
+					const auto &oc = s_cakeLure.city[i];
+					c.lureSlotsElsewhere += std::max(0, botevent::cake::lurerCap(s_ev.golems[i]) - oc.lurers - oc.incoming);
+				}
 			}
 		}
 	} else {
@@ -1286,6 +1403,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		case Act::RETREAT: {
 			if (const auto lit = s_cakeLure.runs.find(bot.guid); lit != s_cakeLure.runs.end() && lit->second.phase != CakeLurePhase::NONE) {
 				eventLureEnd(bot, run, false, d.why);
+			}
+			if (run.ev == EventId::CAKE && run.stage == 1 && std::strcmp(d.why, "lurer_cap") == 0) {
+				s_cakeLure.city[std::min<uint8_t>(run.site, 4)].capLeaves++;
 			}
 			eventStopAttack(bot, player);
 			run.phase = Phase::LEAVE;
@@ -1423,7 +1543,17 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			}
 			return true;
 		case Act::SWITCH_CITY:
-			eventSwitchCity(bot, run, d.why);
+			if (!eventSwitchCity(bot, run, d.why) && std::strcmp(d.why, "lurer_cap") == 0) {
+				// No city took it after all (slots filled in the 3 s since the count): end the run.
+				s_cakeLure.city[std::min<uint8_t>(run.site, 4)].capLeaves++;
+				eventStopAttack(bot, player);
+				run.phase = Phase::LEAVE;
+				run.lastAct = "lurer_cap";
+				run.leaveTries = {};
+				run.virtArriveMs = 0;
+				g_logger().info("[EVENT] leave bot='{}' guid={} ev=cake reason=lurer_cap stayed={}s kills={} looted={} delivered={} hp={}% (no city to switch to)",
+				                bot.name, bot.guid, (now - run.arrivedMs) / 1000, run.kills, run.looted, run.delivered, c.hpPct);
+			}
 			return true;
 	}
 	return true;
@@ -1433,10 +1563,16 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 // A Piece of Cake stage 1: city choice and the lure machine
 // =============================================================================================
 
-int32_t BotEngine::eventPickCakeCity(const BotState &bot, int32_t exclude) const {
+int32_t BotEngine::eventPickCakeCity(const BotState &bot, int32_t exclude, bool needLureSlot) const {
 	botevent::cake::CityIn in[5];
 	for (size_t i = 0; i < 5; ++i) {
 		in[i].live = s_ev.golems[i];
+		if (needLureSlot) {
+			const auto &oc = s_cakeLure.city[i];
+			if (botevent::cake::lurerCap(s_ev.golems[i]) - oc.lurers - oc.incoming <= 0) {
+				in[i].live = 0; // no lurer slot left there
+			}
+		}
 		// Trip: the planner walk's ~0.4 s per tile, plus a boat/carpet ride from another town.
 		const auto &site = kRaid[i].site;
 		const int32_t tiles = evCheb(bot.currentPos, toPos(site.stand));
@@ -1456,11 +1592,15 @@ bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	if (s_cakeLure.runs[bot.guid].cityHops >= LURE_MAX_HOPS) {
 		return false;
 	}
-	const int32_t to = eventPickCakeCity(bot, from);
+	const bool capMove = std::strcmp(why, "lurer_cap") == 0;
+	const int32_t to = eventPickCakeCity(bot, from, capMove);
 	if (to < 0) {
 		return false;
 	}
 	s_cakeLure.runs[bot.guid].cityHops++;
+	if (capMove) {
+		s_cakeLure.city[std::min(from, 4)].capMoves++;
+	}
 	if (s_cakeLure.runs.count(bot.guid) && s_cakeLure.runs[bot.guid].phase != CakeLurePhase::NONE) {
 		eventLureEnd(bot, run, false, "city_switch");
 	}
@@ -1548,6 +1688,33 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		return true;
 	};
 	const bool walking = !player->listWalkDir.empty();
+	// #10 aggro: get the golem to take this bot. With no target it takes the nearest creature that
+	// moves in its view: close to 1 tile. Following someone else from 2+ tiles away, it switches
+	// to an opponent that stands on its next step (Monster::onCreatureMove): go to that tile.
+	auto showUp = [&](const std::shared_ptr<Creature> &g, int32_t distNow) {
+		const auto m = g->getMonster();
+		const auto t = m ? m->getAttackedCreature() : nullptr;
+		botevent::Pt bt;
+		if (t && t != player && botevent::cake::blockTile(toPt(g->getPosition()), toPt(t->getPosition()), bt) && lurerStand(toPos(bt), selfId, 0)) {
+			const Position b = toPos(bt);
+			if (bot.currentPos == b) {
+				return;
+			}
+			if (!walking || L.via != b) {
+				if (L.via != b) {
+					cl.blockTries++;
+				}
+				L.via = b; // the aggro goal (reused: via is only set in DANCE)
+				if (!stepTo(b)) {
+					goTo(bot, b, 0);
+				}
+			}
+			return;
+		}
+		if (distNow > 1 && !walking) {
+			goTo(bot, g->getPosition(), 1);
+		}
+	};
 
 	// ---- start: pick a golem ----
 	if (L.phase == CakeLurePhase::NONE) {
@@ -1585,8 +1752,21 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			} else if (t == player) {
 				score -= 60; // already on us
 			} else {
-				score += 40; // on someone else: it switches only now and then
+				// #10: on someone else. Next to it, the golem is fighting it and only a rare random
+				// re-target (8 % per 4 s) would free it: skip (scale2: 246 no_aggro). Farther, the
+				// bot can take it by standing on its next step (cake::blockTile).
+				botevent::Pt bt;
+				if (!botevent::cake::blockTile(toPt(spec->getPosition()), toPt(t->getPosition()), bt)) {
+					continue;
+				}
+				score += lurerStand(toPos(bt), selfId, 0) ? 20 : 80;
 			}
+			// #10: prefer golems with nobody else near; the golem takes the nearest creature.
+			int32_t crowd = 0;
+			for (const auto &pl : Spectators().find<Player>(spec->getPosition(), false, LURE_CROWD_RADIUS, LURE_CROWD_RADIUS, LURE_CROWD_RADIUS, LURE_CROWD_RADIUS)) {
+				crowd += (pl && pl != player && !pl->isRemoved() && pl->getPosition().z == spec->getPosition().z && !pl->isInGhostMode()) ? 1 : 0;
+			}
+			score += crowd * 30;
 			if (score < bestScore) {
 				bestScore = score;
 				best = spec;
@@ -1656,20 +1836,20 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 
 	if (L.phase == CakeLurePhase::AGGRO) {
 		if (onUs) {
+			const bool byBlock = L.via.x != 0 && bot.currentPos == L.via;
+			cl.blockAggro += byBlock ? 1 : 0;
 			L.phase = CakeLurePhase::DRAG;
 			L.phaseMs = L.progressMs = now;
 			cl.aggro++;
-			g_logger().info("[EVENT] lure aggro bot='{}' guid={} city='{}' golem={} sec={} dist={} golemField={}", bot.name, bot.guid, kRaid[ci].site.name,
-			                L.golemId, (now - L.startMs) / 1000, dist, gf);
+			g_logger().info("[EVENT] lure aggro bot='{}' guid={} city='{}' golem={} sec={} dist={} golemField={} how={}", bot.name, bot.guid, kRaid[ci].site.name,
+			                L.golemId, (now - L.startMs) / 1000, dist, gf, byBlock ? "block" : "near");
+			L.via = {};
 		} else {
 			if (now - L.phaseMs > LURE_AGGRO_MS) {
 				eventLureEnd(bot, run, false, "no_aggro");
 				return;
 			}
-			// Show ourselves: a golem with no target takes the nearest player in view.
-			if (dist > 2 && !walking) {
-				goTo(bot, L.golemPos, 2);
-			}
+			showUp(golem, dist);
 			return;
 		}
 	}
@@ -1681,12 +1861,13 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			eventLureEnd(bot, run, false, "lost_aggro");
 			return;
 		}
-		if (dist > 2 && !walking) {
-			goTo(bot, L.golemPos, 1);
-		}
+		showUp(golem, dist);
 		return;
 	}
 	L.lostSinceMs = 0;
+	if (L.phase == CakeLurePhase::DRAG) {
+		L.via = {};
+	}
 
 	if (L.phase == CakeLurePhase::DRAG) {
 		if (now - L.progressMs > LURE_STALL_MS) {
@@ -1877,6 +2058,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 			eventLureEnd(bot, run, false, "run_end");
 		}
 		s_cakeLure.runs.erase(bot.guid);
+	}
+	if (run.ev == EventId::CAKE && run.stage == 2 && player) {
+		cakeBiteRead(bot.guid, player); // the #3 join gate reads this while the bot is hibernated
 	}
 	eventRuns_.erase(it);
 	s_ev.cakeChase.erase(bot.guid);
@@ -2129,8 +2313,15 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		out += fmt::format("  cake world: kv={} stage={} layer={} progress={} window={} golemsLured={} substances={} golemsLive={},{},{},{},{} edible={}\n",
 		                   s_ev.cakeKvPresent ? 1 : 0, s_ev.cakeStage, s_ev.cakeLayer, s_ev.cakeProgress, s_ev.cakeWindow ? 1 : 0, s_ev.golemsLured,
 		                   s_ev.substances, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());
-		out += fmt::format("  cake lure: share={}% held={} claims={} switches={} roles->lure={} ->kill={}\n", s_cakeLure.sharePct, s_cakeLure.held,
-		                   s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill);
+		{
+			const auto &cv = s_ev.verdicts[evIdx(EventId::CAKE)];
+			out += fmt::format("  cake join verdicts: yes={} level={} premium={} voc={} cap={} roll={} full={} (full={} cooldown={}) biteCache={}\n", cv[0], cv[3], cv[4],
+			                   cv[5], cv[6], cv[7], cv[8], s_ev.fullFull, s_ev.fullCooldown, s_ev.biteCache.size());
+		}
+		out += fmt::format("  cake phase: {} for {}s\n", botevent::cake::stage1PhaseName(s_cakeLure.phase),
+		                   s_cakeLure.phaseSinceMs ? (now - s_cakeLure.phaseSinceMs) / 1000 : 0);
+		out += fmt::format("  cake lure: share={}% held={} claims={} switches={} roles->lure={} ->kill={} ambientSpared={}\n", s_cakeLure.sharePct, s_cakeLure.held,
+		                   s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared);
 		for (size_t c = 0; c < 5; ++c) {
 			const auto &cl = s_cakeLure.city[c];
 			std::string fails;
@@ -2138,9 +2329,10 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 				fails += fmt::format(" {}={}", k, v);
 			}
 			const bool ka = botevent::cake::killAllowed(s_ev.golems[c], cl.spawned, cl.luredSince, s_cakeLure.sharePct, cl.lurers);
-			out += fmt::format("    {}: live={} spawned={} luredSince={} killAllowed={} bots={} lurers={} busy={} lureStart={} aggro={} success={} fail={}{} switchedOut={} machine={}{}\n",
-			                   kRaid[c].site.name, s_ev.golems[c], cl.spawned, cl.luredSince, ka ? 1 : 0, cl.bots, cl.lurers, cl.busy, cl.starts, cl.aggro,
-			                   cl.success, cl.failed, fails.empty() ? std::string() : " (" + fails.substr(1) + ")", cl.switchesOut,
+			out += fmt::format("    {}: live={} spawned={} luredSince={} killAllowed={} bots={} lurers={} cap={} incoming={} busy={} lureStart={} aggro={} (block={}/{}) success={} fail={}{} switchedOut={} capMove={} capLeave={} capToKill={} machine={}{}\n",
+			                   kRaid[c].site.name, s_ev.golems[c], cl.spawned, cl.luredSince, ka ? 1 : 0, cl.bots, cl.lurers, botevent::cake::lurerCap(s_ev.golems[c]),
+			                   cl.incoming, cl.busy, cl.starts, cl.aggro, cl.blockAggro, cl.blockTries, cl.success, cl.failed,
+			                   fails.empty() ? std::string() : " (" + fails.substr(1) + ")", cl.switchesOut, cl.capMoves, cl.capLeaves, cl.capToKill,
 			                   cl.machine.empty() ? std::string("unchecked") : fmt::format("({},{},{})", cl.machine.front().x, cl.machine.front().y, cl.machine.front().z),
 			                   cl.machineChecked ? (cl.machineFound ? " verified" : " NOT-FOUND") : "");
 		}
@@ -2307,6 +2499,35 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		                botevent::eventName(r.ev), r.bites, r.kills, r.looted, r.delivered);
 		return fmt::format("Bot '{}' leaves its event (walks the way back).", bot.name);
 	}
+	if (sub == "sated" || sub == "bites") {
+		// TEST HOOK (#3): `sated` writes the core's own bite storages as if the bot had just taken its
+		// 12th bite in the current eating window; `bites` shows them and the hunger verdict.
+		const auto player = bot.getPlayer();
+		if (!player) {
+			return fmt::format("Bot '{}' is hibernated (no storages to touch).", bot.name);
+		}
+		if (sub == "sated") {
+			const auto nowSec = static_cast<int32_t>(std::time(nullptr));
+			player->addStorageValue(ST_WINSTART, static_cast<int32_t>(s_ev.cakeWindowStart));
+			player->addStorageValue(ST_BITES, MAX_BITES);
+			player->addStorageValue(ST_LASTBITE, nowSec - BITE_COOLDOWN_S - 1);
+		}
+		const auto b = cakeBiteRead(bot.guid, player);
+		const auto h = botevent::cake::hunger(b, s_ev.cakeWindow, s_ev.cakeWindowStart, static_cast<int64_t>(std::time(nullptr)), MAX_BITES, BITE_COOLDOWN_S);
+		g_logger().info("[EVENT] bites bot='{}' guid={} set={} bites={} botWindow={} window={} open={} lastBite={} hunger={}", bot.name, bot.guid,
+		                sub == "sated" ? 1 : 0, b.bites, b.winStart, s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0, b.lastBite, botevent::cake::hungerName(h));
+		return fmt::format("Bot '{}': bites={}/{} botWindow={} window={} open={} lastBite={} -> {}", bot.name, b.bites, MAX_BITES, b.winStart,
+		                   s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0, b.lastBite, botevent::cake::hungerName(h));
+	}
+	if (sub == "tryjoin") {
+		// TEST HOOK (#3): the next-task join bin as doActivityReroll runs it, with the roll forced to 1
+		// (every other gate as usual: active event, eligibility, cap, the cake bite cap).
+		if (isEventRunning(bot.guid)) {
+			return fmt::format("Bot '{}' is already on an event.", bot.name);
+		}
+		const bool joined = tryJoinEvent(bot, 1);
+		return fmt::format("Bot '{}': tryjoin -> {}.", bot.name, joined ? "joined" : "refused (see [EVENT] tryjoin / full)");
+	}
 	const auto it = eventRuns_.find(bot.guid);
 	if (it == eventRuns_.end()) {
 		return fmt::format("Bot '{}': no event run.", bot.name);
@@ -2316,9 +2537,11 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		auto &L = s_cakeLure.runs[bot.guid];
 		if (a1 == "lure" || a1 == "kill") {
 			L.roleSet = true;
+			L.roleForced = true;
 			L.role = a1 == "lure" ? botevent::cake::Role::LURE : botevent::cake::Role::KILL;
 		} else if (a1 == "auto") {
 			L.roleSet = false;
+			L.roleForced = false;
 		} else {
 			return "Usage: event role lure|kill|auto";
 		}

@@ -494,6 +494,28 @@ namespace botevent {
 		}
 		return std::clamp(static_cast<int32_t>(static_cast<int64_t>(l) * 100 / (l + k)), 10, 90);
 	}
+	// Owner decision (2026-12-13, #10): stage 1 runs SEQUENTIALLY on the world's own counters, not
+	// as a concurrent split. Phase A (KILL): while the core's substancesDelivered < goal, event bots
+	// kill golems, loot and deliver; nobody lures. Phase B (LURE): from the moment the core counts
+	// the substance goal, every event bot lures and none kills. Returns the lure share the rest of
+	// the cake code reads: 0 = phase A (or lures done), 100 = phase B. Carried substances do not
+	// count: the switch waits for the core (a few extra kills, never a stalled substance goal).
+	enum class Stage1Phase : uint8_t { KILL,
+		                               LURE,
+		                               DONE };
+	inline Stage1Phase stage1Phase(const LureBudget &b) {
+		if (b.lured >= b.lureGoal && b.substances >= b.subGoal) {
+			return Stage1Phase::DONE;
+		}
+		return b.substances >= b.subGoal ? Stage1Phase::LURE : Stage1Phase::KILL;
+	}
+	inline const char* stage1PhaseName(Stage1Phase p) {
+		static const char* n[] = { "kill", "lure", "done" };
+		return n[static_cast<uint8_t>(p)];
+	}
+	inline int32_t phaseSharePct(const LureBudget &b) {
+		return stage1Phase(b) == Stage1Phase::LURE ? 100 : 0;
+	}
 	// May a killer start on a golem in this city? `spawned` = golems the city received since it was
 	// last empty, `luredSince` = lures from it since then. The reserve is the lure share of what was
 	// spawned, less what was already lured; killers stop at the reserve. With no lurer in the city
