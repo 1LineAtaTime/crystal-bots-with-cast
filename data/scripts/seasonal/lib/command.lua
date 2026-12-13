@@ -70,6 +70,9 @@ return function(S)
 			end
 		end
 		L[#L + 1] = "planned (calendar only): " .. table.concat(planned, ", ")
+		if EventsScheduler and report.showRates then
+			L[#L + 1] = string.format("rates now: exp %s skill %s loot %s spawn %s (C++ EventsScheduler exp %d skill %d loot %d spawn %d)", tostring(SCHEDULE_EXP_RATE), tostring(SCHEDULE_SKILL_RATE), tostring(SCHEDULE_LOOT_RATE), tostring(SCHEDULE_SPAWN_RATE), EventsScheduler.getEventSExp(), EventsScheduler.getEventSSkill(), EventsScheduler.getEventSLoot(), EventsScheduler.getSpawnMonsterSchedule())
+		end
 		return table.concat(L, "\n")
 	end
 
@@ -94,7 +97,9 @@ return function(S)
 		local now = os.time()
 
 		if cmd == "list" then
-			return S.listText(S.evaluate(now, { dryRun = true }))
+			local report = S.evaluate(now, { dryRun = true })
+			report.showRates, report.dry = true, false
+			return S.listText(report)
 		elseif cmd == "start" or cmd == "stop" or cmd == "clear" or cmd == "roll" then
 			if not id or not S.byId[id] then
 				return "Unknown event '" .. tostring(id) .. "'. /seasonal list shows the ids."

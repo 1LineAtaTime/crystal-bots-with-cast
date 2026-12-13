@@ -110,8 +110,12 @@ return function(Calendar, defs, config)
 		return v
 	end
 
+	-- KV values are written to the DB at the next save; seasonal state is persisted at once so a
+	-- crash or a killed local server never loses a roll or a GM override.
 	function S.setState(id, st)
-		stateKV():set(id, st)
+		local k = stateKV()
+		k:set(id, st)
+		k:persist(id)
 	end
 
 	local function pruneRolls(st, today)
@@ -337,7 +341,9 @@ return function(Calendar, defs, config)
 			report.rows[#report.rows + 1] = res
 
 			if not dry then
-				pubKV():set(def.id, rec)
+				local pk = pubKV()
+				pk:set(def.id, rec)
+				pk:persist(def.id)
 				S.cache[def.id] = res
 
 				if not def.external and not def.planned then
@@ -451,8 +457,9 @@ return function(Calendar, defs, config)
 			EventsScheduler.setSpawnMonsterSchedule(want)
 		end
 		stateKV():set("_spawn", { base = base, applied = want })
+		stateKV():persist("_spawn")
 		SCHEDULE_SPAWN_RATE = want
-		if factor ~= 100 or want ~= base then
+		if want ~= cur then
 			log("spawn rate %d%% (base %d%%, seasonal x%.2f)", want, base, factor / 100)
 		end
 	end

@@ -163,7 +163,7 @@ return function(S)
 
 	local RESPAWN_CHECK_MS = 10000
 
-	local function overlaySpawnLoop(id, token, points)
+	local function overlaySpawnLoop(id, token, points, first)
 		local s = spawned[id]
 		if not s or not s.overlay or s.overlay.token ~= token or not S.isActive(id) then
 			return
@@ -184,7 +184,16 @@ return function(S)
 				end
 			end
 		end
-		addEvent(overlaySpawnLoop, RESPAWN_CHECK_MS, id, token, points)
+		if first then
+			local up = 0
+			for _, p in ipairs(points) do
+				if p.cid then
+					up = up + 1
+				end
+			end
+			S.log("%s: overlay monsters up %d/%d (Lua respawn every %ds check)", id, up, #points, RESPAWN_CHECK_MS / 1000)
+		end
+		addEvent(overlaySpawnLoop, RESPAWN_CHECK_MS, id, token, points, false)
 	end
 
 	function H.loadOverlay(id, o, ctx)
@@ -215,6 +224,9 @@ return function(S)
 		S.log("%s: overlay %s queued (%d monster spawns, %d NPCs from Lua)", id, o.map, #mons, #npcs)
 		-- Game.loadMap runs on the dispatcher: populate once the map is in place
 		addEvent(function()
+			if not spawned[id] or not spawned[id].overlay or spawned[id].overlay.token ~= token or not S.isActive(id) then
+				return
+			end
 			local placed = 0
 			for _, n in ipairs(npcs) do
 				local npc = Game.createNpc(n.name, Position(n.x, n.y, n.z), false, true)
@@ -224,7 +236,7 @@ return function(S)
 				end
 			end
 			S.log("%s: overlay populated (%d/%d NPCs, %d monster spawn points)", id, placed, #npcs, #mons)
-			overlaySpawnLoop(id, token, mons)
+			overlaySpawnLoop(id, token, mons, true)
 		end, (o.populateDelay or 5) * 1000)
 	end
 
