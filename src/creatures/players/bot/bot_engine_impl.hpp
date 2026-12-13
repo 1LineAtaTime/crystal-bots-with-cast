@@ -8942,6 +8942,11 @@ private:
 	bool eventLeaveStep(BotState& bot, EventRun& run);
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
+	// A Piece of Cake stage 1 lure machine + city choice (bot_event.cpp).
+	int32_t eventPickCakeCity(const BotState& bot, int32_t exclude) const;
+	bool eventSwitchCity(BotState& bot, EventRun& run, const char* why);
+	void eventLure(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	void eventLureEnd(BotState& bot, EventRun& run, bool success, const char* reason);
 
 	// Navigation helpers (Phase 1+2)
 	bool goTo(BotState& bot, const Position& target, int32_t maxDist = -1);
