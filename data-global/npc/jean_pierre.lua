@@ -107,6 +107,21 @@ local function setLastInteractionDate(player, lastInteractionKey, value)
 	end
 end
 
+-- A dish cooked before the running Hot Cuisine period may be cooked again. With the seasonal
+-- calendar loaded (data/scripts/seasonal) the period is its running `cooking_month` occurrence
+-- (Aug 1 -> Sep 1, server save to server save, or a GM /seasonal start); without it, the calendar
+-- month August as before.
+local function isNewCookingPeriod(currentDateTable, lastInteractionDate)
+	if Seasonal and Seasonal.isActive("cooking_month") then
+		local w = Seasonal.window("cooking_month")
+		if w and w.occ and w.occ > 0 then
+			return lastInteractionDate < w.occ
+		end
+	end
+	local lastDateTable = os.date("*t", lastInteractionDate)
+	return currentDateTable.month == 8 and (currentDateTable.year > lastDateTable.year or lastDateTable.month ~= 8)
+end
+
 local function registerDishCooked(player, lastInteractionKey, dishNumber)
 	local kv = hotCuisineKv(player)
 	local currentDate = os.time()
@@ -114,9 +129,7 @@ local function registerDishCooked(player, lastInteractionKey, dishNumber)
 	local lastInteractionDate = getLastInteractionDate(player, lastInteractionKey)
 
 	if lastInteractionDate ~= -1 then
-		local lastDateTable = os.date("*t", lastInteractionDate)
-		local isNewPeriod = currentDateTable.month == 8 and (currentDateTable.year > lastDateTable.year or lastDateTable.month ~= 8)
-		if not isNewPeriod then
+		if not isNewCookingPeriod(currentDateTable, lastInteractionDate) then
 			kv:set("bonusused-" .. dishNumber, true)
 		end
 	end
@@ -145,9 +158,7 @@ local function canCookToday(player, lastInteractionKey, dishNumber)
 		return true
 	end
 
-	local lastDateTable = os.date("*t", lastInteractionDate)
-
-	if currentDateTable.month == 8 and (currentDateTable.year > lastDateTable.year or lastDateTable.month ~= 8) then
+	if isNewCookingPeriod(currentDateTable, lastInteractionDate) then
 		return true
 	end
 

@@ -81,11 +81,25 @@ namespace {
 		                                { 33102, 32399, 7 }, 8, 0, { 33194, 32431, 7 } };
 	const Position kPumpkinSpawns[3] = { Position(33115, 32397, 7), Position(33095, 32382, 7), Position(33091, 32417, 7) };
 	constexpr const char* kPumpkinName = "the mutated pumpkin";
+
+	// Full Moon: the Grimvale Mini World Change. Grimvale is an island off
+	// Edron, reached with Cornell's boat (npc/cornell.lua 'grimvale' / 'edron'). Leg 2158: Edron ->
+	// Cornell's Edron dock (33304,31719) -> Grimvale landing (33341,31691); leg 2159 the way back. The
+	// region is the island's surface only (z7): the werecave floors below are a normal hunt, not the
+	// event. grimvale_respawn_event.lua puts werebadgers / wereboars there at boot during the full moon.
+	const botevent::Site kGrimvaleSite { "Grimvale surface", TOWN_EDRON, { 33315, 31660, 33360, 31700, 7, 7 }, 2158,
+		                                 { 33340, 31686, 7 }, 4, 2159, { 33202, 31807, 7 } };
+	constexpr botevent::Pt kGrimBackLegStart { 33341, 31690, 7 }; // first row of leg 2159, next to Cornell
+	const Position kGrimPatrol[3] = { Position(33338, 31683, 7), Position(33349, 31672, 7), Position(33334, 31676, 7) };
+	inline bool isWerecreatureName(const std::string &lowerName) {
+		return lowerName == "werebadger" || lowerName == "wereboar" || lowerName == "werebear" || lowerName == "werewolf" || lowerName == "werefox";
+	}
 	constexpr const char* kGolemName = "cake golem";
 
 	// ---------------------------------------------------------------------------------------
 	// World adapter cache + runtime switches + telemetry. Engine-lifetime (fresh on reload).
 	// ---------------------------------------------------------------------------------------
+	constexpr size_t EV_N = static_cast<size_t>(EventId::COUNT);
 	struct EventWorld {
 		int64_t nextRefreshMs = 0, nextKvMs = 0, nextPumpkinScanMs = 0, nextCakeScanMs = 0, nextSummaryMs = 0;
 		bool cakeKvPresent = false;
@@ -98,10 +112,18 @@ namespace {
 		Position pumpkinPos {};
 		int32_t pumpkinHpPct = 0;
 		int8_t enabledOverride = -1; // -1 = config, 0 off, 1 on
-		std::array<int64_t, 3> forcedUntil {};
+		std::array<int64_t, EV_N> forcedUntil {};
 		// telemetry, totals since load
-		std::array<uint64_t, 3> joins {}, arrives {}, leaves {}, aborts {};
-		std::array<std::array<uint64_t, 9>, 3> verdicts {};
+		std::array<uint64_t, EV_N> joins {}, arrives {}, leaves {}, aborts {};
+		std::array<std::array<uint64_t, 9>, EV_N> verdicts {};
+		// Full Moon (#43): the Lua calendar's public record (KV `seasonal` / `full_moon`, written by
+		// data/scripts/seasonal/lib/runtime.lua at boot and server save) and the live surface census.
+		int64_t nextMoonMs = 0;
+		bool moonKvFound = false, moonKvActive = false;
+		bool moonWeresSeen = false; // werecreatures seen on the surface during this full moon (latched until it ends)
+		int64_t moonEndTs = 0;
+		int32_t weresLive = 0;
+		uint64_t wereKills = 0;
 		uint64_t bites = 0, biteMiss = 0, kills = 0, looted = 0, delivered = 0, pumpkinKills = 0;
 		std::map<std::string, uint64_t> endReasons;
 		// Stage-2 cake tiles a bot could not reach (one shared scan feeds every bot, so a tile
@@ -255,7 +277,7 @@ namespace {
 		return s;
 	}
 	inline size_t evIdx(EventId e) {
-		return static_cast<size_t>(e) < 3 ? static_cast<size_t>(e) : 0;
+		return static_cast<size_t>(e) < EV_N ? static_cast<size_t>(e) : 0;
 	}
 	inline bool isEdibleId(uint16_t id) {
 		return id == kCakeEdible[0] || id == kCakeEdible[1];
@@ -665,6 +687,36 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
+	// --- Full Moon (#43): the calendar record + werecreatures alive on Grimvale's surface, every 10 s.
+	// The record is written for every id at boot, so the key is in the KV cache (no DB read per get).
+	if (nowMs >= s_ev.nextMoonMs) {
+		s_ev.nextMoonMs = nowMs + 10000;
+		const bool wasActive = s_ev.moonKvActive;
+		s_ev.moonKvActive = botcompat::kvMapBool("seasonal", "full_moon", "active", false, &s_ev.moonKvFound);
+		s_ev.moonEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "full_moon", "endTs", 0));
+		const int32_t before = s_ev.weresLive;
+		s_ev.weresLive = 0;
+		const bool moonForced = s_ev.forcedUntil[evIdx(EventId::FULL_MOON)] > nowMs;
+		if (s_ev.moonKvActive || moonForced) {
+			const auto &r = kGrimvaleSite.region;
+			const Position c(static_cast<uint16_t>((r.x0 + r.x1) / 2), static_cast<uint16_t>((r.y0 + r.y1) / 2), 7);
+			const int32_t rx = (r.x1 - r.x0) / 2 + 1, ry = (r.y1 - r.y0) / 2 + 1;
+			for (const auto &m : Spectators().find<Monster>(c, false, rx, rx, ry, ry)) {
+				if (m && !m->isRemoved() && m->getHealth() > 0 && r.contains(toPt(m->getPosition())) && isWerecreatureName(lower(m->getName()))) {
+					s_ev.weresLive++;
+				}
+			}
+		}
+		// Latched: the surface respawns (90 s at the base rate), so a moment with every werecreature
+		// killed must not end every run; a full moon whose surface never had one (a live GM start:
+		// the spawns change at the next boot) never opens.
+		s_ev.moonWeresSeen = s_ev.moonKvActive && (s_ev.moonWeresSeen || s_ev.weresLive > 0);
+		if (wasActive != s_ev.moonKvActive || (before == 0) != (s_ev.weresLive == 0)) {
+			g_logger().info("[EVENT] full_moon world kv={} active={} endTs={} weresLive={} weresSeen={} forced={}", s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0,
+			                s_ev.moonEndTs, s_ev.weresLive, s_ev.moonWeresSeen ? 1 : 0, moonForced ? 1 : 0);
+		}
+	}
+
 	// --- 60 s summary while anything is going on ---
 	if (nowMs >= s_ev.nextSummaryMs) {
 		s_ev.nextSummaryMs = nowMs + 60000;
@@ -691,6 +743,9 @@ void BotEngine::eventTick(int64_t nowMs) {
 				world = fmt::format("stage={} layer={} progress={} window={} golemsLured={} substances={} golemsLive={},{},{},{},{} edible={}",
 				                    s_ev.cakeStage, s_ev.cakeLayer, s_ev.cakeProgress, s_ev.cakeWindow ? 1 : 0, s_ev.golemsLured, s_ev.substances,
 				                    s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());
+			} else if (spec.id == EventId::FULL_MOON) {
+				world = fmt::format("seasonalKv={} calendarActive={} endTs={} weresLive={} weresSeen={} wereKills={}", s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0,
+				                    s_ev.moonEndTs, s_ev.weresLive, s_ev.moonWeresSeen ? 1 : 0, s_ev.wereKills);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -780,12 +835,23 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		}
 		return s_ev.pumpkinId != 0 || forced;
 	}
+	if (ev == EventId::FULL_MOON) {
+		if (stage) {
+			*stage = 1;
+		}
+		// The calendar says full moon AND the core put werecreatures on the surface (a live GM start
+		// changes the surface spawns only at the next boot, see events/full_moon.lua).
+		return (s_ev.moonKvActive && s_ev.moonWeresSeen) || forced;
+	}
 	return false;
 }
 
 const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	if (run.ev == EventId::HALLOWEEN) {
 		return &kPumpkinSite;
+	}
+	if (run.ev == EventId::FULL_MOON) {
+		return &kGrimvaleSite;
 	}
 	if (run.ev == EventId::CAKE) {
 		return run.stage == 1 ? &kRaid[std::min<uint8_t>(run.site, 4)].site : &kCakeIsle;
@@ -1191,6 +1257,12 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			                s_ev.pumpkinPos.x, s_ev.pumpkinPos.y, s_ev.pumpkinPos.z);
 			s_ev.pumpkinKills++;
 			s_ev.pumpkinId = 0;
+		} else if (run.ev == EventId::FULL_MOON) {
+			run.kills++;
+			s_ev.wereKills++;
+			run.engaged = false; // between creatures: the event's end may send the bot home now
+			g_logger().info("[EVENT] kill bot='{}' guid={} ev=full_moon target=were id={} kills={} at=({},{},{}) weresLive={}", bot.name, bot.guid,
+			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.weresLive);
 		}
 		eventStopAttack(bot, player);
 		run.targetId = 0;
@@ -1448,6 +1520,26 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				}
 			}
 		}
+	} else if (run.ev == EventId::FULL_MOON) {
+		// The werecreature in view nearest to the bot, on its floor, inside the surface region. The one
+		// it is already fighting keeps priority while alive (no target hopping).
+		if (targetAlive && target->getPosition().z == bot.currentPos.z && evCheb(target->getPosition(), bot.currentPos) <= 7) {
+			c.targetInView = true;
+		} else {
+			int32_t bestD = INT32_MAX;
+			for (const auto &m : Spectators().find<Monster>(bot.currentPos, false, 7, 7, 5, 5)) {
+				if (!m || m->isRemoved() || m->getHealth() <= 0 || m->getPosition().z != bot.currentPos.z || !isWerecreatureName(lower(m->getName()))
+				    || !kGrimvaleSite.region.contains(toPt(m->getPosition()))) {
+					continue;
+				}
+				const int32_t dd = evCheb(m->getPosition(), bot.currentPos);
+				if (dd < bestD) {
+					bestD = dd;
+					target = m;
+				}
+			}
+			c.targetInView = bestD != INT32_MAX;
+		}
 	} else {
 		std::shared_ptr<Creature> pk = s_ev.pumpkinId ? g_game().getCreatureByID(s_ev.pumpkinId) : nullptr;
 		c.targetInView = pk && !pk->isRemoved() && pk->getHealth() > 0 && pk->getPosition().z == bot.currentPos.z && evCheb(pk->getPosition(), bot.currentPos) <= 7;
@@ -1614,6 +1706,19 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			return true;
 		}
 		case Act::PATROL: {
+			if (run.ev == EventId::FULL_MOON) {
+				// The island's open ground in turn; the werecreatures respawn on it (grimvale_respawn_event.lua).
+				Position goal = kGrimPatrol[run.patrolIdx % 3];
+				if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 2) {
+					run.patrolIdx++;
+					goal = kGrimPatrol[run.patrolIdx % 3];
+				}
+				if (now >= run.nextWalkMs) {
+					run.nextWalkMs = now + uniform_random(6000, 12000);
+					approach(goal, 2);
+				}
+				return true;
+			}
 			const auto &rc = kRaid[std::min<uint8_t>(run.site, 4)];
 			Position goal = rc.spots[run.patrolIdx % 2];
 			if (evCheb(goal, bot.currentPos) <= 3) {
@@ -2334,7 +2439,7 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
 	if (site->backScriptId != 0 && site->region.contains(bp) && t.script < botevent::MAX_SCRIPT_TRIES) {
-		const Position legStart = toPos(kCakeBackLegStart);
+		const Position legStart = toPos(run.ev == EventId::FULL_MOON ? kGrimBackLegStart : kCakeBackLegStart);
 		if ((bot.currentPos.z != legStart.z || evCheb(bot.currentPos, legStart) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, legStart);
@@ -2707,6 +2812,11 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		out += fmt::format("  halloween world: pumpkin={} hp={}% pos=({},{},{}) kills={}\n", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 		                   s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
+		{
+			const auto &mv = s_ev.verdicts[evIdx(EventId::FULL_MOON)];
+			out += fmt::format("  full_moon world: seasonalKv={} calendarActive={} endTs={} weresLive={} wereKills={} verdicts yes={} level={} premium={} cap={} roll={}\n",
+			                   s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0, s_ev.moonEndTs, s_ev.weresLive, s_ev.wereKills, mv[0], mv[3], mv[4], mv[6], mv[7]);
+		}
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
 		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
 		for (const auto &[k, v] : s_ev.endReasons) {
@@ -2733,7 +2843,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	if (sub == "force") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event force cake|halloween [minutes]";
+			return "Usage: event force cake|halloween|full_moon [minutes]";
 		}
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
@@ -2818,9 +2928,10 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			line(rc.site);
 		}
 		line(kPumpkinSite);
+		line(kGrimvaleSite);
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween> [min]|unforce|spawn pumpkin|sites|lure map <city>";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon> [min]|unforce|spawn pumpkin|sites|lure map <city>";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -2831,7 +2942,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event join cake|halloween";
+			return "Usage: event join cake|halloween|full_moon";
 		}
 		if (isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is already on an event.", bot.name);
