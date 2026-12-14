@@ -172,7 +172,8 @@ Seasonal.content("winterlight", {
 		Game.broadcastMessage("The Winterlight Solstice has begun! Percht Island has emerged from the mist near Svargrond.", MESSAGE_EVENT_ADVANCE)
 	end,
 	onEnd = function()
-		setBoat(BOATS.svargrond, nil)
+		local _, restored = setBoat(BOATS.svargrond, nil)
+		Seasonal.log("winterlight: Svargrond boat closed at the end (%d solid items restored)", restored)
 		Game.broadcastMessage("The Winterlight Solstice is over. Percht Island will vanish into the mist at the next server save.", MESSAGE_EVENT_ADVANCE)
 	end,
 })
