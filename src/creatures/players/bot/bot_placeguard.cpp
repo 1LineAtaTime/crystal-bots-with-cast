@@ -146,6 +146,10 @@ uint8_t BotEngine::wakePlaceRules(const BotState& bot) const {
 				break;
 			}
 		}
+		// A hunter woken on its own route: some spawns lie on no-logout ground (first soak: a level-218
+		// hunter at (32602,32022,10) was sent to the Kazordoon temple, its hunt broken). A player there
+		// meets other hunters too; boss rooms and Dawnport still refuse.
+		return PG_BOSS | PG_DAWNPORT;
 	}
 	return PG_AMBIENT;
 }

@@ -10316,7 +10316,7 @@ private:
 			}
 		}
 	};
-	// The ambient rules for this bot's wake landing: a quest walkthrough is exempt from BOSS/NOLOGOUT
+	// The ambient rules for this bot's wake landing: a quest walkthrough is exempt from BOSS/NOLOGOUT, a hunter from NOLOGOUT
 	// (its authored route goes through such areas on purpose); everybody gets DAWNPORT.
 	uint8_t wakePlaceRules(const BotState& bot) const;
 	std::unordered_map<uint32_t, uint8_t> anchorLastWhy_; // player id -> last refusal (transition log)

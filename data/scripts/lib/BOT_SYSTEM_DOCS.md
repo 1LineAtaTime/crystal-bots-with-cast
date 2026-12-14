@@ -2351,7 +2351,7 @@ path picks its rules:
 |---|---|---|---|---|
 | boss | Lua zone `boss.*` / `fight.*` (every BossLever room) | yes | yes | yes (quest walkthroughs exempt) |
 | tp room | `inview tpscan` closed room (not the Adventurer's Stone hall) | yes | yes | no (hunters arrive there by teleport) |
-| nologout | `TILESTATE_NOLOGOUT` | yes | yes | yes (quest walkthroughs exempt) |
+| nologout | `TILESTATE_NOLOGOUT` | yes | yes | yes (quest walkthroughs and hunters on their own route exempt) |
 | dense | 3+ non-summon monsters within ~7 tiles, same floor, not PZ (4x4-cell cache, 3 s) | yes, held 60 s; plus the 30-tile keep-out | yes (not a retiring leg) | no (hunters belong in spawns) |
 | dawnport | the Dawnport islands (flood from the town 1/2 temples) for a bot above level 8 | -- | yes; a Dawnport anchor only recruits level <= 8 | yes |
 
