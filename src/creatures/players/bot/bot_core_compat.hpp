@@ -240,5 +240,34 @@ namespace botcompat {
 		}
 		return v->getNumber() != 0.0;
 	}
+	// One field of a KV value stored as a Lua table (a map), e.g. the seasonal calendar's public
+	// record `kv:scoped("seasonal"):set("full_moon", { active = true, endTs = ... })`. `found` tells
+	// a present key from a missing one (the field itself may still be absent: then `def`).
+	inline std::shared_ptr<ValueWrapper> kvMapField(const std::string &scope, const std::string &key, const std::string &field, bool* found = nullptr) {
+		const auto v = g_kv().scoped(scope)->get(key);
+		if (found) {
+			*found = v.has_value();
+		}
+		if (!v || !std::holds_alternative<MapType>(v->getVariant())) {
+			return nullptr;
+		}
+		const auto &m = std::get<MapType>(v->getVariant());
+		const auto it = m.find(field);
+		return it != m.end() ? it->second : nullptr;
+	}
+	inline double kvMapNumber(const std::string &scope, const std::string &key, const std::string &field, double def, bool* found = nullptr) {
+		const auto f = kvMapField(scope, key, field, found);
+		return f ? f->getNumber() : def;
+	}
+	inline bool kvMapBool(const std::string &scope, const std::string &key, const std::string &field, bool def, bool* found = nullptr) {
+		const auto f = kvMapField(scope, key, field, found);
+		if (!f) {
+			return def;
+		}
+		if (std::holds_alternative<BooleanType>(f->getVariant())) {
+			return f->get<BooleanType>();
+		}
+		return f->getNumber() != 0.0;
+	}
 
 } // namespace botcompat

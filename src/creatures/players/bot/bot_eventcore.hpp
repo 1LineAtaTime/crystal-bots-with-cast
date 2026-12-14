@@ -58,13 +58,16 @@ namespace botevent {
 	enum class EventId : uint8_t { NONE = 0,
 		                           CAKE = 1,
 		                           HALLOWEEN = 2,
-		                           COUNT = 3 };
+		                           FULL_MOON = 3,
+		                           COUNT = 4 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
 				return "cake";
 			case EventId::HALLOWEEN:
 				return "halloween";
+			case EventId::FULL_MOON:
+				return "full_moon";
 			default:
 				return "none";
 		}
@@ -75,6 +78,9 @@ namespace botevent {
 		}
 		if (s == "halloween" || s == "pumpkin") {
 			return EventId::HALLOWEEN;
+		}
+		if (s == "full_moon" || s == "fullmoon" || s == "moon" || s == "grimvale") {
+			return EventId::FULL_MOON;
 		}
 		return EventId::NONE;
 	}
@@ -451,9 +457,29 @@ namespace botevent {
 		return s;
 	}
 
+	// Full Moon (Grimvale Mini World Change, 12th -> 15th monthly): hunt the werecreatures the full
+	// moon puts on Grimvale's surface (werebadgers, wereboars), the way a player spends a full-moon
+	// visit. `engaged` is reset after each kill (bot_event.cpp), so the event's end lets the bot
+	// finish the creature it is fighting and then go.
+	inline const Strategy &fullMoonHunt() {
+		static const Strategy s { "full_moon:hunt",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "were_in_view", pred::target, Act::ATTACK, 70 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
 		if (e == EventId::HALLOWEEN) {
 			return halloweenPumpkin();
+		}
+		if (e == EventId::FULL_MOON) {
+			return fullMoonHunt();
 		}
 		return stage == 1 ? cakeGolems() : cakeEat();
 	}
@@ -1037,13 +1063,16 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 2> &eventTable() {
-		static const std::array<EventSpec, 2> t { {
+	inline const std::array<EventSpec, 3> &eventTable() {
+		static const std::array<EventSpec, 3> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
 			// so two area hits in a row never kill a bot (measured: a level 95 mage, 655 hp, fell to 19 hp).
 			{ EventId::HALLOWEEN, "Halloween (The Mutated Pumpkin)", { 80, 0, false, 0, 1000 }, 40, 100 },
+			// Grimvale Mini World Change: premium, recommended level 100. The surface holds a
+			// handful of werecreatures at a time (grimvale_respawn_event.lua; debug arm: 1-2 alive), hence the small cap.
+			{ EventId::FULL_MOON, "Full Moon (Grimvale)", { 100, 0, true, 0 }, 4, 100 },
 		} };
 		return t;
 	}
