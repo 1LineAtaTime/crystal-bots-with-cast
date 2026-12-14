@@ -96,6 +96,20 @@ namespace {
 	}
 	constexpr const char* kGolemName = "cake golem";
 
+	// Stage 3, Brutus' mark errand (#30). The cake base is what is left of the tower's ground floor
+	// once it is eaten (CakeQuest.Items.CakeBaseIds; movements_cake_base_isle.lua puts the mark on a
+	// player stepping on it). Brutus The Baker stands at the tower edge (CakeQuest.Positions.Brutus).
+	// The machines are the stage-1 extraction tiles (kMachine; movements_extraction_spot.lua takes
+	// the mark off). City order = the names the core keeps in the errand's visitedCities.
+	constexpr uint16_t kCakeBaseFirst = 12090, kCakeBaseLast = 12095;
+	const Position kBrutusPos(33303, 32064, 7);
+	constexpr const char* kBrutusName = "brutus the baker";
+	constexpr uint8_t MARK_SITE_ISLE = 5; // EventRun::site for stage 3: 0..4 a city's machine, 5 the isle
+	constexpr const char* kMarkCity[5] = { "Carlin", "Thais", "Edron", "Darashia", "Liberty Bay" };
+	constexpr int64_t MARK_STEP_WALK_MS = 45000; // a tile not reached in this long is given up (retry)
+	constexpr int32_t MARK_STEP_TRIES = 3; // steps that the core did not count, or tiles not reached
+	constexpr int64_t MARK_TILE_BUSY_MS = 30000; // every goal tile taken by someone else this long: fail
+
 	// ---------------------------------------------------------------------------------------
 	// World adapter cache + runtime switches + telemetry. Engine-lifetime (fresh on reload).
 	// ---------------------------------------------------------------------------------------
@@ -136,6 +150,24 @@ namespace {
 		std::unordered_map<uint32_t, botevent::cake::BiteState> biteCache;
 		uint64_t fullFull = 0, fullCooldown = 0; // the FULL join verdict by cause
 		uint64_t spared = 0; // #10: ambient bots that walked off a Cake Golem instead of fighting it
+		// #30 stage 3 (Brutus' mark errand): the core's stage-3 keys, Brutus, the walkable cake base,
+		// each bot's errand as last read from its KV, and the closed-loop counters.
+		bool cakeBrutusActive = false, cakeEndCleaned = false;
+		int64_t cakeRunId = 0, nextMarkKvMs = 0, nextBrutusScanMs = 0, nextBaseScanMs = 0;
+		uint32_t brutusId = 0;
+		Position brutusPos {};
+		std::vector<Position> cakeBase;
+		struct ErrandRead {
+			botevent::cake::Errand e;
+			int64_t readMs = 0;
+			bool found = false;
+		};
+		std::unordered_map<uint32_t, ErrandRead> errand;
+		uint64_t markIsle = 0, markMachine = 0, markDone = 0, markItems = 0, markCupcakes = 0, markHelps = 0, markGos = 0, markReads = 0;
+		std::array<uint64_t, 5> markCity {};
+		std::map<std::string, uint64_t> markFails;
+		uint64_t markJoinDone = 0, markJoinBrutus = 0, markJoinAsleep = 0;
+		std::vector<int32_t> markTripSec; // seconds from setting off to the core counting the step
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
@@ -158,6 +190,15 @@ namespace {
 		{ 43912, { Position(33251, 31802, 7), Position(33251, 31803, 7) } }, // Edron
 		{ 43913, { Position(33191, 32397, 7), Position(33191, 32398, 7) } }, // Darashia
 		{ 43914, { Position(32377, 32801, 7), Position(32377, 32802, 7) } }, // Liberty Bay
+	};
+	// #30: one errand site per city machine: the raid city's box, stand = the machine (the last tiles
+	// are walked by the step itself). No authored leg: travel to the town, then a city walk.
+	const botevent::Site kMarkSite[5] = {
+		{ "Carlin machine", TOWN_CARLIN, { 32280, 31750, 32420, 31850, 7, 7 }, 0, { 32346, 31822, 7 }, 4, 0, {} },
+		{ "Thais machine", TOWN_THAIS, { 32290, 32190, 32420, 32290, 7, 7 }, 0, { 32350, 32275, 7 }, 4, 0, {} },
+		{ "Edron machine", TOWN_EDRON, { 33140, 31780, 33270, 31900, 7, 7 }, 0, { 33251, 31802, 7 }, 4, 0, {} },
+		{ "Darashia machine", TOWN_DARASHIA, { 33175, 32380, 33285, 32480, 7, 7 }, 0, { 33191, 32397, 7 }, 4, 0, {} },
+		{ "Liberty Bay machine", TOWN_LIBERTY, { 32270, 32780, 32395, 32890, 7, 7 }, 0, { 32377, 32801, 7 }, 4, 0, {} },
 	};
 	constexpr int32_t GOLEM_DROP_PCT = 50; // cake_golem.lua: substance chance 50000 / 100000
 	constexpr int32_t LURE_GOAL = 200, SUBSTANCE_GOAL = 200; // CakeQuest.Config
@@ -383,6 +424,119 @@ namespace {
 		return b;
 	}
 
+	// #30: the player's Brutus errand as the core stores it (CakeQuest.getBrutusErrand): KV
+	// `a_piece_of_cake.brutusErrand` = { runId, started, stepIsleArmed, visitedCities = { "Edron", ... },
+	// itemRewardGiven, cupcakeRewardGiven }. A runId other than this occurrence's questStartedAt is a
+	// fresh errand (the core starts over the same way). Read only, cached per guid for maxAgeMs: a
+	// key that does not exist yet costs KVStore a DB read on every get.
+	bool kvMapFlag(const MapType &m, const char* key) {
+		const auto it = m.find(key);
+		if (it == m.end() || !it->second) {
+			return false;
+		}
+		if (std::holds_alternative<BooleanType>(it->second->getVariant())) {
+			return it->second->get<BooleanType>();
+		}
+		return it->second->getNumber() != 0.0;
+	}
+	int32_t markCityIndex(const std::string &name) {
+		for (int32_t i = 0; i < 5; ++i) {
+			if (name == kMarkCity[i]) {
+				return i;
+			}
+		}
+		return -1;
+	}
+	botevent::cake::Errand errandRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs, bool* found = nullptr) {
+		const int64_t now = OTSYS_TIME();
+		auto &c = s_ev.errand[guid];
+		if (!player || (c.readMs != 0 && now - c.readMs < maxAgeMs)) {
+			if (found) {
+				*found = c.found;
+			}
+			return c.e;
+		}
+		c.readMs = now;
+		c.e = {};
+		c.found = false;
+		s_ev.markReads++;
+		const auto v = player->kv()->scoped("a_piece_of_cake")->get("brutusErrand");
+		if (v && std::holds_alternative<MapType>(v->getVariant())) {
+			const auto &m = std::get<MapType>(v->getVariant());
+			int64_t runId = 0;
+			if (const auto it = m.find("runId"); it != m.end() && it->second) {
+				runId = std::llround(it->second->getNumber());
+			}
+			if (runId == s_ev.cakeRunId) {
+				c.found = true;
+				c.e.started = kvMapFlag(m, "started");
+				c.e.armed = kvMapFlag(m, "stepIsleArmed");
+				c.e.item = kvMapFlag(m, "itemRewardGiven");
+				c.e.cupcake = kvMapFlag(m, "cupcakeRewardGiven");
+				// An empty Lua table is stored as a map, a filled one as an array of city names.
+				if (const auto it = m.find("visitedCities"); it != m.end() && it->second && std::holds_alternative<ArrayType>(it->second->getVariant())) {
+					for (const auto &w : std::get<ArrayType>(it->second->getVariant())) {
+						if (std::holds_alternative<StringType>(w.getVariant())) {
+							const int32_t ci = markCityIndex(std::get<StringType>(w.getVariant()));
+							if (ci >= 0) {
+								c.e.visited = static_cast<uint8_t>(c.e.visited | (1u << ci));
+							}
+						}
+					}
+				}
+			}
+		}
+		if (found) {
+			*found = c.found;
+		}
+		return c.e;
+	}
+	bool isCakeBaseId(uint16_t id) {
+		return id >= kCakeBaseFirst && id <= kCakeBaseLast;
+	}
+	// A cake base tile a player can step on now (ground or an item of the base ids, nothing edible
+	// left on it, nothing solid).
+	bool cakeBaseWalkable(const Position &p) {
+		const auto tile = g_game().map.getTile(p);
+		if (!tile || !tile->getGround() || tile->hasFlag(TILESTATE_BLOCKSOLID) || tile->hasFlag(TILESTATE_FLOORCHANGE) || tileHasEdible(tile)) {
+			return false;
+		}
+		if (isCakeBaseId(tile->getGround()->getID())) {
+			return true;
+		}
+		if (const auto* items = tile->getItemList()) {
+			for (const auto &it : *items) {
+				if (it && isCakeBaseId(it->getID())) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+	const char* markSiteName(uint8_t s) {
+		return s >= MARK_SITE_ISLE ? "Cake Keep Isle" : kMarkCity[std::min<uint8_t>(s, 4)];
+	}
+	std::string markVisitedStr(uint8_t m) {
+		std::string out;
+		for (int32_t i = 0; i < 5; ++i) {
+			if ((m >> i) & 1) {
+				out += out.empty() ? "" : ",";
+				out += kMarkCity[i];
+			}
+		}
+		return out.empty() ? std::string("-") : out;
+	}
+	// Trip estimate to each city's machine from where the bot is (pickCity's: ~0.4 s per tile plus
+	// one boat/carpet ride from another town).
+	void markEtas(const Position &at, uint32_t townId, int32_t* eta) {
+		for (size_t i = 0; i < 5; ++i) {
+			const auto &site = kMarkSite[i];
+			const int32_t tiles = evCheb(at, toPos(site.stand));
+			const bool here = site.region.contains(toPt(at)) || townId == site.townId;
+			eta[i] = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000);
+		}
+	}
+
 	// ---- lure helpers ----------------------------------------------------------------------
 	inline bool isGolem(const std::shared_ptr<Creature> &c) {
 		return c && !c->isRemoved() && c->getHealth() > 0 && c->getMonster() && lower(c->getName()) == kGolemName;
@@ -554,6 +708,15 @@ void BotEngine::eventTick(int64_t nowMs) {
 				s_ev.golemsLured = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "golemsLured", 0));
 				s_ev.substances = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "substancesDelivered", 0));
 			}
+			// #30 stage 3: Brutus there (the next server save after the cake fell), the end-of-event
+			// cleanup (bridge gone), and the occurrence id the errands belong to. 15 s: a key a test
+			// world never wrote costs a DB read per get.
+			if (found && s_ev.cakeStage == 3 && nowMs >= s_ev.nextMarkKvMs) {
+				s_ev.nextMarkKvMs = nowMs + 15000;
+				s_ev.cakeBrutusActive = botcompat::kvBool("a_piece_of_cake", "brutusAndBonusActive", false);
+				s_ev.cakeEndCleaned = botcompat::kvBool("a_piece_of_cake", "eventEndCleanedUp", false);
+				s_ev.cakeRunId = std::llround(botcompat::kvNumber("a_piece_of_cake", "questStartedAt", 0));
+			}
 			// A key that does not exist costs KVStore a DB read per get: poll it every 10 s until
 			// the quest has written it once (from then on it lives in the KV cache). 10 s: one cheap query, and
 			// a stage set by `/cakequest` is seen quickly (60 s made the client check race it).
@@ -658,6 +821,49 @@ void BotEngine::eventTick(int64_t nowMs) {
 		} else if (s_ev.cakeStage != 2 && !cakeForced) {
 			s_ev.cakeEdible.clear();
 		}
+		// #30 stage 3: Brutus The Baker (spawned by the core) and the walkable cake base.
+		if (s_ev.cakeStage == 3) {
+			if (s_ev.brutusId != 0) {
+				const auto c = g_game().getCreatureByID(s_ev.brutusId);
+				if (!c || c->isRemoved()) {
+					g_logger().info("[EVENT] mark brutus gone id={}", s_ev.brutusId);
+					s_ev.brutusId = 0;
+				} else {
+					s_ev.brutusPos = c->getPosition();
+				}
+			}
+			if (s_ev.brutusId == 0 && nowMs >= s_ev.nextBrutusScanMs) {
+				s_ev.nextBrutusScanMs = nowMs + 10000;
+				for (const auto &cr : Spectators().find<Npc>(kBrutusPos, false, 6, 6, 6, 6)) {
+					if (cr && !cr->isRemoved() && lower(cr->getName()) == kBrutusName) {
+						s_ev.brutusId = cr->getID();
+						s_ev.brutusPos = cr->getPosition();
+						g_logger().info("[EVENT] mark brutus seen id={} pos=({},{},{}) kvActive={}", s_ev.brutusId, s_ev.brutusPos.x, s_ev.brutusPos.y,
+						                s_ev.brutusPos.z, s_ev.cakeBrutusActive ? 1 : 0);
+						break;
+					}
+				}
+			}
+			if (nowMs >= s_ev.nextBaseScanMs) {
+				s_ev.nextBaseScanMs = nowMs + 30000;
+				const size_t before = s_ev.cakeBase.size();
+				s_ev.cakeBase.clear();
+				for (int32_t x = kCakeTower.x0; x <= kCakeTower.x1; ++x) {
+					for (int32_t y = kCakeTower.y0; y <= kCakeTower.y1; ++y) {
+						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 7);
+						if (cakeBaseWalkable(p)) {
+							s_ev.cakeBase.push_back(p);
+						}
+					}
+				}
+				if (s_ev.cakeBase.size() != before) {
+					g_logger().info("[EVENT] mark base tiles={} (was {})", s_ev.cakeBase.size(), before);
+				}
+			}
+		} else {
+			s_ev.brutusId = 0;
+			s_ev.cakeBase.clear();
+		}
 		// --- Halloween: The Mutated Pumpkin, a creature the Lua globalevent spawns ---
 		if (s_ev.pumpkinId != 0) {
 			const auto c = g_game().getCreatureByID(s_ev.pumpkinId);
@@ -756,6 +962,34 @@ void BotEngine::eventTick(int64_t nowMs) {
 			                botevent::eventName(spec.id), active ? 1 : 0, stage, s_ev.forcedUntil[i] > nowMs ? 1 : 0, total, ph[0], ph[1], ph[2], ph[3],
 			                virt, s_ev.joins[i], s_ev.arrives[i], s_ev.leaves[i], s_ev.aborts[i], s_ev.bites, s_ev.biteMiss, s_ev.kills, s_ev.looted,
 			                s_ev.delivered, v[0], v[3], v[4], v[5], v[6], v[7], v[8], world);
+			if (spec.id == EventId::CAKE && stage == 3) {
+				// #30 closed loop: steps the core counted vs failed (target stepOk >= 90 %), completions, trips.
+				std::array<uint32_t, 4> mph {};
+				uint32_t mruns = 0;
+				for (const auto &[g, r] : eventRuns_) {
+					if (r.ev == EventId::CAKE && r.stage == 3) {
+						mruns++;
+						mph[static_cast<size_t>(r.phase)]++;
+					}
+				}
+				uint64_t fails = 0;
+				std::string fs;
+				for (const auto &[k, n] : s_ev.markFails) {
+					fails += n;
+					fs += fmt::format(" {}={}", k, n);
+				}
+				const uint64_t steps = s_ev.markIsle + s_ev.markMachine;
+				auto trips = s_ev.markTripSec;
+				std::sort(trips.begin(), trips.end());
+				g_logger().info("[EVENT] 60s mark runs={} (travel={} approach={} perform={} leave={}) steps={} isle={} machine={} byCity={},{},{},{},{} stepOk={}% "
+				                "helps={} items={} cupcakes={} done={} gos={} fails={} ({}) join done={} awaitBrutus={} asleep={} tripSec p50={} max={} "
+				                "brutus={} brutusKv={} base={} reads={}",
+				                mruns, mph[0], mph[1], mph[2], mph[3], steps, s_ev.markIsle, s_ev.markMachine, s_ev.markCity[0], s_ev.markCity[1], s_ev.markCity[2],
+				                s_ev.markCity[3], s_ev.markCity[4], (steps + fails) ? steps * 100 / (steps + fails) : 100, s_ev.markHelps, s_ev.markItems,
+				                s_ev.markCupcakes, s_ev.markDone, s_ev.markGos, fails, fs.empty() ? std::string() : fs.substr(1), s_ev.markJoinDone,
+				                s_ev.markJoinBrutus, s_ev.markJoinAsleep, trips.empty() ? 0 : trips[trips.size() / 2], trips.empty() ? 0 : trips.back(),
+				                s_ev.brutusId, s_ev.cakeBrutusActive ? 1 : 0, s_ev.cakeBase.size(), s_ev.markReads);
+			}
 			if (spec.id == EventId::CAKE && stage == 1) {
 				std::string cities;
 				for (size_t c = 0; c < 5; ++c) {
@@ -819,7 +1053,8 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		for (const int32_t g : s_ev.golems) {
 			golems = golems || g > 0;
 		}
-		bool on = st == 2 || (st == 1 && golems);
+		// Stage 3 (#30): Brutus' mark errand, until the end-of-event cleanup takes the bridge away.
+		bool on = st == 2 || (st == 1 && golems) || (st == 3 && !s_ev.cakeEndCleaned);
 		if (forced && !on) {
 			st = st == 1 ? 1 : 2; // a forced test with no quest running goes to the isle
 			on = true;
@@ -854,6 +1089,9 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 		return &kGrimvaleSite;
 	}
 	if (run.ev == EventId::CAKE) {
+		if (run.stage == 3) {
+			return run.site >= MARK_SITE_ISLE ? &kCakeIsle : &kMarkSite[run.site];
+		}
 		return run.stage == 1 ? &kRaid[std::min<uint8_t>(run.site, 4)].site : &kCakeIsle;
 	}
 	return nullptr;
@@ -937,10 +1175,30 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 			slots += botevent::cake::lurerCap(s_ev.golems[i]);
 		}
 		in.cap = std::min(in.cap, slots);
+	} else if (spec->id == EventId::CAKE && stage == 3) {
+		// #30: the errand is the player's own (KV): a hibernated bot does not walk it.
+		if (bot.hibernated || !player) {
+			s_ev.markJoinAsleep++;
+			return false;
+		}
+		// Nothing left to do: all five machines fed and the rewards taken, or Brutus not there yet.
+		// Read only when the roll lets the bot go (a missing errand key costs a DB read).
+		if (in.roll <= in.chancePct) {
+			const auto e = errandRead(bot.guid, player, 60000);
+			const auto g = botevent::cake::markNext(e, s_ev.cakeBrutusActive && s_ev.brutusId != 0, nullptr).goal;
+			if (g == botevent::MarkGoal::DONE || g == botevent::MarkGoal::WAIT_BRUTUS) {
+				in.limitReached = true;
+				(g == botevent::MarkGoal::DONE ? s_ev.markJoinDone : s_ev.markJoinBrutus)++;
+			}
+		}
 	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
-	if (verdict == botevent::Join::FULL) {
+	if (verdict == botevent::Join::FULL && stage == 3) {
+		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake stage=3 errand={} forced={}", bot.name, bot.guid,
+		                botevent::markGoalName(botevent::cake::markNext(errandRead(bot.guid, player, 60000), s_ev.cakeBrutusActive && s_ev.brutusId != 0, nullptr).goal),
+		                forceRoll > 0 ? 1 : 0);
+	} else if (verdict == botevent::Join::FULL) {
 		(hunger == botevent::cake::Hunger::FULL ? s_ev.fullFull : s_ev.fullCooldown)++;
 		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake hunger={} bites={}/{} botWindow={} window={} open={} sinceBite={}s hib={} forced={}", bot.name,
 		                bot.guid, botevent::cake::hungerName(hunger), bites.bites, MAX_BITES, bites.winStart, s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0,
@@ -984,6 +1242,28 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 			}
 		}
 		run.site = static_cast<uint8_t>(best < 0 ? 1 : best); // forced with no raid: own city, else Thais
+	}
+	if (ev == EventId::CAKE && stage == 3) {
+		// #30: the first site is where the errand stands (a bot that already carries the mark goes to a
+		// machine). The run's time is the whole errand's budget, checked only between trips.
+		const auto player = bot.getPlayer();
+		bool found = false;
+		const auto e = errandRead(bot.guid, player, 0, &found);
+		int32_t eta[5];
+		markEtas(bot.currentPos, bot.townId, eta);
+		const auto mn = botevent::cake::markNext(e, s_ev.cakeBrutusActive && s_ev.brutusId != 0, eta);
+		run.site = mn.goal == botevent::MarkGoal::MACHINE ? static_cast<uint8_t>(mn.city) : MARK_SITE_ISLE;
+		run.markKnown = player != nullptr;
+		run.markArmedPrev = e.armed;
+		run.markVisitedPrev = e.visited;
+		run.markLegMs = now;
+		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
+		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
+		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
+		g_logger().info("[EVENT] mark start bot='{}' guid={} found={} visited={}({}) armed={} started={} item={} cupcake={} goal={} site='{}' budget={}s brutus={} runId={}",
+		                bot.name, bot.guid, found ? 1 : 0, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0,
+		                e.started ? 1 : 0, e.item ? 1 : 0, e.cupcake ? 1 : 0, botevent::markGoalName(mn.goal), markSiteName(run.site),
+		                (run.performUntilMs - now) / 1000, s_ev.brutusId, s_ev.cakeRunId);
 	}
 	auto &r = eventRuns_[bot.guid] = run;
 	const auto* site = eventSite(r);
@@ -1170,14 +1450,19 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	const int64_t now = OTSYS_TIME();
 	run.phase = Phase::PERFORM;
+	const bool markRepeat = run.ev == EventId::CAKE && run.stage == 3 && run.arrivedMs != 0;
 	run.arrivedMs = now;
-	const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
-	const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
-	run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
+	if (!(run.ev == EventId::CAKE && run.stage == 3)) { // #30: the errand's budget was set at the join
+		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
+		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
+		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
+	}
 	run.searchUntilMs = now + 240000;
 	run.virtArriveMs = 0;
 	run.leg = Leg::STUCK;
-	s_ev.arrives[evIdx(run.ev)]++;
+	if (!markRepeat) {
+		s_ev.arrives[evIdx(run.ev)]++;
+	}
 	const auto* site = eventSite(run);
 	g_logger().info("[EVENT] arrive bot='{}' guid={} ev={} stage={} site='{}' at=({},{},{}) tripSec={} tries=town:{},script:{},walk:{} stay={}s virtual={}",
 	                bot.name, bot.guid, botevent::eventName(run.ev), run.stage, site ? site->name : "?", bot.currentPos.x, bot.currentPos.y,
@@ -1237,6 +1522,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			endEventRun(bot, "displaced", true);
 			return false;
 		}
+	}
+	if (run.ev == EventId::CAKE && run.stage == 3) {
+		return eventMarkPerform(bot, run, player);
 	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
@@ -1761,6 +2049,10 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				run.nextActMs = now + 300; // the golem's pace is watched closer than the 500 ms cadence
 			}
 			return true;
+		case Act::MARK_STEP:
+		case Act::MARK_TALK:
+		case Act::MARK_GO:
+			return true; // stage 3 only (eventMarkPerform)
 		case Act::SWITCH_CITY:
 			if (!eventSwitchCity(bot, run, d.why) && std::strcmp(d.why, "lurer_cap") == 0) {
 				// No city took it after all (slots filled in the 3 s since the count): end the run.
@@ -2427,6 +2719,304 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 }
 
 // =============================================================================================
+// A Piece of Cake stage 3: Brutus' mark errand (#30)
+// =============================================================================================
+// A quest route the way a player walks it (the official A Piece of Cake quest details, Rewards): Brutus
+// "help" (if he is there yet), step on the cake base on the isle (the core puts the mark on the
+// player), take it to one city's extraction machine and step on it (the core takes it off and
+// counts the city), back to the isle, ... five cities, then Brutus' reward dialog. Every trip is an
+// ordinary event leg (boat/carpet travel, the authored isle legs 2156/2157, planner walks); every
+// step is a real step-in on the core's MoveEvent tiles; every word is said to the real NPC. The
+// errand's progress is the core's (player KV) and is only read here, so a run cut short by its time,
+// a death or hibernation leaves the bot exactly as far as a player would be.
+
+bool BotEngine::eventMarkExitIsle(BotState &bot, EventRun &run) {
+	auto &t = run.leaveTries;
+	const Position legStart = toPos(kCakeBackLegStart);
+	if ((bot.currentPos.z != legStart.z || evCheb(bot.currentPos, legStart) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
+		t.walk++;
+		eventWalkTo(bot, run, legStart);
+		run.phase = Phase::APPROACH;
+		g_logger().info("[EVENT] leg bot='{}' guid={} ev=cake leg=walk-out to=({},{},{}) try={} why=mark to='{}'", bot.name, bot.guid, legStart.x, legStart.y,
+		                legStart.z, t.walk, markSiteName(run.site));
+		return true;
+	}
+	if (t.script < botevent::MAX_SCRIPT_TRIES && eventStartLeg(bot, run, Leg::SCRIPT, kCakeIsle, true)) {
+		run.phase = Phase::APPROACH;
+		return true;
+	}
+	return false;
+}
+
+bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t maxHp = player->getMaxHealth();
+	const int32_t hpPct = maxHp > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / maxHp) : 100;
+	const int32_t retreat = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
+	if (now < run.nextActMs && hpPct >= retreat) {
+		return true;
+	}
+	run.nextActMs = now + 500;
+
+	// The errand as the core has it: at once after the bot's own step or talk, else every 5 s.
+	const auto e = errandRead(bot.guid, player, run.markDirty ? 0 : 5000);
+	run.markDirty = false;
+	// A step is counted when the core's state moves (never on the bot's own say-so).
+	if (run.markKnown) {
+		const int32_t tripSec = static_cast<int32_t>((now - run.markLegMs) / 1000);
+		if (e.armed && !run.markArmedPrev) {
+			s_ev.markIsle++;
+			run.markSteps++;
+			s_ev.markTripSec.push_back(tripSec);
+			g_logger().info("[EVENT] mark step bot='{}' guid={} kind=isle tile=({},{},{}) visited={} tripSec={} tries={}", bot.name, bot.guid, bot.currentPos.x,
+			                bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(e.visited), tripSec, run.markStepTries);
+			castLog(bot, "EVENT: stepped on the cake base (mark on)");
+			run.markStepTries = 0;
+			run.markTile = {};
+			run.markLegMs = now;
+		}
+		const uint8_t gained = static_cast<uint8_t>(e.visited & ~run.markVisitedPrev);
+		for (int32_t i = 0; i < 5; ++i) {
+			if (!((gained >> i) & 1)) {
+				continue;
+			}
+			s_ev.markMachine++;
+			s_ev.markCity[i]++;
+			run.markSteps++;
+			s_ev.markTripSec.push_back(tripSec);
+			g_logger().info("[EVENT] mark step bot='{}' guid={} kind=machine city={} tile=({},{},{}) visited={}->{} ({}) tripSec={} tries={}", bot.name, bot.guid,
+			                kMarkCity[i], bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(run.markVisitedPrev),
+			                botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), tripSec, run.markStepTries);
+			castLog(bot, fmt::format("EVENT: {} machine fed ({}/5)", kMarkCity[i], botevent::cake::markVisitedCount(e.visited)));
+			run.markStepTries = 0;
+			run.markTile = {};
+			run.markLegMs = now;
+		}
+	}
+	run.markKnown = true;
+	run.markArmedPrev = e.armed;
+	run.markVisitedPrev = e.visited;
+
+	botevent::Ctx c;
+	int32_t stageNow = 0;
+	c.active = eventActive(run.ev, &stageNow) && stageNow == 3;
+	c.stage = 3;
+	c.hpPct = hpPct;
+	c.retreatHpPct = retreat;
+	c.performLeftMs = run.performUntilMs - now;
+	int32_t eta[5];
+	markEtas(bot.currentPos, bot.townId, eta);
+	const bool brutus = s_ev.cakeBrutusActive && s_ev.brutusId != 0;
+	const auto mn = botevent::cake::markNext(e, brutus, eta);
+	const uint8_t goalSite = mn.goal == botevent::MarkGoal::MACHINE ? static_cast<uint8_t>(mn.city) : MARK_SITE_ISLE;
+	c.markGoal = mn.goal;
+	c.markArmed = e.armed;
+	c.markAtGoal = run.site == goalSite;
+	c.markHelpWanted = brutus && !e.started && !run.markHelpTried;
+	c.markTalking = run.talkStep != 0;
+	const auto d = botevent::decide(botevent::cakeMark(), c);
+	if (run.lastAct != botevent::actName(d.act)) {
+		run.lastAct = botevent::actName(d.act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
+		if (d.act != Act::WAIT) {
+			g_logger().info("[EVENT] act bot='{}' guid={} ev=cake act={} why={} goal={} city={} visited={} armed={} site='{}' at=({},{},{})", bot.name, bot.guid,
+			                run.lastAct, d.why, botevent::markGoalName(mn.goal), mn.city >= 0 ? kMarkCity[mn.city] : "-",
+			                botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0, markSiteName(run.site), bot.currentPos.x, bot.currentPos.y,
+			                bot.currentPos.z);
+		}
+	}
+
+	auto markFail = [&](const char* why) {
+		s_ev.markFails[why]++;
+		g_logger().info("[EVENT] mark fail bot='{}' guid={} goal={} site='{}' reason={} tries={} tile=({},{},{}) at=({},{},{}) visited={} armed={}", bot.name,
+		                bot.guid, botevent::markGoalName(mn.goal), markSiteName(run.site), why, run.markStepTries, run.markTile.x, run.markTile.y,
+		                run.markTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0);
+		castLog(bot, fmt::format("EVENT: errand step failed ({})", why));
+		run.phase = Phase::LEAVE;
+		run.lastAct = std::string("mark_") + why;
+		run.leaveTries = {};
+		run.talkStep = 0;
+	};
+
+	switch (d.act) {
+		case Act::LEAVE:
+		case Act::RETREAT:
+			run.phase = Phase::LEAVE;
+			run.lastAct = d.why;
+			run.leaveTries = {};
+			run.virtArriveMs = 0;
+			run.talkStep = 0;
+			g_logger().info("[EVENT] leave bot='{}' guid={} ev=cake stage=3 reason={} sec={} steps={} visited={} armed={} item={} cupcake={} hp={}%", bot.name,
+			                bot.guid, d.why, (now - run.joinedMs) / 1000, run.markSteps, botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0,
+			                e.item ? 1 : 0, e.cupcake ? 1 : 0, hpPct);
+			return true;
+		case Act::MARK_GO: {
+			const uint8_t from = run.site;
+			run.site = goalSite;
+			run.phase = Phase::APPROACH;
+			run.tries = {};
+			run.leaveTries = {};
+			run.leg = Leg::STUCK;
+			run.lastAct.clear();
+			run.markStepTries = 0;
+			run.markTile = {};
+			s_ev.markGos++;
+			g_logger().info("[EVENT] mark go bot='{}' guid={} from='{}' to='{}' goal={} visited={}({}) armed={} at=({},{},{}) leftSec={}", bot.name, bot.guid,
+			                markSiteName(from), markSiteName(goalSite), botevent::markGoalName(mn.goal), botevent::cake::markVisitedCount(e.visited),
+			                markVisitedStr(e.visited), e.armed ? 1 : 0, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, c.performLeftMs / 1000);
+			castLog(bot, fmt::format("EVENT: errand -> {}", markSiteName(goalSite)));
+			return true;
+		}
+		case Act::MARK_STEP: {
+			// The core's step-in needs a step ONTO the tile: a bot already on one takes another.
+			std::vector<Position> cands;
+			if (mn.goal == botevent::MarkGoal::ISLE) {
+				cands = s_ev.cakeBase;
+			} else if (mn.city >= 0) {
+				lureCheckMachine(static_cast<size_t>(mn.city));
+				cands = s_cakeLure.city[static_cast<size_t>(mn.city)].machine;
+			}
+			if (run.markTile.x != 0 && bot.currentPos == run.markTile) {
+				run.markDirty = true; // read the errand at once: the core's step-in has run
+				run.markTile = {};
+				if (++run.markStepTries > MARK_STEP_TRIES) {
+					markFail("step_not_counted");
+					return true;
+				}
+				run.nextActMs = now + 700;
+				return true;
+			}
+			if (run.markTile.x != 0 && now - run.markStepMs > MARK_STEP_WALK_MS) {
+				g_logger().info("[EVENT] mark retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.markTile.x,
+				                run.markTile.y, run.markTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.markStepTries + 1);
+				run.markTile = {};
+				if (++run.markStepTries > MARK_STEP_TRIES) {
+					markFail("unreachable");
+					return true;
+				}
+			}
+			if (run.markTile.x == 0 || !standable(run.markTile, player->getID())) {
+				Position best {};
+				int32_t bestD = INT32_MAX;
+				for (const auto &p : cands) {
+					if (p.z != bot.currentPos.z || p == bot.currentPos || !standable(p, player->getID())) {
+						continue;
+					}
+					const int32_t dd = evCheb(p, bot.currentPos);
+					if (dd < bestD) {
+						bestD = dd;
+						best = p;
+					}
+				}
+				if (best.x == 0) {
+					if (cands.empty()) {
+						markFail("no_tile");
+						return true;
+					}
+					// Every goal tile taken (another errand bot on the machine): wait a little.
+					if (run.markStepMs == 0 || run.markTile.x != 0) {
+						run.markStepMs = now;
+					}
+					run.markTile = {};
+					if (now - run.markStepMs > MARK_TILE_BUSY_MS) {
+						markFail("tile_busy");
+					}
+					return true;
+				}
+				run.markTile = best;
+				run.markStepMs = now;
+			}
+			if (player->listWalkDir.empty()) {
+				goTo(bot, run.markTile, 0);
+			}
+			return true;
+		}
+		case Act::MARK_TALK: {
+			if (s_ev.brutusId == 0) {
+				run.talkStep = 0; // Brutus gone: decide again
+				return true;
+			}
+			const Position bp = s_ev.brutusPos;
+			if (run.talkStep == 0) {
+				if (bp.z != bot.currentPos.z || evCheb(bp, bot.currentPos) > 2) {
+					if (player->listWalkDir.empty()) {
+						goTo(bot, bp, 1);
+					}
+					return true;
+				}
+				// Brutus' own keywords (npc/brutus_the_baker.lua): "help" gives the errand; "reward"
+				// and "one" explain, a furniture word hands one over, "cupcake" then a flavour the other.
+				run.markLines.clear();
+				run.markTalkReward = mn.goal == botevent::MarkGoal::BRUTUS;
+				if (!run.markTalkReward) {
+					run.markHelpTried = true;
+					run.markLines = { "help", "bye" };
+				} else {
+					static const char* kItems[3] = { "cabinet", "backpack", "tapestry" };
+					static const char* kFlavours[3] = { "blueberry", "strawberry", "lemon" };
+					run.markLines.emplace_back("reward");
+					if (!e.item) {
+						run.markLines.emplace_back(kItems[uniform_random(0, 2)]);
+					}
+					if (!e.cupcake) {
+						run.markLines.emplace_back("cupcake");
+						run.markLines.emplace_back(kFlavours[uniform_random(0, 2)]);
+					}
+					run.markLines.emplace_back("bye");
+				}
+				run.markVisitedPrev = e.visited;
+				run.heldBeforeTalk = (e.item ? 1 : 0) | (e.cupcake ? 2 : 0);
+				botSayLocal(player, "hi");
+				run.talkStep = 1;
+				run.nextActMs = now + uniform_random(1800, 2600);
+				std::string said;
+				for (const auto &l : run.markLines) {
+					said += said.empty() ? l : "," + l;
+				}
+				g_logger().info("[EVENT] mark talk bot='{}' guid={} kind={} lines=hi,{} brutusDist={}", bot.name, bot.guid, run.markTalkReward ? "reward" : "help",
+				                said, evCheb(bp, bot.currentPos));
+				return true;
+			}
+			if (static_cast<size_t>(run.talkStep) <= run.markLines.size()) {
+				botSayToNpc(player, run.markLines[run.talkStep - 1]);
+				run.talkStep++;
+				run.nextActMs = now + uniform_random(1800, 2800);
+				return true;
+			}
+			// The dialog is over: what did the core record?
+			run.talkStep = 0;
+			run.markDirty = true;
+			const auto after = errandRead(bot.guid, player, 0);
+			if (!run.markTalkReward) {
+				s_ev.markHelps++;
+				g_logger().info("[EVENT] mark help bot='{}' guid={} started={}", bot.name, bot.guid, after.started ? 1 : 0);
+				return true;
+			}
+			const bool gotItem = after.item && !(run.heldBeforeTalk & 1);
+			const bool gotCup = after.cupcake && !(run.heldBeforeTalk & 2);
+			s_ev.markItems += gotItem ? 1 : 0;
+			s_ev.markCupcakes += gotCup ? 1 : 0;
+			std::string said;
+			for (const auto &l : run.markLines) {
+				said += said.empty() ? l : "," + l;
+			}
+			g_logger().info("[EVENT] mark reward bot='{}' guid={} said={} gotItem={} gotCupcake={} item={} cupcake={}", bot.name, bot.guid, said, gotItem ? 1 : 0,
+			                gotCup ? 1 : 0, after.item ? 1 : 0, after.cupcake ? 1 : 0);
+			if (after.item && after.cupcake) {
+				s_ev.markDone++;
+				g_logger().info("[EVENT] mark done bot='{}' guid={} visited=5 runSec={} runSteps={}", bot.name, bot.guid, (now - run.joinedMs) / 1000, run.markSteps);
+				castLog(bot, "EVENT: Brutus' errand done, reward taken");
+			} else if (++run.markTalkTries >= 2) {
+				markFail("reward_refused");
+			}
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -2490,6 +3080,12 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	                (now - run.joinedMs) / 1000, run.bites, run.kills, run.looted, run.delivered, run.virt ? 1 : 0, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	castLog(bot, fmt::format("EVENT: {} {} ({})", abort ? "gave up on" : "done with", botevent::eventName(run.ev), why));
+	if (run.ev == EventId::CAKE && run.stage == 3) {
+		const auto e = errandRead(bot.guid, player, 0);
+		g_logger().info("[EVENT] mark end bot='{}' guid={} reason={} steps={} visited={}({}) armed={} item={} cupcake={} site='{}' sec={}", bot.name, bot.guid, why,
+		                run.markSteps, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0, e.item ? 1 : 0,
+		                e.cupcake ? 1 : 0, markSiteName(run.site), (now - run.joinedMs) / 1000);
+	}
 	if (const auto lit = s_cakeLure.runs.find(bot.guid); lit != s_cakeLure.runs.end()) {
 		if (lit->second.phase != CakeLurePhase::NONE) {
 			eventLureEnd(bot, run, false, "run_end");
@@ -2563,9 +3159,13 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 		endEventRun(bot, "no_site", true);
 		return false;
 	}
-	if ((run.phase == Phase::TRAVEL || run.phase == Phase::APPROACH) && !eventActive(run.ev)) {
-		endEventRun(bot, "event_over", true);
-		return false;
+	// A run on its way for a stage the event has left (stage 2 -> 3: the eaters' trip is over) ends too.
+	if (run.phase == Phase::TRAVEL || run.phase == Phase::APPROACH) {
+		int32_t stNow = 0;
+		if (!eventActive(run.ev, &stNow) || (run.ev == EventId::CAKE && stNow != run.stage)) {
+			endEventRun(bot, "event_over", true);
+			return false;
+		}
 	}
 	// v4 (#31): a lure on the hook is never left to a walk leg (a patrol walk started before the
 	// golem turned to this bot): cut the leg, the lure drives the bot this tick.
@@ -2589,6 +3189,15 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 	switch (run.phase) {
 		case Phase::TRAVEL:
 		case Phase::APPROACH: {
+			// #30: a machine run that starts on Cake Keep Isle takes the way off it first (walk-out,
+			// then leg 2157 with the Pemaret ride), as the stage-2 leave does.
+			if (run.ev == EventId::CAKE && run.stage == 3 && run.site < MARK_SITE_ISLE && kCakeIsle.region.contains(toPt(bot.currentPos))) {
+				if (eventMarkExitIsle(bot, run)) {
+					return true;
+				}
+				endEventRun(bot, "stuck", true);
+				return false;
+			}
 			const Leg leg = botevent::nextLeg(*site, bot.townId, toPt(bot.currentPos), run.tries);
 			if (leg == Leg::ARRIVED) {
 				eventArrive(bot, run);
@@ -2619,6 +3228,12 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		return;
 	}
 	auto &run = it->second;
+	if (run.ev == EventId::CAKE && run.stage == 3) {
+		// #30: the errand is the player's own (KV, the core's step-in scripts): a hibernated bot does
+		// not walk it, so the run ends here. What the bot did stays done; an awake reroll may go on.
+		endEventRun(bot, "hibernate", false);
+		return;
+	}
 	if (run.leg == Leg::SCRIPT && bot.huntScriptId == run.legScript && run.legScript != 0) {
 		// The authored leg is a live walk; the twin covers the rest of the trip on a timer.
 		bot.huntScriptId = 0;
@@ -2653,6 +3268,10 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		return false;
 	}
 	auto &run = it->second;
+	if (run.ev == EventId::CAKE && run.stage == 3) {
+		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
+		return false;
+	}
 	run.virt = true;
 	if (run.leg == Leg::TOWN && (bot.travelDestTownId != 0 || bot.state == BotAIState::TRAVELING)) {
 		return false; // the virtual travel sim carries the boat/carpet trip
@@ -2669,7 +3288,8 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 	switch (run.phase) {
 		case Phase::TRAVEL:
 		case Phase::APPROACH: {
-			if (!eventActive(run.ev)) {
+			int32_t stNow = 0;
+			if (!eventActive(run.ev, &stNow) || (run.ev == EventId::CAKE && stNow != run.stage)) {
 				endEventRun(bot, "event_over", true);
 				return false;
 			}
@@ -2810,6 +3430,21 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   cl.machineChecked ? (cl.machineFound ? " verified" : " NOT-FOUND") : "");
 			out += v3line;
 		}
+		{
+			uint64_t fails = 0;
+			std::string fs;
+			for (const auto &[k, n] : s_ev.markFails) {
+				fails += n;
+				fs += fmt::format(" {}={}", k, n);
+			}
+			const uint64_t steps = s_ev.markIsle + s_ev.markMachine;
+			out += fmt::format("  cake mark (stage 3): brutusKv={} brutus={} pos=({},{},{}) base={} runId={} endCleaned={} steps={} isle={} machine={} byCity={},{},{},{},{} stepOk={}% helps={} items={} cupcakes={} done={} gos={} fails={}{} join done={} awaitBrutus={} asleep={} reads={}\n",
+			                   s_ev.cakeBrutusActive ? 1 : 0, s_ev.brutusId, s_ev.brutusPos.x, s_ev.brutusPos.y, s_ev.brutusPos.z, s_ev.cakeBase.size(), s_ev.cakeRunId,
+			                   s_ev.cakeEndCleaned ? 1 : 0, steps, s_ev.markIsle, s_ev.markMachine, s_ev.markCity[0], s_ev.markCity[1], s_ev.markCity[2], s_ev.markCity[3],
+			                   s_ev.markCity[4], (steps + fails) ? steps * 100 / (steps + fails) : 100, s_ev.markHelps, s_ev.markItems, s_ev.markCupcakes, s_ev.markDone,
+			                   s_ev.markGos, fails, fs.empty() ? std::string() : " (" + fs.substr(1) + ")", s_ev.markJoinDone, s_ev.markJoinBrutus, s_ev.markJoinAsleep,
+			                   s_ev.markReads);
+		}
 		out += fmt::format("  halloween world: pumpkin={} hp={}% pos=({},{},{}) kills={}\n", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 		                   s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
 		{
@@ -2916,6 +3551,31 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		return out;
 	}
+	if (sub == "cake" && a1 == "clear") {
+		// TEST HOOK (#30): removes the edible ground floor of the cake tower, i.e. the world state the
+		// players leave when the last round is eaten (eating_window.lua's final round, the cake base
+		// shows). Only for testing stage 3 without 87 players biting; no core state is written.
+		uint32_t removed = 0;
+		for (int32_t x = kCakeTower.x0; x <= kCakeTower.x1; ++x) {
+			for (int32_t y = kCakeTower.y0; y <= kCakeTower.y1; ++y) {
+				const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 7);
+				for (int32_t k = 0; k < 4; ++k) {
+					const auto item = edibleItemAt(p);
+					if (!item || item == g_game().map.getTile(p)->getGround()) {
+						break;
+					}
+					if (g_game().internalRemoveItem(item) != RETURNVALUE_NOERROR) {
+						break;
+					}
+					removed++;
+				}
+			}
+		}
+		s_ev.nextBaseScanMs = 0;
+		s_ev.nextRefreshMs = 0;
+		g_logger().info("[EVENT] test-clear cake edible removed={}", removed);
+		return fmt::format("Removed {} edible cake items on the tower's ground floor (test hook).", removed);
+	}
 	if (sub == "sites") {
 		std::string out = "[EVENT] sites\n";
 		auto line = [&](const botevent::Site &s) {
@@ -2929,9 +3589,12 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		line(kPumpkinSite);
 		line(kGrimvaleSite);
+		for (const auto &ms : kMarkSite) {
+			line(ms);
+		}
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon> [min]|unforce|spawn pumpkin|sites|lure map <city>";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -2999,6 +3662,22 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		return fmt::format("Bot '{}': bites={}/{} botWindow={} window={} open={} lastBite={} -> {}", bot.name, b.bites, MAX_BITES, b.winStart,
 		                   s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0, b.lastBite, botevent::cake::hungerName(h));
 	}
+	if (sub == "errand") {
+		// #30: the bot's Brutus errand as the core stores it (fresh read) and where it would go next.
+		const auto player = bot.getPlayer();
+		if (!player) {
+			return fmt::format("Bot '{}' is hibernated (no KV to read).", bot.name);
+		}
+		bool found = false;
+		const auto e = errandRead(bot.guid, player, 0, &found);
+		int32_t eta[5];
+		markEtas(bot.currentPos, bot.townId, eta);
+		const auto mn = botevent::cake::markNext(e, s_ev.cakeBrutusActive && s_ev.brutusId != 0, eta);
+		return fmt::format("Bot '{}': errand found={} runId={} started={} armed={} visited={}({}) item={} cupcake={} -> next={}{} (stage={} brutus={})", bot.name,
+		                   found ? 1 : 0, s_ev.cakeRunId, e.started ? 1 : 0, e.armed ? 1 : 0, botevent::cake::markVisitedCount(e.visited),
+		                   markVisitedStr(e.visited), e.item ? 1 : 0, e.cupcake ? 1 : 0, botevent::markGoalName(mn.goal),
+		                   mn.city >= 0 ? std::string(" ") + kMarkCity[mn.city] : std::string(), s_ev.cakeStage, s_ev.brutusId);
+	}
 	if (sub == "tryjoin") {
 		// TEST HOOK (#3): the next-task join bin as doActivityReroll runs it, with the roll forced to 1
 		// (every other gate as usual: active event, eligibility, cap, the cake bite cap).
@@ -3041,5 +3720,9 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	                   (now - r.joinedMs) / 1000, r.tries.town, r.tries.script, r.tries.walk,
 	                   r.phase == Phase::PERFORM ? (r.performUntilMs - now) / 1000 : 0, r.lastAct, r.bites, r.kills, r.looted, r.delivered, r.targetId,
 	                   r.cakePos.x, r.cakePos.y, r.cakePos.z)
-	    + lure;
+	    + lure
+	    + (r.stage == 3 ? fmt::format(" | mark site='{}' steps={} visited={}({}) armed={} tile=({},{},{}) talk={}", markSiteName(r.site), r.markSteps,
+	                                  botevent::cake::markVisitedCount(r.markVisitedPrev), markVisitedStr(r.markVisitedPrev), r.markArmedPrev ? 1 : 0,
+	                                  r.markTile.x, r.markTile.y, r.markTile.z, r.talkStep)
+	                    : std::string());
 }

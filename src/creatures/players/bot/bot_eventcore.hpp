@@ -245,6 +245,19 @@ namespace botevent {
 		return Join::YES;
 	}
 
+	// ---- A Piece of Cake stage 3: Brutus' "mark" errand --------------
+	// Where the errand sends the bot next (cake::markNext): the cake base on the isle, one city's
+	// extraction machine, Brutus for the reward, nothing (DONE), or nothing until Brutus is there.
+	enum class MarkGoal : uint8_t { ISLE,
+		                            MACHINE,
+		                            BRUTUS,
+		                            DONE,
+		                            WAIT_BRUTUS };
+	inline const char* markGoalName(MarkGoal g) {
+		static const char* n[] = { "isle", "machine", "brutus", "done", "wait_brutus" };
+		return n[static_cast<uint8_t>(g)];
+	}
+
 	// ---- strategy brain ----------------------------------------------------------------------
 	// Snapshot the engine fills before each decision. Fields not used by a strategy stay default.
 	struct Ctx {
@@ -276,6 +289,12 @@ namespace botevent {
 		bool engaged = false;
 		bool targetGone = false;
 		int64_t searchLeftMs = 0;
+		// cake stage 3 (the mark errand; the errand itself lives in the player's KV, the core owns it)
+		MarkGoal markGoal = MarkGoal::ISLE;
+		bool markAtGoal = false; // the bot is at the goal's site (isle / that city / next to Brutus)
+		bool markArmed = false; // stepped on the cake base, no machine visited since (the "mark")
+		bool markHelpWanted = false; // Brutus is there and the bot has not asked him for the errand
+		bool markTalking = false; // a Brutus dialog is in progress
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -289,9 +308,13 @@ namespace botevent {
 		                       DELIVER,
 		                       PATROL,
 		                       LURE,
-		                       SWITCH_CITY };
+		                       SWITCH_CITY,
+		                       MARK_STEP, // step on the goal tile (cake base / extraction machine)
+		                       MARK_TALK, // Brutus: ask for the errand, or claim the reward
+		                       MARK_GO }; // head for the next errand site
 	inline const char* actName(Act a) {
-		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city" };
+		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
+			                       "mark_step", "mark_talk", "mark_go" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -393,6 +416,35 @@ namespace botevent {
 		inline bool searching(const Ctx &c) {
 			return c.searchLeftMs > 0;
 		}
+		// cake stage 3
+		inline bool markTalking(const Ctx &c) {
+			return c.markTalking;
+		}
+		inline bool markDone(const Ctx &c) {
+			return c.markGoal == MarkGoal::DONE;
+		}
+		inline bool markWaitBrutus(const Ctx &c) {
+			return c.markGoal == MarkGoal::WAIT_BRUTUS;
+		}
+		inline bool markClaim(const Ctx &c) {
+			return c.markGoal == MarkGoal::BRUTUS && c.markAtGoal;
+		}
+		// The run's time is only checked between trips: a bot with the mark on it takes it to a
+		// machine first (the run then ends in that city, not halfway across the world), and a bot
+		// that has just reached the isle steps on the base before it goes (debug arm: a run that ran
+		// out on arrival walked the isle trip for nothing).
+		inline bool markTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.markArmed && !(c.markAtGoal && c.markGoal == MarkGoal::ISLE);
+		}
+		inline bool markHelp(const Ctx &c) {
+			return c.markHelpWanted && c.markAtGoal && c.markGoal == MarkGoal::ISLE;
+		}
+		inline bool markStep(const Ctx &c) {
+			return c.markAtGoal && (c.markGoal == MarkGoal::ISLE || c.markGoal == MarkGoal::MACHINE);
+		}
+		inline bool markGo(const Ctx &c) {
+			return !c.markAtGoal && (c.markGoal == MarkGoal::ISLE || c.markGoal == MarkGoal::MACHINE || c.markGoal == MarkGoal::BRUTUS);
+		}
 	} // namespace pred
 
 	// A Piece of Cake, stage 1: the world needs BOTH 200 substances delivered and 200 golems lured.
@@ -474,6 +526,31 @@ namespace botevent {
 		return s;
 	}
 
+	// A Piece of Cake, stage 3: Brutus' "mark" errand, a quest route of ten trips the way a player
+	// does it (the official A Piece of Cake quest details, Rewards): step on the cake base on Cake Keep Isle,
+	// take the cake mass to one city's extraction machine, back to the isle, ... until all five
+	// machines are fed, then Brutus' reward dialog. The core keeps the errand per player (KV
+	// `brutusErrand`, movements_cake_base_isle.lua / movements_extraction_spot.lua /
+	// npc/brutus_the_baker.lua); the bot only reads it to know where to go next.
+	inline const Strategy &cakeMark() {
+		static const Strategy s { "cake:mark",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::markTalking, Act::MARK_TALK, 97 }, // a dialog is finished first
+									  { "errand_done", pred::markDone, Act::LEAVE, 96 },
+									  { "await_brutus", pred::markWaitBrutus, Act::LEAVE, 95 }, // all five fed, Brutus not there yet
+									  { "claim_reward", pred::markClaim, Act::MARK_TALK, 92 },
+									  { "perform_time", pred::markTimeUp, Act::LEAVE, 90 },
+									  { "ask_help", pred::markHelp, Act::MARK_TALK, 85 },
+									  { "step_on", pred::markStep, Act::MARK_STEP, 80 },
+									  { "go_next", pred::markGo, Act::MARK_GO, 70 },
+									  { "wait", pred::always, Act::WAIT, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
 		if (e == EventId::HALLOWEEN) {
 			return halloweenPumpkin();
@@ -481,7 +558,7 @@ namespace botevent {
 		if (e == EventId::FULL_MOON) {
 			return fullMoonHunt();
 		}
-		return stage == 1 ? cakeGolems() : cakeEat();
+		return stage == 1 ? cakeGolems() : (stage == 3 ? cakeMark() : cakeEat());
 	}
 
 	// ---- A Piece of Cake stage 1 (cake strategy only): lure budget, roles, city choice, lure geometry.
@@ -1051,6 +1128,56 @@ namespace botevent {
 			frontier.swap(next);
 		}
 		return {};
+	}
+
+	// ---- stage 3: the mark errand ---------------------------------------------------------------
+	// The player's errand as the core stores it (CakeQuest.getBrutusErrand): asked Brutus ("help"),
+	// carrying the mark (stepIsleArmed), the machines fed (bit i = city i in the order Carlin,
+	// Thais, Edron, Darashia, Liberty Bay), the two rewards taken.
+	inline constexpr int32_t MARK_CITIES = 5;
+	struct Errand {
+		bool started = false, armed = false, item = false, cupcake = false;
+		uint8_t visited = 0;
+	};
+	inline int32_t markVisitedCount(uint8_t m) {
+		int32_t n = 0;
+		for (int32_t i = 0; i < MARK_CITIES; ++i) {
+			n += (m >> i) & 1;
+		}
+		return n;
+	}
+	struct MarkNext {
+		MarkGoal goal = MarkGoal::ISLE;
+		int32_t city = -1; // MACHINE: which city's machine
+	};
+	// The next errand goal. All five fed: Brutus for whatever reward is still owed (or nothing until
+	// he has come, officially: the errand may be done before he appears). Carrying the mark: the
+	// machine of an unfed city with the shortest trip (etaSec[i], <0 = unknown, counted last). Else
+	// back to the cake base. The core refuses a machine already fed and a machine without the mark,
+	// so this order is the only one that counts.
+	inline MarkNext markNext(const Errand &e, bool brutusActive, const int32_t* etaSec) {
+		MarkNext n;
+		if (markVisitedCount(e.visited) >= MARK_CITIES) {
+			n.goal = (e.item && e.cupcake) ? MarkGoal::DONE : (brutusActive ? MarkGoal::BRUTUS : MarkGoal::WAIT_BRUTUS);
+			return n;
+		}
+		if (!e.armed) {
+			n.goal = MarkGoal::ISLE;
+			return n;
+		}
+		int64_t best = INT64_MAX;
+		for (int32_t i = 0; i < MARK_CITIES; ++i) {
+			if ((e.visited >> i) & 1) {
+				continue;
+			}
+			const int64_t eta = (etaSec && etaSec[i] >= 0) ? etaSec[i] : INT32_MAX;
+			if (eta < best) {
+				best = eta;
+				n.city = i;
+			}
+		}
+		n.goal = MarkGoal::MACHINE;
+		return n;
 	}
 
 	} // namespace cake

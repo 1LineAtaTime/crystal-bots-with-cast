@@ -8930,6 +8930,14 @@ private:
 		uint8_t patrolIdx = 0;
 		uint32_t lastTargetHp = 0;
 		int64_t dmgDealt = 0;
+		// cake stage 3, Brutus' mark errand (#30). site 0..4 = that city's extraction machine, 5 = the isle.
+		uint8_t markVisitedPrev = 0; // the errand as last read (steps are counted when the core's state moves)
+		bool markArmedPrev = false, markKnown = false, markDirty = true;
+		bool markHelpTried = false, markTalkReward = false;
+		int32_t markSteps = 0, markStepTries = 0, markTalkTries = 0;
+		int64_t markLegMs = 0, markStepMs = 0, markReadMs = 0;
+		Position markTile {}; // the tile being stepped on
+		std::vector<std::string> markLines; // the Brutus dialog in progress (talkStep indexes it)
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
@@ -8962,6 +8970,8 @@ private:
 	void eventWalkTo(BotState& bot, EventRun& run, const Position& goal);
 	void eventArrive(BotState& bot, EventRun& run);
 	bool eventPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventMarkPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // cake stage 3 (#30)
+	bool eventMarkExitIsle(BotState& bot, EventRun& run);
 	bool eventLeaveStep(BotState& bot, EventRun& run);
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
