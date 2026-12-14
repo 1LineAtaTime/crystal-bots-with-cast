@@ -830,6 +830,10 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 	}
 
 	if (!dailyRewardMessage.empty()) {
+		// seasonal telemetry: a claim the event multiplier changed (Double Daily Reward month)
+		if (const uint16_t baseCount = premiumReward ? dailyTable.premiumAccount : dailyTable.freeAccount; rewardCount != baseCount) {
+			g_logger().info("[SEASONAL] daily reward claim player={} day={} premium={} base={} count={}", player->getName(), rewardIndex, premiumReward ? 1 : 0, baseCount, rewardCount);
+		}
 		insertHistory(player->getGUID(), getDayStreak(player), fmt::format("Claimed reward no. {}. {}", getDayStreak(player) + 1, dailyRewardMessage));
 		processReward(player, target == 0 ? DAILY_REWARD_FROM_SHRINE : DAILY_REWARD_FROM_PANEL);
 	}

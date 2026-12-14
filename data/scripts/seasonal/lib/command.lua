@@ -73,6 +73,9 @@ return function(S)
 		if EventsScheduler and report.showRates then
 			L[#L + 1] = string.format("rates now: exp %s skill %s loot %s spawn %s (C++ EventsScheduler exp %d skill %d loot %d spawn %d)", tostring(SCHEDULE_EXP_RATE), tostring(SCHEDULE_SKILL_RATE), tostring(SCHEDULE_LOOT_RATE), tostring(SCHEDULE_SPAWN_RATE), EventsScheduler.getEventSExp(), EventsScheduler.getEventSSkill(), EventsScheduler.getEventSLoot(), EventsScheduler.getSpawnMonsterSchedule())
 		end
+		if report.showRates and kv then
+			L[#L + 1] = string.format("daily reward multiplier x%s (KV eventscheduler/daily-reward-multiplier)", tostring(kv:scoped("eventscheduler"):get("daily-reward-multiplier") or 1))
+		end
 		return table.concat(L, "\n")
 	end
 
