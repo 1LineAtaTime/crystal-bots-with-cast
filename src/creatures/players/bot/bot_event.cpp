@@ -117,7 +117,7 @@ namespace {
 		{ { "Magician Quarter basin", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32825, 31032, 8 }, 2, 0, { 32892, 31097, 7 } }, 9, 130,
 		  Position(32824, 31032, 8) },
 		// Darashia -> Drefia z11: leg 2181 (hunt 1211s way down) then a planner walk (PASS 53). Back: leg 2180 (rope up, hunt 1211's way home).
-		{ { "Drefia basin", TOWN_DARASHIA, { 32975, 32355, 33075, 32430, 8, 12 }, 2181, { 33016, 32386, 11 }, 2, 2180, { 33213, 32454, 7 } }, 6, 50,
+		{ { "Drefia basin", TOWN_DARASHIA, { 32975, 32355, 33075, 32430, 8, 12 }, 2181, { 33016, 32386, 11 }, 3, 2180, { 33213, 32454, 7 } }, 6, 50,
 		  Position(33016, 32385, 11) },
 	};
 	constexpr uint8_t LB_SITES = 3;
