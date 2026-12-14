@@ -59,7 +59,9 @@ namespace botevent {
 		                           CAKE = 1,
 		                           HALLOWEEN = 2,
 		                           FULL_MOON = 3,
-		                           COUNT = 4 };
+		                           STAMPEDE = 4, // Mini World Change: Terrified Elephants east of Port Hope
+		                           FURY_GATES = 5, // Mini World Change: a Fury Gate outside one of 10 cities -> the Fury Dungeon
+		                           COUNT = 6 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -68,6 +70,10 @@ namespace botevent {
 				return "halloween";
 			case EventId::FULL_MOON:
 				return "full_moon";
+			case EventId::STAMPEDE:
+				return "stampede";
+			case EventId::FURY_GATES:
+				return "fury_gates";
 			default:
 				return "none";
 		}
@@ -81,6 +87,12 @@ namespace botevent {
 		}
 		if (s == "full_moon" || s == "fullmoon" || s == "moon" || s == "grimvale") {
 			return EventId::FULL_MOON;
+		}
+		if (s == "stampede" || s == "mwc_stampede" || s == "elephants") {
+			return EventId::STAMPEDE;
+		}
+		if (s == "fury_gates" || s == "fury_gate" || s == "mwc_fury_gates" || s == "fury") {
+			return EventId::FURY_GATES;
 		}
 		return EventId::NONE;
 	}
@@ -117,13 +129,17 @@ namespace botevent {
 		// Way back (LEAVE): authored leg out of the region (0 = just walk to `home`).
 		uint32_t backScriptId = 0;
 		Pt home;
+		// A walk-on gate into the region (MoveEvent tile, e.g. a Fury Gate, aid 9710): from <= 2 tiles of it
+		// the bot steps onto it (Leg::STEP) and the core's script moves it in. {0,0,0} = none.
+		Pt gate;
 	};
 
 	enum class Leg : uint8_t { ARRIVED,
 		                       WALK,
 		                       SCRIPT,
 		                       TOWN,
-		                       STUCK };
+		                       STUCK,
+		                       STEP }; // step onto the site's walk-on gate (Site::gate)
 	inline const char* legName(Leg l) {
 		switch (l) {
 			case Leg::ARRIVED:
@@ -134,6 +150,8 @@ namespace botevent {
 				return "script";
 			case Leg::TOWN:
 				return "town";
+			case Leg::STEP:
+				return "step";
 			default:
 				return "stuck";
 		}
@@ -142,9 +160,11 @@ namespace botevent {
 	inline constexpr uint8_t MAX_TOWN_TRIES = 2;
 	inline constexpr uint8_t MAX_SCRIPT_TRIES = 2;
 	inline constexpr uint8_t MAX_WALK_TRIES = 4;
+	inline constexpr uint8_t MAX_STEP_TRIES = 6; // gate steps (a refused step: the core bounced the bot)
 
 	struct LegTries {
 		uint8_t town = 0, script = 0, walk = 0;
+		uint8_t step = 0;
 	};
 
 	// Stateless: what to do next from here. ARRIVED once the bot stands within arriveRadius of the
@@ -156,6 +176,10 @@ namespace botevent {
 		}
 		if (s.region.contains(bot)) {
 			return t.walk < MAX_WALK_TRIES ? Leg::WALK : Leg::STUCK;
+		}
+		// Next to the site's walk-on gate (the authored leg ends on the tile beside it): step on it.
+		if (s.gate.x != 0 && bot.z == s.gate.z && cheb(bot, s.gate) <= 2) {
+			return t.step < MAX_STEP_TRIES ? Leg::STEP : Leg::STUCK;
 		}
 		if (botTown != s.townId) {
 			return t.town < MAX_TOWN_TRIES ? Leg::TOWN : Leg::STUCK;
@@ -181,6 +205,7 @@ namespace botevent {
 		bool premium = false;
 		uint8_t vocMask = 0; // bits 1 MS, 2 ED, 4 RP, 8 EK, 16 MK; 0 = every vocation
 		int32_t minMaxHp = 0; // the bot's max health must reach this (a boss whose area hits outdo a level floor)
+		bool promoted = false; // a promoted vocation only (the Fury Gate refuses others); verdict VOCATION
 	};
 	struct JoinIn {
 		bool enabled = true;
@@ -194,6 +219,7 @@ namespace botevent {
 		int32_t chancePct = 0;
 		int32_t roll = 100; // 1..100
 		bool limitReached = false; // the bot is at this event's own per-player limit (cake: 12 bites this window)
+		bool promoted = true;
 	};
 	enum class Join : uint8_t { YES,
 		                        OFF,
@@ -231,6 +257,9 @@ namespace botevent {
 			return Join::PREMIUM;
 		}
 		if (e.vocMask != 0 && (e.vocMask & in.vocBit) == 0) {
+			return Join::VOCATION;
+		}
+		if (e.promoted && !in.promoted) {
 			return Join::VOCATION;
 		}
 		if (in.limitReached) {
@@ -551,12 +580,49 @@ namespace botevent {
 		return s;
 	}
 
+	// Stampede (Mini World Change, Stampede Mini World Change): hunt the Terrified Elephants
+	// on the strip east of Port Hope (5 kills = Trail of the Ape God). Same shape as the full moon: the
+	// creature being fought is finished when the change ends; `engaged` resets after each kill.
+	inline const Strategy &stampedeHunt() {
+		static const Strategy s { "stampede:hunt",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "elephant_in_view", pred::target, Act::ATTACK, 70 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
+	// Fury Gates (Mini World Change, Fury Gates Mini World Change / Fury Dungeon): through the
+	// day's Fury Gate into the Fury Dungeon under Edron, hunt what is there, out through its archway.
+	inline const Strategy &furyHunt() {
+		static const Strategy s { "fury_gates:hunt",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "monster_in_view", pred::target, Act::ATTACK, 70 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
 		if (e == EventId::HALLOWEEN) {
 			return halloweenPumpkin();
 		}
 		if (e == EventId::FULL_MOON) {
 			return fullMoonHunt();
+		}
+		if (e == EventId::STAMPEDE) {
+			return stampedeHunt();
+		}
+		if (e == EventId::FURY_GATES) {
+			return furyHunt();
 		}
 		return stage == 1 ? cakeGolems() : (stage == 3 ? cakeMark() : cakeEat());
 	}
@@ -1190,8 +1256,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 3> &eventTable() {
-		static const std::array<EventSpec, 3> t { {
+	inline const std::array<EventSpec, 5> &eventTable() {
+		static const std::array<EventSpec, 5> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1200,6 +1266,13 @@ namespace botevent {
 			// Grimvale Mini World Change: premium, recommended level 100. The surface holds a
 			// handful of werecreatures at a time (grimvale_respawn_event.lua; debug arm: 1-2 alive), hence the small cap.
 			{ EventId::FULL_MOON, "Full Moon (Grimvale)", { 100, 0, true, 0 }, 4, 100 },
+			// Stampede Mini World Change: premium, recommended level 30 (no minimum). 16 Terrified
+			// Elephants on the strip (mini_world_changes.lua, topped up every 20 min): half as many bots.
+			{ EventId::STAMPEDE, "Stampede (Mini World Change)", { 30, 0, true, 0 }, 8, 100 },
+			// Fury Gates Mini World Change: the gate takes premium promoted characters of level 60+
+			// (fury_gates.lua); the official data recommends 140 (Hellhounds, Dragon Lords, Furies). The dungeon is
+			// one cave of two floors, so a cap of 10.
+			{ EventId::FURY_GATES, "Fury Gates (Mini World Change)", { 140, 0, true, 0, 0, true }, 10, 100 },
 		} };
 		return t;
 	}
