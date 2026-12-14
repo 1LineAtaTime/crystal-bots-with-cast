@@ -1880,6 +1880,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	}
 
 	// ---- BOT_AMBIENT_ROAM observability ----
+	// #32 placement guards: `placeguard [status | dawnport | at x,y,z [level] | rebuild]`.
+	if (command == "placeguard" || command.rfind("placeguard ", 0) == 0) {
+		return placeGuardCommand(command.substr(std::string_view("placeguard").size()));
+	}
 	if (command == "roam") {
 		std::string out = buildRoamReport();
 		g_logger().info("{}", out);

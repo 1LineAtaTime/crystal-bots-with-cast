@@ -10265,6 +10265,97 @@ private:
 	// operator preference, and every roam tunable that IS one lives in config.lua already.
 	static constexpr int32_t ROAM_SUPPRESS_KEEPOUT = 30;
 	bool roamInKeepout(const Position& p) const;
+
+	// ---- #32 placement guards (bot_placeguard.cpp; the tp-room / Dawnport floods in bot_zgraph.cpp) ----
+	// A bot must not appear where a real player would not expect another player. One predicate per
+	// rule, one entry point (placementRefusal) used by every placement path, each path choosing which
+	// rules apply to it (a hunter legitimately wakes in its spawn, so DENSE is a roam-only rule):
+	//   BOSS     -- a boss / encounter zone (Lua `Zone("boss.*")` / `"fight.*"`: every BossLever room)
+	//               or a room only a map teleport reaches (the `inview tpscan` closed rooms, minus the
+	//               Adventurer's Stone hall). Tp rooms count for roam only (PG_TPROOM).
+	//   NOLOGOUT -- a TILESTATE_NOLOGOUT tile (arenas, boss and quest areas).
+	//   DENSE    -- PLACE_DENSE_MIN+ non-summon monsters within ~PLACE_DENSE_RADIUS on the floor.
+	//   DAWNPORT -- the Dawnport islands (towns 1 and 2, flood-filled) for a bot above level 8.
+	// Telemetry: [PLACE_GUARD] 5-min summary (per path x reason), [ROAM] gated reason counters.
+	enum class PlaceWhy : uint8_t { NONE = 0, BOSS, NOLOGOUT, DENSE, DAWNPORT, COUNT };
+	enum class PlacePath : uint8_t { ROAM_ANCHOR = 0, ROAM_STAGE, ROAM_LEG, WAKE, INVIEW, PARTY, TRADE, HUNT, SWEEP, COUNT };
+	static constexpr uint8_t PG_BOSS = 1, PG_NOLOGOUT = 2, PG_DENSE = 4, PG_DAWNPORT = 8, PG_TPROOM = 16;
+	static constexpr uint8_t PG_AMBIENT = PG_BOSS | PG_NOLOGOUT | PG_DAWNPORT;  // wake / in-view / party / trade
+	static constexpr uint8_t PG_ROAM = PG_AMBIENT | PG_DENSE | PG_TPROOM;      // roam staging + legs
+	static constexpr uint32_t DAWNPORT_MAX_LEVEL = 8;
+	static constexpr int32_t PLACE_DENSE_RADIUS = 7;
+	static constexpr uint32_t PLACE_DENSE_MIN = 3;
+	static constexpr int64_t PLACE_DENSE_TTL_MS = 3000;
+	static constexpr int64_t PLACE_ANCHOR_DENSE_HOLD_MS = 60000; // a hunting player stays "dense" this long
+	// `bot` may be null (a bot-independent question: DAWNPORT then never refuses).
+	PlaceWhy placementRefusal(const BotState* bot, const Position& p, uint8_t rules);
+	// placementRefusal + one count for (path, reason) when it refuses.
+	bool placeGuardRefuses(const BotState* bot, const Position& p, PlacePath path, uint8_t rules);
+	void placeGuardCount(PlacePath path, PlaceWhy why, uint32_t n = 1) {
+		if (why != PlaceWhy::NONE) placeGuard5m_[static_cast<size_t>(path)][static_cast<size_t>(why)] += n;
+	}
+	// One placement ATTEMPT that tests many tiles (a ring, a flood, a region) counts each reason once,
+	// not once per tile, so the 5-min numbers read as "attempts the guard changed".
+	struct PlaceTally {
+		BotEngine* e;
+		PlacePath path;
+		uint8_t seen = 0;
+		PlaceTally(BotEngine* eng, PlacePath pa) : e(eng), path(pa) { }
+		PlaceTally(const PlaceTally&) = delete;
+		PlaceTally& operator=(const PlaceTally&) = delete;
+		bool refuses(const BotState* b, const Position& p, uint8_t rules) {
+			if (rules == 0) return false;
+			const PlaceWhy w = e->placementRefusal(b, p, rules);
+			if (w == PlaceWhy::NONE) return false;
+			seen |= static_cast<uint8_t>(1u << static_cast<uint8_t>(w));
+			return true;
+		}
+		~PlaceTally() {
+			for (uint8_t w = 1; w < static_cast<uint8_t>(PlaceWhy::COUNT); ++w) {
+				if (seen & (1u << w)) e->placeGuardCount(path, static_cast<PlaceWhy>(w));
+			}
+		}
+	};
+	// The ambient rules for this bot's wake landing: a quest walkthrough is exempt from BOSS/NOLOGOUT
+	// (its authored route goes through such areas on purpose); everybody gets DAWNPORT.
+	uint8_t wakePlaceRules(const BotState& bot) const;
+	std::unordered_map<uint32_t, uint8_t> anchorLastWhy_; // player id -> last refusal (transition log)
+	static const char* placeWhyName(PlaceWhy w);
+	static const char* placePathName(PlacePath p);
+	bool isBossZonePos(const Position& p);
+	bool isTpRoomPos(const Position& p) const { return !tpRoomTiles_.empty() && tpRoomTiles_.count(botTileKey(p)) != 0; }
+	bool isDawnportPos(const Position& p) const;
+	bool isDenseSpawnPos(const Position& p);
+	// Anchor eligibility (refreshAnchorsIfStale): why this real player must not be a roam anchor.
+	PlaceWhy roamAnchorRefusal(uint32_t playerId, const Position& p);
+	void tickPlaceGuard(int64_t nowMs);
+	std::string placeGuardCommand(const std::string& args);
+	void rebuildBossZoneIndex();
+	// bot_zgraph.cpp: incremental build (time-sliced) of the tp-room tile set; true = finished.
+	bool stepTpRoomBuild(uint64_t budgetUs);
+	// bot_zgraph.cpp: flood the Dawnport islands from the town 1/2 temples (non-teleport portals only).
+	void buildDawnportRegion();
+	uint32_t placeGuard5m_[static_cast<size_t>(PlacePath::COUNT)][static_cast<size_t>(PlaceWhy::COUNT)] {};
+	std::unordered_set<uint64_t> bossZoneTiles_;
+	size_t bossZoneCount_ = SIZE_MAX;      // zones seen at the last index build (SIZE_MAX = never built)
+	int64_t bossZoneCheckMs_ = 0;
+	std::unordered_set<uint64_t> tpRoomTiles_;
+	struct TpRoomBuild { bool started = false, done = false; size_t next = 0; size_t rooms = 0; uint64_t us = 0;
+		std::vector<Position> landings; std::unordered_set<uint64_t> covered; };
+	TpRoomBuild tpRoomBuild_;
+	// Dawnport: a bitmap over a fixed box (16 floors), empty until buildDawnportRegion ran.
+	static constexpr int32_t DP_BOX_X0 = 31800, DP_BOX_Y0 = 31650, DP_BOX_W = 500, DP_BOX_H = 500;
+	std::vector<uint64_t> dawnportBits_;
+	uint32_t dawnportTiles_ = 0;
+	struct DenseCell { int64_t untilMs = 0; bool dense = false; };
+	std::unordered_map<uint64_t, DenseCell> denseCache_;
+	std::unordered_map<uint32_t, int64_t> anchorDenseUntil_; // player id -> hold
+	uint32_t denseComputes5m_ = 0;
+	uint64_t denseUs5m_ = 0;
+	uint32_t anchorRefusedNow_[static_cast<size_t>(PlaceWhy::COUNT)] {}; // gauge, refreshed per anchor rebuild
+	uint32_t dawnportEvicted5m_ = 0;
+	int64_t placeGuardSummaryMs_ = 0;
+	int64_t placeGuardSweepMs_ = 0;
 	// Live gauge, refreshed every anchor rebuild, NOT a running total: a suppressed anchor is
 	// skipped silently on every one of the ten ticks a second it exists, so a counter would report
 	// the duration of one hunt as thousands of events. Same lesson as the z-planner deferral

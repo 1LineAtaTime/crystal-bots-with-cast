@@ -80,6 +80,8 @@ void BotEngine::inViewTrackAnchors(const std::vector<std::pair<uint32_t, Positio
 
 BotEngine::InViewPlan BotEngine::planInViewWalkIn(BotState& bot, const Position& vpos, bool cascade, bool allowTp) {
 	InViewPlan plan;
+	PlaceTally guard(this, PlacePath::INVIEW); // #32
+	const uint8_t guardRules = wakePlaceRules(bot);
 	// Nearest upstream NODE that is safe and off every anchor's screen, within INVIEW_REWIND_TILES.
 	// NODE-only for the reason chooseWakePosition's walkBack gives: placement fires no onStepIn.
 	auto nodeBack = [&](const std::vector<Waypoint>& wps, size_t idx, bool sameZ) -> std::pair<Position, size_t> {
@@ -92,7 +94,7 @@ BotEngine::InViewPlan BotEngine::planInViewWalkIn(BotState& bot, const Position&
 				std::abs(static_cast<int32_t>(wp.y) - static_cast<int32_t>(vpos.y)));
 			if (cheb > INVIEW_REWIND_TILES) break;
 			if (sameZ && wp.z != vpos.z) continue;
-			if (isUnsafeWakeTile(bot, wp)) continue;
+			if (isUnsafeWakeTile(bot, wp) || guard.refuses(&bot, wp, guardRules)) continue;
 			if (wouldBeSeenByAnchor(wp, WAKE_VISIBLE_MARGIN + 1)) continue;
 			return { wp, static_cast<size_t>(i) };
 		}
@@ -195,6 +197,7 @@ BotEngine::InViewPlan BotEngine::planInViewWalkIn(BotState& bot, const Position&
 		Position at;
 		auto placeable = [&](const Position& p) {
 			if (burstReservedTiles_.count(packPosU64(p)) || isUnsafeWakeTile(bot, p)) return false;
+			if (guard.refuses(&bot, p, guardRules)) return false;
 			const auto tile = g_game().map.getTile(p);
 			if (!tile) return false;
 			const auto cs = tile->getCreatures();
