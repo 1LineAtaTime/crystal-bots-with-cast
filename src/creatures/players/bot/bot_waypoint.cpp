@@ -1262,7 +1262,11 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			}
 		}
 		// #288: a closed hole is dug from NEXT to it (see digHoleWaypoint), so it arrives at 1.
-		const bool digHole = waypoint.type == WaypointType::HOLE && !walkOnFc && bot.currentPos.z == wp.z
+		// #24: a use_with shovel row (authored "shovel" steps, z-planner SHOVEL_HOLE legs) on a pile is the
+		// same dig. Crystal closes map holes into piles, so routes authored on Canary's open holes now meet
+		// a pile, and a bot standing ON it used the shovel on itself (USETARGET = top creature) forever.
+		const bool shovelRow = waypoint.type == WaypointType::USE_WITH && waypoint.itemId == SHOVEL_ITEM_ID;
+		const bool digHole = (waypoint.type == WaypointType::HOLE || shovelRow) && !walkOnFc && bot.currentPos.z == wp.z
 			&& classifyHoleTile(wp) != HoleTile::NONE;
 
 		// Type-based arrival distance
@@ -1431,11 +1435,13 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			}
 
 			// #288: dig the hole first. PENDING keeps the cursor here and retries after a beat.
-			if (digHole && digHoleWaypoint(bot, player, waypoint) == HoleDigStep::PENDING) {
+			const HoleDigStep digStep = digHole ? digHoleWaypoint(bot, player, waypoint) : HoleDigStep::NOT_DIGGABLE;
+			if (digStep == HoleDigStep::PENDING) {
 				auto& pauseUntil = s_actionWpPauseUntil[bot.guid];
 				pauseUntil = std::max(pauseUntil, OTSYS_TIME() + uniform_random(700, 1100));
 				return result;
 			}
+			const bool dugShovelRow = shovelRow && digStep == HoleDigStep::FELL; // #24: the dig was the use
 
 			// #271: an elevator lever is pulled from ON the platform, and pulled again when it only
 			// reset ("used" lever). PENDING holds this waypoint (walking on / waiting for the one in
@@ -1451,7 +1457,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 
 			// Handle action waypoints (use_with, machete, npc_interact, ladder, levitate) and the
 			// extra_data markers. didAction is load-bearing — see the pause gate below.
-			const bool didAction = elevStep == ElevatorStep::NOT_ELEVATOR ? handleActionWaypoint(bot, waypoint) : true;
+			const bool didAction = (elevStep == ElevatorStep::NOT_ELEVATOR && !dugShovelRow) ? handleActionWaypoint(bot, waypoint) : true;
 
 			// Levitate: cast spell on arrival
 			if (waypoint.type == WaypointType::LEVITATE_UP || waypoint.type == WaypointType::LEVITATE_DOWN) {

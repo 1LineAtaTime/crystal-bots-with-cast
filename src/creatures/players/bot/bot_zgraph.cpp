@@ -84,13 +84,32 @@ ZCell zCellAt(int32_t x, int32_t y, int32_t z) {
 
 // OR of ItemType floorChange flags for a cached (unmaterialized) tile — this is
 // exactly what Tile would carry after internalAddThing set its flags.
+// #24: the id a map-placed item settles into once its tile has loaded. On a core that decays map
+// items on load (BOT_MAP_ITEMS_DECAY_ON_LOAD, Crystal), an immovable floor-change item with a
+// duration follows its decayTo chain until it is no floor change any more (0 = removed). The graph is
+// built from CACHED tiles, which are not loaded yet, so without this it kept a HOLE portal on holes
+// that are ice or a stone pile by the time a bot arrives. Live tiles keep their live state.
+uint16_t zSettledMapId(uint16_t id) {
+	if constexpr (!BOT_MAP_ITEMS_DECAY_ON_LOAD) {
+		return id;
+	}
+	for (int i = 0; i < 4 && id != 0; ++i) {
+		const ItemType& it = Item::items[id];
+		if (it.floorChange == TILESTATE_NONE || it.decayTo < 0 || it.decayTime == 0 || it.movable) {
+			break;
+		}
+		id = static_cast<uint16_t>(it.decayTo);
+	}
+	return id;
+}
+
 uint32_t cachedFcFlags(const BasicTile* bt) {
 	uint32_t flags = 0;
 	if (bt->ground) {
-		flags |= Item::items[bt->ground->id].floorChange;
+		flags |= Item::items[zSettledMapId(bt->ground->id)].floorChange;
 	}
 	for (const auto& it : bt->items) {
-		flags |= Item::items[it->id].floorChange;
+		flags |= Item::items[zSettledMapId(it->id)].floorChange;
 	}
 	return flags;
 }
@@ -108,6 +127,30 @@ uint32_t zFcFlagsAt(int32_t x, int32_t y, int32_t z) {
 		for (auto b : fcBits) {
 			if (c.tile->hasFlag(b)) {
 				flags |= b;
+			}
+		}
+		if constexpr (BOT_MAP_ITEMS_DECAY_ON_LOAD) {
+			// #24: a loaded tile whose floor change comes from an item still counting down (spawns load
+			// tiles at boot, minutes before the hole closes) is classified as what it settles into.
+			if (flags != 0) {
+				bool settling = false;
+				uint32_t settled = 0;
+				auto add = [&](uint16_t id) {
+					const uint16_t sid = zSettledMapId(id);
+					settling |= sid != id;
+					settled |= Item::items[sid].floorChange;
+				};
+				if (const auto ground = c.tile->getGround()) {
+					add(ground->getID());
+				}
+				if (const auto* items = c.tile->getItemList()) {
+					for (const auto& item : *items) {
+						add(item->getID());
+					}
+				}
+				if (settling) {
+					return settled;
+				}
 			}
 		}
 		return flags;
@@ -1537,7 +1580,7 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 	if (c.tile) {
 		fcFlags = zFcFlagsAt(x, y, z); // live flags
 		if (auto ground = c.tile->getGround()) {
-			const uint16_t gid = ground->getID();
+			const uint16_t gid = zSettledMapId(ground->getID()); // #24
 			ladder |= ground->isLadder() || isLadderItemId(gid);
 			sewer |= gid == SEWER_ITEM_ID;
 			shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
@@ -1546,8 +1589,8 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 		}
 		if (const auto* items = c.tile->getItemList()) {
 			for (const auto& item : *items) {
-				const uint16_t id = item->getID();
-				ladder |= item->isLadder() || isLadderItemId(id);
+				const uint16_t id = zSettledMapId(item->getID()); // #24
+				ladder |= Item::items[id].isLadder() || isLadderItemId(id);
 				sewer |= id == SEWER_ITEM_ID;
 				rope |= id == 12935;
 				shovelStacked |= id == SHOVEL_PILE_STACKED_ID;
@@ -1567,16 +1610,17 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 			rope |= id == 12935;
 		};
 		if (c.cached->ground) {
-			const uint16_t gid = c.cached->ground->id;
+			const uint16_t gid = zSettledMapId(c.cached->ground->id); // #24
 			classifyId(gid);
 			shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
 			shovelScripted |= scriptedPile && gid == botnav::SHOVEL_SCRIPTED_PILE_ID;
 			rope |= idInVector(ROPE_SPOT_IDS, gid);
 		}
 		for (const auto& bi : c.cached->items) {
-			classifyId(bi->id);
-			shovelStacked |= bi->id == SHOVEL_PILE_STACKED_ID;
-			shovelScripted |= scriptedPile && bi->id == botnav::SHOVEL_SCRIPTED_PILE_ID;
+			const uint16_t iid = zSettledMapId(bi->id); // #24
+			classifyId(iid);
+			shovelStacked |= iid == SHOVEL_PILE_STACKED_ID;
+			shovelScripted |= scriptedPile && iid == botnav::SHOVEL_SCRIPTED_PILE_ID;
 			if (bi->destX != 0 || bi->destY != 0) {
 				teleportDest = Position(bi->destX, bi->destY, bi->destZ);
 				teleport = true;
@@ -2664,7 +2708,10 @@ constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
 // v26: a quest script's aid on a level-door item (the Seven Keys doors, aid 23101 on 30033-30036) is a
 // QUEST door (botnav::isQuestAidOnLevelDoor), so those cells leave the level-door section and the
 // level-gate index stops gating the Dream Courts z13 winter / z14 east / z15 rooms.
-constexpr uint32_t ZCACHE_VERSION = 26;
+// v27 (#24): on a core that decays map items on load (Crystal), an immovable floor-change item with a
+// duration is classified as what it settles into (zSettledMapId): decayed holes are no HOLE portal.
+// v28 (#24): the same for tiles already loaded at build time (spawns load them before the hole closes).
+constexpr uint32_t ZCACHE_VERSION = 28;
 
 std::string zCachePath() {
 	return "libbot_engine.zgraph.cache";
