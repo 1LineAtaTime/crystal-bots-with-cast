@@ -5508,6 +5508,9 @@ void BotEngine::checkVigilante(BotState& bot) {
 	// IDLE -> PK_ATTACK mid-observation. A pinned bot that is ATTACKED still defends itself —
 	// doSelfDefense runs for every awake state and is deliberately not gated.
 	if (s_debugPinned.count(bot.guid) > 0) return;
+	// v4 (#31): a cake lurer with a golem on the hook starts no PvP (PK_ATTACK stops its lure ticks:
+	// v3 golem_lost cases with a GUILD_SIDE allow just before). Defending itself is not gated.
+	if (eventLureBusy(bot.guid)) return;
 	auto player = bot.getPlayer();
 	if (!player) return;
 
@@ -5663,6 +5666,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 		return;
 	}
 	if (s_debugPinned.count(bot.guid) > 0) return; // pinned: no self-initiated PvP (#124)
+	if (eventLureBusy(bot.guid)) return; // v4 (#31): a cake lurer with a golem on the hook starts no PvP
 	auto player = bot.getPlayer();
 	if (!player || bot.state != BotAIState::IDLE) return;
 

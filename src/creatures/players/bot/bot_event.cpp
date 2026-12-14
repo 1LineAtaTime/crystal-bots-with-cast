@@ -216,6 +216,7 @@ namespace {
 		int64_t lastTickMs = 0, lastMoveMs = 0, closeMs = 0, handoffMs = 0, untickMs = 0;
 		const char* lastMove = "none";
 		const char* untickWhy = "none";
+		int32_t walkStartDist = 0; // v4 leash: golem distance when the last move was issued
 		Position closeBot {}, closeGolem {};
 	};
 	struct CakeLureWorld {
@@ -229,7 +230,8 @@ namespace {
 	};
 	CakeLureWorld s_cakeLure;
 	// v4 (#31): a lure starts (a pick or a handoff): clear the loss telemetry.
-	void lureTelemetryReset(CakeLureRun &L, const char* move, int64_t now, bool handoff) {
+	void lureTelemetryReset(CakeLureRun &L, const char* move, int64_t now, bool handoff, int32_t distNow) {
+		L.walkStartDist = distNow;
 		L.lastTickMs = L.closeMs = L.untickMs = 0;
 		L.lastMoveMs = now;
 		L.lastMove = move;
@@ -1736,6 +1738,11 @@ bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	return true;
 }
 
+bool BotEngine::eventLureBusy(uint32_t guid) const {
+	const auto lit = s_cakeLure.runs.find(guid);
+	return lit != s_cakeLure.runs.end() && lit->second.phase != CakeLurePhase::NONE;
+}
+
 bool BotEngine::eventHoldsPlace(uint32_t guid) const {
 	const auto lit = s_cakeLure.runs.find(guid);
 	if (lit == s_cakeLure.runs.end() || lit->second.phase == CakeLurePhase::NONE) {
@@ -1811,10 +1818,11 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		botStartAutoWalk(bot, player, { getDirectionTo(bot.currentPos, to, false) });
 		return true;
 	};
-	const bool walking = !player->listWalkDir.empty();
+	bool walking = !player->listWalkDir.empty();
 	auto mark = [&](const char* kind) { // v4 (#31): the last move the lure made, for `lure lostwhy`
 		L.lastMove = kind;
 		L.lastMoveMs = now;
+		L.walkStartDist = evCheb(L.golemPos, bot.currentPos);
 	};
 	// #10 aggro: get the golem to take this bot. With no target it takes the nearest creature that
 	// moves in its view: close to 1 tile. Following someone else from 2+ tiles away, it switches
@@ -1931,7 +1939,13 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		L.kvAtStart = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "golemsLured", s_ev.golemsLured));
 		L.nextLogMs = now + 10000;
 		L.stand = L.via = L.planFor = {};
-		lureTelemetryReset(L, "start", now, false);
+		lureTelemetryReset(L, "start", now, false, evCheb(L.golemPos, bot.currentPos));
+		// v4 (#31): the patrol's autowalk (up to 10 tiles, towards another golem) would carry the bot
+		// on while the lure waits for it to end (`walking`): drop it, the lure walks from here.
+		if (player && !player->listWalkDir.empty()) { // v4 (#31): stop the autowalk where it stands (bot_combat's pattern)
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
 		s_cakeLure.claim[L.golemId] = bot.guid;
 		cl.starts++;
 		const auto t = best->getAttackedCreature();
@@ -2017,6 +2031,21 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 	}
 	L.lastTickMs = now;
 	L.untickWhy = "none";
+	// v4 (#31) leash: an autowalk that has taken the bot LURE_LEASH+ tiles from its golem and farther
+	// than when it was issued stops (before run: 4 `lurer_showup` + 5 `never_close`, the path to a
+	// block tile or round a crowd went 8-12 tiles the other way; also the patrol's leftover walk and
+	// a long pass round the golem). The lure re-plans from where the bot stands.
+	if (walking && dist >= LURE_LEASH && dist > L.walkStartDist && L.phase != CakeLurePhase::DANCE) {
+		if (player && !player->listWalkDir.empty()) { // v4 (#31): stop the autowalk where it stands (bot_combat's pattern)
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
+		walking = false;
+		cl.leashStops++;
+		g_logger().info("[EVENT] lure leash bot='{}' guid={} city='{}' golem={} phase={} dist={} startDist={} lastMove={} moveAgo={}ms", bot.name, bot.guid,
+		                kRaid[ci].site.name, L.golemId, cakeLurePhaseName(L.phase), dist, L.walkStartDist, L.lastMove, now - L.lastMoveMs);
+		L.walkStartDist = dist; // a new walk from here is judged from here
+	}
 	if (dist <= LURE_CLOSE) {
 		L.closeMs = now;
 		L.closeBot = bot.currentPos;
@@ -2058,7 +2087,20 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			const auto tl = s_cakeLure.runs.find(thiefGuid);
 			const bool lurer = tl != s_cakeLure.runs.end() && tl->second.roleSet && tl->second.role == botevent::cake::Role::LURE;
 			kind = !lurer ? "event_killer" : (tl->second.phase == CakeLurePhase::NONE ? "lurer_idle" : "lurer_busy");
-			if (lurer && tl->second.phase == CakeLurePhase::NONE && trun->second.site == run.site && trun->second.phase == Phase::PERFORM) {
+			// v4 (#31): 28 of v3's 41 `golem_lost` were handoffs: the idle lurer the golem turned to was on
+			// a patrol walk leg (eventLegInFlight), so its lure was not ticked for 8-21 s while the walk
+			// carried it 13-72 tiles off. Take over only from next to the golem, never in a fight, and
+			// stop the new lurer's walk so its first lure tick is the next one.
+			const auto tIt = guidToIndex_.find(thiefGuid);
+			BotState* tb = tIt != guidToIndex_.end() ? &bots_[tIt->second] : nullptr;
+			const bool tFree = tb && tb->state != BotAIState::COMBAT && tb->state != BotAIState::FLEEING && tb->state != BotAIState::PK_ATTACK
+				&& thief->getPosition().z == L.golemPos.z && evCheb(thief->getPosition(), L.golemPos) <= LURE_HANDOFF_DIST;
+			if (lurer && tl->second.phase == CakeLurePhase::NONE && trun->second.site == run.site && trun->second.phase == Phase::PERFORM && !tFree && firstLost) {
+				cl.handoffRefused++;
+				g_logger().info("[EVENT] lure handoffRefused bot='{}' guid={} to={} city='{}' golem={} thiefDist={} thiefState={}", bot.name, bot.guid, thiefGuid,
+				                kRaid[ci].site.name, L.golemId, evCheb(thief->getPosition(), L.golemPos), tb ? botStateName(tb->state) : "?");
+			}
+			if (lurer && tFree && tl->second.phase == CakeLurePhase::NONE && trun->second.site == run.site && trun->second.phase == Phase::PERFORM) {
 				auto &T = tl->second;
 				const uint32_t gid = L.golemId;
 				cl.handoffs++;
@@ -2075,7 +2117,18 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				T.kvAtStart = static_cast<int32_t>(botcompat::kvNumber("a_piece_of_cake", "golemsLured", s_ev.golemsLured));
 				T.nextLogMs = now + 10000;
 				T.stand = T.via = T.planFor = {};
-				lureTelemetryReset(T, "handoff", now, true);
+				lureTelemetryReset(T, "handoff", now, true, evCheb(T.golemPos, thief->getPosition()));
+				if (trun->second.leg == Leg::WALK) {
+					tb->hasWalkTarget = false;
+					clearPlannerWalk(thiefGuid);
+					trun->second.leg = Leg::STUCK;
+					cl.legCuts++;
+				}
+				if (thiefPl && !thiefPl->listWalkDir.empty()) { // v4 (#31): stop the autowalk where it stands (bot_combat's pattern)
+					thiefPl->listWalkDir.clear();
+					thiefPl->stopEventWalk();
+				}
+				trun->second.nextActMs = 0;
 				s_cakeLure.claim[gid] = thiefGuid;
 				cl.starts++;
 				cl.aggro++;
@@ -2408,6 +2461,21 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 	if ((run.phase == Phase::TRAVEL || run.phase == Phase::APPROACH) && !eventActive(run.ev)) {
 		endEventRun(bot, "event_over", true);
 		return false;
+	}
+	// v4 (#31): a lure on the hook is never left to a walk leg (a patrol walk started before the
+	// golem turned to this bot): cut the leg, the lure drives the bot this tick.
+	if (run.leg == Leg::WALK) {
+		if (const auto lit = s_cakeLure.runs.find(bot.guid); lit != s_cakeLure.runs.end() && lit->second.phase != CakeLurePhase::NONE) {
+			bot.hasWalkTarget = false;
+			clearPlannerWalk(bot.guid);
+			run.leg = Leg::STUCK;
+			if (player && !player->listWalkDir.empty()) { // v4 (#31): stop the autowalk where it stands (bot_combat's pattern)
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
+			s_cakeLure.city[std::min<uint8_t>(run.site, 4)].legCuts++;
+			g_logger().info("[EVENT] lure legcut bot='{}' guid={} golem={} phase={}", bot.name, bot.guid, lit->second.golemId, cakeLurePhaseName(lit->second.phase));
+		}
 	}
 	if (eventLegInFlight(bot, run)) {
 		lureUntick(run.leg == Leg::WALK ? "leg_walk" : (run.leg == Leg::TOWN ? "leg_town" : "leg_script"));
