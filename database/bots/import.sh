@@ -13,7 +13,7 @@
 #   SEED_PROD_STATE=0 ./import.sh  # stop at the repo seed (2026-06..08 population + 26/28), skip
 #                               # 32_canary_prod_state.sql.gz (final Canary production bot state, #18)
 #   WORLD_ID=2 ./import.sh      # multi-world: the dumps load into world 1; WORLD_ID re-tags the
-#                               # bot players, houses, house lists and tile_store rows afterwards
+#                               # bot players, houses, house lists, tile_store and bot_house_origin* rows afterwards
 #
 # Re-runnable: schema uses CREATE TABLE IF NOT EXISTS, but the data files use
 # plain INSERTs — importing twice into the same DB will fail on duplicate keys.
@@ -107,6 +107,13 @@ UPDATE \`market_offers\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1 AND
 UPDATE \`bot_hunt_danger\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
 UPDATE \`bot_hunt_script_stats\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
 SQL
+  # bot_house_origin* exist only after 32 (or once the server has created them)
+  if [ -n "$(mysql -N "${mysql_args[@]}" -e "SHOW TABLES LIKE 'bot_house_origin'")" ]; then
+    mysql "${mysql_args[@]}" <<SQL
+UPDATE \`bot_house_origin\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
+UPDATE \`bot_house_origin_items\` SET \`world_id\` = $WORLD_ID WHERE \`world_id\` = 1;
+SQL
+  fi
 fi
 
 echo "Done. Bot data imported into '$DB_NAME'. Default admin login: @god / god12345 (change it)."

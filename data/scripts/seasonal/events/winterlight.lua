@@ -11,6 +11,10 @@
 -- window, once the island is loaded, they are pointed at the landing tile on the other side;
 -- after a live end (GM stop / no restart) the Svargrond boat goes inert again, the island boat
 -- keeps bringing people back.
+-- Each teleport piece also carries a solid boat-hull item (30338/30339 on both boats), so the
+-- tile refused every step onto it (#21). While a boat is open its solid items are taken off the
+-- teleport pieces and put back when it closes. The tile keeps TILESTATE_TELEPORT, so bot and
+-- monster pathfinding still never step on it (Tile::queryAdd); only a deliberate step does.
 --
 -- World reward ("winterlight_bonus", Jan 10 -> Jan 17): 2x respawn through its rates, and 2x
 -- HP/mana regeneration here (a regeneration condition with the vocation's own gain, until the
@@ -36,9 +40,48 @@ local function P(p)
 	return Position(p.x, p.y, p.z)
 end
 
--- points the boat's teleport pieces at `dest` (nil = inert); returns how many were found
-local function setBoat(boat, dest)
+-- solid items taken off a piece while its boat is open: removed["x,y,z"] = { itemId, ... }
+local removed = {}
+
+local function pieceKey(p)
+	return string.format("%d,%d,%d", p.x, p.y, p.z)
+end
+
+-- open: removes the solid (blocking, non-teleport) items from the piece's tile so it can be
+-- entered; closed: puts back what was removed. Returns how many items it moved.
+local function setPieceWalkable(piece, walkable)
+	local tile = Tile(P(piece))
+	if not tile then
+		return 0
+	end
+	local key = pieceKey(piece)
 	local n = 0
+	if walkable then
+		local list = removed[key] or {}
+		for _, item in ipairs(tile:getItems() or {}) do
+			local id = item:getId()
+			if id ~= piece.id and not item:isTeleport() and ItemType(id):isBlocking() then
+				list[#list + 1] = id
+				item:remove()
+				n = n + 1
+			end
+		end
+		removed[key] = list
+	else
+		for _, id in ipairs(removed[key] or {}) do
+			if Game.createItem(id, 1, P(piece)) then
+				n = n + 1
+			end
+		end
+		removed[key] = nil
+	end
+	return n
+end
+
+-- points the boat's teleport pieces at `dest` (nil = inert) and makes them enterable while
+-- open; returns how many teleports were found and how many solid items were moved
+local function setBoat(boat, dest)
+	local n, moved = 0, 0
 	for _, piece in ipairs(boat.pieces) do
 		local tile = Tile(P(piece))
 		local item = tile and tile:getItemById(piece.id)
@@ -46,8 +89,9 @@ local function setBoat(boat, dest)
 			item:setDestination(dest and P(dest) or Position(0, 0, 0))
 			n = n + 1
 		end
+		moved = moved + setPieceWalkable(piece, dest ~= nil)
 	end
-	return n
+	return n, moved
 end
 
 local function openTravel()
@@ -65,13 +109,48 @@ local function openTravel()
 		Seasonal.warn("winterlight: boat landing tile missing (island not loaded?), travel stays closed")
 		return
 	end
-	local a = setBoat(BOATS.svargrond, BOATS.svargrond.landing)
-	local b = setBoat(BOATS.island, BOATS.island.landing)
+	local a, ra = setBoat(BOATS.svargrond, BOATS.svargrond.landing)
+	local b, rb = setBoat(BOATS.island, BOATS.island.landing)
 	if a == 0 or b == 0 then
 		Seasonal.warn("winterlight: boat teleports not found (svargrond %d, island %d)", a, b)
 	end
-	Seasonal.log("winterlight: boats open (svargrond %d/%d, island %d/%d pieces)", a, #BOATS.svargrond.pieces, b, #BOATS.island.pieces)
+	Seasonal.log("winterlight: boats open (svargrond %d/%d, island %d/%d pieces; solid items lifted svargrond %d, island %d)", a, #BOATS.svargrond.pieces, b, #BOATS.island.pieces, ra, rb)
 end
+
+-- The island boat lies on walkable sea (629, a swimming tile). Tile::postAddNotification runs
+-- the teleport before the tile's step-in scripts, so swimming.lua then dresses the player who
+-- has already landed in Svargrond in the swimming outfit, which only a later swim takes off
+-- (#21). This position step-in runs first; right after the step it takes the swimming outfit
+-- off again if the player no longer stands on a swimming tile.
+local SWIM_LOOKTYPE = 267
+local islandBoatStep = MoveEvent()
+
+function islandBoatStep.onStepIn(creature, item, position, fromPosition)
+	local player = creature:getPlayer()
+	if not player then
+		return true
+	end
+	local pid = player:getId()
+	addEvent(function()
+		local p = Player(pid)
+		if not p then
+			return
+		end
+		local tile = Tile(p:getPosition())
+		local ground = tile and tile:getGround()
+		if ground and table.contains(swimmingTiles, ground:getId()) then
+			return
+		end
+		if p:getOutfit().lookType == SWIM_LOOKTYPE then
+			p:removeCondition(CONDITION_OUTFIT)
+		end
+	end, 0)
+	return true
+end
+
+islandBoatStep:type("stepin")
+islandBoatStep:position(P(BOATS.island.pieces[1]), P(BOATS.island.pieces[2]))
+islandBoatStep:register()
 
 Seasonal.content("winterlight", {
 	overlay = {
@@ -93,14 +172,15 @@ Seasonal.content("winterlight", {
 		if PerchtQueen and PerchtQueen.resetArena then
 			PerchtQueen.resetArena()
 		end
-		setBoat(BOATS.svargrond, nil)
-		Seasonal.log("winterlight: Svargrond boat closed")
+		local _, restored = setBoat(BOATS.svargrond, nil)
+		Seasonal.log("winterlight: Svargrond boat closed (%d solid items restored)", restored)
 	end,
 	onStart = function()
 		Game.broadcastMessage("The Winterlight Solstice has begun! Percht Island has emerged from the mist near Svargrond.", MESSAGE_EVENT_ADVANCE)
 	end,
 	onEnd = function()
-		setBoat(BOATS.svargrond, nil)
+		local _, restored = setBoat(BOATS.svargrond, nil)
+		Seasonal.log("winterlight: Svargrond boat closed at the end (%d solid items restored)", restored)
 		Game.broadcastMessage("The Winterlight Solstice is over. Percht Island will vanish into the mist at the next server save.", MESSAGE_EVENT_ADVANCE)
 	end,
 })
