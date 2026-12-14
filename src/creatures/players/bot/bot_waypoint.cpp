@@ -764,9 +764,13 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 // is the player stepping into the opened hole, which the shovel already did, so it is skipped.
 // ============================================================================
 namespace {
-	enum class HoleTile : uint8_t { NONE, PILE, DIG_SAND };
+	enum class HoleTile : uint8_t { NONE, PILE, DIG_SAND, ICE };
 
 	HoleTile classifyHoleTile(const Position& p) {
+		// #35: a map ice hole that has frozen over: a pick opens it (pickOpenIceHole). Open = NONE, walk in.
+		if (bool open = false; botPickHoleAt(p, &open)) {
+			return open ? HoleTile::NONE : HoleTile::ICE;
+		}
 		const auto tile = g_game().map.getTile(p);
 		if (!tile) {
 			return HoleTile::NONE;
@@ -799,7 +803,7 @@ BotEngine::HoleDigStep BotEngine::digHoleWaypoint(BotState& bot, const std::shar
 		s_holeDig.erase(bot.guid);
 		return HoleDigStep::NOT_DIGGABLE;
 	}
-	const char* type = kind == HoleTile::PILE ? "shovel" : "dig_sand";
+	const char* type = kind == HoleTile::PILE ? "shovel" : kind == HoleTile::ICE ? "pick" : "dig_sand";
 	const uint64_t key = packPosU64(wp);
 	auto& att = s_holeDig[bot.guid];
 	if (att.key != key) {
@@ -833,6 +837,21 @@ BotEngine::HoleDigStep BotEngine::digHoleWaypoint(BotState& bot, const std::shar
 	}
 
 	att.tries++;
+	if (kind == HoleTile::ICE) {
+		// #35: pick it open from here and step in. Not through (a body on the hole, pz) = hold the waypoint;
+		// the per-waypoint timer still bounds it.
+		const PickHoleStep step = pickOpenIceHole(bot, player, wp, "hole");
+		if (step == PickHoleStep::FELL) {
+			noteObstacle(bot, type, wp, "ok", PICK_ICE_HOLE_ID);
+			s_holeDig.erase(bot.guid);
+			s_holeRewound.erase(bot.guid);
+			return HoleDigStep::FELL;
+		}
+		if (att.tries == 1 || att.tries % 5 == 0) {
+			noteObstacle(bot, type, wp, step == PickHoleStep::OPENED ? "opened" : "fail", PICK_ICE_HOLE_ID);
+		}
+		return HoleDigStep::PENDING;
+	}
 	uint16_t hit = 0;
 	const Position from = player->getPosition();
 	const bool used = castToolAt(bot, SHOVEL_ITEM_ID, wp, &hit);
@@ -855,6 +874,78 @@ BotEngine::HoleDigStep BotEngine::digHoleWaypoint(BotState& bot, const std::shar
 		noteObstacle(bot, type, wp, opened ? "opened" : (kind == HoleTile::DIG_SAND ? "dig" : "fail"), hit);
 	}
 	return HoleDigStep::PENDING;
+}
+
+// ============================================================================
+// #35: map ice holes that freeze over (hole 610 -> ice 6683 ten seconds after the tile loads, on a core
+// that decays map items on load). Real players reach the Ice Witch Temple's lower floors and the
+// Hrodmir quara cave through them; the bot opens a frozen one with a pick and steps in.
+// ============================================================================
+namespace {
+	uint64_t s_pickHoleOk = 0; // fell through
+	uint64_t s_pickHoleFail = 0; // not through after the use (body on the hole, refused move)
+	uint64_t s_pickHoleReopen = 0; // the engine put the hole back (onUsePick has no branch for the ice)
+}
+
+BotEngine::PickHoleStep BotEngine::pickOpenIceHole(BotState& bot, const std::shared_ptr<Player>& player,
+                                                   const Position& hole, const char* site) {
+	bool open = false;
+	if (!player || !botPickHoleAt(hole, &open)) {
+		return PickHoleStep::NOT_SITE;
+	}
+	const Position from = player->getPosition();
+	const int32_t dist = std::max(std::abs(static_cast<int32_t>(from.x) - static_cast<int32_t>(hole.x)),
+	                              std::abs(static_cast<int32_t>(from.y) - static_cast<int32_t>(hole.y)));
+	if (from.z != hole.z || dist != 1) {
+		g_logger().info("[PICK_HOLE] bot='{}' site={} pos=({},{},{}) result=far from=({},{},{}) hunt={} phase={}", bot.name, site,
+			hole.x, hole.y, hole.z, from.x, from.y, from.z, bot.huntScriptId, static_cast<int>(bot.huntPhase));
+		return PickHoleStep::FAIL;
+	}
+
+	const char* reopen = "open";
+	if (!open) {
+		// The stock pick first, as a player's click: if the datapack ever opens the ice itself, that is
+		// what runs. Crystal's onUsePick only knows fragile ice 7200 (a fishing hole), so it returns false
+		// and the ice stays; then the hole the map placed comes back here, with the item's own decay.
+		castToolAt(bot, PICKAXE_TOOL_ID, hole);
+		botPickHoleAt(hole, &open);
+		reopen = "stock";
+		if (!open) {
+			const auto tile = g_game().map.getTile(hole);
+			const auto ground = tile ? tile->getGround() : nullptr;
+			if (ground) {
+				if (const auto opened = g_game().transformItem(ground, PICK_ICE_HOLE_ID)) {
+					opened->startDecaying();
+					g_game().addMagicEffect(hole, CONST_ME_HITAREA);
+					s_pickHoleReopen++;
+					reopen = "engine";
+				}
+			}
+			botPickHoleAt(hole, &open);
+		}
+	}
+	if (open) {
+		// Step in, as a player does; Tile::queryDestination drops the bot a floor.
+		g_game().internalMoveCreature(player, getDirectionTo(from, hole), FLAG_NOLIMIT);
+	}
+	const Position at = player->getPosition();
+	PickHoleStep step = PickHoleStep::FAIL;
+	if (at.z != from.z) {
+		step = PickHoleStep::FELL;
+		s_pickHoleOk++;
+	} else {
+		step = open ? PickHoleStep::OPENED : PickHoleStep::FAIL;
+		s_pickHoleFail++;
+	}
+	bot.currentPos = at;
+	g_logger().info("[PICK_HOLE] bot='{}' site={} pos=({},{},{}) result={} reopen={} from=({},{},{}) at=({},{},{}) hunt={} phase={} "
+	                "ok={} fail={} reopened={}",
+		bot.name, site, hole.x, hole.y, hole.z,
+		step == PickHoleStep::FELL ? "fell" : (step == PickHoleStep::OPENED ? "opened" : "fail"), reopen, from.x, from.y, from.z,
+		at.x, at.y, at.z, bot.huntScriptId, static_cast<int>(bot.huntPhase), s_pickHoleOk, s_pickHoleFail, s_pickHoleReopen);
+	castLog(bot, fmt::format("PICK_HOLE: ({},{},{}) {} via {} -> at ({},{},{})", hole.x, hole.y, hole.z,
+		step == PickHoleStep::FELL ? "fell" : (step == PickHoleStep::OPENED ? "opened" : "fail"), reopen, at.x, at.y, at.z));
+	return step;
 }
 
 // #288: `hole(P)` is followed by `stand(P)` in most imported scripts -- the player stepping into
@@ -1245,6 +1336,13 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 		const bool fcWalkTo = walkOnFc && wpFcLeadsAway(waypoints, waypointIdx, config.cyclicRoute);
 		if (fcWalkTo) {
 			walkOnFc = false;
+		}
+		// #35: isWalkOnFc was taken when the route loaded, and loading it opened the map ice hole's tile: it
+		// read the hole, which froze 10 s later. A frozen one is dug (digHole below), an open one walked in.
+		if (!fcWalkTo && (walkOnFc || waypoint.type == WaypointType::HOLE)) {
+			if (bool open = false; botPickHoleAt(wp, &open)) {
+				walkOnFc = open;
+			}
 		}
 		// #490: a USE_WITH aimed at a teleport ITEM that only acts on use (Rotten Blood's leave portals,
 		// actions_entrances.lua: no walk-on destination, the tile still reads TILESTATE_TELEPORT) is used

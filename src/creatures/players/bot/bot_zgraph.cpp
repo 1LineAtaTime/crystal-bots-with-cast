@@ -1560,6 +1560,57 @@ bool idInVector(const std::vector<uint16_t>& v, uint16_t id) {
 	return std::find(v.begin(), v.end(), id) != v.end();
 }
 
+// #35: the map placed a pick-ice hole (PICK_ICE_HOLE_ID) on this cell: listed in botnav::kPickIceHoles,
+// or still the map's original tile in the cache (not loaded yet). Only on a core that decays map items on
+// load: elsewhere the hole stays a plain HOLE portal.
+bool zMapPickHole(const ZCell& c) {
+	if constexpr (!BOT_MAP_ITEMS_DECAY_ON_LOAD) {
+		return false;
+	}
+	// The core drops the cache entry when the tile loads: a hole that loaded (and froze) before this
+	// sweep is only known from the table.
+	if (botnav::pickIceHoleAt(c.x, c.y, c.z)) {
+		return true;
+	}
+	if (!c.cached) {
+		return false;
+	}
+	if (c.cached->ground && c.cached->ground->id == PICK_ICE_HOLE_ID) {
+		return true;
+	}
+	for (const auto& bi : c.cached->items) {
+		if (bi->id == PICK_ICE_HOLE_ID) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// #35: is the live tile (if any) still the hole or the ice it froze into? Anything else (the cell was
+// rebuilt by a script) is no pick hole. `open` = the hole itself, walk-on.
+bool zPickHoleLiveState(const ZCell& c, bool& open) {
+	open = false;
+	if (!c.tile) {
+		open = true; // not loaded yet: still what the map placed
+		return true;
+	}
+	const auto ground = c.tile->getGround();
+	const uint16_t gid = ground ? ground->getID() : 0;
+	if (gid == PICK_ICE_HOLE_ID) {
+		open = true;
+		return true;
+	}
+	if (const auto* items = c.tile->getItemList()) {
+		for (const auto& item : *items) {
+			if (item->getID() == PICK_ICE_HOLE_ID) {
+				open = true;
+				return true;
+			}
+		}
+	}
+	return gid != 0 && gid == zSettledMapId(PICK_ICE_HOLE_ID);
+}
+
 // Classify one column cell into 0..n directed portals. Shared by the graph
 // build and the dumpnav-v2 region collector.
 void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<botnav::ZPortal>& out) {
@@ -1700,9 +1751,29 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 		                static_cast<uint8_t>(scriptedPile->lz));
 		out.push_back({ pos, land, botnav::ZPortalKind::SHOVEL_HOLE, scriptedPile->lz > z, true });
 	}
+	// #35: a map ice hole that freezes over (zSettledMapId made it plain ice, so no HOLE above). Open with a
+	// pick, then fall in: the drop is the hole's own (Tile::queryDestination), not a forced landing.
+	if (canGoDown && !(fcFlags & TILESTATE_FLOORCHANGE_DOWN) && zMapPickHole(c)) {
+		bool open = false;
+		if (zPickHoleLiveState(c, open) && zStairsDownLanding(x, y, z, land)) {
+			out.push_back({ pos, land, botnav::ZPortalKind::PICK_HOLE, true, false });
+		}
+	}
 }
 
 } // namespace
+
+bool botPickHoleAt(const Position& pos, bool* open) {
+	const ZCell c = zCellAt(pos.x, pos.y, pos.z);
+	bool isOpen = false;
+	if (!zMapPickHole(c) || !zPickHoleLiveState(c, isOpen)) {
+		return false;
+	}
+	if (open) {
+		*open = isOpen;
+	}
+	return true;
+}
 
 // #275 in-view guard: the staging tile for a staged walk-in. BFS out of where the bot is (same
 // floor, botSpliceWalkableAt: no FC/teleport tiles, no houses, no door tiles), so the first hit is
@@ -2831,7 +2902,9 @@ constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
 // v27 (#24): on a core that decays map items on load (Crystal), an immovable floor-change item with a
 // duration is classified as what it settles into (zSettledMapId): decayed holes are no HOLE portal.
 // v28 (#24): the same for tiles already loaded at build time (spawns load them before the hole closes).
-constexpr uint32_t ZCACHE_VERSION = 28;
+// v29 (#35): a map ice hole that freezes over (610 -> 6683) is a PICK_HOLE portal (open with a pick, fall
+// in) instead of no portal. Portals and the tables keyed on them change with it.
+constexpr uint32_t ZCACHE_VERSION = 29;
 
 std::string zCachePath() {
 	return "libbot_engine.zgraph.cache";
