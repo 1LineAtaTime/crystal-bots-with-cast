@@ -182,6 +182,7 @@ return function(Calendar, defs, config)
 					if not opts.dryRun then
 						st.rolls[tostring(o.key)] = r
 						changed = true
+						log("roll %s day=%s roll=%d/%d -> %s", def.id, Calendar.formatDn(o.startDn), r, o.chance, o.ok and "active" or "off")
 					end
 				end
 				if o.timePending and o.startDn <= today and today < o.endDn then
@@ -590,6 +591,7 @@ return function(Calendar, defs, config)
 			v = math.random(1, count)
 			st.variants[key] = v
 			S.setState(id, st)
+			log("variant %s day=%s variant=%d/%d", id, Calendar.formatDn(r.current.startDn), v, count)
 		end
 		return v
 	end

@@ -123,6 +123,10 @@ return function(Calendar)
 			name = "Double Daily Reward",
 			kind = "season",
 			rule = R.fixed({ "03-01", "04-01" }),
+			-- Double Daily Reward Events: every Daily Reward System reward doubled,
+			-- once a year, March 1 -> 31 (2023-2025). The KV multiplier is read by DailyRewards
+			-- (item / rune / potion counts, prey wildcards, XP boost minutes) for the claim and
+			-- the reward wall.
 			rates = { dailyReward = 200 },
 			display = disp("Every daily reward is doubled this month.", "#27ae60", "#196f3d", 3, true),
 		},
@@ -193,13 +197,28 @@ return function(Calendar)
 			display = disp("Creatures drop twice the loot.", "#b7950b", "#7d6608", 9),
 		},
 
-		-- Mini world changes: rolled at server save, persisted (a restart never re-rolls).
-		-- The chances are the ones the scripts used before (behaviour kept).
-		{ id = "mwc_thawing", name = "Thawing", kind = "mwc", rule = R.dailyChance({ pct = 10 }) },
-		{ id = "mwc_oriental_trader", name = "Oriental Trader", kind = "mwc", rule = R.dailyChance({ pct = 33 }) },
-		{ id = "mwc_fury_gates", name = "Fury Gates", kind = "mwc", rule = R.dailyChance({ pct = 100 }) },
+		-- Mini world changes: rolled once per event day at its server save, persisted (a restart
+		-- that is not a server save keeps the same set). The content is Crystal's
+		-- (data-global/scripts/world_changes/*.lua and events/mini_world_changes.lua); each script
+		-- asks Seasonal.isActive(id) at boot. Chances: Mini World Changes statistics
+		-- (World Board checks; after the 2015 update 33 checks, before it 465 checks).
+		--   Thawing          93/465 (20 %), not seen after 2015
+		--   Oriental Trader  6/33 (18 %), 69/465 (15 %)
+		--   Fury Gates       11/33 (33 %), 160/465 (34 %)
+		--   Nightmare Isles  33/33 (100 %)
+		--   Stampede         5/33 (15 %), 57/465 (12 %)
+		--   Their Master's Voice is a player-driven World Change in Tibia; Crystal has no
+		--   progress mechanic for it, so its old 20 % stand-in roll is kept.
+		{ id = "mwc_thawing", name = "Thawing", kind = "mwc", rule = R.dailyChance({ pct = 20 }) },
+		{ id = "mwc_oriental_trader", name = "Oriental Trader", kind = "mwc", rule = R.dailyChance({ pct = 18 }) },
+		{ id = "mwc_fury_gates", name = "Fury Gates", kind = "mwc", rule = R.dailyChance({ pct = 33 }) },
 		{ id = "mwc_nightmare_isles", name = "Nightmare Isles", kind = "mwc", rule = R.dailyChance({ pct = 100 }) },
+		{ id = "mwc_stampede", name = "Stampede", kind = "mwc", rule = R.dailyChance({ pct = 15 }) },
 		{ id = "mwc_their_masters_voice", name = "Their Master's Voice", kind = "mwc", rule = R.dailyChance({ pct = 20 }) },
+		-- Chyllfroest: not a roll, the area is open from the Apr 1 to the May 1 server save
+		-- (Chyllfroest Mini World Change: April 1st-May 1st). Crystal's Tinder Box
+		-- quest scripts gate on it (external: their own scripts do the work).
+		{ id = "mwc_chyllfroest", name = "Chyllfroest", kind = "mwc", external = true, rule = R.fixed({ "04-01", "05-01" }) },
 
 		-- -------------------------------------------------------------------------------------
 		-- Planned: calendar only (later phases). Never active, not shown in the client.
