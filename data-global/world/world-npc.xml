@@ -2987,9 +2987,6 @@
 	<npc centerx="32703" centery="31832" centerz="12" radius="1">
 		<npc name="Brom" x="0" y="0" z="12" spawntime="60" />
 	</npc>
-	<npc centerx="32440" centery="31851" centerz="12" radius="1">
-		<npc name="Lucius" x="0" y="0" z="12" spawntime="60" />
-	</npc>
 	<npc centerx="32564" centery="31895" centerz="12" radius="1">
 		<npc name="Talphion" x="0" y="0" z="12" spawntime="60" />
 	</npc>
