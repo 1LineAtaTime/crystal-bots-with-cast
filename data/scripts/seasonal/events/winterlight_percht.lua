@@ -121,7 +121,8 @@ local TUNE = {
 	coldAfter = 120,
 	coldEvery = 6,
 	beamEvery = 3,
-	maxMinions = 6,
+	maxMinions = 4,
+	minionHit = 10, -- a minion next to a warm fire hits it for minionHit/2..minionHit a second (fire: 200 hp)
 	warmFireReach = 2, -- tiles from the queen at which a Warm Fire explodes
 }
 
@@ -691,7 +692,21 @@ local function tick(f)
 	f.ticks = f.ticks + 1
 	local zone = bossZone()
 	zone:refresh()
-	local players = zone:getPlayers() or {}
+	-- bot players never take part: the bot engine's ambient roam can place one in here, so move it
+	-- out quietly (one log line per bot per fight) and do not let it keep the fight alive
+	local players = {}
+	for _, player in ipairs(zone:getPlayers() or {}) do
+		if player.isBotPlayer and player:isBotPlayer() then
+			player:teleportTo(POS.outside)
+			f.botsOut = f.botsOut or {}
+			if not f.botsOut[player:getName()] then
+				f.botsOut[player:getName()] = true
+				log("bot %s moved out of the throne room", player:getName())
+			end
+		else
+			players[#players + 1] = player
+		end
+	end
 	if #players == 0 then
 		log("throne room empty: reset")
 		zone:removeMonsters()
@@ -709,7 +724,7 @@ local function tick(f)
 			f.warmAt[pid] = now
 		end
 		if pos.z == 9 and inBox(pos, ARENA) then
-			if pos.y <= NORTH_MAX_Y and not burning and player:getGroup():getId() < GROUP_TYPE_GOD then
+			if pos.y <= NORTH_MAX_Y and not burning and not f.thawed and player:getGroup():getId() < GROUP_TYPE_GOD then
 				expel(player, "The icy breath of the Percht Queen freezes you solid! You are thrown out of her throne room.")
 				goto continue
 			end
@@ -759,7 +774,7 @@ local function tick(f)
 		if fire then
 			local mp, fp = m:getPosition(), fire:getPosition()
 			if mp:getDistance(fp) <= 1 then
-				fire:addHealth(-math.random(10, 25), COMBAT_PHYSICALDAMAGE)
+				fire:addHealth(-math.random(math.max(1, math.floor(TUNE.minionHit / 2)), TUNE.minionHit), COMBAT_PHYSICALDAMAGE)
 				fp:sendMagicEffect(CONST_ME_DRAWBLOOD)
 			elseif f.ticks % 2 == 0 then
 				m:walkTo(fp)
@@ -1031,7 +1046,7 @@ function cmd.onSay(player, words, param)
 	elseif sub == "tune" then
 		local key, n = args[2], tonumber(args[3] or "")
 		if not key or TUNE[key] == nil or not n then
-			return out("tune keys: branchesPerFire, firesToThaw, carrotChance, snowmanChance, snowmanCooldown, coldAfter, beamEvery, maxMinions") or true
+			return out("tune keys: branchesPerFire, firesToThaw, carrotChance, snowmanChance, snowmanCooldown, coldAfter, beamEvery, maxMinions, minionHit") or true
 		end
 		TUNE[key] = n
 		out(string.format("TUNE.%s = %s", key, tostring(n)))
