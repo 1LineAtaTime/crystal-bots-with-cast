@@ -145,6 +145,15 @@ bool BotEngine::recoverStrandedBot(BotState& bot, const char* why) {
 	return tookTick;
 }
 
+// #29 (crystal): recoverStrandedBot's stranded test for a bare tile. bootWarmStart reads it so a bot whose DB
+// row puts it far from every serviceable temple starts mid-activity instead of being recovered on its first reroll.
+bool BotEngine::isStrandedStart(const Position& pos) const {
+	if (cityPOIs_.empty() || pos.x == 0 || isOnAdvStoneIsland(pos)) return false;
+	if (auto tile = g_game().map.getTile(pos); tile && tile->getHouse()) return false;
+	const int32_t dist = distToNearestServiceableTemple(pos);
+	return dist != INT32_MAX && dist > STRANDED_TEMPLE_DIST;
+}
+
 // #250: a member that leaves an autonomous party goes home if it is standing outside every town.
 // Before, every exit path set it IDLE where it stood (dissolveVirtualPartyHunt, dissolvePartyHunt via
 // exitPartyMode, a support's own exitPartyHuntMode) and only recoverStrandedBot's 200-tile test at

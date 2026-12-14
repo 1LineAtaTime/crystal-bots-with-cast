@@ -764,7 +764,12 @@ bool BotEngine::bootWarmStart(BotState& bot, const std::shared_ptr<Player>& play
 	if (bot.advStoneActive || isOnAdvStoneIsland(bot.currentPos) || s_debugPinned.count(bot.guid) > 0) return false;
 	if (!bedSleepers_.empty() && bedSleepers_.count(bot.guid) > 0) return false;
 	if (bot.partyHuntId != 0 || bot.state != BotAIState::IDLE) return false;
-	if (uniform_random(1, 100) > pct) return false;
+	// #29 (crystal): a bot whose DB tile is stranded (more than STRANDED_TEMPLE_DIST from every serviceable
+	// temple, not in a house) always takes the warm start. Before, the share that lost the roll went IDLE on
+	// that tile and its first reroll walked/teleported/snapped it home: every boot [STRANDED] recover of four
+	// 500-bot keepawake runs (28-39 per boot, all in the first 2 minutes) was such a bot.
+	const bool strandedStart = isStrandedStart(bot.currentPos);
+	if (!strandedStart && uniform_random(1, 100) > pct) return false;
 
 	const Position from = bot.currentPos;
 	const int64_t now = OTSYS_TIME();
@@ -794,9 +799,9 @@ bool BotEngine::bootWarmStart(BotState& bot, const std::shared_ptr<Player>& play
 				if (bot.state == BotAIState::HUNTING && bot.huntPhase == HuntPhase::PATROLLING) {
 					s_warmHunt++;
 					g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=hunt script={} '{}' wp={}/{} from=({},{},{}) to=({},{},{}) "
-						"town={} totals hunt={} town={} house={} miss={}", bot.name, bot.guid, script->id, script->name, entryIdx + 1,
+						"town={} far={} totals hunt={} town={} house={} miss={}", bot.name, bot.guid, script->id, script->name, entryIdx + 1,
 						script->patrolWaypoints.size(), from.x, from.y, from.z, landing.x, landing.y, landing.z, bot.townId,
-						s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
+						strandedStart ? 1 : 0, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
 					return true;
 				}
 			}
@@ -828,9 +833,9 @@ bool BotEngine::bootWarmStart(BotState& bot, const std::shared_ptr<Player>& play
 	static constexpr int32_t BOOT_WARM_HOUSE_PCT = 40;
 	if (!wantHunt && uniform_random(1, 100) <= BOOT_WARM_HOUSE_PCT && bootWarmHouse(bot, player)) {
 		s_warmHouse++;
-		g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=house from=({},{},{}) to=({},{},{}) town={} "
+		g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=house from=({},{},{}) to=({},{},{}) town={} far={} "
 			"totals hunt={} town={} house={} miss={}", bot.name, bot.guid, from.x, from.y, from.z, bot.currentPos.x,
-			bot.currentPos.y, bot.currentPos.z, bot.townId, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
+			bot.currentPos.y, bot.currentPos.z, bot.townId, strandedStart ? 1 : 0, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
 		return true;
 	}
 
@@ -864,15 +869,21 @@ bool BotEngine::bootWarmStart(BotState& bot, const std::shared_ptr<Player>& play
 			bot.dwellUntil = now + static_cast<int64_t>(dwellSec) * 1000LL * uniform_random(20, 100) / 100;
 			bot.state = BotAIState::DWELLING;
 			s_warmTown++;
-			g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=town poi='{}' from=({},{},{}) to=({},{},{}) town={} "
+			g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=town poi='{}' from=({},{},{}) to=({},{},{}) town={} far={} "
 				"totals hunt={} town={} house={} miss={}", bot.name, bot.guid, poi->name, from.x, from.y, from.z, landing.x, landing.y,
-				landing.z, bot.townId, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
+				landing.z, bot.townId, strandedStart ? 1 : 0, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
 			return true;
 		}
 	}
 	s_warmMiss++;
-	g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=none (wanted {}) at=({},{},{}) totals hunt={} town={} house={} miss={}", bot.name,
-		bot.guid, wantHunt ? "hunt" : "town", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_warmHunt, s_warmTown, s_warmHouse, s_warmMiss);
+	g_logger().info("[BOOT_WARM] bot='{}' guid={} kind=none (wanted {}) at=({},{},{}) far={} totals hunt={} town={} house={} miss={}",
+		bot.name, bot.guid, wantHunt ? "hunt" : "town", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, strandedStart ? 1 : 0, s_warmHunt,
+		s_warmTown, s_warmHouse, s_warmMiss);
+	if (strandedStart) {
+		// #29: the bot stays on a stranded tile and its first reroll logs a [STRANDED] recover. Expected 0 per boot.
+		g_logger().warn("[BOOT_WARM] stranded-miss bot='{}' guid={} town={} at=({},{},{}) -> first reroll recovers it", bot.name,
+			bot.guid, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	}
 	return false;
 }
 
