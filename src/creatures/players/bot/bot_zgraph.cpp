@@ -129,6 +129,30 @@ uint32_t zFcFlagsAt(int32_t x, int32_t y, int32_t z) {
 				flags |= b;
 			}
 		}
+		if constexpr (BOT_MAP_ITEMS_DECAY_ON_LOAD) {
+			// #24: a loaded tile whose floor change comes from an item still counting down (spawns load
+			// tiles at boot, minutes before the hole closes) is classified as what it settles into.
+			if (flags != 0) {
+				bool settling = false;
+				uint32_t settled = 0;
+				auto add = [&](uint16_t id) {
+					const uint16_t sid = zSettledMapId(id);
+					settling |= sid != id;
+					settled |= Item::items[sid].floorChange;
+				};
+				if (const auto ground = c.tile->getGround()) {
+					add(ground->getID());
+				}
+				if (const auto* items = c.tile->getItemList()) {
+					for (const auto& item : *items) {
+						add(item->getID());
+					}
+				}
+				if (settling) {
+					return settled;
+				}
+			}
+		}
 		return flags;
 	}
 	if (c.cached) {
@@ -1556,7 +1580,7 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 	if (c.tile) {
 		fcFlags = zFcFlagsAt(x, y, z); // live flags
 		if (auto ground = c.tile->getGround()) {
-			const uint16_t gid = ground->getID();
+			const uint16_t gid = zSettledMapId(ground->getID()); // #24
 			ladder |= ground->isLadder() || isLadderItemId(gid);
 			sewer |= gid == SEWER_ITEM_ID;
 			shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
@@ -1565,8 +1589,8 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 		}
 		if (const auto* items = c.tile->getItemList()) {
 			for (const auto& item : *items) {
-				const uint16_t id = item->getID();
-				ladder |= item->isLadder() || isLadderItemId(id);
+				const uint16_t id = zSettledMapId(item->getID()); // #24
+				ladder |= Item::items[id].isLadder() || isLadderItemId(id);
 				sewer |= id == SEWER_ITEM_ID;
 				rope |= id == 12935;
 				shovelStacked |= id == SHOVEL_PILE_STACKED_ID;
@@ -2686,7 +2710,8 @@ constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
 // level-gate index stops gating the Dream Courts z13 winter / z14 east / z15 rooms.
 // v27 (#24): on a core that decays map items on load (Crystal), an immovable floor-change item with a
 // duration is classified as what it settles into (zSettledMapId): decayed holes are no HOLE portal.
-constexpr uint32_t ZCACHE_VERSION = 27;
+// v28 (#24): the same for tiles already loaded at build time (spawns load them before the hole closes).
+constexpr uint32_t ZCACHE_VERSION = 28;
 
 std::string zCachePath() {
 	return "libbot_engine.zgraph.cache";
