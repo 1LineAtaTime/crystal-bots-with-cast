@@ -16,9 +16,8 @@
 -- HP/mana regeneration here (a regeneration condition with the vocation's own gain, until the
 -- window's end; reapplied at login).
 --
--- Not done: the Percht Queen room mechanics (nothing of it exists in the datapack: bonfires,
--- torches, leaf golem / burning man transforms, warm fires, snowman crafting, the disguise
--- teleport). That is a quest port of its own, tracked on #525.
+-- The Percht Queen quest (disguise, lever room, throne room, rewards) is in
+-- winterlight_percht.lua; it starts once the overlay is in place (PerchtQueen.onIslandLoaded).
 local DIR = DATA_DIRECTORY .. "/world/annual_events/winterlight_solstice/"
 
 local BOATS = {
@@ -84,8 +83,16 @@ Seasonal.content("winterlight", {
 	onActive = function()
 		-- Game.loadMap (overlay helper) runs on the dispatcher: point the boats once it is in.
 		addEvent(openTravel, 2000)
+		addEvent(function()
+			if PerchtQueen and PerchtQueen.onIslandLoaded then
+				PerchtQueen.onIslandLoaded()
+			end
+		end, 2500)
 	end,
 	onInactive = function()
+		if PerchtQueen and PerchtQueen.resetArena then
+			PerchtQueen.resetArena()
+		end
 		setBoat(BOATS.svargrond, nil)
 		Seasonal.log("winterlight: Svargrond boat closed")
 	end,
