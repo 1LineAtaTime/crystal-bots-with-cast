@@ -8934,8 +8934,8 @@ private:
 		uint8_t markVisitedPrev = 0; // the errand as last read (steps are counted when the core's state moves)
 		bool markArmedPrev = false, markKnown = false, markDirty = true;
 		bool markHelpTried = false, markTalkReward = false;
-		int32_t markSteps = 0, markStepTries = 0, markTalkTries = 0;
-		int64_t markLegMs = 0, markStepMs = 0, markReadMs = 0;
+		int32_t markSteps = 0, markStepTries = 0, markTalkTries = 0, markStepOff = 0;
+		int64_t markLegMs = 0, markStepMs = 0, markReadMs = 0, markBusyMs = 0;
 		Position markTile {}; // the tile being stepped on
 		std::vector<std::string> markLines; // the Brutus dialog in progress (talkStep indexes it)
 	};

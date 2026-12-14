@@ -2841,6 +2841,26 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 	switch (d.act) {
 		case Act::LEAVE:
 		case Act::RETREAT:
+			// A run that ends in a city ends in place: not on the machine, which the next errand bot
+			// needs (scale run 1: 37 tile_busy fails, the tile held by a bot whose run had ended there).
+			if (run.site < MARK_SITE_ISLE && run.markStepOff < 3) {
+				const auto &mt = s_cakeLure.city[run.site].machine;
+				if (std::find(mt.begin(), mt.end(), bot.currentPos) != mt.end()) {
+					for (int32_t dy = -1; dy <= 1; ++dy) {
+						for (int32_t dx = -1; dx <= 1; ++dx) {
+							const Position p(static_cast<uint16_t>(bot.currentPos.x + dx), static_cast<uint16_t>(bot.currentPos.y + dy), bot.currentPos.z);
+							if ((dx || dy) && std::find(mt.begin(), mt.end(), p) == mt.end() && standable(p, player->getID())) {
+								run.markStepOff++;
+								goTo(bot, p, 0);
+								run.nextActMs = now + 900;
+								g_logger().info("[EVENT] mark stepoff bot='{}' guid={} from=({},{},{}) to=({},{},{}) why={}", bot.name, bot.guid, bot.currentPos.x,
+								                bot.currentPos.y, bot.currentPos.z, p.x, p.y, p.z, d.why);
+								return true;
+							}
+						}
+					}
+				}
+			}
 			run.phase = Phase::LEAVE;
 			run.lastAct = d.why;
 			run.leaveTries = {};
@@ -2860,6 +2880,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			run.lastAct.clear();
 			run.markStepTries = 0;
 			run.markTile = {};
+			run.markBusyMs = 0;
 			s_ev.markGos++;
 			g_logger().info("[EVENT] mark go bot='{}' guid={} from='{}' to='{}' goal={} visited={}({}) armed={} at=({},{},{}) leftSec={}", bot.name, bot.guid,
 			                markSiteName(from), markSiteName(goalSite), botevent::markGoalName(mn.goal), botevent::cake::markVisitedCount(e.visited),
@@ -2913,18 +2934,28 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 						markFail("no_tile");
 						return true;
 					}
-					// Every goal tile taken (another errand bot on the machine): wait a little.
-					if (run.markStepMs == 0 || run.markTile.x != 0) {
-						run.markStepMs = now;
+					// Every goal tile taken (another errand bot on the machine): wait a little. (Scale run 2:
+					// this timer once reused the last step's time and failed bots that had not waited at all.)
+					if (run.markBusyMs == 0) {
+						run.markBusyMs = now;
 					}
 					run.markTile = {};
-					if (now - run.markStepMs > MARK_TILE_BUSY_MS) {
+					if (now - run.markBusyMs > MARK_TILE_BUSY_MS) {
+						std::string who;
+						for (const auto &p : cands) {
+							const auto t = g_game().map.getTile(p);
+							const auto cr = t ? t->getTopCreature() : nullptr;
+							who += fmt::format("{}({},{})={}{};", who.empty() ? "" : " ", p.x, p.y, cr ? cr->getName() : "-",
+							                   cr && cr->getPlayer() ? (isEventRunning(cr->getPlayer()->getGUID()) ? "[event]" : "[noevent]") : "");
+						}
+						g_logger().info("[EVENT] mark busy bot='{}' guid={} holders={}", bot.name, bot.guid, who);
 						markFail("tile_busy");
 					}
 					return true;
 				}
 				run.markTile = best;
 				run.markStepMs = now;
+				run.markBusyMs = 0;
 			}
 			if (player->listWalkDir.empty()) {
 				goTo(bot, run.markTile, 0);
