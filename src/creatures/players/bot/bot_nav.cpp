@@ -2325,6 +2325,10 @@ bool BotEngine::botCanGiveWay(const BotState& b, int64_t now) const {
 	    || b.fcState != FloorChangeState::NONE || s_gangByGuid.count(b.guid) > 0) {
 		return false;
 	}
+	// #31: a cake lurer dragging a golem stays put: one step aside and the golem turns to someone else.
+	if (eventHoldsPlace(b.guid)) {
+		return false;
+	}
 	// A pinned bot stays where a test put it -- unless it is walking a commanded walk itself (#267:
 	// two pinned `goto` walkers meeting head-on must be able to let each other by, as in play).
 	if (s_debugPinned.count(b.guid) > 0 && !b.hasWalkTarget) {

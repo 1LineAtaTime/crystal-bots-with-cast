@@ -8914,6 +8914,8 @@ private:
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
+	// v3 (#31): a cake lurer with a golem on the hook never gives way to the bot-yield system (bot_event.cpp).
+	bool eventHoldsPlace(uint32_t guid) const;
 	bool isEventPerforming(uint32_t guid) const;
 	// Next-task roll bin (doActivityReroll, live and virtual). True = the bot joined an event.
 	// forceRoll 1..100 replaces the random join roll (the `event tryjoin` test hook); 0 = random.
