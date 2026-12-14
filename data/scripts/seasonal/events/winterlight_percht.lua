@@ -729,7 +729,7 @@ local function tick(f)
 				goto continue
 			end
 			local warm = f.warmAt[pid] or f.startedAt
-			if now - warm >= TUNE.coldAfter and (now - (f.coldMsgAt[pid] or 0)) >= TUNE.coldEvery then
+			if not f.thawed and now - warm >= TUNE.coldAfter and (now - (f.coldMsgAt[pid] or 0)) >= TUNE.coldEvery then
 				f.coldMsgAt[pid] = now
 				player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You are cold.")
 				player:addHealth(-math.max(1, math.floor(player:getMaxHealth() * 0.05)), COMBAT_ICEDAMAGE)
