@@ -2684,7 +2684,9 @@ constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
 // v26: a quest script's aid on a level-door item (the Seven Keys doors, aid 23101 on 30033-30036) is a
 // QUEST door (botnav::isQuestAidOnLevelDoor), so those cells leave the level-door section and the
 // level-gate index stops gating the Dream Courts z13 winter / z14 east / z15 rooms.
-constexpr uint32_t ZCACHE_VERSION = 26;
+// v27 (#24): on a core that decays map items on load (Crystal), an immovable floor-change item with a
+// duration is classified as what it settles into (zSettledMapId): decayed holes are no HOLE portal.
+constexpr uint32_t ZCACHE_VERSION = 27;
 
 std::string zCachePath() {
 	return "libbot_engine.zgraph.cache";
