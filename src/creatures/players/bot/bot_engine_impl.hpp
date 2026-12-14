@@ -9774,6 +9774,7 @@ private:
 	// brought home -- a walk along a recovery route when awake, a snap to its temple when
 	// hibernated. Returns true when the bot's tick is taken (route started / rescue pending).
 	bool recoverStrandedBot(BotState& bot, const char* why);
+	bool isStrandedStart(const Position& pos) const; // #29 (crystal): bootWarmStart forces a stranded DB tile
 	// #250: a member leaving an autonomous party (dissolve, its own exit, or a party lost to a
 	// restart) is sent home when it stands outside every town -- a rescue teleport when awake, a
 	// snap to its temple when hibernated. No-op in a PZ / near a temple. Logs [PARTY_HOME].
