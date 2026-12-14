@@ -590,6 +590,56 @@ namespace botevent {
 		return true;
 	}
 
+	// ---- v3 pick (#31): which golem a lurer takes ------------------------------------------------
+	// v2 scale (403 attempts): success fell from 49 % for golems within 20 steps of the machine to
+	// 19 % past 60 steps (a long drag meets more random re-targets: changeTarget 8 % / 4 s picks at
+	// random among every player in view), and a golem with someone else next to it takes that one.
+	// So: the walk cost to the machine weighs as much as the bot's own distance (v2: a tenth), a far
+	// golem pays extra, and a golem with another player within 1 tile (as near as the lurer gets) is
+	// not taken unless it already hunts the lurer.
+	enum class GolemAim : uint8_t { NONE, // no target
+		                            SELF, // already on the lurer
+		                            OTHER_BLOCKABLE, // following someone from 2+ tiles, its next step is free
+		                            OTHER_BLOCKED, // following someone from 2+ tiles, its next step is taken
+		                            OTHER_ADJACENT }; // fighting someone next to it
+	struct PickIn {
+		int32_t dist = 0; // Chebyshev, lurer -> golem
+		int32_t field = 0; // golem's walk cost to the machine (FIELD_INF: unreachable)
+		GolemAim aim = GolemAim::NONE;
+		int32_t closer = 0; // other players within 1 tile of the golem
+		int32_t crowd = 0; // other players 2-3 tiles from the golem
+	};
+	inline constexpr int32_t PICK_SKIP = INT32_MAX;
+	inline constexpr int32_t PICK_FAR_FIELD = 600; // ~60 steps: past it each field point costs 3x
+	inline int32_t pickScore(const PickIn &p) {
+		if (p.field >= 0xFFFF || p.aim == GolemAim::OTHER_ADJACENT) {
+			return PICK_SKIP;
+		}
+		if (p.closer > 0 && p.aim != GolemAim::SELF) {
+			return PICK_SKIP;
+		}
+		int32_t s = p.dist * 10 + p.field + std::max(0, p.field - PICK_FAR_FIELD) * 2 + p.crowd * 30;
+		switch (p.aim) {
+			case GolemAim::SELF:
+				s -= 60;
+				break;
+			case GolemAim::OTHER_BLOCKABLE:
+				s += 20;
+				break;
+			case GolemAim::OTHER_BLOCKED:
+				s += 80;
+				break;
+			default:
+				break;
+		}
+		return s;
+	}
+
+	// v3 drag (#31): the lurer steps on only while the golem is next to it. A golem following from
+	// 2+ tiles takes any opponent that stands on its next step (Monster::onCreatureMove); at 1 tile
+	// that rule does not apply, so the window in which a passer-by steals it is one golem step.
+	inline constexpr int32_t DRAG_STEP_DIST = 1;
+
 	// ---- A Piece of Cake stage 2: is the bot hungry? --------------------
 	// Crystal's own limits (actions_cake_bite.lua), read from the player's storages: BitesThisWindow
 	// counts only while BitesWindowStart equals the world's eatingWindowStartedAt; a bite needs the
@@ -753,6 +803,40 @@ namespace botevent {
 					continue;
 				}
 				const int64_t c = here == FIELD_INF ? v : static_cast<int64_t>(v) + stepCost(dx, dy) + (v == here ? 100000 : 0);
+				if (c < best) {
+					best = c;
+					out = n;
+					found = true;
+				}
+			}
+		}
+		return found;
+	}
+
+	// v3 (#31): the golem stands between the lurer and the machine (golem field < bot field; v2:
+	// 21 of 70 `stalled` and 33 of 102 `lost_aggro` ended like this). Walking down the field would
+	// mean walking into it, so `downhill` finds nothing. Go round it instead: a free tile within 2
+	// of the golem that is lower on the field than the golem, the nearest to the bot (ties: lower
+	// field). The bot's own path search does the walking round.
+	template <class Stand>
+	inline bool passTile(const Field &f, Pt golem, Pt bot, Stand stand, Pt &out) {
+		const uint16_t gv = f.at(golem);
+		if (gv == FIELD_INF || golem.z != bot.z) {
+			return false;
+		}
+		int64_t best = INT64_MAX;
+		bool found = false;
+		for (int32_t dy = -2; dy <= 2; ++dy) {
+			for (int32_t dx = -2; dx <= 2; ++dx) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Pt n { golem.x + dx, golem.y + dy, golem.z };
+				const uint16_t v = f.at(n);
+				if (v == FIELD_INF || v >= gv || (n.x == bot.x && n.y == bot.y) || !stand(n)) {
+					continue;
+				}
+				const int64_t c = static_cast<int64_t>(cheb(n, bot)) * 100000 + v;
 				if (c < best) {
 					best = c;
 					out = n;
