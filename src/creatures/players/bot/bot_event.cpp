@@ -94,6 +94,43 @@ namespace {
 	inline bool isWerecreatureName(const std::string &lowerName) {
 		return lowerName == "werebadger" || lowerName == "wereboar" || lowerName == "werebear" || lowerName == "werewolf" || lowerName == "werefox";
 	}
+	// The Lightbearer (data/scripts/seasonal/events/lightbearer.lua). Site 0 is
+	// Lucius in Yalahar (the magical torch), 1..2 the basins bots go to; `core` = the core's basin
+	// index (0-based, BASINS in lightbearer.lua), `basin` = the basin item's tile. The other eight
+	// basins are left to players: no planner way in (Dwacatra, Tarpit Tomb), synthetic bridges in the
+	// only authored way (Forbidden Lands, hunt 1500), 700+ tile trips from any town (Hero Cave,
+	// Hellgate, Plains of Havoc, Ramoa), or a levitate step bots fail (Formorgar: hunt 1234's
+	// `exani hur up` at (32146,31081,5) returned 0 in the debug arm). Every leg below is botnavsim-checked.
+	constexpr uint32_t TOWN_YALAHAR = 17;
+	constexpr uint16_t kLbBasinId = 9043, kLbTorchId = 9042;
+	constexpr int32_t LB_BASINS = botevent::lightbearer::BASINS;
+	struct LbSite {
+		botevent::Site site;
+		int8_t core; // -1 = Lucius
+		int32_t minLevel; // the basin's floor: its monsters (the official quest details) against the bot's level
+		Position basin;
+	};
+	const LbSite kLbSite[3] = {
+		// Lucius stands at his official spot in the Magician Quarter's north road (lightbearer.lua LUCIUS_YALAHAR).
+		{ { "Lucius (Yalahar)", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32892, 31093, 7 }, 3, 0, {} }, -1, 0, Position() },
+		// Yalahar temple -> MQ basin: one planner walk (zroute PASS 610 tiles); Lucius -> basin PASS 268, back PASS 267.
+		{ { "Magician Quarter basin", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32825, 31032, 8 }, 2, 0, { 32892, 31097, 7 } }, 9, 130,
+		  Position(32824, 31032, 8) },
+		// Darashia -> Drefia z11: leg 2181 (hunt 1211s way down) then a planner walk (PASS 53). Back: leg 2180 (rope up, hunt 1211's way home).
+		{ { "Drefia basin", TOWN_DARASHIA, { 32975, 32355, 33075, 32430, 8, 12 }, 2181, { 33016, 32386, 11 }, 3, 2180, { 33213, 32454, 7 } }, 6, 50,
+		  Position(33016, 32385, 11) },
+	};
+	constexpr uint8_t LB_SITES = 3;
+	constexpr botevent::Pt kLbBackStart[LB_SITES] = { {}, {}, { 32997, 32397, 11 } }; // first row of each back leg
+	constexpr int64_t LB_REACH_MS = 45000; // the tile next to the basin not reached in this long: try another, then give up
+	constexpr int32_t LB_TRIES = 3; // torch uses the core did not count / tiles not reached, per basin
+	constexpr int64_t LB_TILE_BUSY_MS = 30000; // every tile next to the basin taken this long: give the basin up
+	struct LbPlayer {
+		botevent::lightbearer::State s;
+		int64_t readMs = 0;
+		bool litFound = false; // the player KV `lit` belongs to this occurrence
+	};
+
 	constexpr const char* kGolemName = "cake golem";
 
 	// Stage 3, Brutus' mark errand (#30). The cake base is what is left of the tower's ground floor
@@ -223,6 +260,20 @@ namespace {
 		int32_t furyLive = 0; // monsters alive in the dungeon
 		uint64_t furyKills = 0, gateSteps = 0, gateBounces = 0, exitSteps = 0;
 		std::unordered_map<uint32_t, std::string> mwcTarget; // guid -> name of the creature it fights (kill line)
+		// The Lightbearer (#52): the calendar record (KV `seasonal`/`lightbearer`) and the core's world
+		// state (KV `lightbearer`/`world`: result, each basin's last lighting), read every 10 s; each
+		// bot's torch / lit basins as last read from its player KV; the closed-loop counters.
+		int64_t nextLbMs = 0;
+		bool lbKvFound = false, lbKvActive = false, lbWorldFound = false;
+		int64_t lbOcc = 0, lbWorldOcc = 0;
+		int32_t lbResult = -1; // -1 no state for this occurrence, 0 running, 1 won, 2 failed
+		std::array<int64_t, 10> lbLitTs {};
+		std::array<int32_t, 10> lbLightings {};
+		std::unordered_map<uint32_t, LbPlayer> lbPlayers;
+		uint64_t lbTorches = 0, lbLights = 0, lbUses = 0, lbGos = 0, lbTalks = 0, lbReads = 0, lbJoinDone = 0, lbJoinAsleep = 0;
+		std::array<uint64_t, 10> lbByBasin {};
+		std::map<std::string, uint64_t> lbFails;
+		std::vector<int32_t> lbTripSec; // seconds from setting off to the core counting the lighting
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
@@ -612,6 +663,125 @@ namespace {
 			const bool here = site.region.contains(toPt(at)) || townId == site.townId;
 			eta[i] = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000);
 		}
+	}
+
+	// ---- The Lightbearer (#52) helpers ------------------------------------------------------
+	// Minutes the core's basin `core` has left (lightbearer.lua remaining(): last lit + 180 min).
+	int32_t lbMinutesLeft(int32_t core, int64_t nowTs) {
+		const int64_t l = s_ev.lbLitTs[static_cast<size_t>(core)];
+		return l > 0 ? static_cast<int32_t>(std::max<int64_t>(0, (l + 10800 - nowTs) / 60)) : 180;
+	}
+	// The bot's torch and lit basins as the core keeps them: the magical torch in its inventory,
+	// Seasonal.claim's `lightbearer-torch` (= this occurrence: Lucius gave it its one torch) and the
+	// player KV `lightbearer`/`lit` = { occ, mask }.
+	const LbPlayer &lbPlayerRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs) {
+		const int64_t now = OTSYS_TIME();
+		auto &c = s_ev.lbPlayers[guid];
+		if (!player || (c.readMs != 0 && now - c.readMs < maxAgeMs)) {
+			return c;
+		}
+		c.readMs = now;
+		s_ev.lbReads++;
+		c.s.hasTorch = g_game().findItemOfType(player, kLbTorchId, true, -1) != nullptr;
+		c.s.torchGiven = false;
+		c.s.litMask = 0;
+		c.litFound = false;
+		if (s_ev.lbOcc == 0) {
+			return c;
+		}
+		if (const auto v = player->kv()->scoped("seasonal")->get("lightbearer-torch"); v) {
+			c.s.torchGiven = std::llround(v->getNumber()) == s_ev.lbOcc;
+		}
+		const auto v = player->kv()->scoped("lightbearer")->get("lit");
+		if (v && std::holds_alternative<MapType>(v->getVariant())) {
+			const auto &m = std::get<MapType>(v->getVariant());
+			const auto io = m.find("occ");
+			const auto im = m.find("mask");
+			if (io != m.end() && io->second && std::llround(io->second->getNumber()) == s_ev.lbOcc) {
+				c.litFound = true;
+				c.s.litMask = static_cast<uint16_t>(im != m.end() && im->second ? std::llround(im->second->getNumber()) : 0);
+			}
+		}
+		return c;
+	}
+	// Basins this bot goes to: a bot site whose level floor it meets, not given up this run.
+	uint16_t lbReach(int32_t level, uint16_t skip) {
+		uint16_t m = 0;
+		for (uint8_t i = 1; i < LB_SITES; ++i) {
+			if (level >= kLbSite[i].minLevel) {
+				m = static_cast<uint16_t>(m | (1u << kLbSite[i].core));
+			}
+		}
+		return static_cast<uint16_t>(m & ~skip);
+	}
+	uint8_t lbSiteOfCore(int32_t core) {
+		for (uint8_t i = 1; i < LB_SITES; ++i) {
+			if (kLbSite[i].core == core) {
+				return i;
+			}
+		}
+		return 0;
+	}
+	botevent::lightbearer::Next lbNext(botevent::lightbearer::State s, const Position &at, uint32_t townId, int32_t level, uint16_t skip) {
+		s.reachMask = lbReach(level, skip);
+		int32_t left[LB_BASINS], eta[LB_BASINS];
+		const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+		for (int32_t i = 0; i < LB_BASINS; ++i) {
+			left[i] = lbMinutesLeft(i, nowTs);
+			eta[i] = -1;
+		}
+		// Trip estimate (markEtas' rule): ~0.4 s per tile, plus a boat/carpet ride from another town.
+		for (uint8_t i = 1; i < LB_SITES; ++i) {
+			const auto &site = kLbSite[i].site;
+			const int32_t tiles = evCheb(at, toPos(site.stand));
+			const bool here = site.region.contains(toPt(at)) || townId == site.townId;
+			eta[kLbSite[i].core] = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000);
+		}
+		return botevent::lightbearer::next(s, left, eta);
+	}
+	uint8_t lbSiteFor(const botevent::lightbearer::Next &n) {
+		return n.goal == botevent::LbGoal::BASIN ? lbSiteOfCore(n.basin) : 0;
+	}
+	std::string lbMaskStr(uint16_t m) {
+		std::string out;
+		for (int32_t i = 0; i < LB_BASINS; ++i) {
+			if ((m >> i) & 1) {
+				out += fmt::format("{}{}", out.empty() ? "" : ",", i + 1);
+			}
+		}
+		return out.empty() ? std::string("-") : out;
+	}
+	std::string lbWorldStr(int64_t nowTs) {
+		std::string mins;
+		int32_t lowest = 180, lowestAt = 0;
+		for (int32_t i = 0; i < LB_BASINS; ++i) {
+			const int32_t l = lbMinutesLeft(i, nowTs);
+			mins += fmt::format("{}{}:{}/{}", i ? "," : "", i + 1, l, s_ev.lbLightings[static_cast<size_t>(i)]);
+			if (l < lowest) {
+				lowest = l;
+				lowestAt = i + 1;
+			}
+		}
+		return fmt::format("seasonalKv={} calendarActive={} occ={} world={} worldOcc={} result={} lowest={}min@{} basins(minLeft/lightings)=[{}]", s_ev.lbKvFound ? 1 : 0,
+		                   s_ev.lbKvActive ? 1 : 0, s_ev.lbOcc, s_ev.lbWorldFound ? 1 : 0, s_ev.lbWorldOcc, s_ev.lbResult, lowest, lowestAt, mins);
+	}
+	std::string lbClosedLoopStr() {
+		uint64_t fails = 0;
+		std::string fs;
+		for (const auto &[k, n] : s_ev.lbFails) {
+			fails += n;
+			fs += fmt::format(" {}={}", k, n);
+		}
+		auto trips = s_ev.lbTripSec;
+		std::sort(trips.begin(), trips.end());
+		std::string by;
+		for (uint8_t i = 1; i < LB_SITES; ++i) {
+			by += fmt::format("{}{}={}", by.empty() ? "" : ",", kLbSite[i].core + 1, s_ev.lbByBasin[static_cast<size_t>(kLbSite[i].core)]);
+		}
+		return fmt::format("torches={} talks={} lit={} uses={} litOk={}% byBasin={} gos={} fails={}{} join done={} asleep={} tripSec p50={} max={} reads={}",
+		                   s_ev.lbTorches, s_ev.lbTalks, s_ev.lbLights, s_ev.lbUses, (s_ev.lbLights + fails) ? s_ev.lbLights * 100 / (s_ev.lbLights + fails) : 100,
+		                   by, s_ev.lbGos, fails, fs.empty() ? std::string() : " (" + fs.substr(1) + ")", s_ev.lbJoinDone, s_ev.lbJoinAsleep,
+		                   trips.empty() ? 0 : trips[trips.size() / 2], trips.empty() ? 0 : trips.back(), s_ev.lbReads);
 	}
 
 	// ---- lure helpers ----------------------------------------------------------------------
@@ -1049,6 +1219,41 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
+	// --- The Lightbearer (#52): the calendar record + the core's world state, every 10 s. Both keys are
+	// written at boot (runtime.lua / lightbearer.lua), so they are in the KV cache (no DB read per get).
+	if (nowMs >= s_ev.nextLbMs) {
+		s_ev.nextLbMs = nowMs + 10000;
+		const bool wasActive = s_ev.lbKvActive;
+		const int32_t wasResult = s_ev.lbResult;
+		s_ev.lbKvActive = botcompat::kvMapBool("seasonal", "lightbearer", "active", false, &s_ev.lbKvFound);
+		s_ev.lbOcc = std::llround(botcompat::kvMapNumber("seasonal", "lightbearer", "occ", 0));
+		s_ev.lbWorldFound = false;
+		s_ev.lbWorldOcc = 0;
+		s_ev.lbResult = -1;
+		s_ev.lbLitTs = {};
+		s_ev.lbLightings = {};
+		const auto w = g_kv().scoped("lightbearer")->get("world");
+		if (w && std::holds_alternative<MapType>(w->getVariant())) {
+			const auto &m = std::get<MapType>(w->getVariant());
+			const auto num = [&m](const std::string &k) -> int64_t {
+				const auto it = m.find(k);
+				return it != m.end() && it->second ? std::llround(it->second->getNumber()) : 0;
+			};
+			s_ev.lbWorldFound = true;
+			s_ev.lbWorldOcc = num("occ");
+			if (s_ev.lbWorldOcc != 0 && s_ev.lbWorldOcc == s_ev.lbOcc) {
+				s_ev.lbResult = static_cast<int32_t>(num("result"));
+				for (int32_t i = 0; i < LB_BASINS; ++i) {
+					s_ev.lbLitTs[static_cast<size_t>(i)] = num(fmt::format("l{}", i + 1));
+					s_ev.lbLightings[static_cast<size_t>(i)] = static_cast<int32_t>(num(fmt::format("n{}", i + 1)));
+				}
+			}
+		}
+		if (wasActive != s_ev.lbKvActive || wasResult != s_ev.lbResult) {
+			g_logger().info("[EVENT] lightbearer world {}", lbWorldStr(static_cast<int64_t>(std::time(nullptr))));
+		}
+	}
+
 	// --- 60 s summary while anything is going on ---
 	if (nowMs >= s_ev.nextSummaryMs) {
 		s_ev.nextSummaryMs = nowMs + 60000;
@@ -1085,6 +1290,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 				world = fmt::format("seasonalKv={} calendarActive={} endTs={} gate={} city='{}' dungeonLive={} furyKills={} gateSteps={} gateBounces={} exitSteps={}",
 				                    s_ev.furyKvFound ? 1 : 0, s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate,
 				                    s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps);
+			} else if (spec.id == EventId::LIGHTBEARER) {
+				world = lbWorldStr(static_cast<int64_t>(std::time(nullptr)));
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -1122,6 +1329,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                s_ev.markCupcakes, s_ev.markDone, s_ev.markGos, fails, fs.empty() ? std::string() : fs.substr(1), s_ev.markJoinDone,
 				                s_ev.markJoinBrutus, s_ev.markJoinAsleep, trips.empty() ? 0 : trips[trips.size() / 2], trips.empty() ? 0 : trips.back(),
 				                s_ev.brutusId, s_ev.cakeBrutusActive ? 1 : 0, s_ev.cakeBase.size(), s_ev.markReads);
+			}
+			if (spec.id == EventId::LIGHTBEARER) {
+				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
+				g_logger().info("[EVENT] 60s lightbearer runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], lbClosedLoopStr());
 			}
 			if (spec.id == EventId::CAKE && stage == 1) {
 				std::string cities;
@@ -1224,10 +1435,21 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// A force skips the calendar, never the gate: with no gate on the map there is no way in.
 		return s_ev.furyGate >= 0 && (s_ev.furyKvActive || forced);
 	}
+	if (ev == EventId::LIGHTBEARER) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #52: the calendar says so AND the core's world state for this occurrence is still running
+		// (result 0): a failed or won Lightbearer has nothing left to light.
+		return (s_ev.lbKvActive && s_ev.lbResult == 0) || forced;
+	}
 	return false;
 }
 
 const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
+	if (run.ev == EventId::LIGHTBEARER) {
+		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
+	}
 	if (run.ev == EventId::HALLOWEEN) {
 		return &kPumpkinSite;
 	}
@@ -1346,9 +1568,29 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 	}
 	// Fury Gates: the gate refuses an unpromoted character (fury_gates.lua). Promoted: 5-8, exalted monk 10.
 	in.promoted = player ? player->isPromoted() : ((bot.vocationId >= 5 && bot.vocationId <= 8) || bot.vocationId == 10);
+	if (spec->id == EventId::LIGHTBEARER) {
+		// #52: the torch and the lit basins are the player's own (KV, the core's torch Action): a
+		// hibernated bot does not walk the basins. Nothing left to do = every basin it goes to is lit,
+		// or it has no torch and Lucius already gave this character its one.
+		if (bot.hibernated || !player) {
+			s_ev.lbJoinAsleep++;
+			return false;
+		}
+		if (in.roll <= in.chancePct) {
+			const auto &lp = lbPlayerRead(bot.guid, player, 60000);
+			if (lbNext(lp.s, bot.currentPos, bot.townId, in.level, 0).goal == botevent::LbGoal::DONE) {
+				in.limitReached = true;
+				s_ev.lbJoinDone++;
+			}
+		}
+	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
-	if (verdict == botevent::Join::FULL && stage == 3) {
+	if (verdict == botevent::Join::FULL && spec->id == EventId::LIGHTBEARER) {
+		const auto &lp = lbPlayerRead(bot.guid, player, 60000);
+		g_logger().info("[EVENT] full bot='{}' guid={} ev=lightbearer torch={} given={} lit={} reach={} lvl={} forced={}", bot.name, bot.guid,
+		                lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(in.level, 0)), in.level, forceRoll > 0 ? 1 : 0);
+	} else if (verdict == botevent::Join::FULL && stage == 3) {
 		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake stage=3 errand={} forced={}", bot.name, bot.guid,
 		                botevent::markGoalName(botevent::cake::markNext(errandRead(bot.guid, player, 60000), s_ev.cakeBrutusActive && s_ev.brutusId != 0, nullptr).goal),
 		                forceRoll > 0 ? 1 : 0);
@@ -1429,6 +1671,25 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 			}
 		}
 		run.site = static_cast<uint8_t>(g < 0 ? 8 : g);
+	}
+	if (ev == EventId::LIGHTBEARER) {
+		// #52: the first site is the errand's next goal (Lucius without a torch). The run's time is the
+		// whole errand's budget, checked only between trips (cake stage 3's rule).
+		const auto player = bot.getPlayer();
+		const auto &lp = lbPlayerRead(bot.guid, player, 0);
+		const int32_t level = player ? static_cast<int32_t>(player->getLevel()) : static_cast<int32_t>(bot.cachedLevel);
+		const auto n = lbNext(lp.s, bot.currentPos, bot.townId, level, 0);
+		run.site = lbSiteFor(n);
+		run.lbKnown = player != nullptr;
+		run.lbMaskPrev = lp.s.litMask;
+		run.lbTorchPrev = lp.s.hasTorch;
+		run.lbLegMs = now;
+		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
+		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
+		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
+		g_logger().info("[EVENT] lb start bot='{}' guid={} lvl={} torch={} given={} lit={} reach={} goal={} basin={} site='{}' budget={}s result={} occ={}", bot.name,
+		                bot.guid, level, lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(level, 0)),
+		                botevent::lbGoalName(n.goal), n.basin + 1, kLbSite[run.site].site.name, (run.performUntilMs - now) / 1000, s_ev.lbResult, s_ev.lbOcc);
 	}
 	auto &r = eventRuns_[bot.guid] = run;
 	const auto* site = eventSite(r);
@@ -1674,9 +1935,9 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	const int64_t now = OTSYS_TIME();
 	run.phase = Phase::PERFORM;
-	const bool markRepeat = run.ev == EventId::CAKE && run.stage == 3 && run.arrivedMs != 0;
+	const bool markRepeat = ((run.ev == EventId::CAKE && run.stage == 3) || run.ev == EventId::LIGHTBEARER) && run.arrivedMs != 0;
 	run.arrivedMs = now;
-	if (!(run.ev == EventId::CAKE && run.stage == 3)) { // #30: the errand's budget was set at the join
+	if (!(run.ev == EventId::CAKE && run.stage == 3) && run.ev != EventId::LIGHTBEARER) { // #30 / #52: the errand's budget was set at the join
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
@@ -1749,6 +2010,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	}
 	if (run.ev == EventId::CAKE && run.stage == 3) {
 		return eventMarkPerform(bot, run, player);
+	}
+	if (run.ev == EventId::LIGHTBEARER) {
+		return eventLbPerform(bot, run, player);
 	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
@@ -3321,6 +3585,288 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 }
 
 // =============================================================================================
+// The Lightbearer (#52): torch from Lucius, then one basin after another
+// =============================================================================================
+
+bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t maxHp = player->getMaxHealth();
+	const int32_t hpPct = maxHp > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / maxHp) : 100;
+	const int32_t retreat = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
+	if (now < run.nextActMs && hpPct >= retreat) {
+		return true;
+	}
+	run.nextActMs = now + 500;
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+
+	// The bot's state as the core has it: at once after its own torch use or talk, else every 5 s.
+	const auto &p = lbPlayerRead(bot.guid, player, run.lbDirty ? 0 : 5000);
+	run.lbDirty = false;
+	// A lighting / a torch is counted when the core's state moves (never on the bot's own say-so).
+	if (run.lbKnown) {
+		const int32_t tripSec = static_cast<int32_t>((now - run.lbLegMs) / 1000);
+		const uint16_t gained = static_cast<uint16_t>(p.s.litMask & ~run.lbMaskPrev);
+		for (int32_t i = 0; i < LB_BASINS; ++i) {
+			if (!((gained >> i) & 1)) {
+				continue;
+			}
+			s_ev.lbLights++;
+			s_ev.lbByBasin[static_cast<size_t>(i)]++;
+			s_ev.lbTripSec.push_back(tripSec);
+			run.lbLit++;
+			g_logger().info("[EVENT] lb lit bot='{}' guid={} basin={} at=({},{},{}) tripSec={} uses={} lit={}/10 ({}) worldMinLeft={}", bot.name, bot.guid, i + 1,
+			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, tripSec, run.lbTries, botevent::lightbearer::bits(p.s.litMask),
+			                lbMaskStr(p.s.litMask), lbMinutesLeft(i, nowTs));
+			castLog(bot, fmt::format("EVENT: basin {} lit ({}/10)", i + 1, botevent::lightbearer::bits(p.s.litMask)));
+			run.lbTries = 0;
+			run.lbReachTries = 0;
+			run.lbTile = {};
+			run.lbLegMs = now;
+		}
+		if (p.s.hasTorch && !run.lbTorchPrev) {
+			s_ev.lbTorches++;
+			s_ev.lbTripSec.push_back(tripSec);
+			g_logger().info("[EVENT] lb torch bot='{}' guid={} given={} tripSec={} talks={}", bot.name, bot.guid, p.s.torchGiven ? 1 : 0, tripSec, run.lbTalkTries);
+			castLog(bot, "EVENT: got a magical torch from Lucius");
+			run.lbLegMs = now;
+		}
+	}
+	run.lbKnown = true;
+	run.lbMaskPrev = p.s.litMask;
+	run.lbTorchPrev = p.s.hasTorch;
+
+	const int32_t level = static_cast<int32_t>(player->getLevel());
+	const auto n = lbNext(p.s, bot.currentPos, bot.townId, level, run.lbSkip);
+	const uint8_t goalSite = lbSiteFor(n);
+	botevent::Ctx c;
+	c.active = eventActive(run.ev);
+	c.stage = 1;
+	c.hpPct = hpPct;
+	c.retreatHpPct = retreat;
+	c.performLeftMs = run.performUntilMs - now;
+	c.lbGoal = n.goal;
+	c.lbAtGoal = n.goal != botevent::LbGoal::DONE && run.site == goalSite;
+	c.lbTalking = run.talkStep != 0;
+	const auto d = botevent::decide(botevent::lightbearerBasins(), c);
+	if (run.lastAct != botevent::actName(d.act)) {
+		run.lastAct = botevent::actName(d.act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
+		if (d.act != Act::WAIT) {
+			g_logger().info("[EVENT] act bot='{}' guid={} ev=lightbearer act={} why={} goal={} basin={} torch={} lit={} skip={} site='{}' at=({},{},{})", bot.name,
+			                bot.guid, run.lastAct, d.why, botevent::lbGoalName(n.goal), n.basin + 1, p.s.hasTorch ? 1 : 0, lbMaskStr(p.s.litMask),
+			                lbMaskStr(run.lbSkip), kLbSite[run.site].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		}
+	}
+
+	// A failed basin is given up for this run (the next one is decided again); a failed Lucius ends the run.
+	auto lbFail = [&](const char* why) {
+		s_ev.lbFails[why]++;
+		const int8_t core = kLbSite[run.site].core;
+		g_logger().info("[EVENT] lb fail bot='{}' guid={} site='{}' basin={} reason={} uses={} reachTries={} tile=({},{},{}) at=({},{},{}) lit={} torch={}", bot.name,
+		                bot.guid, kLbSite[run.site].site.name, core + 1, why, run.lbTries, run.lbReachTries, run.lbTile.x, run.lbTile.y, run.lbTile.z,
+		                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, lbMaskStr(p.s.litMask), p.s.hasTorch ? 1 : 0);
+		castLog(bot, fmt::format("EVENT: {} failed ({})", kLbSite[run.site].site.name, why));
+		run.lbTile = {};
+		run.lbTries = 0;
+		run.lbReachTries = 0;
+		run.lbBusyMs = 0;
+		run.talkStep = 0;
+		run.lastAct.clear();
+		if (core >= 0) {
+			run.lbSkip = static_cast<uint16_t>(run.lbSkip | (1u << core));
+			return;
+		}
+		run.phase = Phase::LEAVE;
+		run.lastAct = std::string("lb_") + why;
+		run.leaveTries = {};
+	};
+
+	switch (d.act) {
+		case Act::LEAVE:
+		case Act::RETREAT:
+			run.phase = Phase::LEAVE;
+			run.lastAct = d.why;
+			run.leaveTries = {};
+			run.virtArriveMs = 0;
+			run.talkStep = 0;
+			g_logger().info("[EVENT] leave bot='{}' guid={} ev=lightbearer reason={} sec={} litRun={} lit={}/10 ({}) skip={} torch={} hp={}%", bot.name, bot.guid,
+			                d.why, (now - run.joinedMs) / 1000, run.lbLit, botevent::lightbearer::bits(p.s.litMask), lbMaskStr(p.s.litMask),
+			                lbMaskStr(run.lbSkip), p.s.hasTorch ? 1 : 0, hpPct);
+			return true;
+		case Act::LB_GO: {
+			const uint8_t from = run.site;
+			run.site = goalSite;
+			run.phase = Phase::APPROACH;
+			run.tries = {};
+			run.leaveTries = {};
+			run.leg = Leg::STUCK;
+			run.lastAct.clear();
+			run.lbTile = {};
+			run.lbTries = 0;
+			run.lbReachTries = 0;
+			run.lbBusyMs = 0;
+			run.lbLegMs = now;
+			s_ev.lbGos++;
+			g_logger().info("[EVENT] lb go bot='{}' guid={} from='{}' to='{}' goal={} basin={} basinMinLeft={} torch={} lit={} at=({},{},{}) leftSec={}", bot.name,
+			                bot.guid, kLbSite[from].site.name, kLbSite[goalSite].site.name, botevent::lbGoalName(n.goal), n.basin + 1,
+			                n.basin >= 0 ? lbMinutesLeft(n.basin, nowTs) : -1, p.s.hasTorch ? 1 : 0, lbMaskStr(p.s.litMask), bot.currentPos.x,
+			                bot.currentPos.y, bot.currentPos.z, c.performLeftMs / 1000);
+			castLog(bot, fmt::format("EVENT: lightbearer -> {}", kLbSite[goalSite].site.name));
+			return true;
+		}
+		case Act::LB_TALK: {
+			// Lucius walks about his spot: find him near it.
+			std::shared_ptr<Npc> lucius;
+			for (const auto &cr : Spectators().find<Npc>(toPos(kLbSite[0].site.stand), false, 8, 8, 8, 8)) {
+				if (cr && !cr->isRemoved() && lower(cr->getName()) == "lucius") {
+					lucius = cr->getNpc();
+					break;
+				}
+			}
+			if (!lucius) {
+				run.talkStep = 0;
+				if (run.lbTalkMs == 0) {
+					run.lbTalkMs = now;
+				} else if (now - run.lbTalkMs > 20000) {
+					lbFail("npc_absent");
+				}
+				return true;
+			}
+			const Position lp = lucius->getPosition();
+			if (run.talkStep == 0) {
+				if (lp.z != bot.currentPos.z || evCheb(lp, bot.currentPos) > 2) {
+					if (player->listWalkDir.empty()) {
+						goTo(bot, lp, 1);
+					}
+					return true;
+				}
+				// Lucius' own keywords (npc/lucius.lua): "mission" asks for the torch, "yes" takes it.
+				botSayLocal(player, "hi");
+				run.talkStep = 1;
+				run.lbTalkMs = now;
+				run.nextActMs = now + uniform_random(1800, 2600);
+				s_ev.lbTalks++;
+				g_logger().info("[EVENT] lb talk bot='{}' guid={} lines=hi,mission,yes luciusDist={} torchGiven={}", bot.name, bot.guid, evCheb(lp, bot.currentPos),
+				                p.s.torchGiven ? 1 : 0);
+				return true;
+			}
+			static const char* kLines[2] = { "mission", "yes" };
+			if (run.talkStep <= 2) {
+				botSayToNpc(player, kLines[run.talkStep - 1]);
+				run.talkStep++;
+				run.nextActMs = now + uniform_random(1800, 2800);
+				return true;
+			}
+			// The dialog is over: did the core hand the torch over?
+			run.talkStep = 0;
+			run.lbDirty = true;
+			const auto &after = lbPlayerRead(bot.guid, player, 0);
+			if (!after.s.hasTorch && ++run.lbTalkTries >= 2) {
+				lbFail(after.s.torchGiven ? "torch_lost" : "torch_refused");
+			}
+			return true;
+		}
+		case Act::LB_LIGHT: {
+			const auto &ls = kLbSite[run.site];
+			const Position bp = ls.basin;
+			const auto tile = g_game().map.getTile(bp);
+			std::shared_ptr<Item> basin;
+			if (tile) {
+				if (const auto* items = tile->getItemList()) {
+					for (const auto &it : *items) {
+						if (it && it->getID() == kLbBasinId) {
+							basin = it;
+							break;
+						}
+					}
+				}
+			}
+			if (!basin) {
+				lbFail("no_basin");
+				return true;
+			}
+			if (bot.currentPos.z == bp.z && evCheb(bot.currentPos, bp) <= 1) {
+				if (run.lbUseMs != 0 && now - run.lbUseMs < 1500) {
+					return true; // the KV is read again at once (lbDirty): the lighting shows up above
+				}
+				if (run.lbTries >= LB_TRIES) {
+					lbFail("light_not_counted");
+					return true;
+				}
+				const auto torch = g_game().findItemOfType(player, kLbTorchId, true, -1);
+				if (!torch) {
+					run.lbDirty = true; // next() sends the bot back to Lucius (or ends the errand)
+					return true;
+				}
+				// The torch from the backpack (0xFFFF container position, as the client sends it) onto the
+				// basin's own stack index: magical_torch's Action resolves the basin and does the rest.
+				Position fromPos;
+				uint8_t fromStack = 0;
+				g_game().internalGetPosition(torch, fromPos, fromStack);
+				const int32_t sp = tile->getThingIndex(basin);
+				const auto dir = getDirectionTo(bot.currentPos, bp);
+				if (player->getDirection() != dir) {
+					g_game().internalCreatureTurn(player, dir);
+				}
+				const bool ok = g_actions().useItemEx(player, fromPos, bp, static_cast<uint8_t>(std::clamp(sp, 0, 255)), torch, false);
+				run.lbTries++;
+				run.lbUseMs = now;
+				run.lbDirty = true;
+				run.nextActMs = now + 700;
+				s_ev.lbUses++;
+				g_logger().info("[EVENT] lb use bot='{}' guid={} basin={} '{}' ok={} try={} stack={} at=({},{},{}) worldMinLeft={}", bot.name, bot.guid, ls.core + 1,
+				                ls.site.name, ok ? 1 : 0, run.lbTries, sp, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, lbMinutesLeft(ls.core, nowTs));
+				return true;
+			}
+			if (run.lbTile.x != 0 && now - run.lbTileMs > LB_REACH_MS) {
+				g_logger().info("[EVENT] lb retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.lbTile.x,
+				                run.lbTile.y, run.lbTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.lbReachTries + 1);
+				run.lbTile = {};
+				if (++run.lbReachTries >= LB_TRIES) {
+					lbFail("unreachable");
+					return true;
+				}
+			}
+			if (run.lbTile.x == 0 || !standable(run.lbTile, player->getID())) {
+				Position best {};
+				int32_t bestD = INT32_MAX;
+				for (int32_t dy = -1; dy <= 1; ++dy) {
+					for (int32_t dx = -1; dx <= 1; ++dx) {
+						const Position q(static_cast<uint16_t>(bp.x + dx), static_cast<uint16_t>(bp.y + dy), bp.z);
+						if ((!dx && !dy) || !standable(q, player->getID())) {
+							continue;
+						}
+						const int32_t dd = q.z == bot.currentPos.z ? evCheb(q, bot.currentPos) : 1000;
+						if (dd < bestD) {
+							bestD = dd;
+							best = q;
+						}
+					}
+				}
+				if (best.x == 0) {
+					// Every tile next to the basin taken (players, bots, its own creatures): wait a little.
+					if (run.lbBusyMs == 0) {
+						run.lbBusyMs = now;
+					} else if (now - run.lbBusyMs > LB_TILE_BUSY_MS) {
+						lbFail("tile_busy");
+					}
+					return true;
+				}
+				run.lbBusyMs = 0;
+				run.lbTile = best;
+				run.lbTileMs = now;
+			}
+			if (player->listWalkDir.empty()) {
+				goTo(bot, run.lbTile, 0);
+			}
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -3353,7 +3899,8 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 		return false;
 	}
 	if (site->backScriptId != 0 && site->region.contains(bp) && t.script < botevent::MAX_SCRIPT_TRIES) {
-		const Position legStart = toPos(run.ev == EventId::FULL_MOON ? kGrimBackLegStart : (run.ev == EventId::STAMPEDE ? kStampedeBackLegStart : kCakeBackLegStart));
+		const Position legStart = toPos(run.ev == EventId::LIGHTBEARER ? kLbBackStart[std::min<uint8_t>(run.site, LB_SITES - 1)]
+		                                                                 : (run.ev == EventId::FULL_MOON ? kGrimBackLegStart : (run.ev == EventId::STAMPEDE ? kStampedeBackLegStart : kCakeBackLegStart)));
 		if ((bot.currentPos.z != legStart.z || evCheb(bot.currentPos, legStart) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, legStart);
@@ -3409,6 +3956,12 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 		g_logger().info("[EVENT] mark end bot='{}' guid={} reason={} steps={} visited={}({}) armed={} item={} cupcake={} site='{}' sec={}", bot.name, bot.guid, why,
 		                run.markSteps, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0, e.item ? 1 : 0,
 		                e.cupcake ? 1 : 0, markSiteName(run.site), (now - run.joinedMs) / 1000);
+	}
+	if (run.ev == EventId::LIGHTBEARER) {
+		const auto &lp = lbPlayerRead(bot.guid, player, 0);
+		g_logger().info("[EVENT] lb end bot='{}' guid={} reason={} litRun={} lit={}/10 ({}) skip={} torch={} site='{}' sec={}", bot.name, bot.guid, why, run.lbLit,
+		                botevent::lightbearer::bits(lp.s.litMask), lbMaskStr(lp.s.litMask), lbMaskStr(run.lbSkip), lp.s.hasTorch ? 1 : 0,
+		                kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site.name, (now - run.joinedMs) / 1000);
 	}
 	if (const auto lit = s_cakeLure.runs.find(bot.guid); lit != s_cakeLure.runs.end()) {
 		if (lit->second.phase != CakeLurePhase::NONE) {
@@ -3558,6 +4111,11 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
+	if (run.ev == EventId::LIGHTBEARER) {
+		// #52: the torch use is the player's own (the core's Action): a hibernated bot lights nothing.
+		endEventRun(bot, "hibernate", false);
+		return;
+	}
 	if (run.leg == Leg::SCRIPT && bot.huntScriptId == run.legScript && run.legScript != 0) {
 		// The authored leg is a live walk; the twin covers the rest of the trip on a timer.
 		bot.huntScriptId = 0;
@@ -3594,6 +4152,10 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 	auto &run = it->second;
 	if (run.ev == EventId::CAKE && run.stage == 3) {
 		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
+		return false;
+	}
+	if (run.ev == EventId::LIGHTBEARER) {
+		endEventRun(bot, "hibernate", false); // #52: never carried by the twin (hibernateEventRun)
 		return false;
 	}
 	run.virt = true;
@@ -3791,6 +4353,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   s_ev.furyKvFound ? 1 : 0, s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate, s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-",
 			                   s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps, fv[0], fv[3], fv[4], fv[5], fv[6], fv[7]);
 		}
+		out += fmt::format("  lightbearer world: {}\n  lightbearer loop: {}\n", lbWorldStr(static_cast<int64_t>(std::time(nullptr))), lbClosedLoopStr());
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
 		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
 		for (const auto &[k, v] : s_ev.endReasons) {
@@ -3817,7 +4380,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	if (sub == "force") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates [minutes]";
+			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates|lightbearer [minutes]";
 		}
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
@@ -3936,9 +4499,12 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			line(fg.site);
 			out += fmt::format("    gate=({},{},{}) home=({},{},{})\n", fg.site.gate.x, fg.site.gate.y, fg.site.gate.z, fg.site.home.x, fg.site.home.y, fg.site.home.z);
 		}
+		for (const auto &ls : kLbSite) {
+			line(ls.site);
+		}
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates|lightbearer> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -3949,7 +4515,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates";
+			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates|lightbearer";
 		}
 		if (isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is already on an event.", bot.name);
@@ -4022,6 +4588,22 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		                   markVisitedStr(e.visited), e.item ? 1 : 0, e.cupcake ? 1 : 0, botevent::markGoalName(mn.goal),
 		                   mn.city >= 0 ? std::string(" ") + kMarkCity[mn.city] : std::string(), s_ev.cakeStage, s_ev.brutusId);
 	}
+	if (sub == "lb") {
+		// #52: the bot's torch and lit basins as the core stores them (fresh read) and where it would go next.
+		const auto player = bot.getPlayer();
+		if (!player) {
+			return fmt::format("Bot '{}' is hibernated (no KV to read).", bot.name);
+		}
+		const auto &lp = lbPlayerRead(bot.guid, player, 0);
+		const auto rit = eventRuns_.find(bot.guid);
+		const uint16_t skip = rit != eventRuns_.end() && rit->second.ev == EventId::LIGHTBEARER ? rit->second.lbSkip : 0;
+		const int32_t level = static_cast<int32_t>(player->getLevel());
+		const auto n = lbNext(lp.s, bot.currentPos, bot.townId, level, skip);
+		return fmt::format("Bot '{}': lightbearer torch={} given={} lit={}/10 ({}) litFound={} reach={} skip={} -> next={} basin={} site='{}' (occ={} result={})",
+		                   bot.name, lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, botevent::lightbearer::bits(lp.s.litMask), lbMaskStr(lp.s.litMask),
+		                   lp.litFound ? 1 : 0, lbMaskStr(lbReach(level, skip)), lbMaskStr(skip), botevent::lbGoalName(n.goal), n.basin + 1,
+		                   kLbSite[lbSiteFor(n)].site.name, s_ev.lbOcc, s_ev.lbResult);
+	}
 	if (sub == "tryjoin") {
 		// TEST HOOK (#3): the next-task join bin as doActivityReroll runs it, with the roll forced to 1
 		// (every other gate as usual: active event, eligibility, cap, the cake bite cap).
@@ -4068,5 +4650,9 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	    + (r.stage == 3 ? fmt::format(" | mark site='{}' steps={} visited={}({}) armed={} tile=({},{},{}) talk={}", markSiteName(r.site), r.markSteps,
 	                                  botevent::cake::markVisitedCount(r.markVisitedPrev), markVisitedStr(r.markVisitedPrev), r.markArmedPrev ? 1 : 0,
 	                                  r.markTile.x, r.markTile.y, r.markTile.z, r.talkStep)
-	                    : std::string());
+	                    : std::string())
+	    + (r.ev == EventId::LIGHTBEARER ? fmt::format(" | lb site='{}' litRun={} skip={} tile=({},{},{}) uses={} reachTries={} talk={}",
+	                                                  kLbSite[std::min<uint8_t>(r.site, LB_SITES - 1)].site.name, r.lbLit, lbMaskStr(r.lbSkip), r.lbTile.x,
+	                                                  r.lbTile.y, r.lbTile.z, r.lbTries, r.lbReachTries, r.talkStep)
+	                                    : std::string());
 }

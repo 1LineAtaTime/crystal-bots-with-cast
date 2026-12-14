@@ -8938,6 +8938,12 @@ private:
 		int64_t markLegMs = 0, markStepMs = 0, markReadMs = 0, markBusyMs = 0;
 		Position markTile {}; // the tile being stepped on
 		std::vector<std::string> markLines; // the Brutus dialog in progress (talkStep indexes it)
+		// The Lightbearer (#52): site 0 = Lucius, 1..3 a basin (bot_event.cpp kLbSite). talkStep = the Lucius dialog.
+		uint16_t lbMaskPrev = 0, lbSkip = 0; // lit basins as last read from the core; basins given up this run
+		bool lbTorchPrev = false, lbKnown = false, lbDirty = true;
+		int32_t lbLit = 0, lbTries = 0, lbReachTries = 0, lbTalkTries = 0;
+		int64_t lbLegMs = 0, lbTileMs = 0, lbUseMs = 0, lbBusyMs = 0, lbTalkMs = 0;
+		Position lbTile {}; // the tile next to the basin the bot walks to
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
@@ -8972,6 +8978,7 @@ private:
 	bool eventPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
 	bool eventMarkPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // cake stage 3 (#30)
 	bool eventMarkExitIsle(BotState& bot, EventRun& run);
+	bool eventLbPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // The Lightbearer (#52)
 	bool eventLeaveStep(BotState& bot, EventRun& run);
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);

@@ -61,7 +61,8 @@ namespace botevent {
 		                           FULL_MOON = 3,
 		                           STAMPEDE = 4, // Mini World Change: Terrified Elephants east of Port Hope
 		                           FURY_GATES = 5, // Mini World Change: a Fury Gate outside one of 10 cities -> the Fury Dungeon
-		                           COUNT = 6 };
+		                           LIGHTBEARER = 6, // The Lightbearer world quest (Nov 11 -> 15): torch from Lucius, light the basins
+		                           COUNT = 7 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -74,6 +75,8 @@ namespace botevent {
 				return "stampede";
 			case EventId::FURY_GATES:
 				return "fury_gates";
+			case EventId::LIGHTBEARER:
+				return "lightbearer";
 			default:
 				return "none";
 		}
@@ -93,6 +96,9 @@ namespace botevent {
 		}
 		if (s == "fury_gates" || s == "fury_gate" || s == "mwc_fury_gates" || s == "fury") {
 			return EventId::FURY_GATES;
+		}
+		if (s == "lightbearer" || s == "basins" || s == "basin" || s == "torch") {
+			return EventId::LIGHTBEARER;
 		}
 		return EventId::NONE;
 	}
@@ -287,6 +293,15 @@ namespace botevent {
 		return n[static_cast<uint8_t>(g)];
 	}
 
+	// The Lightbearer errand: a torch from Lucius, then one basin after another.
+	enum class LbGoal : uint8_t { LUCIUS,
+		                          BASIN,
+		                          DONE };
+	inline const char* lbGoalName(LbGoal g) {
+		static const char* n[] = { "lucius", "basin", "done" };
+		return n[static_cast<uint8_t>(g)];
+	}
+
 	// ---- strategy brain ----------------------------------------------------------------------
 	// Snapshot the engine fills before each decision. Fields not used by a strategy stay default.
 	struct Ctx {
@@ -324,6 +339,11 @@ namespace botevent {
 		bool markArmed = false; // stepped on the cake base, no machine visited since (the "mark")
 		bool markHelpWanted = false; // Brutus is there and the bot has not asked him for the errand
 		bool markTalking = false; // a Brutus dialog is in progress
+		// the lightbearer errand (#52): the world's basins live in KV `lightbearer`, the bot's own
+		// lit basins in its player KV; the core owns both
+		LbGoal lbGoal = LbGoal::DONE;
+		bool lbAtGoal = false; // the run's site is the goal's site (Lucius / that basin)
+		bool lbTalking = false; // a Lucius dialog is in progress
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -340,10 +360,13 @@ namespace botevent {
 		                       SWITCH_CITY,
 		                       MARK_STEP, // step on the goal tile (cake base / extraction machine)
 		                       MARK_TALK, // Brutus: ask for the errand, or claim the reward
-		                       MARK_GO }; // head for the next errand site
+		                       MARK_GO, // head for the next errand site
+		                       LB_TALK, // Lucius: ask for the magical torch
+		                       LB_LIGHT, // use the torch on the basin
+		                       LB_GO }; // head for the next basin (or to Lucius)
 	inline const char* actName(Act a) {
 		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
-			                       "mark_step", "mark_talk", "mark_go" };
+			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -473,6 +496,26 @@ namespace botevent {
 		}
 		inline bool markGo(const Ctx &c) {
 			return !c.markAtGoal && (c.markGoal == MarkGoal::ISLE || c.markGoal == MarkGoal::MACHINE || c.markGoal == MarkGoal::BRUTUS);
+		}
+		// the lightbearer errand (#52)
+		inline bool lbTalking(const Ctx &c) {
+			return c.lbTalking;
+		}
+		inline bool lbDone(const Ctx &c) {
+			return c.lbGoal == LbGoal::DONE;
+		}
+		// The run's time is checked between trips only: a bot standing at a basin lights it first.
+		inline bool lbTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.lbAtGoal;
+		}
+		inline bool lbAsk(const Ctx &c) {
+			return c.lbGoal == LbGoal::LUCIUS && c.lbAtGoal;
+		}
+		inline bool lbLight(const Ctx &c) {
+			return c.lbGoal == LbGoal::BASIN && c.lbAtGoal;
+		}
+		inline bool lbGo(const Ctx &c) {
+			return c.lbGoal != LbGoal::DONE && !c.lbAtGoal;
 		}
 	} // namespace pred
 
@@ -611,7 +654,31 @@ namespace botevent {
 		return s;
 	}
 
+	// The Lightbearer (the official The Lightbearer quest details): fetch a magical torch from Lucius in
+	// Yalahar, then travel to the basins and use the torch on each one once (the world's timer of that
+	// basin goes back to 180 minutes). The core (data/scripts/seasonal/events/lightbearer.lua) keeps the
+	// basins and each player's lit basins; the bot reads them and never writes them.
+	inline const Strategy &lightbearerBasins() {
+		static const Strategy s { "lightbearer:basins",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::lbTalking, Act::LB_TALK, 97 }, // a dialog is finished first
+									  { "errand_done", pred::lbDone, Act::LEAVE, 96 },
+									  { "perform_time", pred::lbTimeUp, Act::LEAVE, 90 },
+									  { "ask_torch", pred::lbAsk, Act::LB_TALK, 85 },
+									  { "light_basin", pred::lbLight, Act::LB_LIGHT, 80 },
+									  { "go_next", pred::lbGo, Act::LB_GO, 70 },
+									  { "wait", pred::always, Act::WAIT, 10 },
+								  },
+			                      { false, true, true } };
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
+		if (e == EventId::LIGHTBEARER) {
+			return lightbearerBasins();
+		}
 		if (e == EventId::HALLOWEEN) {
 			return halloweenPumpkin();
 		}
@@ -1248,6 +1315,67 @@ namespace botevent {
 
 	} // namespace cake
 
+	// ---- The Lightbearer (#52): which goal next -----------------------------------------------
+	namespace lightbearer {
+		inline constexpr int32_t BASINS = 10; // the core's basin list (events/lightbearer.lua BASINS), 1-based there
+		inline constexpr int32_t URGENT_MIN = 60; // a basin with less than this left is lit before a closer one
+		struct State {
+			bool hasTorch = false; // a magical torch in the bot's inventory
+			bool torchGiven = false; // Lucius already gave this character its one torch this occurrence
+			uint16_t litMask = 0; // basins this character lit this occurrence (bit i = basin i+1)
+			uint16_t reachMask = 0; // basins this bot goes to (authored legs, level, not skipped this run)
+		};
+		struct Next {
+			LbGoal goal = LbGoal::DONE;
+			int32_t basin = -1; // 0-based basin index for BASIN
+		};
+		inline int32_t bits(uint16_t m) {
+			int32_t n = 0;
+			for (int32_t i = 0; i < BASINS; ++i) {
+				n += (m >> i) & 1;
+			}
+			return n;
+		}
+		// Nothing left = every reachable basin lit. No torch: Lucius, unless he already gave this
+		// character its one torch (official transcript: "I can give you only one torch"). With a torch:
+		// an urgent basin (least time left, < URGENT_MIN) first, else the shortest trip (eta < 0 =
+		// unknown, counted last), ties to the one with less time left.
+		inline Next next(const State &s, const int32_t* minutesLeft, const int32_t* etaSec) {
+			Next n;
+			const uint16_t todo = static_cast<uint16_t>(s.reachMask & ~s.litMask);
+			if (todo == 0) {
+				return n;
+			}
+			if (!s.hasTorch) {
+				n.goal = s.torchGiven ? LbGoal::DONE : LbGoal::LUCIUS;
+				return n;
+			}
+			int32_t urgent = -1, urgentLeft = INT32_MAX;
+			int32_t best = -1;
+			int64_t bestEta = INT64_MAX;
+			int32_t bestLeft = INT32_MAX;
+			for (int32_t i = 0; i < BASINS; ++i) {
+				if (!((todo >> i) & 1)) {
+					continue;
+				}
+				const int32_t left = minutesLeft ? minutesLeft[i] : 180;
+				if (left < URGENT_MIN && left < urgentLeft) {
+					urgentLeft = left;
+					urgent = i;
+				}
+				const int64_t eta = (etaSec && etaSec[i] >= 0) ? etaSec[i] : INT32_MAX;
+				if (eta < bestEta || (eta == bestEta && left < bestLeft)) {
+					bestEta = eta;
+					bestLeft = left;
+					best = i;
+				}
+			}
+			n.goal = LbGoal::BASIN;
+			n.basin = urgent >= 0 ? urgent : best;
+			return n;
+		}
+	} // namespace lightbearer
+
 	// ---- event table -------------------------------------------------------------------------
 	struct EventSpec {
 		EventId id;
@@ -1256,8 +1384,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 5> &eventTable() {
-		static const std::array<EventSpec, 5> t { {
+	inline const std::array<EventSpec, 6> &eventTable() {
+		static const std::array<EventSpec, 6> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1273,6 +1401,9 @@ namespace botevent {
 			// (fury_gates.lua); the official data recommends 140 (Hellhounds, Dragon Lords, Furies). The dungeon is
 			// one cave of two floors, so a cap of 10.
 			{ EventId::FURY_GATES, "Fury Gates (Mini World Change)", { 140, 0, true, 0, 0, true }, 10, 100 },
+			// The Lightbearer: no level limit and partly free (recommended 20). Level 50 = the
+			// easiest basin bots walk to (Drefia, necromancers); each basin has its own floor (bot_event.cpp).
+			{ EventId::LIGHTBEARER, "The Lightbearer", { 50, 0, false, 0 }, 40, 100 },
 		} };
 		return t;
 	}

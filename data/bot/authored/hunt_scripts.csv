@@ -343,3 +343,5 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2169,Event leg: Port Hope to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Port Hope,,0
 2170,Event leg: Thais to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
 2171,Event leg: Venore to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0
+2180,Event leg: Drefia to Darashia,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0
+2181,Event leg: Darashia to Drefia,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0

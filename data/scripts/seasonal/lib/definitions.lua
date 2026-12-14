@@ -138,6 +138,17 @@ return function(Calendar)
 			display = disp("Jean Pierre is at home near the Blue Djinn Fortress and teaches the Hot Cuisine recipes.", "#d35400", "#873600", 3, true),
 		},
 		{
+			-- events/lightbearer.lua: ten basins burn 180 min each, a torch resets one; one going out fails
+			-- the world. Rewards (reward room, leech, party exp) until the Nov 30 server save.
+			id = "lightbearer",
+			name = "The Lightbearer",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "11-11", "11-15" }),
+			rewardDays = 15,
+			display = disp("World Quest: Lucius in Yalahar hands out magical torches. Keep all ten Lightbringer's Basins burning for four days, or darkness breaks through.", "#f39c12", "#b9770e", 8),
+		},
+		{
 			id = "full_moon",
 			name = "Full Moon",
 			kind = "bar",
@@ -232,7 +243,6 @@ return function(Calendar)
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
 		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", planned = true, official = true, rule = R.fixed({ { "10-01", "10-08" }, { "10-17", "10-24" } }), rewardDays = 7 },
-		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", planned = true, official = true, rule = R.fixed({ "11-11", "11-15" }), rewardDays = 15 },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
 		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
 		{ id = "nimmersatt", name = "Nimmersatt's Lair", kind = "raid", planned = true, rule = R.interval({ days = 180, randomTime = true }) },
