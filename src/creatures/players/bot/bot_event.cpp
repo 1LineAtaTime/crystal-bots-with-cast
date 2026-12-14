@@ -685,7 +685,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
 				                s_cakeLure.held, s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared, cities);
 				// v3 (#31) closed-loop line: success rate and the v3 fix counters, all cities summed.
-				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, boxed = 0, hand = 0, yref = 0, skipC = 0, kil = 0, far = 0;
+				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, boxed = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
 				for (const auto &cl : s_cakeLure.city) {
 					st += cl.starts;
 					ok += cl.success;
@@ -699,10 +699,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 					yref += cl.yieldRefused;
 					skipC += cl.pickSkipCloser;
 					kil += cl.killed;
-					far += cl.extractedFar;
+					farX += cl.extractedFar;
 				}
 				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% lost_aggro={} stalled={} pass={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
-				                st, ok, st ? ok * 100 / st : 0, lost, stall, pass, boxed, hand, yref, skipC, kil, far);
+				                st, ok, st ? ok * 100 / st : 0, lost, stall, pass, boxed, hand, yref, skipC, kil, farX);
 			}
 		}
 	}
