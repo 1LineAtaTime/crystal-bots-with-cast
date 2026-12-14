@@ -256,6 +256,12 @@ void BotEngine::loadHuntScriptsCsv(std::vector<HuntScript>& out, uint32_t nextSc
 		s.townId = static_cast<uint32_t>(t.getInt(i, "town_id", 0, UINT32_MAX));
 		s.levelMin = static_cast<uint32_t>(t.getInt(i, "min_level", 0, 100000));
 		s.levelMax = static_cast<uint32_t>(t.getInt(i, "max_level", 0, 100000));
+		// #32: Dawnport (towns 1 and 2) is for characters of level 8 and below. On Tibia one leaves from
+		// level 8 and never returns, so no hunt there may go to a bot above it, whatever the CSV says.
+		if ((s.townId == 1 || s.townId == 2) && (s.levelMax == 0 || s.levelMax > DAWNPORT_MAX_LEVEL)) {
+			g_logger().info("[PLACE_GUARD] dawnport hunt id={} '{}' max_level {} -> {}", s.id, s.name, s.levelMax, DAWNPORT_MAX_LEVEL);
+			s.levelMax = DAWNPORT_MAX_LEVEL;
+		}
 		// #406: getIntOr: an empty cell means "every vocation", like 0 and 15 (huntVocMaskAllows). Bits 1 MS,
 		// 2 ED, 4 RP, 8 EK, 16 MK, 32 strict (no monk via the knight bit); 63 is the widest meaningful mask.
 		s.vocationMask = static_cast<uint32_t>(t.getIntOr(i, "vocation_mask", 0, HUNT_VOC_MASK_MAX, 0));

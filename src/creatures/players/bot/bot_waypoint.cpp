@@ -2678,7 +2678,11 @@ Position BotEngine::chooseWakePosition(BotState& bot, const Position& virtualPos
 	// Unsafe-tile mask + MoveEvent/aid/pathfinding checks live in isUnsafeWakeTile (shared
 	// with chooseSafePartyFollowPos so party placement uses the exact same safety, not a
 	// weaker copy).
-	auto isUnsafe = [&](const Position& p) -> bool { return isUnsafeWakeTile(bot, p); };
+	// #32: plus the placement guard (boss zone, no-logout, Dawnport above level 8), so the whole repair
+	// ladder below (route walk-back, rings, temple, login) steers around those tiles too.
+	PlaceTally guard(this, PlacePath::WAKE);
+	const uint8_t guardRules = wakePlaceRules(bot);
+	auto isUnsafe = [&](const Position& p) -> bool { return isUnsafeWakeTile(bot, p) || guard.refuses(&bot, p, guardRules); };
 
 	// Pack (x, y, z) into uint64_t for hash dedup (file-scope packPosU64).
 	auto packPos = [](const Position& p) -> uint64_t { return packPosU64(p); };
@@ -2922,6 +2926,9 @@ Position BotEngine::chooseWakePosition(BotState& bot, const Position& virtualPos
 		if (nearby.x == 0) {
 			nearby = safePlacementTail(bot, virtualPos, burstReservedTiles_,
 				/*allowWideRings=*/true, /*allowTempleFallback=*/false, "wakeNear");
+			// #32: the shared tail knows nothing of the guard; a ring-4/5 tile of a boss room is
+			// still in the room. Refused -> the temple below.
+			if (nearby.x > 0 && guard.refuses(&bot, nearby, guardRules)) nearby = Position();
 		}
 		if (nearby.x > 0) {
 			g_logger().info("[WAKE_NEAR_UNSAFE] bot='{}' state={} from=({},{},{}) to=({},{},{})",
@@ -3036,6 +3043,12 @@ Position BotEngine::chooseSafePartyFollowPos(BotState& bot, const Position& cent
 		return p;
 	};
 
+	// #32: no member placed into a boss zone / no-logout tile / Dawnport (above level 8) next to a
+	// leader standing OUTSIDE it. A leader already inside (a quest or hunt that goes there) exempts
+	// the whole placement: the members belong with it.
+	PlaceTally guard(this, PlacePath::PARTY);
+	const uint8_t guardRules = placementRefusal(&bot, center, PG_AMBIENT) == PlaceWhy::NONE ? PG_AMBIENT : 0;
+
 	// Prefer the leader's exact tile when it is FC-safe and free.
 	if (!isUnsafeWakeTile(bot, center) && !occupiedOrReserved(center)) {
 		return take(center);
@@ -3049,6 +3062,7 @@ Position BotEngine::chooseSafePartyFollowPos(BotState& bot, const Position& cent
 				Position p(static_cast<uint16_t>(center.x + dx),
 					static_cast<uint16_t>(center.y + dy), center.z);
 				if (isUnsafeWakeTile(bot, p)) continue;
+				if (guard.refuses(&bot, p, guardRules)) continue;
 				if (occupiedOrReserved(p)) continue;
 				return take(p);
 			}
@@ -3060,7 +3074,7 @@ Position BotEngine::chooseSafePartyFollowPos(BotState& bot, const Position& cent
 	{
 		Position widened = safePlacementTail(bot, center, reservedThisTick,
 			/*allowWideRings=*/true, /*allowTempleFallback=*/false, "partyFollow");
-		if (widened.x > 0) {
+		if (widened.x > 0 && !guard.refuses(&bot, widened, guardRules)) {
 			s_tpSafeFormationRepairs++;
 			return widened;
 		}

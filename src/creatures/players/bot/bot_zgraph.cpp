@@ -1710,6 +1710,8 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 // property chooseAssemblyStagingPos needed up to 24 A* checks to establish. Also free and
 // placement-safe (isUnsafeWakeTile, occupancy, this burst's reservations).
 Position BotEngine::findInViewStagingTile(BotState& bot, const Position& from, int32_t radius, uint32_t budget, int margin) {
+	PlaceTally guard(this, PlacePath::INVIEW); // #32
+	const uint8_t guardRules = wakePlaceRules(bot);
 	std::unordered_set<uint64_t> visited;
 	std::vector<Position> queue;
 	size_t head = 0;
@@ -1729,7 +1731,7 @@ Position BotEngine::findInViewStagingTile(BotState& bot, const Position& from, i
 			visited.insert(k);
 			if (!botSpliceWalkableAt(nx, ny, from.z)) continue;
 			if (!wouldBeSeenByAnchor(np, margin) && !burstReservedTiles_.count(packPosU64(np))
-			    && !isUnsafeWakeTile(bot, np)) {
+			    && !isUnsafeWakeTile(bot, np) && !guard.refuses(&bot, np, guardRules)) {
 				auto tile = g_game().map.getTile(np);
 				const auto creatures = tile ? tile->getCreatures() : nullptr;
 				if (tile && (!creatures || creatures->empty())) return np;
@@ -1747,6 +1749,8 @@ Position BotEngine::findInViewStagingTile(BotState& bot, const Position& from, i
 // the walk back is planScopedWalk's (it plans the same floor hops).
 Position BotEngine::findInViewStagingTileZ(BotState& bot, const Position& from, int32_t radius, uint32_t budget, int margin) {
 	if (zGraph_.empty()) return Position();
+	PlaceTally guard(this, PlacePath::INVIEW); // #32
+	const uint8_t guardRules = wakePlaceRules(bot);
 	std::unordered_map<uint64_t, Position> hop; // stair tile -> landing
 	for (int32_t dz = -INVIEW_STAGE_MAX_DZ; dz <= INVIEW_STAGE_MAX_DZ; ++dz) {
 		const int32_t fz = static_cast<int32_t>(from.z) + dz;
@@ -1765,6 +1769,7 @@ Position BotEngine::findInViewStagingTileZ(BotState& bot, const Position& from, 
 	auto candidate = [&](const Position& np) {
 		if (np.z == from.z) return false; // the same-floor search already found none there
 		if (wouldBeSeenByAnchor(np, margin) || burstReservedTiles_.count(packPosU64(np)) || isUnsafeWakeTile(bot, np)) return false;
+		if (guard.refuses(&bot, np, guardRules)) return false;
 		auto tile = g_game().map.getTile(np);
 		const auto creatures = tile ? tile->getCreatures() : nullptr;
 		return tile && (!creatures || creatures->empty());
@@ -1986,8 +1991,11 @@ BotEngine::InViewTpArrival BotEngine::findInViewTeleportArrival(BotState& bot, c
 		out.cooling = anyCooling;
 		return out;
 	}
+	PlaceTally guard(this, PlacePath::INVIEW); // #32
+	const uint8_t guardRules = wakePlaceRules(bot);
 	auto placeable = [&](const Position& p) {
 		if (burstReservedTiles_.count(packPosU64(p)) || isUnsafeWakeTile(bot, p)) return false;
+		if (guard.refuses(&bot, p, guardRules)) return false;
 		const auto tile = g_game().map.getTile(p);
 		if (!tile) return false;
 		const auto cs = tile->getCreatures();
@@ -2079,6 +2087,118 @@ std::string BotEngine::inViewTpScan(const std::string& args) {
 		centre.x != 0 ? fmt::format(" box=({},{},{})+{}", centre.x, centre.y, centre.z, boxRadius) : "");
 	g_logger().info("{}", head);
 	return head + out + (closed > 40 ? "\n  ... (journal has all)" : "");
+}
+
+// #32: the tp-room tile set for the placement guard. The `inview tpscan` definition (a teleport landing
+// whose walk-on flood is closed), built in time slices from tickPlaceGuard: the one-shot scan measured
+// 628 ms for 861 landings, far too long for one dispatcher cycle. Script arrivals (the Adventurer's
+// Stone hall) are left out on purpose: a hub people expect company in.
+bool BotEngine::stepTpRoomBuild(uint64_t budgetUs) {
+	auto& b = tpRoomBuild_;
+	if (b.done) return true;
+	const uint64_t t0 = botMonoUs();
+	if (!b.started) {
+		b.started = true;
+		for (uint32_t i = 0; i < zGraph_.size(); ++i) {
+			const auto& p = zGraph_.at(i);
+			if (p.kind == botnav::ZPortalKind::TELEPORT) b.landings.push_back(p.landing);
+		}
+	}
+	while (b.next < b.landings.size()) {
+		const Position l = b.landings[b.next++];
+		if (!botSpliceWalkableAt(l.x, l.y, l.z) || b.covered.count(botTileKey(l))) continue;
+		std::vector<uint64_t> room;
+		const auto r = inViewFloodZ(zGraph_, l, INVIEW_TPARRIVE_RADIUS, INVIEW_TPARRIVE_BUDGET, [&](const Position& p) {
+			const uint64_t k = botTileKey(p);
+			b.covered.insert(k);
+			room.push_back(k);
+			return false;
+		});
+		if (r.closed) {
+			b.rooms++;
+			tpRoomTiles_.insert(room.begin(), room.end());
+		}
+		if (botMonoUs() - t0 >= budgetUs) break;
+	}
+	b.us += botMonoUs() - t0;
+	if (b.next >= b.landings.size()) {
+		b.done = true;
+		g_logger().info("[PLACE_GUARD] tp-room index landings={} rooms={} tiles={} took={}us (sliced)", b.landings.size(), b.rooms,
+			tpRoomTiles_.size(), b.us);
+		b.landings.clear();
+		b.landings.shrink_to_fit();
+		std::unordered_set<uint64_t>().swap(b.covered);
+	}
+	return b.done;
+}
+
+// #32: the Dawnport islands. A flood from the temples of towns 1 (Dawnport Tutorial) and 2 (Dawnport)
+// over zFloodPassableAt, crossing floors through every walk-on / use portal of the graph but never a
+// teleport (Dawnport is an island: nothing walks off it). Bounded by the DP_BOX so a mistake cannot
+// paint the mainland; the log line gives the extent for a sanity check.
+void BotEngine::buildDawnportRegion() {
+	const uint64_t t0 = botMonoUs();
+	dawnportBits_.assign((static_cast<size_t>(16) * DP_BOX_H * DP_BOX_W + 63) / 64, 0);
+	dawnportTiles_ = 0;
+	auto inBox = [](const Position& p) {
+		const int32_t x = static_cast<int32_t>(p.x) - DP_BOX_X0, y = static_cast<int32_t>(p.y) - DP_BOX_Y0;
+		return x >= 0 && y >= 0 && x < DP_BOX_W && y < DP_BOX_H && p.z <= 15;
+	};
+	auto bitOf = [](const Position& p) {
+		return (static_cast<size_t>(p.z) * DP_BOX_H + static_cast<size_t>(static_cast<int32_t>(p.y) - DP_BOX_Y0)) * DP_BOX_W
+			+ static_cast<size_t>(static_cast<int32_t>(p.x) - DP_BOX_X0);
+	};
+	auto test = [&](const Position& p) { const size_t b = bitOf(p); return (dawnportBits_[b >> 6] >> (b & 63)) & 1ULL; };
+	auto set = [&](const Position& p) { const size_t b = bitOf(p); dawnportBits_[b >> 6] |= (1ULL << (b & 63)); dawnportTiles_++; };
+	std::unordered_map<uint64_t, Position> hop;
+	for (uint32_t i = 0; i < zGraph_.size(); ++i) {
+		const auto& p = zGraph_.at(i);
+		if (p.kind == botnav::ZPortalKind::TELEPORT || p.kind == botnav::ZPortalKind::INFERRED) continue;
+		if (!inBox(p.pos)) continue;
+		hop.emplace(botTileKey(p.pos), p.landing);
+	}
+	std::vector<Position> queue;
+	for (uint32_t townId : { 1u, 2u }) {
+		const auto town = g_game().map.towns.getTown(townId);
+		if (!town) continue;
+		const Position t = town->getTemplePosition();
+		if (t.x == 0 || !inBox(t) || test(t)) continue;
+		set(t);
+		queue.push_back(t);
+	}
+	int32_t minX = INT32_MAX, minY = INT32_MAX, maxX = 0, maxY = 0;
+	uint32_t edge = 0;
+	size_t head = 0;
+	while (head < queue.size()) {
+		const Position cur = queue[head++];
+		minX = std::min<int32_t>(minX, cur.x);
+		maxX = std::max<int32_t>(maxX, cur.x);
+		minY = std::min<int32_t>(minY, cur.y);
+		maxY = std::max<int32_t>(maxY, cur.y);
+		auto push = [&](const Position& np) {
+			if (!inBox(np)) {
+				edge++;
+				return;
+			}
+			if (test(np)) return;
+			set(np);
+			queue.push_back(np);
+		};
+		if (auto h = hop.find(botTileKey(cur)); h != hop.end()) push(h->second);
+		for (const auto& d : kNbrOffsets) {
+			const Position np(static_cast<uint16_t>(static_cast<int32_t>(cur.x) + d[0]),
+				static_cast<uint16_t>(static_cast<int32_t>(cur.y) + d[1]), cur.z);
+			if (!inBox(np)) {
+				if (zFloodPassableAt(np.x, np.y, np.z)) edge++;
+				continue;
+			}
+			if (test(np)) continue;
+			if (hop.count(botTileKey(np)) || zFloodPassableAt(np.x, np.y, np.z)) push(np);
+		}
+	}
+	g_logger().info("[PLACE_GUARD] dawnport region tiles={} bbox=({},{})-({},{}) boxEdgeHits={} portals={} took={}us", dawnportTiles_,
+		minX, minY, maxX, maxY, edge, hop.size(), botMonoUs() - t0);
+	if (dawnportTiles_ == 0) dawnportBits_.assign(1, 0); // no temples: keep "built" (non-empty), match nothing
 }
 
 // ============================================================================

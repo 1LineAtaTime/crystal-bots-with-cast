@@ -2341,6 +2341,32 @@ fighting a named monster, leaving, suspended) plus the leg number.
 
 Full design and defect history: `implementation_plans/BOT_AMBIENT_ROAM.md`.
 
+### 11b-1. Placement guards: where no bot appears
+
+A bot never appears where a real player would not expect another player. One predicate,
+`placementRefusal(bot, pos, rules)` (`bot_placeguard.cpp`), answers for every placement path; each
+path picks its rules:
+
+| rule | tile | roam anchor | roam staging/legs | wake landing, in-view staging, party staging |
+|---|---|---|---|---|
+| boss | Lua zone `boss.*` / `fight.*` (every BossLever room) | yes | yes | yes (quest walkthroughs exempt) |
+| tp room | `inview tpscan` closed room (not the Adventurer's Stone hall) | yes | yes | no (hunters arrive there by teleport) |
+| nologout | `TILESTATE_NOLOGOUT` | yes | yes | yes (quest walkthroughs and hunters on their own route exempt) |
+| dense | 3+ non-summon monsters within ~7 tiles, same floor, not PZ (4x4-cell cache, 3 s) | yes, held 60 s; plus the 30-tile keep-out | yes (not a retiring leg) | no (hunters belong in spawns) |
+| dawnport | the Dawnport islands (flood from the town 1/2 temples) for a bot above level 8 | -- | yes; a Dawnport anchor only recruits level <= 8 | yes |
+
+Dawnport also: hunts of towns 1/2 are capped at `max_level` 8 at load, and a 10 s sweep sends an
+above-8 bot found on the islands to its home temple (hibernated: snapped; awake: rescue teleport).
+Town picks, POIs and recovery routes already exclude Dawnport (no bot data: `isServiceableTown`).
+
+Telemetry: `[ROAM] anchor_refused id= why=` / `anchor_eligible` on each transition; the 60 s
+`[ROAM] guard anchor: ... | stage: ... | gated: ... | leg: ... | recruit_dawnport=` line; the 5-min
+`[PLACE_GUARD] 5m refused=N <path>.<reason>=n ... | anchors_now ... | dense_scans= us= |
+dawnport_evicted=`; `[PLACE_GUARD] dawnport evict bot= lvl=`. Thresholds: a player in a boss room,
+on a no-logout tile or in a dense spawn shows `anchors_now <reason> >= 1` and zero `[ROAM] injected`
+for him; `placeguard dawnport` must report `bots_above8=0`. Command: `/cavebot placeguard [status |
+dawnport | at x,y,z [level] | scan x,y,z [r] | rebuild]`.
+
 ## 11c. City-route detour splicing
 
 Authored city routes are frequently the naive concatenation of two legs joined at a POI.

@@ -59,6 +59,13 @@ struct RoamStats {
 	uint32_t relNoAnchor = 0, relTtl = 0, relFailstreak = 0, relRegionGone = 0, relInvariant = 0;
 	uint32_t relSpawnClaimed = 0;
 	uint32_t hibernateRefused = 0;
+	// #32 placement guard, indexed by PlaceWhy (1 boss/tp-room, 2 nologout, 3 dense, 4 dawnport):
+	//   stageGuard = injections where the guard refused >= 1 staging tile for that reason,
+	//   gatedGuard = injections that then found NO staging tile and had that reason among the refusals,
+	//   legGuard   = leg picks with >= 1 tile refused for that reason,
+	//   recruitDawnport = recruits skipped because they are above level 8 and the anchor is on Dawnport.
+	uint32_t stageGuard[5] {}, gatedGuard[5] {}, legGuard[5] {};
+	uint32_t recruitDawnport = 0;
 };
 RoamStats s_roamStats;
 int64_t s_lastRoamSummaryMs = 0;
@@ -416,9 +423,13 @@ bool BotEngine::roamPickNextLeg(BotState& bot, RoamRun& run) {
 	// a retiring bot picks uniformly at random from a region centred on the anchor, so roughly half
 	// its "walk-off" legs head straight across the claimant's screen.
 	Position chosen;
-	uint32_t seen = 0, tooNear = 0, unsafe = 0, keepout = 0;
+	uint32_t seen = 0, tooNear = 0, unsafe = 0, keepout = 0, guarded = 0;
+	// #32: never a leg into a boss / tp room, a no-logout tile or (above level 8) Dawnport. DENSE is
+	// skipped for a RETIRING run for the reason the keep-out is (see below): its walk-off must not starve.
+	PlaceTally guard(this, PlacePath::ROAM_LEG);
+	const uint8_t legRules = run.retiring ? static_cast<uint8_t>(PG_ROAM & ~PG_DENSE) : PG_ROAM;
 	for (int pass = (run.retiring ? 0 : 1); pass <= 1 && chosen.x == 0; ++pass) {
-		seen = 0; tooNear = 0; unsafe = 0; keepout = 0;
+		seen = 0; tooNear = 0; unsafe = 0; keepout = 0; guarded = 0;
 		for (const auto& p : region->dests) {
 			if (roamCheb(bot.currentPos, p) < minLeg) { tooNear++; continue; }
 			if (p == run.dest) continue;                 // no immediate repeat
@@ -436,6 +447,7 @@ bool BotEngine::roamPickNextLeg(BotState& bot, RoamRun& run) {
 			// Leaving is already steered away from the claimant by pass 0's off-screen filter,
 			// which is the right instrument: it asks "can they see it", not "is it far enough".
 			if (!run.retiring && roamInKeepout(p)) { keepout++; continue; }
+			if (guard.refuses(&bot, p, legRules)) { guarded++; continue; }
 			if (isUnsafeWakeTile(bot, p)) { unsafe++; continue; }  // per-pick: needs the bot
 			// #344: no leg into a room behind a level door this bot cannot pass. Counted as unsafe in
 			// the pick_fail line; the level-gate skip total is in [LEVEL_GATE] skip.
@@ -448,12 +460,15 @@ bool BotEngine::roamPickNextLeg(BotState& bot, RoamRun& run) {
 	if (chosen.x == 0) {
 		if (keepout > 0) s_roamStats.legKeepoutFails++;
 		g_logger().info("[BotEngine] [ROAM] pick_fail bot='{}' cause=no_candidate dests={} "
-			"tooNear={} unsafe={} keepout={} retiring={} botPos=({},{},{})",
-			bot.name, region->dests.size(), tooNear, unsafe, keepout, run.retiring ? 1 : 0,
+			"tooNear={} unsafe={} keepout={} guard={} retiring={} botPos=({},{},{})",
+			bot.name, region->dests.size(), tooNear, unsafe, keepout, guarded, run.retiring ? 1 : 0,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		return false;
 	}
 
+	for (uint8_t w = 1; w < 5; ++w) {
+		if (guard.seen & (1u << w)) s_roamStats.legGuard[w]++;
+	}
 	run.dest = chosen;
 	run.failStreak = 0;   // a successful pick clears a transient streak
 	run.phase = RoamPhase::WALKING;
@@ -511,6 +526,10 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 	// at all — the walk-in is the point. Cross-floor is the rescue for tight indoor spaces.
 	std::vector<const Position*> sameFloor, otherFloor;
 	bool keepoutSkipped = false;
+	// #32: boss / tp rooms, no-logout tiles and monster-dense ground are never staging tiles. DAWNPORT
+	// needs the recruit's level, so it is applied after the recruit is chosen (below).
+	PlaceTally guard(this, PlacePath::ROAM_STAGE);
+	constexpr uint8_t stageRules = PG_ROAM & ~PG_DAWNPORT;
 	for (const auto& p : region->dests) {
 		const int32_t d = roamCheb(anchor, p);
 		if (d < ROAM_STAGE_MIN_DIST || d > ROAM_STAGE_MAX_DIST) continue;
@@ -528,9 +547,16 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		// attributed to the keep-out, or gatedKeepout absorbs gatedNoStaging's cases and the
 		// summary loses the very distinction it was added to draw.
 		if (roamInKeepout(p)) { keepoutSkipped = true; continue; }
+		if (guard.refuses(nullptr, p, stageRules)) continue;
 		(p.z == anchor.z ? sameFloor : otherFloor).push_back(&p);
 	}
+	for (uint8_t w = 1; w < 5; ++w) {
+		if (guard.seen & (1u << w)) s_roamStats.stageGuard[w]++;
+	}
 	if (sameFloor.empty() && otherFloor.empty()) {
+		for (uint8_t w = 1; w < 5; ++w) {
+			if (guard.seen & (1u << w)) s_roamStats.gatedGuard[w]++;
+		}
 		// Distinguish "nowhere off-screen" from "nowhere outside a spawn". Both end the injection,
 		// but only one of them means the suppression did its job, and a summary that cannot tell
 		// them apart is how the previous version of this gate stayed inert for a week.
@@ -539,6 +565,9 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		return false;
 	}
 	auto& pool = sameFloor.empty() ? otherFloor : sameFloor;
+	// #32: an anchor on Dawnport only ever gets a recruit of level 8 or lower (staging is a walk from
+	// the anchor, so on an island it is on the island too).
+	const bool dawnportAnchor = isDawnportPos(anchor);
 
 	// --- recruit: farthest-away eligible hibernated bot ---
 	// Farthest on purpose. Bots near the player will wake organically and provide their own
@@ -557,6 +586,7 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		if (s_roam.count(b.guid) || s_roamLedger.count(b.guid)) continue;
 		if (s_rvMember.count(b.guid) || s_botToPartyHunt.count(b.guid)) continue;
 		if (s_gangByGuid.count(b.guid) || s_reclaimToInactive.count(b.guid)) continue;
+		if (dawnportAnchor && b.cachedLevel > DAWNPORT_MAX_LEVEL) { s_roamStats.recruitDawnport++; continue; }
 		const int32_t d = roamCheb(b.currentPos, anchor);
 		if (d > pickDist || (d == pickDist && b.lastWakeAttemptMs < pickLru)) {
 			pickDist = d;
@@ -565,6 +595,10 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		}
 	}
 	if (pickGuid == 0) {
+		if (dawnportAnchor) {
+			s_roamStats.gatedGuard[static_cast<size_t>(PlaceWhy::DAWNPORT)]++;
+			placeGuardCount(PlacePath::ROAM_STAGE, PlaceWhy::DAWNPORT);
+		}
 		s_roamStats.gatedNoRecruit++;
 		return false;
 	}
@@ -572,6 +606,20 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 	auto idx = guidToIndex_.find(pickGuid);
 	if (idx == guidToIndex_.end()) return false;
 	BotState& bot = bots_[idx->second];
+
+	// #32: Dawnport for THIS recruit (an off-island anchor whose region still reaches island tiles).
+	if (bot.cachedLevel > DAWNPORT_MAX_LEVEL) {
+		const size_t before = pool.size();
+		pool.erase(std::remove_if(pool.begin(), pool.end(), [&](const Position* p) { return isDawnportPos(*p); }), pool.end());
+		if (pool.size() != before) {
+			s_roamStats.stageGuard[static_cast<size_t>(PlaceWhy::DAWNPORT)]++;
+			placeGuardCount(PlacePath::ROAM_STAGE, PlaceWhy::DAWNPORT);
+		}
+		if (pool.empty()) {
+			s_roamStats.gatedGuard[static_cast<size_t>(PlaceWhy::DAWNPORT)]++;
+			return false;
+		}
+	}
 
 	const Position staging = *pool[uniform_random(0, static_cast<int32_t>(pool.size()) - 1)];
 
@@ -810,7 +858,10 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 		s_lastRoamSummaryMs = nowMs;
 		if (s_roamStats.injected || !s_roam.empty() || s_roamStats.gatedDensity
 			|| s_roamStats.gatedNoRecruit || s_roamStats.gatedNoStaging || s_roamStats.gatedNoRegion
-			|| roamSuppressedNow_ || s_roamStats.gatedKeepout || s_roamStats.evictedKeepout) {
+			|| roamSuppressedNow_ || s_roamStats.gatedKeepout || s_roamStats.evictedKeepout
+			|| anchorRefusedNow_[1] || anchorRefusedNow_[2] || anchorRefusedNow_[3]
+			|| s_roamStats.stageGuard[1] || s_roamStats.stageGuard[2] || s_roamStats.stageGuard[3] || s_roamStats.stageGuard[4]
+			|| s_roamStats.recruitDawnport) {
 			g_logger().info("[BotEngine] [ROAM] active={} ledger={} injected={} legs={} arrived={} "
 				"legfail={} defend={}/{} susp={}/{} | suppressed_now={} keepout: staging={} legfail={} "
 				"evicted={} | gated: density={} staging={} region={} "
@@ -830,6 +881,17 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 			// Zeroed with the rest: eval=0 while pts>0 would mean the gate is never consulted,
 			// and rejected=0 while eval>0 means it is consulted but never bites. Both are states
 			// this feature has actually been in, and neither is visible without these two numbers.
+			// #32: per-reason gates. anchor = roam anchors refused right now (gauge); stage/gated/leg as
+			// documented on RoamStats. Acceptance: a player in a boss room / on a no-logout tile / hunting
+			// a dense spawn shows here as anchor.<reason> >= 1 with injected staying flat for them.
+			g_logger().info("[BotEngine] [ROAM] guard anchor: boss={} nologout={} dense={} | stage: boss={} nologout={} "
+				"dense={} dawnport={} | gated: boss={} nologout={} dense={} dawnport={} | leg: boss={} nologout={} dense={} "
+				"dawnport={} | recruit_dawnport={}",
+				anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3],
+				s_roamStats.stageGuard[1], s_roamStats.stageGuard[2], s_roamStats.stageGuard[3], s_roamStats.stageGuard[4],
+				s_roamStats.gatedGuard[1], s_roamStats.gatedGuard[2], s_roamStats.gatedGuard[3], s_roamStats.gatedGuard[4],
+				s_roamStats.legGuard[1], s_roamStats.legGuard[2], s_roamStats.legGuard[3], s_roamStats.legGuard[4],
+				s_roamStats.recruitDawnport);
 			huntRepelEvaluated_ = 0;
 			huntRepelRejected_ = 0;
 			huntRepelPtsPeak_ = 0;

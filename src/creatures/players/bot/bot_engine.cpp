@@ -3045,6 +3045,26 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	struct AnchorPos { Position p; bool roamOk; bool keepout; uint32_t id = 0; bool cam = false; };
 	std::vector<AnchorPos> anchors;
 	anchors.reserve(8);
+	// #32: why each anchor is not a roam anchor right now (gauge) + transitions for the log.
+	std::memset(anchorRefusedNow_, 0, sizeof(anchorRefusedNow_));
+	std::unordered_map<uint32_t, uint8_t> anchorWhyNow;
+	auto guardAnchor = [&](uint32_t id, const Position& pos, bool& roamOk, bool& keepout) {
+		const PlaceWhy w = roamAnchorRefusal(id, pos);
+		if (w == PlaceWhy::NONE) return;
+		anchorRefusedNow_[static_cast<size_t>(w)]++;
+		// A boss room / no-logout tile / tp room needs no geometry: placementRefusal keeps every roamer
+		// out of those tiles. A dense spawn does: the existing keep-out keeps roamers 30 tiles off it
+		// and retires any already inside -- the same treatment a claimed hunt gets.
+		if (w == PlaceWhy::DENSE) keepout = true;
+		if (!roamOk) return; // already ineligible for its own reason (a hunt): not the guard's refusal
+		roamOk = false;
+		anchorWhyNow[id] = static_cast<uint8_t>(w);
+		auto prev = anchorLastWhy_.find(id);
+		if (prev == anchorLastWhy_.end() || prev->second != static_cast<uint8_t>(w)) {
+			placeGuardCount(PlacePath::ROAM_ANCHOR, w);
+			g_logger().info("[BotEngine] [ROAM] anchor_refused id={} why={} at=({},{},{})", id, placeWhyName(w), pos.x, pos.y, pos.z);
+		}
+	};
 	for (const auto& [id, player] : g_game().getPlayers()) {
 		if (!player) continue;
 		const bool isBot = player->isBotPlayer();
@@ -3090,6 +3110,7 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 			huntRepelPts_.push_back(player->getPosition());
 			huntRepelPtsPeak_ = std::max(huntRepelPtsPeak_, static_cast<uint32_t>(huntRepelPts_.size()));
 		}
+		guardAnchor(player->getID(), player->getPosition(), roamOk, keepout);
 		anchors.push_back({player->getPosition(), roamOk, keepout, player->getID(), isBot}); // #303: isBot = a camera
 	}
 
@@ -3099,8 +3120,16 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// a player would, so a headless run exercises the same code a live one does instead of a
 	// parallel path that could drift from it.
 	if (roamDebugAnchor_.x > 0) {
-		anchors.push_back({roamDebugAnchor_, true, false});
+		bool dbgOk = true, dbgKeep = false;
+		guardAnchor(0, roamDebugAnchor_, dbgOk, dbgKeep); // #32: the synthetic anchor obeys the guard too
+		anchors.push_back({roamDebugAnchor_, dbgOk, dbgKeep});
 	}
+	for (const auto& [id, w] : anchorLastWhy_) {
+		if (!anchorWhyNow.count(id)) {
+			g_logger().info("[BotEngine] [ROAM] anchor_eligible id={} was={}", id, placeWhyName(static_cast<PlaceWhy>(w)));
+		}
+	}
+	anchorLastWhy_.swap(anchorWhyNow);
 
 	// Keep the raw anchor list for shouldGateWake's outerLimitPct=0 band rule
 	// (min-Chebyshev-to-ANY-anchor; see currentAnchorPts_ declaration for why

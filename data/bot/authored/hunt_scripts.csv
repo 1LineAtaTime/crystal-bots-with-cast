@@ -6,7 +6,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 5,Cormaya Werecave,11,200,350,7,0,3,3,3,1,0,hunt,cloud_bot,cormaya_werecave/waypoints.in,Cormaya,,0
 6,Ankrahmun Cults -2,10,100,350,15,0,3,3,3,1,0,hunt,cloud_bot,cults_ankrahmun/waypoints.in,Ankrahmun,,0
 7,Dark Cathedral -2,9,60,180,8,0,3,3,3,1,0,hunt,cloud_bot,dark_cathedral/waypoints.in,Venore,,0
-8,Dawnport 0-8,2,0,10,15,0,3,3,3,1,0,hunt,cloud_bot,dawnport/waypoints.in,Dawnport,,0
+8,Dawnport 0-8,2,0,8,15,0,3,3,3,1,0,hunt,cloud_bot,dawnport/waypoints.in,Dawnport,,0
 9,Demon Hero Cave,11,100,700,15,0,3,3,3,1,0,hunt,cloud_bot,demon_hero_cave/waypoints.in,Edron,,0
 10,Drefia Wyrms Advanced Lure,13,250,500,12,0,3,3,3,1,0,hunt,cloud_bot,drefia_wyrms_box/waypoints.in,Darashia,,0
 11,Cults Edron Full,11,200,700,12,0,3,3,3,1,0,hunt,cloud_bot,edron_cults/waypoints.in,Edron,,3

@@ -5399,6 +5399,7 @@ void BotEngine::tick() {
 		{
 			BotPhaseTimer _pt(botPerf_.phase[5], perf_phaseUs[5]);
 			tickAmbientRoam(trailNowMs);
+			tickPlaceGuard(trailNowMs); // #32 placement guards: indexes, Dawnport sweep, 5-min summary
 		}
 	}
 
