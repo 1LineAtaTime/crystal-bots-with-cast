@@ -1,9 +1,8 @@
--- Heart of Destruction entrances (Zao Steppe, Ankrahmun, Edron, Dwarf Bridge): a mud stain
--- (1066) that opens into a pitfall (1067) when someone falls in; 1067 decays back to the
--- stain after 60 seconds (items.xml). The map places an always-open pitfall (1080) there.
+-- Weaker Otherworld entrances (Edron, Dwarf Bridge): a mud stain (1066) that opens into a
+-- pitfall (1067) when someone falls in; 1067 decays back to the stain after 60 seconds
+-- (items.xml). The map places an always-open pitfall (1080) there. The Ankrahmun and Zao
+-- holes follow the vortex rotation (globalevent_vortex_rotation.lua).
 local entrances = {
-	Position(33034, 31370, 7), -- Zao Steppe
-	Position(33168, 32638, 7), -- Ankrahmun
 	Position(33192, 31641, 7), -- Edron
 	Position(32541, 32021, 7), -- Dwarf Bridge
 }
