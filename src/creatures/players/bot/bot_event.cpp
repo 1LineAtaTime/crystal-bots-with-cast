@@ -167,7 +167,7 @@ namespace {
 		// the lurer and the machine); lures that found every downhill tile taken (boxed); golems handed
 		// to an idle lurer the golem turned to; yield requests refused because the bot was luring;
 		// golem_gone split by a corpse at the last tile (killed) vs extracted from 3-4 tiles off.
-		uint64_t pickSkipCloser = 0, passes = 0, boxed = 0, handoffs = 0, yieldRefused = 0, killed = 0, extractedFar = 0;
+		uint64_t pickSkipCloser = 0, passes = 0, escapes = 0, boxed = 0, handoffs = 0, yieldRefused = 0, killed = 0, extractedFar = 0;
 		std::map<std::string, uint64_t> fails;
 		std::map<std::string, uint64_t> lostTo; // v3: who the golem turned to when aggro was lost
 	};
@@ -200,6 +200,7 @@ namespace {
 		bool boxedLogged = false; // v3: one `lure boxed` line per lure
 		const char* lostKind = "none"; // v3: who the golem first turned to when aggro was lost
 		int32_t lostThiefDist = -1;
+		int64_t lastEscapeMs = 0; // v3: last pack-escape step
 		int32_t lastHpPct = 100; // v3: the golem's health when last seen (golem_gone: killed or extracted)
 	};
 	struct CakeLureWorld {
@@ -685,7 +686,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
 				                s_cakeLure.held, s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared, cities);
 				// v3 (#31) closed-loop line: success rate and the v3 fix counters, all cities summed.
-				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, boxed = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
+				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, esc = 0, boxed = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
 				for (const auto &cl : s_cakeLure.city) {
 					st += cl.starts;
 					ok += cl.success;
@@ -694,6 +695,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					const auto sa = cl.fails.find("stalled");
 					stall += sa != cl.fails.end() ? sa->second : 0;
 					pass += cl.passes;
+					esc += cl.escapes;
 					boxed += cl.boxed;
 					hand += cl.handoffs;
 					yref += cl.yieldRefused;
@@ -701,8 +703,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 					kil += cl.killed;
 					farX += cl.extractedFar;
 				}
-				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% lost_aggro={} stalled={} pass={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
-				                st, ok, st ? ok * 100 / st : 0, lost, stall, pass, boxed, hand, yref, skipC, kil, farX);
+				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% lost_aggro={} stalled={} pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
+				                st, ok, st ? ok * 100 / st : 0, lost, stall, pass, esc, boxed, hand, yref, skipC, kil, farX);
 			}
 		}
 	}
@@ -2072,6 +2074,13 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 					}
 				} else if (botevent::cake::downhill(field, toPt(bot.currentPos), stand, nx)) {
 					stepTo(toPos(nx));
+				} else if (now - L.lastEscapeMs > 2500 && botevent::cake::escapeStep(field, toPt(bot.currentPos), stand, nx)) {
+					// Boxed in by a pack: take the lowest free tile even uphill (camera arm: free=1 golems=6).
+					L.lastEscapeMs = now;
+					cl.escapes++;
+					g_logger().info("[EVENT] lure escape bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemField={} to=({},{},{}) toField={}", bot.name, bot.guid,
+					                kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bf, gf, nx.x, nx.y, nx.z, field.at(nx));
+					stepTo(toPos(nx));
 				} else if (!L.boxedLogged) {
 					L.boxedLogged = true;
 					cl.boxed++;
@@ -2518,7 +2527,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			for (const auto &[k, v] : cl.lostTo) {
 				lostTo += fmt::format(" {}={}", k, v);
 			}
-			const std::string v3line = fmt::format("      v3: pass={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={} lostTo=({})\n", cl.passes, cl.boxed,
+			const std::string v3line = fmt::format("      v3: pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={} lostTo=({})\n", cl.passes, cl.escapes, cl.boxed,
 			                   cl.handoffs, cl.yieldRefused, cl.pickSkipCloser, cl.killed, cl.extractedFar, lostTo.empty() ? std::string() : lostTo.substr(1));
 			out += fmt::format("    {}: live={} spawned={} luredSince={} killAllowed={} bots={} lurers={} cap={} incoming={} busy={} lureStart={} aggro={} (block={}/{}) success={} fail={}{} switchedOut={} capMove={} capLeave={} capToKill={} machine={}{}\n",
 			                   kRaid[c].site.name, s_ev.golems[c], cl.spawned, cl.luredSince, ka ? 1 : 0, cl.bots, cl.lurers, botevent::cake::lurerCap(s_ev.golems[c]),

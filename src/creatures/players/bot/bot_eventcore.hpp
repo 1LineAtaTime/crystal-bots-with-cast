@@ -813,6 +813,34 @@ namespace botevent {
 		return found;
 	}
 
+	// v3 (#31): boxed in by a golem pack (camera arm: 6 golems round the lurer, one free tile, and
+	// that one uphill: `downhill` takes nothing, the lure stalls). Step to the lowest free tile on
+	// the field even if it is uphill; the pack shifts after it and the drag goes on.
+	template <class Stand>
+	inline bool escapeStep(const Field &f, Pt bot, Stand stand, Pt &out) {
+		int64_t best = INT64_MAX;
+		bool found = false;
+		for (int32_t dy = -1; dy <= 1; ++dy) {
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Pt n { bot.x + dx, bot.y + dy, bot.z };
+				const uint16_t v = f.at(n);
+				if (v == FIELD_INF || !stand(n)) {
+					continue;
+				}
+				const int64_t c = static_cast<int64_t>(v) * 10 + stepCost(dx, dy);
+				if (c < best) {
+					best = c;
+					out = n;
+					found = true;
+				}
+			}
+		}
+		return found;
+	}
+
 	// v3 (#31): the golem stands between the lurer and the machine (golem field < bot field; v2:
 	// 21 of 70 `stalled` and 33 of 102 `lost_aggro` ended like this). Walking down the field would
 	// mean walking into it, so `downhill` finds nothing. Go round it instead: a free tile within 2
