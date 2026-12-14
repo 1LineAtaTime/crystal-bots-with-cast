@@ -703,8 +703,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 					kil += cl.killed;
 					farX += cl.extractedFar;
 				}
-				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% lost_aggro={} stalled={} pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
-				                st, ok, st ? ok * 100 / st : 0, lost, stall, pass, esc, boxed, hand, yref, skipC, kil, farX);
+				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% rateExHandoff={}% lost_aggro={} stalled={} pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
+				                st, ok, st ? ok * 100 / st : 0, (st > hand) ? ok * 100 / (st - hand) : 0, lost, stall, pass, esc, boxed, hand, yref, skipC, kil, farX);
 			}
 		}
 	}
@@ -1866,9 +1866,9 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				best = spec;
 			}
 		}
+		cl.pickSkipCloser += static_cast<uint64_t>(skippedCloser);
 		if (!best) {
 			L.noCandSinceMs = L.noCandSinceMs ? L.noCandSinceMs : now; // every golem in reach is a killer's: counts toward the role flip
-			cl.pickSkipCloser += static_cast<uint64_t>(skippedCloser);
 			return;
 		}
 		eventStopAttack(bot, player); // hold fire: a lurer never hits its golem
