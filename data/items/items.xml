@@ -56881,6 +56881,9 @@
 	<item id="30214" article="a" name="percht-warding torch">
 		<attribute key="primarytype" value="quest items" />
 		<attribute key="weight" value="400" />
+		<attribute key="duration" value="40" />
+		<attribute key="showduration" value="1" />
+		<attribute key="decayTo" value="0" />
 	</item>
 	<item id="30215" name="ice" />
 	<item id="30216" article="a" name="frozen human" />
@@ -56900,7 +56903,7 @@
 	</item>
 	<item id="30226" article="a" name="branch">
 		<attribute key="primarytype" value="quest items" />
-		<attribute key="weight" value="100000" />
+		<attribute key="weight" value="400" />
 	</item>
 	<item id="30227" article="a" name="festive filled shoes">
 		<attribute key="primarytype" value="decoration" />
@@ -57008,13 +57011,13 @@
 	<item fromid="30250" toid="30251" article="a" name="warm bonfire">
 		<attribute key="primarytype" value="quest objects" />
 	</item>
-	<item id="30252" article="a" name="blazing bonfire">
+	<item id="30252" article="a" name="burn out bonfire">
 		<attribute key="primarytype" value="quest objects" />
 	</item>
-	<item id="30253" article="a" name="burn out bonfire">
+	<item id="30253" article="a" name="smoldering bonfire">
 		<attribute key="primarytype" value="quest objects" />
 	</item>
-	<item id="30254" article="a" name="smoldering bonfire">
+	<item id="30254" article="a" name="blazing bonfire">
 		<attribute key="primarytype" value="quest objects" />
 	</item>
 	<item id="30255" article="an" name="orange fireworks rocket">
