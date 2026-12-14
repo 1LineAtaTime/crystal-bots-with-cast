@@ -331,3 +331,15 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2157,Event leg: Cake Keep Isle to Edron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0
 2158,Event leg: Edron to Grimvale,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0
 2159,Event leg: Grimvale to Edron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0
+2160,Event leg: Port Hope to the Stampede,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Port Hope,,0
+2161,Event leg: the Stampede to Port Hope,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Port Hope,,0
+2162,Event leg: Ab'dendriel to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Ab'Dendriel,,0
+2163,Event leg: Ankrahmun to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Ankrahmun,,0
+2164,Event leg: Carlin to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
+2165,Event leg: Darashia to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0
+2166,Event leg: Edron to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0
+2167,Event leg: Kazordoon to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Kazordoon,,0
+2168,Event leg: Liberty Bay to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Liberty Bay,,0
+2169,Event leg: Port Hope to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Port Hope,,0
+2170,Event leg: Thais to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
+2171,Event leg: Venore to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0

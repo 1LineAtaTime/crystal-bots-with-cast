@@ -109,6 +109,48 @@ namespace {
 	constexpr int64_t MARK_STEP_WALK_MS = 45000; // a tile not reached in this long is given up (retry)
 	constexpr int32_t MARK_STEP_TRIES = 3; // steps that the core did not count, or tiles not reached
 	constexpr int64_t MARK_TILE_BUSY_MS = 30000; // every goal tile taken by someone else this long: fail
+	// Stampede (Mini World Change): data/scripts/seasonal/events/mini_world_changes.lua keeps 16 Terrified
+	// Elephants on the old raid strip (32825-32888, 32667-32675, z7) east of Port Hope while the change is
+	// active (officially: near the Deeper Banuta shortcut, only during the change). Leg 2160: Port Hope temple
+	// -> the jungle road -> the strip; leg 2161 the way back. Every pair walked / zrouted in botnavsim.
+	constexpr uint32_t TOWN_PORT_HOPE = 15;
+	const botevent::Site kStampedeSite { "Stampede strip", TOWN_PORT_HOPE, { 32815, 32655, 32898, 32687, 7, 7 }, 2160,
+		                                 { 32850, 32670, 7 }, 4, 2161, { 32594, 32745, 7 } };
+	constexpr botevent::Pt kStampedeBackLegStart { 32850, 32670, 7 }; // first row of leg 2161 (the stand)
+	const Position kStampedePatrol[3] = { Position(32836, 32672, 7), Position(32860, 32669, 7), Position(32875, 32672, 7) };
+	constexpr const char* kElephantName = "terrified elephant";
+
+	// Fury Gates (Mini World Change): data-global/scripts/world_changes/fury_gates.lua loads, at boot and only
+	// on a day the calendar rolled it, one city's overlay (world_changes/fury_gates/<city>.otbm) with the
+	// gate (item 6116/6117, aid 9710) next to the city. Stepping on it takes a premium promoted level-60+
+	// player to the Fury Dungeon under Edron (33290,31786,13); the archway north of the landing (33290,31785,13,
+	// aid 9715, startup/tables/item.lua) takes them back to that city's exitPosition. The order is the
+	// script's `gates` table (variant 1..10). Legs 2162..2171: town -> the exitPosition tile beside the gate;
+	// the step onto the gate is Leg::STEP. The way out is a walk to the landing and a step on the archway.
+	struct FuryGate {
+		const char* city;
+		botevent::Site site;
+	};
+	constexpr uint16_t kFuryGateAid = 9710;
+	constexpr botevent::Box kFuryDungeon { 33250, 31740, 33390, 31865, 13, 14 };
+	constexpr botevent::Pt kFuryStand { 33290, 31812, 14 };
+	const Position kFuryLanding(33290, 31786, 13); // where the gate puts the bot, south of the exit archway
+	const Position kFuryExit(33290, 31785, 13); // the archway (aid 9715)
+	const Position kFuryPatrol[4] = { Position(33280, 31810, 14), Position(33300, 31830, 14), Position(33290, 31845, 14), Position(33315, 31815, 14) };
+	// site: name, town, region (the dungeon), leg, stand, r, back leg (none: the archway), home (the city's
+	// exitPosition, where the archway lands), gate.
+	const FuryGate kFury[10] = {
+		{ "Ab'dendriel", { "Fury Dungeon via Ab'dendriel", 5, kFuryDungeon, 2162, kFuryStand, 4, 0, { 32680, 31720, 7 }, { 32680, 31719, 7 } } },
+		{ "Ankrahmun", { "Fury Dungeon via Ankrahmun", 10, kFuryDungeon, 2163, kFuryStand, 4, 0, { 33269, 32841, 7 }, { 33268, 32841, 7 } } },
+		{ "Carlin", { "Fury Dungeon via Carlin", 6, kFuryDungeon, 2164, kFuryStand, 4, 0, { 32263, 31848, 7 }, { 32263, 31847, 7 } } },
+		{ "Darashia", { "Fury Dungeon via Darashia", 13, kFuryDungeon, 2165, kFuryStand, 4, 0, { 33304, 32371, 7 }, { 33303, 32371, 7 } } },
+		{ "Edron", { "Fury Dungeon via Edron", 11, kFuryDungeon, 2166, kFuryStand, 4, 0, { 33221, 31923, 7 }, { 33221, 31922, 7 } } },
+		{ "Kazordoon", { "Fury Dungeon via Kazordoon", 7, kFuryDungeon, 2167, kFuryStand, 4, 0, { 32575, 31981, 7 }, { 32575, 31980, 7 } } },
+		{ "Liberty Bay", { "Fury Dungeon via Liberty Bay", 14, kFuryDungeon, 2168, kFuryStand, 4, 0, { 32348, 32693, 7 }, { 32348, 32692, 7 } } },
+		{ "Port Hope", { "Fury Dungeon via Port Hope", 15, kFuryDungeon, 2169, kFuryStand, 4, 0, { 32530, 32712, 7 }, { 32530, 32711, 7 } } },
+		{ "Thais", { "Fury Dungeon via Thais", 8, kFuryDungeon, 2170, kFuryStand, 4, 0, { 32265, 32164, 7 }, { 32264, 32164, 7 } } },
+		{ "Venore", { "Fury Dungeon via Venore", 9, kFuryDungeon, 2171, kFuryStand, 4, 0, { 32834, 32082, 7 }, { 32834, 32081, 7 } } },
+	};
 
 	// ---------------------------------------------------------------------------------------
 	// World adapter cache + runtime switches + telemetry. Engine-lifetime (fresh on reload).
@@ -168,6 +210,19 @@ namespace {
 		std::map<std::string, uint64_t> markFails;
 		uint64_t markJoinDone = 0, markJoinBrutus = 0, markJoinAsleep = 0;
 		std::vector<int32_t> markTripSec; // seconds from setting off to the core counting the step
+		// Mini World Change adapters: the calendar's public record (KV `seasonal` / `mwc_stampede`,
+		// `mwc_fury_gates`) and the live world (elephants on the strip; which gate tile carries aid 9710).
+		int64_t nextMwcMs = 0;
+		bool stampKvFound = false, stampKvActive = false, stampSeen = false; // seen: latched for the occurrence
+		int64_t stampEndTs = 0;
+		int32_t elephantsLive = 0;
+		uint64_t elephantKills = 0;
+		bool furyKvFound = false, furyKvActive = false;
+		int64_t furyEndTs = 0;
+		int32_t furyGate = -1; // index into kFury of the gate on the map (-1 = none)
+		int32_t furyLive = 0; // monsters alive in the dungeon
+		uint64_t furyKills = 0, gateSteps = 0, gateBounces = 0, exitSteps = 0;
+		std::unordered_map<uint32_t, std::string> mwcTarget; // guid -> name of the creature it fights (kill line)
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
@@ -319,6 +374,28 @@ namespace {
 	}
 	inline size_t evIdx(EventId e) {
 		return static_cast<size_t>(e) < EV_N ? static_cast<size_t>(e) : 0;
+	}
+	// Fury Gates: which of the 10 gate tiles carries the gate (an item with aid 9710), -1 = none.
+	int32_t scanFuryGate() {
+		for (int32_t i = 0; i < 10; ++i) {
+			const auto &g = kFury[i].site.gate;
+			const auto tile = g_game().map.getTile(Position(static_cast<uint16_t>(g.x), static_cast<uint16_t>(g.y), static_cast<uint8_t>(g.z)));
+			if (!tile) {
+				continue;
+			}
+			if (const auto* items = tile->getItemList()) {
+				for (const auto &it : *items) {
+					if (it && it->getAttribute<uint16_t>(ItemAttribute_t::ACTIONID) == kFuryGateAid) {
+						return i;
+					}
+				}
+			}
+		}
+		return -1;
+	}
+	// A creature a bot may hunt in the Fury Dungeon: a monster that is no one's summon, inside the dungeon.
+	bool isFuryPrey(const std::shared_ptr<Creature> &m) {
+		return m && m->getMonster() && !m->isRemoved() && m->getHealth() > 0 && !m->getMaster() && kFuryDungeon.contains(toPt(m->getPosition()));
 	}
 	inline bool isEdibleId(uint16_t id) {
 		return id == kCakeEdible[0] || id == kCakeEdible[1];
@@ -923,6 +1000,55 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
+	// --- Mini World Changes (Stampede, Fury Gates): the calendar records + the live world, every 10 s.
+	if (nowMs >= s_ev.nextMwcMs) {
+		s_ev.nextMwcMs = nowMs + 10000;
+		// Stampede: the calendar AND Terrified Elephants seen on the strip during this occurrence (latched:
+		// mini_world_changes.lua tops them up every 20 min, so a cleared strip does not end every run).
+		const bool stampWas = s_ev.stampKvActive;
+		s_ev.stampKvActive = botcompat::kvMapBool("seasonal", "mwc_stampede", "active", false, &s_ev.stampKvFound);
+		s_ev.stampEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_stampede", "endTs", 0));
+		const int32_t elBefore = s_ev.elephantsLive;
+		s_ev.elephantsLive = 0;
+		const bool stampForced = s_ev.forcedUntil[evIdx(EventId::STAMPEDE)] > nowMs;
+		if (s_ev.stampKvActive || stampForced) {
+			const auto &r = kStampedeSite.region;
+			const Position c(static_cast<uint16_t>((r.x0 + r.x1) / 2), static_cast<uint16_t>((r.y0 + r.y1) / 2), 7);
+			const int32_t rx = (r.x1 - r.x0) / 2 + 1, ry = (r.y1 - r.y0) / 2 + 1;
+			for (const auto &m : Spectators().find<Monster>(c, false, rx, rx, ry, ry)) {
+				if (m && !m->isRemoved() && m->getHealth() > 0 && r.contains(toPt(m->getPosition())) && lower(m->getName()) == kElephantName) {
+					s_ev.elephantsLive++;
+				}
+			}
+		}
+		s_ev.stampSeen = s_ev.stampKvActive && (s_ev.stampSeen || s_ev.elephantsLive > 0);
+		if (stampWas != s_ev.stampKvActive || (elBefore == 0) != (s_ev.elephantsLive == 0)) {
+			g_logger().info("[EVENT] stampede world kv={} active={} endTs={} elephantsLive={} seen={} forced={}", s_ev.stampKvFound ? 1 : 0,
+			                s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0, stampForced ? 1 : 0);
+		}
+		// Fury Gates: the calendar AND the gate on the map (fury_gates.lua loads the overlay at boot only;
+		// a live GM start puts no gate there until the next boot, so bots wait for it).
+		const bool furyWas = s_ev.furyKvActive;
+		const int32_t gateWas = s_ev.furyGate;
+		s_ev.furyKvActive = botcompat::kvMapBool("seasonal", "mwc_fury_gates", "active", false, &s_ev.furyKvFound);
+		s_ev.furyEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_fury_gates", "endTs", 0));
+		const bool furyForced = s_ev.forcedUntil[evIdx(EventId::FURY_GATES)] > nowMs;
+		s_ev.furyGate = (s_ev.furyKvActive || furyForced) ? scanFuryGate() : -1;
+		s_ev.furyLive = 0;
+		if (s_ev.furyGate >= 0) {
+			const Position c(static_cast<uint16_t>((kFuryDungeon.x0 + kFuryDungeon.x1) / 2), static_cast<uint16_t>((kFuryDungeon.y0 + kFuryDungeon.y1) / 2), 14);
+			const int32_t rx = (kFuryDungeon.x1 - kFuryDungeon.x0) / 2 + 1, ry = (kFuryDungeon.y1 - kFuryDungeon.y0) / 2 + 1;
+			for (const auto &m : Spectators().find<Monster>(c, true, rx, rx, ry, ry)) {
+				s_ev.furyLive += isFuryPrey(m) ? 1 : 0;
+			}
+		}
+		if (furyWas != s_ev.furyKvActive || gateWas != s_ev.furyGate) {
+			g_logger().info("[EVENT] fury_gates world kv={} active={} endTs={} gate={} city='{}' dungeonLive={} forced={}", s_ev.furyKvFound ? 1 : 0,
+			                s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate, s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive,
+			                furyForced ? 1 : 0);
+		}
+	}
+
 	// --- 60 s summary while anything is going on ---
 	if (nowMs >= s_ev.nextSummaryMs) {
 		s_ev.nextSummaryMs = nowMs + 60000;
@@ -952,6 +1078,13 @@ void BotEngine::eventTick(int64_t nowMs) {
 			} else if (spec.id == EventId::FULL_MOON) {
 				world = fmt::format("seasonalKv={} calendarActive={} endTs={} weresLive={} weresSeen={} wereKills={}", s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0,
 				                    s_ev.moonEndTs, s_ev.weresLive, s_ev.moonWeresSeen ? 1 : 0, s_ev.wereKills);
+			} else if (spec.id == EventId::STAMPEDE) {
+				world = fmt::format("seasonalKv={} calendarActive={} endTs={} elephantsLive={} seen={} elephantKills={}", s_ev.stampKvFound ? 1 : 0,
+				                    s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0, s_ev.elephantKills);
+			} else if (spec.id == EventId::FURY_GATES) {
+				world = fmt::format("seasonalKv={} calendarActive={} endTs={} gate={} city='{}' dungeonLive={} furyKills={} gateSteps={} gateBounces={} exitSteps={}",
+				                    s_ev.furyKvFound ? 1 : 0, s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate,
+				                    s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -1078,6 +1211,19 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// changes the surface spawns only at the next boot, see events/full_moon.lua).
 		return (s_ev.moonKvActive && s_ev.moonWeresSeen) || forced;
 	}
+	if (ev == EventId::STAMPEDE) {
+		if (stage) {
+			*stage = 1;
+		}
+		return (s_ev.stampKvActive && s_ev.stampSeen) || forced;
+	}
+	if (ev == EventId::FURY_GATES) {
+		if (stage) {
+			*stage = 1;
+		}
+		// A force skips the calendar, never the gate: with no gate on the map there is no way in.
+		return s_ev.furyGate >= 0 && (s_ev.furyKvActive || forced);
+	}
 	return false;
 }
 
@@ -1087,6 +1233,12 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	}
 	if (run.ev == EventId::FULL_MOON) {
 		return &kGrimvaleSite;
+	}
+	if (run.ev == EventId::STAMPEDE) {
+		return &kStampedeSite;
+	}
+	if (run.ev == EventId::FURY_GATES) {
+		return &kFury[std::min<uint8_t>(run.site, 9)].site;
 	}
 	if (run.ev == EventId::CAKE) {
 		if (run.stage == 3) {
@@ -1192,6 +1344,8 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 			}
 		}
 	}
+	// Fury Gates: the gate refuses an unpromoted character (fury_gates.lua). Promoted: 5-8, exalted monk 10.
+	in.promoted = player ? player->isPromoted() : ((bot.vocationId >= 5 && bot.vocationId <= 8) || bot.vocationId == 10);
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
 	if (verdict == botevent::Join::FULL && stage == 3) {
@@ -1264,6 +1418,17 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		                bot.name, bot.guid, found ? 1 : 0, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0,
 		                e.started ? 1 : 0, e.item ? 1 : 0, e.cupcake ? 1 : 0, botevent::markGoalName(mn.goal), markSiteName(run.site),
 		                (run.performUntilMs - now) / 1000, s_ev.brutusId, s_ev.cakeRunId);
+	}
+	if (ev == EventId::FURY_GATES) {
+		// The day's gate (one city per day); a forced join with no gate on the map: the bot's own city's
+		// gate tile, else Thais (the step then fails and the run ends `stuck`: there is no way in).
+		int32_t g = s_ev.furyGate;
+		for (int32_t i = 0; g < 0 && i < 10; ++i) {
+			if (kFury[i].site.townId == bot.townId) {
+				g = i;
+			}
+		}
+		run.site = static_cast<uint8_t>(g < 0 ? 8 : g);
 	}
 	auto &r = eventRuns_[bot.guid] = run;
 	const auto* site = eventSite(r);
@@ -1395,6 +1560,65 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} '{}' startWp={}/{} try={}", bot.name, bot.guid,
 		                botevent::eventName(run.ev), script->id, script->name, bestIdx + 1, wps.size(), tries.script);
 		return true;
+	}
+	if (leg == Leg::STEP) {
+		// The walk-on gate (Site::gate; on the way out the Fury Dungeon's archway): get next to it, then
+		// one step onto it, as the hunt system's teleport-tile step does ([WP_TELEPORT_STEP]). The core's
+		// MoveEvent moves the bot (or bounces it back: fury_gates.lua refuses unpromoted / free / < 60).
+		if (now < run.nextWalkMs) {
+			return true; // a short walk to the gate or the last step is still settling
+		}
+		const auto player = bot.getPlayer();
+		if (!player) {
+			return false;
+		}
+		tries.step++;
+		const Position gate = toPos(site.gate);
+		const int32_t d = evCheb(gate, bot.currentPos);
+		run.leg = Leg::STUCK;
+		run.legStartMs = now;
+		if (!leaving) {
+			run.phase = Phase::APPROACH;
+		}
+		if (gate.z != bot.currentPos.z || d > 1) {
+			if (player->listWalkDir.empty()) {
+				goTo(bot, gate, 1);
+			}
+			run.nextWalkMs = now + 2000;
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=step-walk to=({},{},{}) dist={} try={}", bot.name, bot.guid,
+			                botevent::eventName(run.ev), gate.x, gate.y, gate.z, d, tries.step);
+			return true;
+		}
+		if (!player->listWalkDir.empty()) {
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
+		const Position from = bot.currentPos;
+		const ReturnValue ret = d == 1 ? g_game().internalMoveCreature(player, getDirectionTo(from, gate, false), FLAG_NOLIMIT) : RETURNVALUE_NOERROR;
+		const Position landed = player->getPosition();
+		const bool moved = landed.z != gate.z || evCheb(landed, gate) > 1;
+		if (moved) {
+			// What the tick's jump detector would do for a jump it saw (the position is synced here).
+			if (landed.z != from.z) {
+				s_lastZChangeTime[bot.guid] = now;
+			}
+			if (bot.fcState != FloorChangeState::NONE) {
+				resetFloorChange(bot);
+			} else {
+				zForgetBotPlanHistory(bot.guid, "teleport");
+			}
+			bot.currentPos = landed;
+			bot.lastPos = landed;
+			syncTownIdToPos(bot);
+			(leaving ? s_ev.exitSteps : s_ev.gateSteps)++;
+		} else if (!leaving) {
+			s_ev.gateBounces++;
+		}
+		run.nextWalkMs = now + (moved ? 500 : uniform_random(2000, 3000));
+		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg={} gate=({},{},{}) -> {} landed=({},{},{}) from=({},{},{}) ret={} try={} lvl={} promoted={}", bot.name,
+		                bot.guid, botevent::eventName(run.ev), leaving ? "exit-step" : "step", gate.x, gate.y, gate.z, moved ? "ok" : "fail", landed.x,
+		                landed.y, landed.z, from.x, from.y, from.z, static_cast<int>(ret), tries.step, bot.cachedLevel, player->isPromoted() ? 1 : 0);
+		return moved;
 	}
 	if (leg == Leg::WALK) {
 		tries.walk++;
@@ -1551,6 +1775,13 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.engaged = false; // between creatures: the event's end may send the bot home now
 			g_logger().info("[EVENT] kill bot='{}' guid={} ev=full_moon target=were id={} kills={} at=({},{},{}) weresLive={}", bot.name, bot.guid,
 			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.weresLive);
+		} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
+			run.kills++;
+			(run.ev == EventId::STAMPEDE ? s_ev.elephantKills : s_ev.furyKills)++;
+			run.engaged = false; // between creatures: the change's end may send the bot home now
+			g_logger().info("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{}) live={}", bot.name, bot.guid,
+			                botevent::eventName(run.ev), s_ev.mwcTarget[bot.guid], run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z,
+			                run.ev == EventId::STAMPEDE ? s_ev.elephantsLive : s_ev.furyLive);
 		}
 		eventStopAttack(bot, player);
 		run.targetId = 0;
@@ -1828,6 +2059,33 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			}
 			c.targetInView = bestD != INT32_MAX;
 		}
+	} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
+		// Stampede: the nearest Terrified Elephant in view on the strip. Fury Gates: the nearest monster
+		// (no one's summon) in view inside the dungeon. The one being fought keeps priority while alive.
+		if (targetAlive && target->getPosition().z == bot.currentPos.z && evCheb(target->getPosition(), bot.currentPos) <= 7) {
+			c.targetInView = true;
+		} else {
+			int32_t bestD = INT32_MAX;
+			for (const auto &m : Spectators().find<Monster>(bot.currentPos, false, 7, 7, 5, 5)) {
+				if (!m || m->isRemoved() || m->getHealth() <= 0 || m->getPosition().z != bot.currentPos.z) {
+					continue;
+				}
+				const bool prey = run.ev == EventId::STAMPEDE ? (lower(m->getName()) == kElephantName && kStampedeSite.region.contains(toPt(m->getPosition())))
+				                                              : isFuryPrey(m);
+				if (!prey) {
+					continue;
+				}
+				const int32_t dd = evCheb(m->getPosition(), bot.currentPos);
+				if (dd < bestD) {
+					bestD = dd;
+					target = m;
+				}
+			}
+			c.targetInView = bestD != INT32_MAX;
+		}
+		if (c.targetInView && target) {
+			s_ev.mwcTarget[bot.guid] = target->getName();
+		}
 	} else {
 		std::shared_ptr<Creature> pk = s_ev.pumpkinId ? g_game().getCreatureByID(s_ev.pumpkinId) : nullptr;
 		c.targetInView = pk && !pk->isRemoved() && pk->getHealth() > 0 && pk->getPosition().z == bot.currentPos.z && evCheb(pk->getPosition(), bot.currentPos) <= 7;
@@ -1994,6 +2252,21 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			return true;
 		}
 		case Act::PATROL: {
+			if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
+				// Stampede: three open spots along the strip. Fury Gates: four rooms of the lower floor.
+				const bool st = run.ev == EventId::STAMPEDE;
+				const size_t n = st ? 3 : 4;
+				Position goal = st ? kStampedePatrol[run.patrolIdx % n] : kFuryPatrol[run.patrolIdx % n];
+				if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 2) {
+					run.patrolIdx++;
+					goal = st ? kStampedePatrol[run.patrolIdx % n] : kFuryPatrol[run.patrolIdx % n];
+				}
+				if (now >= run.nextWalkMs) {
+					run.nextWalkMs = now + uniform_random(6000, 12000);
+					approach(goal, 2);
+				}
+				return true;
+			}
 			if (run.ev == EventId::FULL_MOON) {
 				// The island's open ground in turn; the werecreatures respawn on it (grimvale_respawn_event.lua).
 				Position goal = kGrimPatrol[run.patrolIdx % 3];
@@ -3059,8 +3332,28 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	}
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
+	if (run.ev == EventId::FURY_GATES && site->region.contains(bp)) {
+		// Out of the Fury Dungeon: walk to the landing, then step on the archway north of it; the core
+		// puts the bot at the gate city's exitPosition (= site.home), where the run ends.
+		const bool atArch = bot.currentPos.z == kFuryExit.z && evCheb(bot.currentPos, kFuryExit) <= 2;
+		if (atArch && t.step < botevent::MAX_STEP_TRIES) {
+			botevent::Site arch = *site;
+			arch.gate = toPt(kFuryExit);
+			eventStartLeg(bot, run, Leg::STEP, arch, true);
+			return true;
+		}
+		if (!atArch && t.walk < botevent::MAX_WALK_TRIES) {
+			t.walk++;
+			eventWalkTo(bot, run, kFuryLanding);
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev=fury_gates leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, kFuryLanding.x,
+			                kFuryLanding.y, kFuryLanding.z, t.walk);
+			return true;
+		}
+		endEventRun(bot, "exit_stuck", true); // still in the dungeon: the normal recovery takes over
+		return false;
+	}
 	if (site->backScriptId != 0 && site->region.contains(bp) && t.script < botevent::MAX_SCRIPT_TRIES) {
-		const Position legStart = toPos(run.ev == EventId::FULL_MOON ? kGrimBackLegStart : kCakeBackLegStart);
+		const Position legStart = toPos(run.ev == EventId::FULL_MOON ? kGrimBackLegStart : (run.ev == EventId::STAMPEDE ? kStampedeBackLegStart : kCakeBackLegStart));
 		if ((bot.currentPos.z != legStart.z || evCheb(bot.currentPos, legStart) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, legStart);
@@ -3337,8 +3630,12 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 					endEventRun(bot, "stuck", true);
 					return false;
 				}
-				const int32_t tiles = evCheb(bot.currentPos, toPos(site->stand));
-				run.virtArriveMs = now + botevent::virtualEtaMs(tiles, leg == Leg::SCRIPT ? 1 : 0);
+				// A site behind a walk-on gate (Fury Gates): the walk to the gate plus the dungeon's own ~30
+				// tiles, not the straight line across the map to the dungeon.
+				const int32_t tiles = (site->gate.x != 0 && !site->region.contains(toPt(bot.currentPos)))
+					? evCheb(bot.currentPos, toPos(site->gate)) + 30
+					: evCheb(bot.currentPos, toPos(site->stand));
+				run.virtArriveMs = now + botevent::virtualEtaMs(tiles, leg == Leg::SCRIPT && site->gate.x == 0 ? 1 : 0);
 				run.phase = Phase::APPROACH;
 				bot.state = BotAIState::DWELLING;
 				bot.dwellUntil = run.virtArriveMs + 3600000;
@@ -3371,7 +3668,7 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		}
 		case Phase::LEAVE: {
 			if (run.virtArriveMs == 0) {
-				const int32_t tiles = site->home.x != 0 ? evCheb(bot.currentPos, toPos(site->home)) : 0;
+				const int32_t tiles = site->gate.x != 0 ? 30 : (site->home.x != 0 ? evCheb(bot.currentPos, toPos(site->home)) : 0); // the archway lands at home
 				run.virtArriveMs = now + (site->home.x != 0 ? botevent::virtualEtaMs(tiles, site->backScriptId ? 1 : 0) : 0);
 			} else if (now >= run.virtArriveMs) {
 				if (site->home.x != 0) {
@@ -3483,6 +3780,17 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			out += fmt::format("  full_moon world: seasonalKv={} calendarActive={} endTs={} weresLive={} wereKills={} verdicts yes={} level={} premium={} cap={} roll={}\n",
 			                   s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0, s_ev.moonEndTs, s_ev.weresLive, s_ev.wereKills, mv[0], mv[3], mv[4], mv[6], mv[7]);
 		}
+		{
+			const auto &sv = s_ev.verdicts[evIdx(EventId::STAMPEDE)];
+			out += fmt::format("  stampede world: seasonalKv={} calendarActive={} endTs={} elephantsLive={} seen={} elephantKills={} verdicts yes={} level={} premium={} cap={} roll={}\n",
+			                   s_ev.stampKvFound ? 1 : 0, s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0,
+			                   s_ev.elephantKills, sv[0], sv[3], sv[4], sv[6], sv[7]);
+			const auto &fv = s_ev.verdicts[evIdx(EventId::FURY_GATES)];
+			out += fmt::format("  fury_gates world: seasonalKv={} calendarActive={} endTs={} gate={} city='{}' dungeonLive={} furyKills={} gateSteps={} "
+			                   "gateBounces={} exitSteps={} verdicts yes={} level={} premium={} voc/promoted={} cap={} roll={}\n",
+			                   s_ev.furyKvFound ? 1 : 0, s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate, s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-",
+			                   s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps, fv[0], fv[3], fv[4], fv[5], fv[6], fv[7]);
+		}
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
 		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
 		for (const auto &[k, v] : s_ev.endReasons) {
@@ -3509,7 +3817,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	if (sub == "force") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event force cake|halloween|full_moon [minutes]";
+			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates [minutes]";
 		}
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
@@ -3623,9 +3931,14 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		for (const auto &ms : kMarkSite) {
 			line(ms);
 		}
+		line(kStampedeSite);
+		for (const auto &fg : kFury) {
+			line(fg.site);
+			out += fmt::format("    gate=({},{},{}) home=({},{},{})\n", fg.site.gate.x, fg.site.gate.y, fg.site.gate.z, fg.site.home.x, fg.site.home.y, fg.site.home.z);
+		}
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -3636,7 +3949,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event join cake|halloween|full_moon";
+			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates";
 		}
 		if (isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is already on an event.", bot.name);
