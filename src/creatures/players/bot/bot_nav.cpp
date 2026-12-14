@@ -1641,6 +1641,13 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 		case botnav::ZPortalKind::SHOVEL_HOLE:
 			wt = WaypointType::USE_WITH;
 			itemId = SHOVEL_ITEM_ID;
+			// #24: the graph classifies a decaying map hole as the pile it becomes. While it is still
+			// open, a `hole` waypoint steps in (and digs if it closes before the bot gets there).
+			if (const auto t = g_game().map.getTile(hop.pos); t && t->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
+				wt = WaypointType::HOLE;
+				itemId = 0;
+				castLog(bot, fmt::format("ZLEG: shovel hop ({},{},{}) still open, walking in", hop.pos.x, hop.pos.y, hop.pos.z));
+			}
 			break;
 		default: wt = WaypointType::STAND; break;
 	}
