@@ -24,7 +24,7 @@
 //   tickIdleDefense — an awake IDLE/DWELLING/TRAVELING bot fights a monster that attacks it, with the fishing
 //       defense's leash / time cap / retreat HP, instead of healing forever.
 //
-// Telemetry: [STRANDED] recover|loop, [DWELL_UNSAFE], [IDLE_DEFEND] engage|kill|leave|drop.
+// Telemetry: [STRANDED] recover|loop, [DWELL_UNSAFE], [IDLE_DEFEND] engage|kill|leave|drop|spare.
 // ============================================================================
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
@@ -38,6 +38,7 @@ namespace {
 	constexpr int64_t STRANDED_LOOP_WINDOW_MS = 30 * 60 * 1000;
 	constexpr int64_t IDLE_DEFEND_COOLDOWN_MS = 30000;
 	constexpr int64_t IDLE_DEFEND_SCAN_TICKS = 5; // look for an attacker every ~500 ms when not engaged
+	constexpr int64_t IDLE_DEFEND_SPARE_COOLDOWN_MS = 10000; // after walking off a spared monster (eventSparesMonster)
 
 	struct IdleDefense {
 		uint32_t targetId = 0;
@@ -328,6 +329,21 @@ bool BotEngine::tickIdleDefense(BotState& bot) {
 		target = pickFishingThreat(bot); // nearest monster attacking THIS bot, same floor, in view
 		if (!target) {
 			if (it != s_idleDefend.end() && now >= it->second.cooldownUntil) s_idleDefend.erase(it);
+			return false;
+		}
+		// A seasonal event may keep a monster for its players (bot_event.cpp eventSparesMonster: cake
+		// stage 1 golems are the lurers' supply). Walk off instead of fighting; a walking bot keeps
+		// walking (golems are slow), a standing one takes a POI walk (avoidUnsafeDwell).
+		if (eventSparesMonster(bot, target)) {
+			auto& sp = s_idleDefend[bot.guid];
+			sp.targetId = 0;
+			sp.cooldownUntil = now + IDLE_DEFEND_SPARE_COOLDOWN_MS;
+			const bool standing = bot.state == BotAIState::DWELLING || (bot.state == BotAIState::IDLE && !bot.hasWalkTarget);
+			const bool walked = standing && !isEventRunning(bot.guid) && avoidUnsafeDwell(bot, "spare");
+			g_logger().info("[IDLE_DEFEND] spare bot='{}' guid={} state={} target='{}' id={} dist={} pos=({},{},{}) action={}",
+				bot.name, bot.guid, botStateName(bot.state), target->getName(), target->getID(),
+				cheb(target->getPosition(), bot.currentPos), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+				walked ? "poi_walk" : (standing ? "stay" : "keep_walking"));
 			return false;
 		}
 		auto& d = s_idleDefend[bot.guid];
