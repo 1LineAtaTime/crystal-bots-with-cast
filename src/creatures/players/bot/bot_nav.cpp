@@ -1649,6 +1649,11 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 				castLog(bot, fmt::format("ZLEG: shovel hop ({},{},{}) still open, walking in", hop.pos.x, hop.pos.y, hop.pos.z));
 			}
 			break;
+		case botnav::ZPortalKind::PICK_HOLE:
+			// #35: a `hole` waypoint either way: open, the walker steps in; frozen, digHoleWaypoint picks it
+			// open from the next tile and steps in (pickOpenIceHole).
+			wt = WaypointType::HOLE;
+			break;
 		default: wt = WaypointType::STAND; break;
 	}
 	Waypoint terminal(hop.pos, wt, itemId, extra);

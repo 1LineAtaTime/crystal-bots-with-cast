@@ -9051,6 +9051,9 @@ std::vector<ZTransition> BotEngine::findZTransitions(const Position& center, int
 			if (goDown && !tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
 				if (isShovelHole(checkPos)) {
 					results.push_back({checkPos, "shovel", d});
+				} else if (bool open = false; botPickHoleAt(checkPos, &open) && !open) {
+					// #35: a map ice hole that froze over: pick it open, then step in
+					results.push_back({checkPos, "pick", d});
 				}
 			}
 
@@ -9197,6 +9200,9 @@ void BotEngine::handleFloorChange(BotState& bot) {
 							break;
 						case botnav::ZPortalKind::SHOVEL_HOLE:
 							machineType = "shovel";
+							break;
+						case botnav::ZPortalKind::PICK_HOLE:
+							machineType = "pick"; // #35: walk-on while open, see the dist==1 branch
 							break;
 						default:
 							break;
@@ -9544,7 +9550,10 @@ void BotEngine::handleFloorChange(BotState& bot) {
 						return;
 					}
 					// Shovel at dist=0: can't use while standing on it — move away first
-					if (trans.type == "shovel" || isShovelHole(trans.pos)) {
+					// #35: the same for a frozen map ice hole (the pick is used from the next tile too)
+					bool pickOpen = true;
+					const bool frozenPick = botPickHoleAt(trans.pos, &pickOpen) && !pickOpen;
+					if (trans.type == "shovel" || isShovelHole(trans.pos) || frozenPick) {
 						// Try cardinal directions to find a walkable adjacent tile
 						static const Direction dirs[] = { DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST };
 						bool moved = false;
@@ -9620,6 +9629,10 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					(trans.type == "shovel" || isShovelHole(trans.pos)) && !isOpenedShovelHole(trans.pos));
 				bool isRopeSpotTile = (!isLadder && !bot.fcGoDown &&
 					(trans.type == "rope" || isRopeSpot(trans.pos)));
+				// #35: a frozen map ice hole: pick it open and step in (pickOpenIceHole). Open = step-on below.
+				bool pickHoleOpen = true;
+				const bool isPickHoleTile = !isLadder && !isSewer && !isShovelHoleTile && bot.fcGoDown
+					&& botPickHoleAt(trans.pos, &pickHoleOpen) && !pickHoleOpen;
 
 				if ((!bot.fcGoDown && isLadder) || (bot.fcGoDown && isSewer)) {
 					// Ladder UP or sewer DOWN: use item action
@@ -9642,6 +9655,11 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					noteObstacle(bot, "fc_shovel", trans.pos,
 						player->getPosition().z != trans.pos.z ? "ok" : isOpenedShovelHole(trans.pos) ? "opened" : used ? "used" : "fail",
 						hit);
+					bot.fcState = FloorChangeState::VERIFYING;
+				} else if (isPickHoleTile) {
+					const PickHoleStep step = pickOpenIceHole(bot, player, trans.pos, "fc");
+					noteObstacle(bot, "fc_pick", trans.pos,
+						step == PickHoleStep::FELL ? "ok" : step == PickHoleStep::OPENED ? "opened" : "fail", PICK_ICE_HOLE_ID);
 					bot.fcState = FloorChangeState::VERIFYING;
 				} else if (isRopeSpotTile) {
 					// Rope: step onto the rope spot first, next tick at dist=0 will use rope

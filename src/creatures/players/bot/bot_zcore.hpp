@@ -70,6 +70,10 @@ enum class ZPortalKind : uint8_t {
 	SHOVEL_HOLE = 5, // USE shovel on stone pile, then fall down
 	TELEPORT = 6, // walk-on teleport item with explicit destination
 	INFERRED = 7, // navdump-v1 inference (direction/kind unknown; landing snapped)
+	// #35: a map-placed ice hole (610) that closes into plain ice on a core that decays map items on
+	// load (Crystal). Walk in while it is open; once it has frozen, open it with a pick, then fall in.
+	// Appended after INFERRED so the numeric value of every older kind (navdump, z-cache) is unchanged.
+	PICK_HOLE = 8,
 };
 
 inline const char* zPortalKindName(ZPortalKind k) {
@@ -88,6 +92,8 @@ inline const char* zPortalKindName(ZPortalKind k) {
 			return "shovel";
 		case ZPortalKind::TELEPORT:
 			return "teleport";
+		case ZPortalKind::PICK_HOLE:
+			return "pick";
 		default:
 			return "inferred";
 	}
@@ -115,6 +121,29 @@ inline const ShovelScriptedPile* shovelScriptedPileAt(int32_t x, int32_t y, int3
 		}
 	}
 	return nullptr;
+}
+
+// #35: every map-placed ice hole (hole 610) on Crystal's world.otbm, from a maintainer script
+// (whole map, all floors). The engine also recognises one by the map cache's original tile, but the core
+// drops that cache entry when a tile loads, and route loading opens the hunt tiles at boot, so a hole that
+// froze before the portal sweep is only known from here. The offline simulator adds the same portals (a dump
+// carries no item ids). The live tile must still be the hole or the ice it froze into.
+struct PickIceHole {
+	int32_t x, y, z;
+};
+inline constexpr PickIceHole kPickIceHoles[] = {
+	{ 31923, 31377, 8 }, { 31938, 31402, 8 }, { 31962, 31378, 8 }, // Ice Witch Temple
+	{ 32024, 31124, 7 }, // Hrodmir quara cave (hunt 1265)
+	{ 32049, 31034, 6 }, { 32086, 31093, 7 }, { 32104, 31732, 7 },
+	{ 32122, 31185, 3 }, { 32131, 31181, 3 }, { 32387, 31075, 7 },
+};
+inline bool pickIceHoleAt(int32_t x, int32_t y, int32_t z) {
+	for (const auto& p : kPickIceHoles) {
+		if (p.x == x && p.y == y && p.z == z) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // One DIRECTED floor-change edge: standing near/on `pos` and traversing the
