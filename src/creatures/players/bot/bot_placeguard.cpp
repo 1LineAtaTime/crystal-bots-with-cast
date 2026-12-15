@@ -180,6 +180,27 @@ void BotEngine::cityAudit(PlacePath path, const Position& p) {
 	}
 }
 
+bool BotEngine::avoidOutsideCityDwell(BotState& bot, const char* reason) {
+	if (!citiesOnly_ || !ambientCityRuleApplies(bot) || g_worldAreas().isCity(bot.currentPos)) return false;
+	const Position at = bot.currentPos;
+	const BotPOI* poi = selectNextPOI(bot);
+	if (!poi) {
+		cityDwellNoPoi5m_++;
+		cityDwellNoPoiTotal_++;
+		return false;
+	}
+	beginPoiWalk(bot, poi);
+	// #492 (as avoidUnsafeDwell): a hibernated house winner arrived at once and is DWELLING in the house.
+	if (!(bot.hibernated && isVirtualHouseRun(bot.guid))) bot.state = BotAIState::IDLE;
+	cityDwellRedirect5m_++;
+	cityDwellRedirectTotal_++;
+	const auto* area = g_worldAreas().find(at);
+	g_logger().info("[PLACE_GUARD] city dwell_redirect bot='{}' reason={} pos=({},{},{}) area={} poi='{}' hib={}", bot.name, reason, at.x,
+		at.y, at.z, area ? area->name : std::string("-"), poi->name, bot.hibernated ? 1 : 0);
+	castLog(bot, fmt::format("CITY: not dwelling outside a city -- walking to {}", poi->name));
+	return true;
+}
+
 BotEngine::PlaceWhy BotEngine::roamAnchorRefusal(uint32_t playerId, const Position& p) {
 	PlaceWhy w = placementRefusal(nullptr, p, PG_BOSS | PG_TPROOM | PG_NOLOGOUT | PG_DENSE | PG_CITY);
 	const int64_t now = OTSYS_TIME();
@@ -295,12 +316,15 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 		auto pa = [&](PlacePath x) { return cityAudit5m_[static_cast<size_t>(x)]; };
 		auto rc = [&](PlacePath x) { return placeGuard5m_[static_cast<size_t>(x)][static_cast<size_t>(PlaceWhy::CITY)]; };
 		g_logger().info("[PLACE_GUARD] 5m city on={} | placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
-			"refused city: anchor={} stage={} leg={} wake={} inview={} | anchors_now eligible={} outside_city={} | index={}",
+			"refused city: anchor={} stage={} leg={} wake={} inview={} idle_spot={} | dwell_redirect={} no_poi={} | anchors_now eligible={} outside_city={} | index={}",
 			citiesOnly_ ? 1 : 0, pa(PlacePath::ROAM_STAGE).placed, pa(PlacePath::ROAM_STAGE).outside, pa(PlacePath::ROAM_LEG).placed,
 			pa(PlacePath::ROAM_LEG).outside, pa(PlacePath::WAKE).placed, pa(PlacePath::WAKE).outside, rc(PlacePath::ROAM_ANCHOR),
-			rc(PlacePath::ROAM_STAGE), rc(PlacePath::ROAM_LEG), rc(PlacePath::WAKE), rc(PlacePath::INVIEW), roamAnchorsNow_,
+			rc(PlacePath::ROAM_STAGE), rc(PlacePath::ROAM_LEG), rc(PlacePath::WAKE), rc(PlacePath::INVIEW), cityPoiRefused5m_, cityDwellRedirect5m_, cityDwellNoPoi5m_, roamAnchorsNow_,
 			roamAnchorsOutsideCityNow_, g_worldAreas().ready() ? fmt::format("areas={} gen={}", g_worldAreas().areaCount(), g_worldAreas().generation()) : std::string("not-built"));
 		std::memset(cityAudit5m_, 0, sizeof(cityAudit5m_));
+		cityDwellRedirect5m_ = 0;
+		cityDwellNoPoi5m_ = 0;
+		cityPoiRefused5m_ = 0;
 		std::memset(placeGuard5m_, 0, sizeof(placeGuard5m_));
 		denseComputes5m_ = 0;
 		denseUs5m_ = 0;
@@ -413,7 +437,12 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 	if (args == "city" || args == "city reset") {
 		// #71 soak acceptance: totals since engine load (or the last reset) + every awake ambient bot
 		// standing outside a city area right now.
-		if (args == "city reset") std::memset(cityAuditTotal_, 0, sizeof(cityAuditTotal_));
+		if (args == "city reset") {
+			std::memset(cityAuditTotal_, 0, sizeof(cityAuditTotal_));
+			cityDwellRedirectTotal_ = 0;
+			cityDwellNoPoiTotal_ = 0;
+			cityPoiRefusedTotal_ = 0;
+		}
 		auto t = [&](PlacePath x) { return cityAuditTotal_[static_cast<size_t>(x)]; };
 		uint32_t awake = 0, outsideNow = 0;
 		std::string list;
@@ -424,15 +453,16 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 			outsideNow++;
 			if (outsideNow <= 20) {
 				const auto* a = g_worldAreas().find(b.currentPos);
-				list += fmt::format("\n  {} ({},{},{}) state={} roam={} area={}", b.name, b.currentPos.x, b.currentPos.y, b.currentPos.z,
-					botStateName(b.state), s_roam.count(b.guid) ? 1 : 0, a ? a->name : std::string("-"));
+				list += fmt::format("\n  {} ({},{},{}) state={} roam={} poi={} house={} area={}", b.name, b.currentPos.x, b.currentPos.y,
+					b.currentPos.z, botStateName(b.state), s_roam.count(b.guid) ? 1 : 0, b.currentPOI ? b.currentPOI->name : std::string("-"),
+					isHouseVisiting(b.guid) ? 1 : 0, a ? a->name : std::string("-"));
 			}
 		}
 		const std::string head = fmt::format("[PLACE_GUARD] city on={} totals placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
-			"anchors_now eligible={} outside_city={} | awake_ambient={} outside_city_now={}",
+			"idle_spot_refused={} dwell_redirect={} no_poi={} | anchors_now eligible={} outside_city={} | awake_ambient={} outside_city_now={}",
 			citiesOnly_ ? 1 : 0, t(PlacePath::ROAM_STAGE).placed, t(PlacePath::ROAM_STAGE).outside, t(PlacePath::ROAM_LEG).placed,
-			t(PlacePath::ROAM_LEG).outside, t(PlacePath::WAKE).placed, t(PlacePath::WAKE).outside, roamAnchorsNow_, roamAnchorsOutsideCityNow_,
-			awake, outsideNow);
+			t(PlacePath::ROAM_LEG).outside, t(PlacePath::WAKE).placed, t(PlacePath::WAKE).outside, cityPoiRefusedTotal_, cityDwellRedirectTotal_, cityDwellNoPoiTotal_,
+			roamAnchorsNow_, roamAnchorsOutsideCityNow_, awake, outsideNow);
 		g_logger().info("{}", head);
 		return head + list;
 	}

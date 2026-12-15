@@ -10331,6 +10331,12 @@ private:
 	CityAudit cityAuditTotal_[static_cast<size_t>(PlacePath::COUNT)] {};
 	uint32_t roamAnchorsNow_ = 0, roamAnchorsOutsideCityNow_ = 0; // gauge, refreshed per anchor rebuild
 	void cityAudit(PlacePath path, const Position& p);
+	// #71 idle wander: an ambient bot whose reroll would dwell where it stands OUTSIDE a city (a hunt
+	// just ended out in the field, a failed attempt) walks to a POI of its town instead. True = redirected.
+	bool avoidOutsideCityDwell(BotState& bot, const char* reason);
+	uint32_t cityDwellRedirect5m_ = 0, cityDwellRedirectTotal_ = 0, cityDwellNoPoi5m_ = 0, cityDwellNoPoiTotal_ = 0;
+	// #71: dynamic idle spots (boat stroll, NPC visit, fishing) not offered because they are outside a city.
+	uint32_t cityPoiRefused5m_ = 0, cityPoiRefusedTotal_ = 0;
 	static constexpr uint32_t DAWNPORT_MAX_LEVEL = 8;
 	static constexpr int32_t PLACE_DENSE_RADIUS = 7;
 	static constexpr uint32_t PLACE_DENSE_MIN = 3;

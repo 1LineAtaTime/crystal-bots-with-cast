@@ -2386,11 +2386,16 @@ keys") adds `PG_CITY` to the ambient rules: a roam anchor outside a city area re
 staging and non-retiring legs stay inside, and an IDLE/DWELLING bot woken outside a city lands on the
 next city tile of the wake ladder or the temple fallback (`[WAKE_TEMPLE_FALLBACK]`). Hunters,
 travellers, quest walkthroughs, party hunts, raids, gang members and event runners never get the rule.
+Idle wander too: the dynamic idle spots of a POI pick (boat stroll, NPC visit, fishing) are offered only
+inside a city (`idle_spot=` refusals), and an ambient bot whose reroll would dwell where it stands outside
+a city (a hunt just ended out in the field) walks to a POI of its town instead (`[PLACE_GUARD] city
+dwell_redirect bot= reason= pos= area= poi=`). Authored POIs (depot, temple, boat) and house visits are
+left as they are (city-like even where the Cyclopedia footprint misses them).
 Off = the earlier behaviour. The rule is inert until the index is built (`index=not-built`).
 
 Telemetry: the 5-min `[PLACE_GUARD] 5m city on= | placed/outside: roam_stage=a/b roam_leg=a/b
-wake=a/b | refused city: anchor= stage= leg= wake= inview= | anchors_now eligible= outside_city= |
-index=` line (acceptance with the key on: every `outside` is 0), the per-path `.city=` refusals in the
+wake=a/b | refused city: anchor= stage= leg= wake= inview= idle_spot= | dwell_redirect= no_poi= |
+anchors_now eligible= outside_city= | index=` line (acceptance with the key on: every `outside` is 0), the per-path `.city=` refusals in the
 `[PLACE_GUARD] 5m refused=` line and the 60 s `[ROAM] guard` line. Command: `/cavebot placeguard city
 [reset]` = totals since load plus every awake ambient bot outside a city right now; `placeguard at x,y,z`
 also shows `idle= city= area=`.
