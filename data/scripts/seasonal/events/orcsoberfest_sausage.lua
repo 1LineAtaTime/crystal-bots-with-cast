@@ -169,6 +169,9 @@ local function finish()
 			if player then
 				local k = kv(player)
 				k:set("wins", (tonumber(k:get("wins")) or 0) + 1)
+				if O.welcomeMark then
+					O.welcomeMark(player, "sausage")
+				end
 				player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You ate all your sausages. You are a winner of the Sausage Eating Contest!")
 				if Seasonal.isActive(ID) then
 					O.addPoints(player, pts, "sausage eating contest")
