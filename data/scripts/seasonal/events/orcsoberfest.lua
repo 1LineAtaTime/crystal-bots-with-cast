@@ -41,7 +41,8 @@
 --     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua) | the stages'
 --     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua; whackreset, whackspawn,
 --     whackhead, whacklen, whackpoints, whackend, whackstatus: events/orcsoberfest_whack.lua; sausagereset,
---     sausagemin, sausagekind, sausagelen, sausagehungry, sausagestatus: events/orcsoberfest_sausage.lua)
+--     sausagemin, sausagekind, sausagelen, sausagehungry, sausagestatus: events/orcsoberfest_sausage.lua;
+--     racereset, racelen, racedog, racewagon, racestatus: events/orcsoberfest_race.lua)
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
@@ -64,7 +65,7 @@ local BOX = { fromX = 33740, toX = 33920, fromY = 30980, toY = 31145, fromZ = 1,
 local DEMON_EXP_PCT = 50
 
 -- the island's game teleports (LuN's map, Crystal coordinates); closed until their stage is built
--- (Whack the Orc: events/orcsoberfest_whack.lua)
+-- (Whack the Orc: events/orcsoberfest_whack.lua; the Sausage contest: _sausage.lua; the Food Race: _race.lua)
 local ATTRACTIONS = {
 	{ pos = Position(33805, 31081, 7), name = "The Feeding Grounds" },
 	{ pos = Position(33858, 31084, 7), name = "The Great Food Race" },
