@@ -1125,7 +1125,11 @@
 	INT (AREA_MUSIC_COOLDOWN_MIN_SEC,      "areaMusicCooldownMinSec",       600)      \
 	INT (AREA_MUSIC_COOLDOWN_MAX_SEC,      "areaMusicCooldownMaxSec",       1200)     \
 	/* #5: city ambience (data-global/scripts/custom/ambient_sounds.lua) */           \
-	BOOL(AREA_AMBIENCE_ENABLE,             "areaAmbienceEnable",            true)
+	BOOL(AREA_AMBIENCE_ENABLE,             "areaAmbienceEnable",            true)     \
+	/* #71: ambient bots (idle, dwelling, roaming) appear only inside a city area:    \
+	   roam anchors, staging, legs and idle wakes (PLACE_GUARD reason "city").        \
+	   Hunters, travellers, quests, events and parties are not affected. */           \
+	BOOL(BOT_AMBIENT_CITIES_ONLY,          "botAmbientCitiesOnly",          true)
 
 // ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table

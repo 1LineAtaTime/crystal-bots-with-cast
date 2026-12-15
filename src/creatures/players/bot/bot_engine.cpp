@@ -22,6 +22,7 @@
 // ============================================================================
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
+#include "game/zones/world_areas.hpp"
 #include "server/network/protocol/protocolstatus.hpp" // #482: process start (boot warm start window)
 #include "game/scheduling/save_manager.hpp" // #423: a hibernating bot's save goes through the save queue
 
@@ -2838,6 +2839,8 @@ bool BotEngine::wakeBot(uint32_t guid) {
 	// viewer's screen (true ⇒ sparkled; false on a proximity wake ⇒ walked in off-screen
 	// or genuinely off-screen); anchors=current anchor count. Lets journalctl confirm the
 	// fix (proximity wakes near a viewer should be mostly visible=false or visible=true+spark).
+	// #71 acceptance: an ambient (idle/dwelling) wake, roam injections counted as ROAM_STAGE by injectRoamBot.
+	if (s_roamWakeGuid != guid && ambientCityRuleApplies(bot)) cityAudit(PlacePath::WAKE, bot.currentPos);
 	g_logger().info("[BotEngine] Woke bot '{}' at ({},{},{}) state={} huntPhase={} [WAKE_VIS path={} visible={} sparkle={} anchors={}]",
 		bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		static_cast<int>(bot.state), static_cast<int>(bot.huntPhase),
@@ -3150,12 +3153,17 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	roamSuppressedPts_.clear();
 	s_anchorCamId.clear();   // #303: parallel to currentAnchorPts_ (see proxBiasCheb)
 	s_anchorCamCount = 0;
+	roamAnchorsNow_ = 0;
+	roamAnchorsOutsideCityNow_ = 0;
 	for (const auto& a : anchors) {
 		currentAnchorPts_.push_back(a.p);
 		s_anchorCamId.push_back(a.cam ? a.id : 0);
 		if (a.cam) s_anchorCamCount++;
 		if (a.roamOk) {
 			roamAnchorPts_.push_back(a.p);
+			// #71 gauge: roam-eligible anchors outside a city area (0 with botAmbientCitiesOnly on).
+			roamAnchorsNow_++;
+			if (g_worldAreas().ready() && !g_worldAreas().isCity(a.p)) roamAnchorsOutsideCityNow_++;
 		}
 		if (a.keepout) {
 			// The other half of the suppression, and the one that owns GEOMETRY rather than

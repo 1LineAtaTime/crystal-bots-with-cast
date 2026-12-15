@@ -10310,12 +10310,27 @@ private:
 	//   NOLOGOUT -- a TILESTATE_NOLOGOUT tile (arenas, boss and quest areas).
 	//   DENSE    -- PLACE_DENSE_MIN+ non-summon monsters within ~PLACE_DENSE_RADIUS on the floor.
 	//   DAWNPORT -- the Dawnport islands (towns 1 and 2, flood-filled) for a bot above level 8.
+	//   CITY     -- #71 (botAmbientCitiesOnly, default on): an AMBIENT bot (idle/dwelling, roaming) only
+	//               appears inside a city area of the Cyclopedia index (src/game/zones/world_areas.hpp,
+	//               the Discovery System geometry + city boxes, data/scripts/lib/world_areas.lua). Roam
+	//               anchors, staging and legs, idle wakes. Hunters, travellers, quests, events, parties exempt.
 	// Telemetry: [PLACE_GUARD] 5-min summary (per path x reason), [ROAM] gated reason counters.
-	enum class PlaceWhy : uint8_t { NONE = 0, BOSS, NOLOGOUT, DENSE, DAWNPORT, COUNT };
+	enum class PlaceWhy : uint8_t { NONE = 0, BOSS, NOLOGOUT, DENSE, DAWNPORT, CITY, COUNT };
 	enum class PlacePath : uint8_t { ROAM_ANCHOR = 0, ROAM_STAGE, ROAM_LEG, WAKE, INVIEW, PARTY, TRADE, HUNT, SWEEP, COUNT };
-	static constexpr uint8_t PG_BOSS = 1, PG_NOLOGOUT = 2, PG_DENSE = 4, PG_DAWNPORT = 8, PG_TPROOM = 16;
+	static constexpr uint8_t PG_BOSS = 1, PG_NOLOGOUT = 2, PG_DENSE = 4, PG_DAWNPORT = 8, PG_TPROOM = 16, PG_CITY = 32;
 	static constexpr uint8_t PG_AMBIENT = PG_BOSS | PG_NOLOGOUT | PG_DAWNPORT;  // wake / in-view / party / trade
-	static constexpr uint8_t PG_ROAM = PG_AMBIENT | PG_DENSE | PG_TPROOM;      // roam staging + legs
+	static constexpr uint8_t PG_ROAM = PG_AMBIENT | PG_DENSE | PG_TPROOM | PG_CITY; // roam staging + legs
+	// #71: config botAmbientCitiesOnly AND the area index built (refreshed by tickPlaceGuard). Off = no CITY refusal.
+	bool citiesOnly_ = false;
+	// #71: this bot is "ambient" for the city rule (idle/dwelling, no quest/party/gang/event/stone run).
+	bool ambientCityRuleApplies(const BotState& bot) const;
+	// #71 acceptance audit, counted whatever the key says (so the OFF arm shows what ON removes): every
+	// ACCEPTED ambient placement (roam stage, roam leg, idle wake) and whether it is outside a city area.
+	struct CityAudit { uint32_t placed = 0, outside = 0; };
+	CityAudit cityAudit5m_[static_cast<size_t>(PlacePath::COUNT)] {};
+	CityAudit cityAuditTotal_[static_cast<size_t>(PlacePath::COUNT)] {};
+	uint32_t roamAnchorsNow_ = 0, roamAnchorsOutsideCityNow_ = 0; // gauge, refreshed per anchor rebuild
+	void cityAudit(PlacePath path, const Position& p);
 	static constexpr uint32_t DAWNPORT_MAX_LEVEL = 8;
 	static constexpr int32_t PLACE_DENSE_RADIUS = 7;
 	static constexpr uint32_t PLACE_DENSE_MIN = 3;

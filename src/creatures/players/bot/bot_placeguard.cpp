@@ -33,6 +33,7 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 #include "game/zones/zone.hpp"
+#include "game/zones/world_areas.hpp"
 
 namespace {
 	constexpr int64_t PLACE_GUARD_SUMMARY_MS = 5 * 60 * 1000;
@@ -46,12 +47,14 @@ namespace {
 }
 
 const char* BotEngine::placeWhyName(PlaceWhy w) {
+	static_assert(static_cast<size_t>(PlaceWhy::COUNT) == 6, "bot_roam.cpp RoamStats guard arrays are sized 6");
 	switch (w) {
 		case PlaceWhy::NONE: return "none";
 		case PlaceWhy::BOSS: return "boss";
 		case PlaceWhy::NOLOGOUT: return "nologout";
 		case PlaceWhy::DENSE: return "dense";
 		case PlaceWhy::DAWNPORT: return "dawnport";
+		case PlaceWhy::CITY: return "city";
 		default: return "?";
 	}
 }
@@ -121,6 +124,8 @@ BotEngine::PlaceWhy BotEngine::placementRefusal(const BotState* bot, const Posit
 	}
 	if ((rules & PG_BOSS) && isBossZonePos(p)) return PlaceWhy::BOSS;
 	if ((rules & PG_TPROOM) && isTpRoomPos(p)) return PlaceWhy::BOSS;
+	// #71: a raster lookup (32x32 blocks) plus a handful of city boxes.
+	if ((rules & PG_CITY) && citiesOnly_ && !g_worldAreas().isCity(p)) return PlaceWhy::CITY;
 	if (rules & (PG_NOLOGOUT | PG_DENSE)) {
 		const auto tile = g_game().map.getTile(p);
 		if (!tile) return PlaceWhy::NONE;
@@ -151,11 +156,32 @@ uint8_t BotEngine::wakePlaceRules(const BotState& bot) const {
 		// meets other hunters too; boss rooms and Dawnport still refuse.
 		return PG_BOSS | PG_DAWNPORT;
 	}
-	return PG_AMBIENT;
+	// #71: idle/dwelling bots also stay in cities; a traveller, event or party run keeps PG_AMBIENT.
+	return ambientCityRuleApplies(bot) ? static_cast<uint8_t>(PG_AMBIENT | PG_CITY) : PG_AMBIENT;
+}
+
+bool BotEngine::ambientCityRuleApplies(const BotState& bot) const {
+	if (bot.isQuestBot || bot.advStoneActive) return false;
+	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
+	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid) || s_rvMember.count(bot.guid) || s_gangByGuid.count(bot.guid)) return false;
+	if (isEventRunning(bot.guid)) return false;
+	return true;
+}
+
+void BotEngine::cityAudit(PlacePath path, const Position& p) {
+	if (!g_worldAreas().ready() || p.x == 0) return;
+	const auto i = static_cast<size_t>(path);
+	const bool out = !g_worldAreas().isCity(p);
+	cityAudit5m_[i].placed++;
+	cityAuditTotal_[i].placed++;
+	if (out) {
+		cityAudit5m_[i].outside++;
+		cityAuditTotal_[i].outside++;
+	}
 }
 
 BotEngine::PlaceWhy BotEngine::roamAnchorRefusal(uint32_t playerId, const Position& p) {
-	PlaceWhy w = placementRefusal(nullptr, p, PG_BOSS | PG_TPROOM | PG_NOLOGOUT | PG_DENSE);
+	PlaceWhy w = placementRefusal(nullptr, p, PG_BOSS | PG_TPROOM | PG_NOLOGOUT | PG_DENSE | PG_CITY);
 	const int64_t now = OTSYS_TIME();
 	if (w == PlaceWhy::DENSE) {
 		anchorDenseUntil_[playerId] = now + PLACE_ANCHOR_DENSE_HOLD_MS;
@@ -184,6 +210,7 @@ void BotEngine::rebuildBossZoneIndex() {
 }
 
 void BotEngine::tickPlaceGuard(int64_t nowMs) {
+	citiesOnly_ = g_configManager().getBoolean(BOT_AMBIENT_CITIES_ONLY) && g_worldAreas().ready();
 	// Boss zones are registered by Lua (BossLever:register) after the engine may have loaded; zones can
 	// also be created later by scripts. Re-index when the zone count changes.
 	if (nowMs - bossZoneCheckMs_ >= BOSS_ZONE_CHECK_MS || bossZoneCount_ == SIZE_MAX) {
@@ -263,6 +290,17 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 			total, cells.empty() ? std::string(" -") : cells, anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3],
 			denseComputes5m_, denseUs5m_, dawnportEvicted5m_, bossZoneTiles_.size(), tpRoomTiles_.size(),
 			tpRoomBuild_.done ? "" : "(building)", dawnportTiles_);
+		// #71 acceptance line: accepted ambient placements and how many were outside a city area
+		// (0 with botAmbientCitiesOnly on), the city refusals per path, and the anchor gauge.
+		auto pa = [&](PlacePath x) { return cityAudit5m_[static_cast<size_t>(x)]; };
+		auto rc = [&](PlacePath x) { return placeGuard5m_[static_cast<size_t>(x)][static_cast<size_t>(PlaceWhy::CITY)]; };
+		g_logger().info("[PLACE_GUARD] 5m city on={} | placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
+			"refused city: anchor={} stage={} leg={} wake={} inview={} | anchors_now eligible={} outside_city={} | index={}",
+			citiesOnly_ ? 1 : 0, pa(PlacePath::ROAM_STAGE).placed, pa(PlacePath::ROAM_STAGE).outside, pa(PlacePath::ROAM_LEG).placed,
+			pa(PlacePath::ROAM_LEG).outside, pa(PlacePath::WAKE).placed, pa(PlacePath::WAKE).outside, rc(PlacePath::ROAM_ANCHOR),
+			rc(PlacePath::ROAM_STAGE), rc(PlacePath::ROAM_LEG), rc(PlacePath::WAKE), rc(PlacePath::INVIEW), roamAnchorsNow_,
+			roamAnchorsOutsideCityNow_, g_worldAreas().ready() ? fmt::format("areas={} gen={}", g_worldAreas().areaCount(), g_worldAreas().generation()) : std::string("not-built"));
+		std::memset(cityAudit5m_, 0, sizeof(cityAudit5m_));
 		std::memset(placeGuard5m_, 0, sizeof(placeGuard5m_));
 		denseComputes5m_ = 0;
 		denseUs5m_ = 0;
@@ -314,10 +352,14 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 		BotState probe;
 		probe.cachedLevel = static_cast<uint32_t>(std::max(0, lvl));
 		const auto tile = g_game().map.getTile(p);
-		return fmt::format("[PLACE_GUARD] at ({},{},{}) lvl={}: roam={} ambient={} | boss={} tproom={} nologout={} dense={} dawnport={}",
+		const auto* area = g_worldAreas().find(p);
+		return fmt::format("[PLACE_GUARD] at ({},{},{}) lvl={}: roam={} ambient={} idle={} | boss={} tproom={} nologout={} dense={} dawnport={} "
+			"city={} area={}",
 			x, y, z, lvl, placeWhyName(placementRefusal(&probe, p, PG_ROAM)), placeWhyName(placementRefusal(&probe, p, PG_AMBIENT)),
+			placeWhyName(placementRefusal(&probe, p, PG_AMBIENT | PG_CITY)),
 			isBossZonePos(p) ? 1 : 0, isTpRoomPos(p) ? 1 : 0, tile && tile->hasFlag(TILESTATE_NOLOGOUT) ? 1 : 0,
-			isDenseSpawnPos(p) ? 1 : 0, isDawnportPos(p) ? 1 : 0);
+			isDenseSpawnPos(p) ? 1 : 0, isDawnportPos(p) ? 1 : 0, g_worldAreas().isCity(p) ? 1 : 0,
+			area ? fmt::format("{}:{}", area->subId, area->name) : std::string("-"));
 	}
 	if (args.rfind("scan ", 0) == 0) {
 		// Test helper: which guarded tiles are in a box (counts + a sample of each kind).
@@ -368,9 +410,35 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 		return fmt::format("[PLACE_GUARD] scan ({},{},{}) r={} tiles={} boss={} tproom={} nologout(non-boss)={} dawnport={} dense={}", x, y, z, r,
 			walk, s(0), s(1), s(2), s(3), s(4));
 	}
+	if (args == "city" || args == "city reset") {
+		// #71 soak acceptance: totals since engine load (or the last reset) + every awake ambient bot
+		// standing outside a city area right now.
+		if (args == "city reset") std::memset(cityAuditTotal_, 0, sizeof(cityAuditTotal_));
+		auto t = [&](PlacePath x) { return cityAuditTotal_[static_cast<size_t>(x)]; };
+		uint32_t awake = 0, outsideNow = 0;
+		std::string list;
+		for (const auto& b : bots_) {
+			if (!b.active || b.hibernated || !ambientCityRuleApplies(b)) continue;
+			awake++;
+			if (g_worldAreas().isCity(b.currentPos)) continue;
+			outsideNow++;
+			if (outsideNow <= 20) {
+				const auto* a = g_worldAreas().find(b.currentPos);
+				list += fmt::format("\n  {} ({},{},{}) state={} roam={} area={}", b.name, b.currentPos.x, b.currentPos.y, b.currentPos.z,
+					botStateName(b.state), s_roam.count(b.guid) ? 1 : 0, a ? a->name : std::string("-"));
+			}
+		}
+		const std::string head = fmt::format("[PLACE_GUARD] city on={} totals placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
+			"anchors_now eligible={} outside_city={} | awake_ambient={} outside_city_now={}",
+			citiesOnly_ ? 1 : 0, t(PlacePath::ROAM_STAGE).placed, t(PlacePath::ROAM_STAGE).outside, t(PlacePath::ROAM_LEG).placed,
+			t(PlacePath::ROAM_LEG).outside, t(PlacePath::WAKE).placed, t(PlacePath::WAKE).outside, roamAnchorsNow_, roamAnchorsOutsideCityNow_,
+			awake, outsideNow);
+		g_logger().info("{}", head);
+		return head + list;
+	}
 	if (args == "rebuild") {
 		rebuildBossZoneIndex();
 		return fmt::format("[PLACE_GUARD] boss zone index rebuilt: tiles={}", bossZoneTiles_.size());
 	}
-	return "usage: placeguard [status | dawnport | at <x>,<y>,<z> [level] | scan <x>,<y>,<z> [r] | rebuild]";
+	return "usage: placeguard [status | dawnport | city [reset] | at <x>,<y>,<z> [level] | scan <x>,<y>,<z> [r] | rebuild]";
 }

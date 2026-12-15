@@ -59,12 +59,13 @@ struct RoamStats {
 	uint32_t relNoAnchor = 0, relTtl = 0, relFailstreak = 0, relRegionGone = 0, relInvariant = 0;
 	uint32_t relSpawnClaimed = 0;
 	uint32_t hibernateRefused = 0;
-	// #32 placement guard, indexed by PlaceWhy (1 boss/tp-room, 2 nologout, 3 dense, 4 dawnport):
+	// #32 placement guard, indexed by PlaceWhy (1 boss/tp-room, 2 nologout, 3 dense, 4 dawnport, 5 city #71):
 	//   stageGuard = injections where the guard refused >= 1 staging tile for that reason,
 	//   gatedGuard = injections that then found NO staging tile and had that reason among the refusals,
 	//   legGuard   = leg picks with >= 1 tile refused for that reason,
 	//   recruitDawnport = recruits skipped because they are above level 8 and the anchor is on Dawnport.
-	uint32_t stageGuard[5] {}, gatedGuard[5] {}, legGuard[5] {};
+	// 6 = PlaceWhy::COUNT (5 city, #71); static_assert in BotEngine::placeWhyName (bot_placeguard.cpp).
+	uint32_t stageGuard[6] {}, gatedGuard[6] {}, legGuard[6] {};
 	uint32_t recruitDawnport = 0;
 };
 RoamStats s_roamStats;
@@ -427,7 +428,9 @@ bool BotEngine::roamPickNextLeg(BotState& bot, RoamRun& run) {
 	// #32: never a leg into a boss / tp room, a no-logout tile or (above level 8) Dawnport. DENSE is
 	// skipped for a RETIRING run for the reason the keep-out is (see below): its walk-off must not starve.
 	PlaceTally guard(this, PlacePath::ROAM_LEG);
-	const uint8_t legRules = run.retiring ? static_cast<uint8_t>(PG_ROAM & ~PG_DENSE) : PG_ROAM;
+	// #71: a RETIRING run also skips CITY: it is walking off the anchor's screen to hibernate, and near a city
+	// edge the off-screen tiles may all be outside the city (the starvation the DENSE exemption avoids).
+	const uint8_t legRules = run.retiring ? static_cast<uint8_t>(PG_ROAM & ~PG_DENSE & ~PG_CITY) : PG_ROAM;
 	for (int pass = (run.retiring ? 0 : 1); pass <= 1 && chosen.x == 0; ++pass) {
 		seen = 0; tooNear = 0; unsafe = 0; keepout = 0; guarded = 0;
 		for (const auto& p : region->dests) {
@@ -466,9 +469,10 @@ bool BotEngine::roamPickNextLeg(BotState& bot, RoamRun& run) {
 		return false;
 	}
 
-	for (uint8_t w = 1; w < 5; ++w) {
+	for (uint8_t w = 1; w < static_cast<uint8_t>(PlaceWhy::COUNT); ++w) {
 		if (guard.seen & (1u << w)) s_roamStats.legGuard[w]++;
 	}
+	if (!run.retiring) cityAudit(PlacePath::ROAM_LEG, chosen); // #71 acceptance
 	run.dest = chosen;
 	run.failStreak = 0;   // a successful pick clears a transient streak
 	run.phase = RoamPhase::WALKING;
@@ -550,11 +554,11 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		if (guard.refuses(nullptr, p, stageRules)) continue;
 		(p.z == anchor.z ? sameFloor : otherFloor).push_back(&p);
 	}
-	for (uint8_t w = 1; w < 5; ++w) {
+	for (uint8_t w = 1; w < static_cast<uint8_t>(PlaceWhy::COUNT); ++w) {
 		if (guard.seen & (1u << w)) s_roamStats.stageGuard[w]++;
 	}
 	if (sameFloor.empty() && otherFloor.empty()) {
-		for (uint8_t w = 1; w < 5; ++w) {
+		for (uint8_t w = 1; w < static_cast<uint8_t>(PlaceWhy::COUNT); ++w) {
 			if (guard.seen & (1u << w)) s_roamStats.gatedGuard[w]++;
 		}
 		// Distinguish "nowhere off-screen" from "nowhere outside a spawn". Both end the injection,
@@ -691,6 +695,7 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 	}
 
 	s_roamLedger[pickGuid] = RoamLedgerEntry{ nowMs };
+	cityAudit(PlacePath::ROAM_STAGE, bot.currentPos); // #71 acceptance: where the roamer actually materialised
 
 	RoamRun run;
 	run.phase = RoamPhase::WALKING;
@@ -861,7 +866,7 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 			|| roamSuppressedNow_ || s_roamStats.gatedKeepout || s_roamStats.evictedKeepout
 			|| anchorRefusedNow_[1] || anchorRefusedNow_[2] || anchorRefusedNow_[3]
 			|| s_roamStats.stageGuard[1] || s_roamStats.stageGuard[2] || s_roamStats.stageGuard[3] || s_roamStats.stageGuard[4]
-			|| s_roamStats.recruitDawnport) {
+			|| s_roamStats.stageGuard[5] || anchorRefusedNow_[5] || s_roamStats.recruitDawnport) {
 			g_logger().info("[BotEngine] [ROAM] active={} ledger={} injected={} legs={} arrived={} "
 				"legfail={} defend={}/{} susp={}/{} | suppressed_now={} keepout: staging={} legfail={} "
 				"evicted={} | gated: density={} staging={} region={} "
@@ -884,13 +889,13 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 			// #32: per-reason gates. anchor = roam anchors refused right now (gauge); stage/gated/leg as
 			// documented on RoamStats. Acceptance: a player in a boss room / on a no-logout tile / hunting
 			// a dense spawn shows here as anchor.<reason> >= 1 with injected staying flat for them.
-			g_logger().info("[BotEngine] [ROAM] guard anchor: boss={} nologout={} dense={} | stage: boss={} nologout={} "
-				"dense={} dawnport={} | gated: boss={} nologout={} dense={} dawnport={} | leg: boss={} nologout={} dense={} "
-				"dawnport={} | recruit_dawnport={}",
-				anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3],
-				s_roamStats.stageGuard[1], s_roamStats.stageGuard[2], s_roamStats.stageGuard[3], s_roamStats.stageGuard[4],
-				s_roamStats.gatedGuard[1], s_roamStats.gatedGuard[2], s_roamStats.gatedGuard[3], s_roamStats.gatedGuard[4],
-				s_roamStats.legGuard[1], s_roamStats.legGuard[2], s_roamStats.legGuard[3], s_roamStats.legGuard[4],
+			g_logger().info("[BotEngine] [ROAM] guard anchor: boss={} nologout={} dense={} city={} | stage: boss={} nologout={} "
+				"dense={} dawnport={} city={} | gated: boss={} nologout={} dense={} dawnport={} city={} | leg: boss={} nologout={} dense={} "
+				"dawnport={} city={} | recruit_dawnport={}",
+				anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3], anchorRefusedNow_[5],
+				s_roamStats.stageGuard[1], s_roamStats.stageGuard[2], s_roamStats.stageGuard[3], s_roamStats.stageGuard[4], s_roamStats.stageGuard[5],
+				s_roamStats.gatedGuard[1], s_roamStats.gatedGuard[2], s_roamStats.gatedGuard[3], s_roamStats.gatedGuard[4], s_roamStats.gatedGuard[5],
+				s_roamStats.legGuard[1], s_roamStats.legGuard[2], s_roamStats.legGuard[3], s_roamStats.legGuard[4], s_roamStats.legGuard[5],
 				s_roamStats.recruitDawnport);
 			huntRepelEvaluated_ = 0;
 			huntRepelRejected_ = 0;
