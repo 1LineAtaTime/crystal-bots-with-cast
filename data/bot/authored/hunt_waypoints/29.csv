@@ -1,5 +1,5 @@
 phase,waypoint_type,pos_x,pos_y,pos_z,label,extra_data
-# The patrol drops through the Svargrond ice hole (31923,31377,8). Crystal decays map-placed hole 610 to ice 6683 ten seconds after the tile loads; the `hole` row picks the frozen ice open and steps in (pickOpenIceHole), the `stand` after it is skipped once the bot fell.
+# The patrol drops through the Svargrond ice hole (31923,31377,8). Since #57 map hole 610 stays open again (no decay into ice 6683): the `stand` on it walks in and falls, as on Canary. The #35 pick workaround is gone.
 
 # --- travel_to (53 waypoints) ---
 travel_to,node,32252,31141,7,,
@@ -73,7 +73,6 @@ hunt_patrol,node,31969,31356,8,,
 hunt_patrol,node,31956,31371,8,,
 hunt_patrol,node,31946,31361,8,,
 hunt_patrol,node,31952,31351,8,,
-hunt_patrol,hole,31923,31377,8,,
 hunt_patrol,stand,31923,31377,8,,
 hunt_patrol,node,31916,31366,9,,
 hunt_patrol,node,31932,31372,9,,

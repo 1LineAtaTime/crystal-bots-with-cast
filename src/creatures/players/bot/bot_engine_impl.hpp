@@ -1619,19 +1619,6 @@ static const std::vector<uint16_t> MACHETE_TARGET_IDS = { 3696, 3702, 17153, 213
 static constexpr uint16_t DIG_SAND_GROUND_ID = 231;
 static constexpr uint16_t DIG_SAND_ACTION_ID = 100;
 
-// #35: the map-placed ice holes (hole 610, floorchange down: Ice Witch Temple, Hrodmir quara cave and
-// six more on the Ice Islands). items.xml gives 610 a 10 s duration into plain ice 6683, and a core that
-// decays map items on load (Crystal, BOT_MAP_ITEMS_DECAY_ON_LOAD) closes them for good once the tile
-// loads. Bots re-open a frozen one with a pick from the next tile and fall in (pickOpenIceHole): the
-// stock pick is used first, and when onUsePick has no branch for the ice (it only opens fragile ice
-// 7200 into a fishing hole) the engine puts the hole back itself, decaying as before.
-static constexpr uint16_t PICK_ICE_HOLE_ID = 610;
-static constexpr uint16_t PICKAXE_TOOL_ID = 3456;
-// True when the MAP placed a pick-ice hole at `pos` (botnav::kPickIceHoles, or the map cache's original
-// tile while it has not loaded) and the live ground is that hole (`*open` = true) or the ice it froze
-// into (`*open` = false). bot_zgraph.cpp; never materializes a tile.
-bool botPickHoleAt(const Position& pos, bool* open = nullptr);
-
 // #288: the item on `tile` a player's use-with crosshair lands on when aimed at one of `ids`,
 // plus its stack index -- what the client sends as stackpos. Stacked items first (a stone pile
 // lying on sand, jungle grass over the jungle floor), then the ground. nullptr if none.
@@ -8466,12 +8453,6 @@ private:
 	// off the pile, sand did not open, the use was refused) -- hold the waypoint and retry.
 	enum class HoleDigStep : uint8_t { NOT_DIGGABLE, FELL, PENDING };
 	HoleDigStep digHoleWaypoint(BotState& bot, const std::shared_ptr<Player>& player, const Waypoint& waypoint);
-	// #35: a frozen map ice hole (botPickHoleAt) next to the bot: use a pick on it, re-open it if the stock
-	// pick left it frozen, and step in. One journal line per call: `[PICK_HOLE] site= pos= result=fell|
-	// opened|fail|far reopen=stock|engine|open from= at= ... ok= fail=` (running totals = the signal).
-	enum class PickHoleStep : uint8_t { NOT_SITE, FELL, OPENED, FAIL };
-	PickHoleStep pickOpenIceHole(BotState& bot, const std::shared_ptr<Player>& player, const Position& hole,
-	                             const char* site);
 	// #271: a use_with on a Farmine elevator lever. The bot gets onto the platform first (waits while
 	// another body stands on it), then pulls until it rides (a "used" lever needs two pulls).
 	// NOT_ELEVATOR = not an elevator use (the caller does what it always did); PENDING = hold the
