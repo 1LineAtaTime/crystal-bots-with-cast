@@ -22,6 +22,7 @@
 #include "creatures/players/bot/bot_engine_impl.hpp"
 #include "creatures/monsters/monster.hpp"
 #include "lua/creature/actions.hpp"
+#include "game/movement/teleport.hpp" // the Percht Island boats: Teleport::getDestPos
 
 #include <cctype>
 #include <cstring>
@@ -265,6 +266,28 @@ namespace {
 		}
 		return a;
 	}();
+	// Winterlight Solstice: Percht Island, a boot-time map overlay inside the
+	// window (data/scripts/seasonal/events/winterlight.lua). There is no ferry NPC: the small boat at
+	// Svargrond's harbour and the one at the island's west shore are teleport pieces (1756/1757) that
+	// winterlight.lua points at the other side's landing while the event runs (officially: "use the small
+	// boat that is anchored nearby Svargrond's harbor"). The way in is a planner walk in Svargrond to the
+	// tile in front of the boat (Site::gateFront) and a step onto it (Leg::STEP, as a Fury Gate); the way
+	// out is a walk to the island landing and a step onto the island boat, which lands at `home`. The
+	// region is the overlay's island box; bots hunt its surface (z7) and never the quest rooms below
+	// (lever room z9, bonfire room z8, throne room z9: winterlight_percht.lua, players only).
+	constexpr uint32_t TOWN_SVARGROND = 16;
+	const Position kWlBoatOut(32328, 31105, 7); // Svargrond boat piece -> the island landing
+	const Position kWlIslandLanding(33775, 31111, 7); // where the Svargrond boat puts you (east of the island boat)
+	const Position kWlBoatBack(33774, 31111, 7); // island boat piece -> Svargrond
+	const Position kWlSvargrondLanding(32327, 31105, 7); // where the island boat puts you (west of the Svargrond boat)
+	const botevent::Site kPerchtSite { "Percht Island", TOWN_SVARGROND, { 33740, 30980, 33920, 31145, 5, 9 }, 0, { 33790, 31100, 7 }, 4, 0,
+		                               { 32327, 31105, 7 }, { 32328, 31105, 7 }, { 32327, 31105, 7 } };
+	// The western surface, one walkable component of z7 with the landing (botnavsim zroute on a dump taken
+	// with the overlay loaded: every pair in this order and every spot -> the landing PASS with 0 floor
+	// changes). The east of the island is reached only over z6/z8 ramps, so it is left to players.
+	constexpr size_t WL_PATROL_N = 7;
+	const Position kWlPatrol[WL_PATROL_N] = { Position(33790, 31100, 7), Position(33800, 31090, 7), Position(33830, 31080, 7), Position(33820, 31060, 7),
+		                                      Position(33785, 31050, 7), Position(33820, 31110, 7), Position(33850, 31110, 7) };
 
 	// ---------------------------------------------------------------------------------------
 	// World adapter cache + runtime switches + telemetry. Engine-lifetime (fresh on reload).
@@ -351,6 +374,20 @@ namespace {
 		std::array<uint64_t, 10> lbByBasin {};
 		std::map<std::string, uint64_t> lbFails;
 		std::vector<int32_t> lbTripSec; // seconds from setting off to the core counting the lighting
+		// Winterlight Solstice (#58): the calendar record (KV `seasonal`/`winterlight`), both boats' teleport
+		// destinations (winterlight.lua points them only with the island overlay loaded), the island census.
+		int64_t nextWlMs = 0;
+		bool wlKvFound = false, wlKvActive = false, wlBoat = false, wlBoatBack = false;
+		int64_t wlEndTs = 0;
+		int32_t wlLive = 0; // hostile island creatures (botevent::winterlight::isPrey) alive on the island
+		std::array<uint64_t, 3> wlKills {}; // percht, schiach, baleful bunny: distinct creatures
+		// Two bots on one creature both see it die: each run counts it, the world rows once (shared=).
+		std::array<uint32_t, 32> wlKillIds {};
+		size_t wlKillPos = 0;
+		uint64_t wlSharedKills = 0;
+		uint64_t wlStrandHome = 0; // awake bots moved off the island at a run end (should stay 0 outside GM drops)
+		uint64_t wlBoatSteps = 0, wlBoatFails = 0, wlExitSteps = 0, wlExitFails = 0, wlRetreats = 0, wlApproachFails = 0, wlExitStuck = 0;
+		std::vector<int32_t> wlTripSec; // seconds from the join to the arrival on the island
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
@@ -650,6 +687,34 @@ namespace {
 	// A creature a bot may hunt in the Fury Dungeon: a monster that is no one's summon, inside the dungeon.
 	bool isFuryPrey(const std::shared_ptr<Creature> &m) {
 		return m && m->getMonster() && !m->isRemoved() && m->getHealth() > 0 && !m->getMaster() && kFuryDungeon.contains(toPt(m->getPosition()));
+	}
+	// Winterlight: a boat piece whose teleport currently points at `dest` (winterlight.lua sets it only
+	// inside the window with the island overlay loaded; else 0,0,0, and outside a boot inside the window
+	// the island tiles are not there at all).
+	bool wlBoatPointsAt(const Position &piece, const Position &dest) {
+		const auto tile = g_game().map.getTile(piece);
+		if (!tile) {
+			return false;
+		}
+		const auto tp = tile->getTeleportItem();
+		return tp && tp->getDestPos() == dest;
+	}
+	// A creature a bot hunts on Percht Island: a hostile island creature (no Bonny Bunny, no snowman, nothing
+	// of the queen's fight), no one's summon, on the island.
+	bool isPerchtPrey(const std::shared_ptr<Creature> &m) {
+		return m && m->getMonster() && !m->isRemoved() && m->getHealth() > 0 && !m->getMaster() && kPerchtSite.region.contains(toPt(m->getPosition()))
+			&& botevent::winterlight::isPrey(lower(m->getName()));
+	}
+	std::string wlClosedLoopStr() {
+		const uint64_t steps = s_ev.wlBoatSteps, fails = s_ev.wlBoatFails;
+		const uint64_t arr = s_ev.arrives[static_cast<size_t>(EventId::WINTERLIGHT)];
+		auto trips = s_ev.wlTripSec;
+		std::sort(trips.begin(), trips.end());
+		return fmt::format("boatSteps={} boatFails={} boatOk={}% exitSteps={} exitFails={} exitStuck={} strandHome={} arrives={} approachFails={} arriveOk={}% "
+		                   "kills percht={} schiach={} baleful={} shared={} retreats={} tripSec p50={} max={}",
+		                   steps, fails, (steps + fails) ? steps * 100 / (steps + fails) : 100, s_ev.wlExitSteps, s_ev.wlExitFails, s_ev.wlExitStuck, s_ev.wlStrandHome, arr,
+		                   s_ev.wlApproachFails, (arr + s_ev.wlApproachFails) ? arr * 100 / (arr + s_ev.wlApproachFails) : 100, s_ev.wlKills[0], s_ev.wlKills[1],
+		                   s_ev.wlKills[2], s_ev.wlSharedKills, s_ev.wlRetreats, trips.empty() ? 0 : trips[trips.size() / 2], trips.empty() ? 0 : trips.back());
 	}
 	inline bool isEdibleId(uint16_t id) {
 		return id == kCakeEdible[0] || id == kCakeEdible[1];
@@ -1422,6 +1487,33 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
+	// --- Winterlight Solstice (#58): the calendar record + both boats + the island census, every 10 s.
+	// The record is written for every id at boot (runtime.lua), so the key is in the KV cache.
+	if (nowMs >= s_ev.nextWlMs) {
+		s_ev.nextWlMs = nowMs + 10000;
+		const bool wasActive = s_ev.wlKvActive, boatWas = s_ev.wlBoat, backWas = s_ev.wlBoatBack;
+		s_ev.wlKvActive = botcompat::kvMapBool("seasonal", "winterlight", "active", false, &s_ev.wlKvFound);
+		s_ev.wlEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "winterlight", "endTs", 0));
+		const bool wlForced = s_ev.forcedUntil[evIdx(EventId::WINTERLIGHT)] > nowMs;
+		// A force skips the calendar, never the boat: with the Svargrond boat inert there is no way over.
+		s_ev.wlBoat = (s_ev.wlKvActive || wlForced) && wlBoatPointsAt(kWlBoatOut, kWlIslandLanding);
+		s_ev.wlBoatBack = wlBoatPointsAt(kWlBoatBack, kWlSvargrondLanding);
+		const int32_t liveBefore = s_ev.wlLive;
+		s_ev.wlLive = 0;
+		if (s_ev.wlBoat || s_ev.wlBoatBack) {
+			const auto &r = kPerchtSite.region;
+			const Position c(static_cast<uint16_t>((r.x0 + r.x1) / 2), static_cast<uint16_t>((r.y0 + r.y1) / 2), 7);
+			const int32_t rx = (r.x1 - r.x0) / 2 + 1, ry = (r.y1 - r.y0) / 2 + 1;
+			for (const auto &m : Spectators().find<Monster>(c, true, rx, rx, ry, ry)) {
+				s_ev.wlLive += isPerchtPrey(m) ? 1 : 0;
+			}
+		}
+		if (wasActive != s_ev.wlKvActive || boatWas != s_ev.wlBoat || backWas != s_ev.wlBoatBack || (liveBefore == 0) != (s_ev.wlLive == 0)) {
+			g_logger().info("[EVENT] winterlight world kv={} active={} endTs={} boat={} boatBack={} islandLive={} forced={}", s_ev.wlKvFound ? 1 : 0,
+			                s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive, wlForced ? 1 : 0);
+		}
+	}
+
 	// --- The Lightbearer (#52): the calendar record + the core's world state, every 10 s. Both keys are
 	// written at boot (runtime.lua / lightbearer.lua), so they are in the KV cache (no DB read per get).
 	if (nowMs >= s_ev.nextLbMs) {
@@ -1607,6 +1699,9 @@ void BotEngine::eventTick(int64_t nowMs) {
 				world = gyWorldStr(nowMs);
 			} else if (spec.id == EventId::SANTA) {
 				world = fmt::format("seasonalKv={} calendarActive={} occ={} santas={}/{}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas, SANTA_N);
+			} else if (spec.id == EventId::WINTERLIGHT) {
+				world = fmt::format("seasonalKv={} calendarActive={} endTs={} boat={} boatBack={} islandLive={}", s_ev.wlKvFound ? 1 : 0,
+				                    s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -1644,6 +1739,12 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                s_ev.markCupcakes, s_ev.markDone, s_ev.markGos, fails, fs.empty() ? std::string() : fs.substr(1), s_ev.markJoinDone,
 				                s_ev.markJoinBrutus, s_ev.markJoinAsleep, trips.empty() ? 0 : trips[trips.size() / 2], trips.empty() ? 0 : trips.back(),
 				                s_ev.brutusId, s_ev.cakeBrutusActive ? 1 : 0, s_ev.cakeBase.size(), s_ev.markReads);
+			}
+			if (spec.id == EventId::WINTERLIGHT) {
+				// #58 closed loop: boat steps that landed (target boatOk >= 95 %), runs that reached the island
+				// (target arriveOk >= 90 %), no bot left on the island (exitStuck 0), kills by creature.
+				g_logger().info("[EVENT] 60s winterlight runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt,
+				                wlClosedLoopStr());
 			}
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
@@ -1784,6 +1885,14 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// #59: the calendar's christmas window AND Santa Claus on the map (christmas.lua places him at boot only).
 		return (s_xmas.kvActive && s_xmas.santas > 0) || forced;
 	}
+	if (ev == EventId::WINTERLIGHT) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #58: the calendar (or a force) AND the Svargrond boat pointed at the island (s_ev.wlBoat has both):
+		// the island is a boot-time overlay, so a live GM start has no island until the next boot.
+		return s_ev.wlBoat;
+	}
 	return false;
 }
 
@@ -1826,6 +1935,9 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	}
 	if (run.ev == EventId::SANTA) {
 		return &kSantaSite[std::min<size_t>(run.site, SANTA_N - 1)];
+	}
+	if (run.ev == EventId::WINTERLIGHT) {
+		return &kPerchtSite;
 	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
@@ -2298,7 +2410,13 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 			bot.currentPos = landed;
 			bot.lastPos = landed;
 			syncTownIdToPos(bot);
-			(leaving ? s_ev.exitSteps : s_ev.gateSteps)++;
+			if (run.ev == EventId::WINTERLIGHT) {
+				(leaving ? s_ev.wlExitSteps : s_ev.wlBoatSteps)++;
+			} else {
+				(leaving ? s_ev.exitSteps : s_ev.gateSteps)++;
+			}
+		} else if (run.ev == EventId::WINTERLIGHT) {
+			(leaving ? s_ev.wlExitFails : s_ev.wlBoatFails)++;
 		} else if (!leaving) {
 			s_ev.gateBounces++;
 		}
@@ -2310,7 +2428,9 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 	}
 	if (leg == Leg::WALK) {
 		tries.walk++;
-		const Position goal = toPos(site.stand);
+		// The stand; for a site behind a gate with no authored leg (Percht Island), the tile in front of the
+		// gate while the bot is still outside the region.
+		const Position goal = toPos(botevent::walkGoal(site, toPt(bot.currentPos)));
 		eventWalkTo(bot, run, goal);
 		if (!leaving) {
 			run.phase = Phase::APPROACH;
@@ -2392,6 +2512,9 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	run.leg = Leg::STUCK;
 	if (!markRepeat) {
 		s_ev.arrives[evIdx(run.ev)]++;
+	}
+	if (run.ev == EventId::WINTERLIGHT && !run.virt && s_ev.wlTripSec.size() < 4096) {
+		s_ev.wlTripSec.push_back(static_cast<int32_t>((now - run.joinedMs) / 1000));
 	}
 	const auto* site = eventSite(run);
 	g_logger().info("[EVENT] arrive bot='{}' guid={} ev={} stage={} site='{}' at=({},{},{}) tripSec={} tries=town:{},script:{},walk:{} stay={}s virtual={}",
@@ -2503,6 +2626,22 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			                run.gyTargetId == run.targetId && run.gyTargetMs ? (now - run.gyTargetMs) / 1000 : -1);
 			run.gyTargetId = 0;
 			run.gyTargetMs = 0;
+		} else if (run.ev == EventId::WINTERLIGHT) {
+			run.kills++;
+			const std::string &nm = s_ev.mwcTarget[bot.guid];
+			const int32_t pi = botevent::winterlight::preyIndex(lower(nm));
+			const bool shared = run.targetId != 0 && std::ranges::find(s_ev.wlKillIds, run.targetId) != s_ev.wlKillIds.end();
+			if (shared) {
+				s_ev.wlSharedKills++;
+			} else {
+				s_ev.wlKillIds[s_ev.wlKillPos++ % s_ev.wlKillIds.size()] = run.targetId;
+				if (pi >= 0) {
+					s_ev.wlKills[static_cast<size_t>(pi)]++;
+				}
+			}
+			run.engaged = false; // between creatures: the event's end may send the bot home now
+			g_logger().info("[EVENT] kill bot='{}' guid={} ev=winterlight target='{}' id={} kills={} shared={} at=({},{},{}) islandLive={}", bot.name, bot.guid, nm,
+			                run.targetId, run.kills, shared ? 1 : 0, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.wlLive);
 		} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
 			run.kills++;
 			(run.ev == EventId::STAMPEDE ? s_ev.elephantKills : s_ev.furyKills)++;
@@ -2517,9 +2656,13 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	}
 	// Low health is checked every tick, not on the 500 ms decision cadence: one area hit plus the
 	// global healer can cross the retreat line and back inside a single decision gap (debug arm 1).
-	const int64_t maxHpNow = player->getMaxHealth();
-	const bool lowNow = maxHpNow > 0
-		&& static_cast<int64_t>(player->getHealth()) * 100 < maxHpNow * g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT);
+	// Under utamo vita the damage drains mana first, so health stays full until the mana is gone:
+	// the pool is health + mana then (#58 camera: a level 142 druid in a Percht pack went from 4320
+	// mana to dead in 5 s at 100 % health, and the retreat never fired).
+	const bool shielded = player->hasCondition(CONDITION_MANASHIELD);
+	const int64_t maxHpNow = static_cast<int64_t>(player->getMaxHealth()) + (shielded ? static_cast<int64_t>(player->getMaxMana()) : 0);
+	const int64_t hpNow = static_cast<int64_t>(player->getHealth()) + (shielded ? static_cast<int64_t>(player->getMana()) : 0);
+	const bool lowNow = maxHpNow > 0 && hpNow * 100 < maxHpNow * g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT);
 	if (now < run.nextActMs && !lowNow) {
 		if (targetAlive && run.targetId != 0) {
 			eventAttack(bot, run, player, target);
@@ -2532,7 +2675,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	botevent::Ctx c;
 	c.active = eventRunActive(run);
 	c.stage = run.stage;
-	c.hpPct = player->getMaxHealth() > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / player->getMaxHealth()) : 100;
+	c.hpPct = maxHpNow > 0 ? static_cast<int32_t>(hpNow * 100 / maxHpNow) : 100;
 	c.retreatHpPct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
 	c.performLeftMs = run.performUntilMs - now;
 	c.engaged = run.engaged;
@@ -2786,6 +2929,28 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			}
 			c.targetInView = bestD != INT32_MAX;
 		}
+	} else if (run.ev == EventId::WINTERLIGHT) {
+		// The nearest hostile island creature in view on the bot's floor (isPerchtPrey). The one being fought
+		// keeps priority while alive (no target hopping).
+		if (targetAlive && target->getPosition().z == bot.currentPos.z && evCheb(target->getPosition(), bot.currentPos) <= 7) {
+			c.targetInView = true;
+		} else {
+			int32_t bestD = INT32_MAX;
+			for (const auto &m : Spectators().find<Monster>(bot.currentPos, false, 7, 7, 5, 5)) {
+				if (!m || m->getPosition().z != bot.currentPos.z || !isPerchtPrey(m)) {
+					continue;
+				}
+				const int32_t dd = evCheb(m->getPosition(), bot.currentPos);
+				if (dd < bestD) {
+					bestD = dd;
+					target = m;
+				}
+			}
+			c.targetInView = bestD != INT32_MAX;
+		}
+		if (c.targetInView && target) {
+			s_ev.mwcTarget[bot.guid] = target->getName();
+		}
 	} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
 		// Stampede: the nearest Terrified Elephant in view on the strip. Fury Gates: the nearest monster
 		// (no one's summon) in view inside the dungeon. The one being fought keeps priority while alive.
@@ -2923,14 +3088,17 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			if (run.ev == EventId::CAKE && run.stage == 1 && std::strcmp(d.why, "lurer_cap") == 0) {
 				s_cakeLure.city[std::min<uint8_t>(run.site, 4)].capLeaves++;
 			}
+			if (run.ev == EventId::WINTERLIGHT && d.act == Act::RETREAT) {
+				s_ev.wlRetreats++;
+			}
 			eventStopAttack(bot, player);
 			run.phase = Phase::LEAVE;
 			run.lastAct = d.why;
 			run.leaveTries = {};
 			run.virtArriveMs = 0;
-			g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s bites={} kills={} looted={} delivered={} hp={}%", bot.name,
+			g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s bites={} kills={} looted={} delivered={} hp={}% shield={}", bot.name,
 			                bot.guid, botevent::eventName(run.ev), d.why, (now - run.arrivedMs) / 1000, run.bites, run.kills, run.looted,
-			                run.delivered, c.hpPct);
+			                run.delivered, c.hpPct, shielded ? 1 : 0);
 			return true;
 		}
 		case Act::EAT: {
@@ -3099,6 +3267,20 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 2) {
 					run.patrolIdx++;
 					goal = st ? kStampedePatrol[run.patrolIdx % n] : kFuryPatrol[run.patrolIdx % n];
+				}
+				if (now >= run.nextWalkMs) {
+					run.nextWalkMs = now + uniform_random(6000, 12000);
+					approach(goal, 2);
+				}
+				return true;
+			}
+			if (run.ev == EventId::WINTERLIGHT) {
+				// The island's surface in turn (the z7 spawn areas of island-monster.xml); a short random dwell
+				// between walks, as the other hunts do.
+				Position goal = kWlPatrol[run.patrolIdx % WL_PATROL_N];
+				if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 2) {
+					run.patrolIdx++;
+					goal = kWlPatrol[run.patrolIdx % WL_PATROL_N];
 				}
 				if (now >= run.nextWalkMs) {
 					run.nextWalkMs = now + uniform_random(6000, 12000);
@@ -4602,24 +4784,32 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	}
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
-	if (run.ev == EventId::FURY_GATES && site->region.contains(bp)) {
-		// Out of the Fury Dungeon: walk to the landing, then step on the archway north of it; the core
-		// puts the bot at the gate city's exitPosition (= site.home), where the run ends.
-		const bool atArch = bot.currentPos.z == kFuryExit.z && evCheb(bot.currentPos, kFuryExit) <= 2;
+	if ((run.ev == EventId::FURY_GATES || run.ev == EventId::WINTERLIGHT) && site->region.contains(bp)) {
+		// Out through a walk-on exit: the Fury Dungeon's archway north of its landing, or Percht Island's boat
+		// west of its landing. Walk to the landing, then step on the exit; the core puts the bot at `home`
+		// (the gate city's exitPosition / Svargrond's harbour), where the run ends.
+		const bool wl = run.ev == EventId::WINTERLIGHT;
+		const Position &exitTile = wl ? kWlBoatBack : kFuryExit;
+		const Position &landing = wl ? kWlIslandLanding : kFuryLanding;
+		// #58 arm 3: the walk to the island landing stops up to 3 tiles short (33778,31108,7), 4 from the boat.
+		const bool atArch = bot.currentPos.z == exitTile.z && evCheb(bot.currentPos, exitTile) <= (wl ? botevent::GATE_FRONT_REACH : 2);
 		if (atArch && t.step < botevent::MAX_STEP_TRIES) {
 			botevent::Site arch = *site;
-			arch.gate = toPt(kFuryExit);
+			arch.gate = toPt(exitTile);
 			eventStartLeg(bot, run, Leg::STEP, arch, true);
 			return true;
 		}
 		if (!atArch && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
-			eventWalkTo(bot, run, kFuryLanding);
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev=fury_gates leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, kFuryLanding.x,
-			                kFuryLanding.y, kFuryLanding.z, t.walk);
+			eventWalkTo(bot, run, landing);
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), landing.x,
+			                landing.y, landing.z, t.walk);
 			return true;
 		}
-		endEventRun(bot, "exit_stuck", true); // still in the dungeon: the normal recovery takes over
+		if (wl) {
+			s_ev.wlExitStuck++;
+		}
+		endEventRun(bot, "exit_stuck", true); // still inside: the normal recovery takes over
 		return false;
 	}
 	if (site->backScriptId != 0 && site->region.contains(bp) && t.script < botevent::MAX_SCRIPT_TRIES) {
@@ -4669,7 +4859,37 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	const int64_t now = OTSYS_TIME();
 	const size_t i = evIdx(run.ev);
 	(abort ? s_ev.aborts : s_ev.leaves)[i]++;
+	if (run.ev == EventId::WINTERLIGHT && abort && (run.phase == Phase::TRAVEL || run.phase == Phase::APPROACH) && why != "event_over" && why != "off"
+	    && why != "hibernate" && why != "command") {
+		s_ev.wlApproachFails++; // never reached the island (stuck on the way, displaced, ...)
+	}
 	noteEnd(why.c_str());
+	if (run.ev == EventId::WINTERLIGHT && bot.hibernated && kPerchtSite.region.contains(toPt(bot.currentPos))) {
+		// A hibernated bot whose run ends on the island (event off, a drop, an end of window) would stay on an
+		// island that is gone after the next boot with no boat back: the twin takes the boat (its position only).
+		g_logger().info("[EVENT] winterlight virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, bot.currentPos.x,
+		                bot.currentPos.y, bot.currentPos.z, kPerchtSite.home.x, kPerchtSite.home.y, kPerchtSite.home.z);
+		bot.currentPos = toPos(kPerchtSite.home);
+		bot.lastPos = bot.currentPos;
+		syncTownIdToPos(bot);
+	} else if (run.ev == EventId::WINTERLIGHT && !bot.hibernated && player && kPerchtSite.region.contains(toPt(bot.currentPos))) {
+		// The same for an awake bot (`leave now`, exit_stuck, a displaced end on the island): no route
+		// leads off the island, so the normal recovery would strand it. Last resort, counted: strandHome=.
+		const Position home = toPos(kPerchtSite.home);
+		const Position from = bot.currentPos;
+		const bool moved = botEngineTeleport("winterlight_home", player, home, false) == RETURNVALUE_NOERROR;
+		s_ev.wlStrandHome++;
+		g_logger().warn("[EVENT] winterlight strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={}", bot.name, bot.guid, why, from.x, from.y,
+		                from.z, home.x, home.y, home.z, moved ? 1 : 0);
+		if (moved) {
+			g_game().addMagicEffect(home, CONST_ME_TELEPORT);
+			bot.currentPos = player->getPosition();
+			bot.lastPos = bot.currentPos;
+			bot.hasWalkTarget = false;
+			clearPlannerWalk(bot.guid);
+			syncTownIdToPos(bot);
+		}
+	}
 	g_logger().info("[EVENT] {} bot='{}' guid={} ev={} reason={} phase={} sec={} bites={} kills={} looted={} delivered={} virt={} at=({},{},{}) -> reroll",
 	                abort ? "abort" : "end", bot.name, bot.guid, botevent::eventName(run.ev), why, botevent::phaseName(run.phase),
 	                (now - run.joinedMs) / 1000, run.bites, run.kills, run.looted, run.delivered, run.virt ? 1 : 0, bot.currentPos.x,
@@ -5129,6 +5349,11 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			const auto &sv = s_ev.verdicts[evIdx(EventId::SANTA)];
 			out += fmt::format("  grynch world: {}\n  grynch loop: {} verdicts yes={} level={} cap={} roll={}\n  santa loop: {} verdicts yes={} cap={} roll={} full={}\n",
 			                   gyWorldStr(now), gyLoopStr(), gv[0], gv[3], gv[6], gv[7], santaLoopStr(), sv[0], sv[6], sv[7], sv[8]);
+			const auto &wv = s_ev.verdicts[evIdx(EventId::WINTERLIGHT)];
+			out += fmt::format("  winterlight world: seasonalKv={} calendarActive={} endTs={} boat={} boatBack={} islandLive={} verdicts yes={} level={} premium={} cap={} roll={}\n"
+			                   "  winterlight loop: {}\n",
+			                   s_ev.wlKvFound ? 1 : 0, s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive, wv[0], wv[3],
+			                   wv[4], wv[6], wv[7], wlClosedLoopStr());
 		}
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
 		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
@@ -5146,6 +5371,23 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 				guids.push_back(g);
 			}
 			for (const uint32_t g : guids) {
+				// #58: an awake bot on Percht Island takes the boat home (the LEAVE phase) instead of
+				// being dropped where it stands: the planner has no way off the island (camera run:
+				// three pinned bots stood on it after `event off`).
+				const auto bi = guidToIndex_.find(g);
+				auto &r = eventRuns_[g];
+				if (bi != guidToIndex_.end() && r.ev == EventId::WINTERLIGHT && !r.virt && !bots_[bi->second].hibernated
+				    && kPerchtSite.region.contains(toPt(bots_[bi->second].currentPos))) {
+					if (r.phase != Phase::LEAVE) {
+						eventStopAttack(bots_[bi->second], bots_[bi->second].getPlayer());
+						r.phase = Phase::LEAVE;
+						r.lastAct = "off";
+						r.leaveTries = {};
+						r.virtArriveMs = 0;
+						g_logger().info("[EVENT] leave bot='{}' guid={} ev=winterlight reason=off (walks to the island boat)", bots_[bi->second].name, g);
+					}
+					continue;
+				}
 				dropEventRun(g, "off");
 				ended++;
 			}
@@ -5156,7 +5398,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	if (sub == "force") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa [minutes]";
+			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa|winterlight [minutes]";
 		}
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
@@ -5320,9 +5562,13 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		for (const auto &ss : kSantaSite) {
 			line(ss);
 		}
+		line(kPerchtSite);
+		out += fmt::format("    boat=({},{},{}) front=({},{},{}) exit=({},{},{}) home=({},{},{})\n", kPerchtSite.gate.x, kPerchtSite.gate.y, kPerchtSite.gate.z,
+		                   kPerchtSite.gateFront.x, kPerchtSite.gateFront.y, kPerchtSite.gateFront.z, kWlBoatBack.x, kWlBoatBack.y, kWlBoatBack.z, kPerchtSite.home.x,
+		                   kPerchtSite.home.y, kPerchtSite.home.z);
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa> [min]|unforce|spawn pumpkin|spawn grynch <city>|sites|lure map <city>|cake clear";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa|winterlight> [min]|unforce|spawn pumpkin|spawn grynch <city>|sites|lure map <city>|cake clear";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -5333,7 +5579,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa";
+			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa|winterlight";
 		}
 		if (isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is already on an event.", bot.name);
