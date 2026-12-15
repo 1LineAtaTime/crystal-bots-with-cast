@@ -2369,9 +2369,11 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 	if (leg == Leg::TOWN) {
 		// Lightbearer re-run: a bot that just fought is PZ-locked, and doTravel drops a pz-locked journey on its
 		// first tick ("pz_abort"), so both town tries went in a second (MQ basin -> Drefia, 8 aborts). Wait the
-		// lock out where the bot stands, without spending a try; bounded like doTravel's own resume hold.
-		if (const auto p = bot.hibernated ? nullptr : bot.getPlayer(); p && p->isPzLocked()) {
-			const int64_t holdMs = g_configManager().getNumber(PZ_LOCKED) + 30000;
+		// lock out without spending a try (first cut: wait in place). Standing still did not do it (fix re-run 2: 9 of 10 waits expired at
+		// 90 s, the basin's monsters kept the lock fresh), so the bot walks off towards its town's temple, out of
+		// the spawn, as a player would, until the lock is gone (bounded: 2 x PZ_LOCKED + 60 s).
+		if (const auto p = bot.hibernated ? nullptr : bot.getPlayer(); p && p->isPzLocked() && run.pzWaitMs >= 0) {
+			const int64_t holdMs = g_configManager().getNumber(PZ_LOCKED) * 2 + 60000;
 			if (run.pzWaitMs == 0) {
 				run.pzWaitMs = now;
 				s_guards.pzWaits++;
@@ -2380,14 +2382,30 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				                s_guards.pzWaits);
 			}
 			if (now - run.pzWaitMs < holdMs) {
+				if (!bot.hasWalkTarget && p->listWalkDir.empty()) {
+					if (const auto town = g_game().map.towns.getTown(bot.townId)) {
+						const Position temple = town->getTemplePosition();
+						bot.walkTarget = temple;
+						bot.hasWalkTarget = true;
+						bot.currentPOI = nullptr;
+						bot.pendingNavDest.clear();
+						bot.followingCityRoute = false;
+						bot.pathFailCount = 0;
+						bot.state = BotAIState::IDLE;
+						s_plannerWalk[bot.guid] = temple;
+						s_walkTargetTimer.erase(bot.guid);
+					}
+				}
 				return true;
 			}
-			if (run.pzWaitMs > 0) {
-				s_guards.pzWaitExpired++;
-				run.pzWaitMs = -1; // logged once; the tries below run as before
-			}
-		} else {
+			s_guards.pzWaitExpired++;
+			run.pzWaitMs = -1; // once per run; the tries below run as before
+		} else if (run.pzWaitMs > 0) {
 			run.pzWaitMs = 0;
+		}
+		if (bot.hasWalkTarget && run.leg != Leg::WALK) {
+			bot.hasWalkTarget = false; // the walk-off above, if any
+			clearPlannerWalk(bot.guid);
 		}
 		tries.town++;
 		startTravel(bot, site.townId);
@@ -2547,6 +2565,15 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		// The stand; for a site behind a gate with no authored leg (Percht Island), the tile in front of the
 		// gate while the bot is still outside the region.
 		Position goal = toPos(botevent::walkGoal(site, toPt(bot.currentPos)));
+		// A run that starts inside a house (a house visit ended at the join, Yalahar house 3211): the planner walk
+		// out gives up at once when the furniture boxes the bot in (4 tries in 8 s). Leave the house first (#75's
+		// self-kick, once per run).
+		if (!run.houseEscaped && !bot.hibernated) {
+			if (const auto tile = g_game().map.getTile(bot.currentPos); tile && tile->getHouse()) {
+				run.houseEscaped = true;
+				(escapeHouseBySpell(bot, "event_leg") ? s_guards.houseEscapes : s_guards.houseEscapeFails)++;
+			}
+		}
 		// Lightbearer re-run: 20+ bots at the Magician Quarter basin took every tile in its radius-2 circle, the
 		// planner walk to the stand tile gave up 3 tiles short within a second, and the 4 tries went in 3 s
 		// (20 stuck aborts). Close to the stand, aim at the free tile of the arrival circle nearest the bot;
@@ -5364,6 +5391,12 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 			s_cakeLure.city[std::min<uint8_t>(run.site, 4)].legCuts++;
 			g_logger().info("[EVENT] lure legcut bot='{}' guid={} golem={} phase={}", bot.name, bot.guid, lit->second.golemId, cakeLurePhaseName(lit->second.phase));
 		}
+	}
+	// The TOWN leg's PZ walk-off (eventStartLeg): doIdle drives that walk while the lock lasts; once it is gone
+	// (or the hold is over) the leg below starts the journey.
+	if (run.pzWaitMs > 0 && bot.hasWalkTarget && player && player->isPzLocked()
+	    && OTSYS_TIME() - run.pzWaitMs < g_configManager().getNumber(PZ_LOCKED) * 2 + 60000) {
+		return false;
 	}
 	if (eventLegInFlight(bot, run)) {
 		lureUntick(run.leg == Leg::WALK ? "leg_walk" : (run.leg == Leg::TOWN ? "leg_town" : "leg_script"));
