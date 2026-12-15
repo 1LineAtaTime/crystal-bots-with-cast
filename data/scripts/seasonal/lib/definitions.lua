@@ -141,6 +141,18 @@ return function(Calendar)
 			display = disp("Every daily reward is doubled this month.", "#27ae60", "#196f3d", 3, true),
 		},
 		{
+			-- events/colours_of_magic.lua: envelopes with red / yellow / blue powder; mark yourself, mix with
+			-- another colour to join the orange, green or violet wizard. The colour with the most followers
+			-- rewards the world for a week. The Colours of Magic: March and September 15th -> 23rd.
+			id = "colours_of_magic",
+			name = "The Colours of Magic",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }),
+			rewardDays = 7,
+			display = disp("The Colours of Magic: creatures carry envelopes of coloured powder. Mark yourself, mix your colour with another player's and join the orange, green or violet wizard. The winning colour rewards the world for a week.", "#8e44ad", "#5b2c6f", 8),
+		},
+		{
 			-- events/spring_into_life.lua: 70 hidden nests (5 per town) give Surprise Nests once per
 			-- year, chickens / rabbits / silver rabbits drop coloured eggs, Dragon Hatchlings +25 %
 			-- experience. Spring into Life: April 16th -> 23rd.
@@ -268,7 +280,6 @@ return function(Calendar)
 		-- Planned: calendar only (later phases). Never active, not shown in the client.
 		-- -------------------------------------------------------------------------------------
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
-		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", planned = true, official = true, rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }), rewardDays = 7 },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },

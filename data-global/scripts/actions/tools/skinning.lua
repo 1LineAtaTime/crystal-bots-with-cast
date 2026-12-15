@@ -157,7 +157,7 @@ function onUseKnife(player, item, fromPosition, target, toPosition, isHotkey)
 
 	if ICE_CONFIG[target.itemid] then -- ice blocks
 		local ice = ICE_CONFIG[target.itemid]
-		if math.random(1, 100000) <= ice.chance then
+		if math.random(1, 100000) <= ice.chance * (ColoursOfMagic and ColoursOfMagic.sculptMultiplier() or 1) then -- The Colours of Magic (seasonal): orange sculpting x10
 			if ice.newItem == 7446 then
 				player:addAchievement("Ice Sculptor")
 				player:addAchievementProgress("Cold as Ice", 10)
@@ -174,7 +174,7 @@ function onUseKnife(player, item, fromPosition, target, toPosition, isHotkey)
 	end
 
 	if target.itemid == 10426 then -- marble
-		local random = math.random(1, 100000)
+		local random = math.floor(math.random(1, 100000) / (ColoursOfMagic and ColoursOfMagic.sculptMultiplier() or 1)) -- The Colours of Magic (seasonal): orange sculpting x10
 		local added = false
 		for i = 1, #MARBLE_CONFIG do
 			local _skin = MARBLE_CONFIG[i]
