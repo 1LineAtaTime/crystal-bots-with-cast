@@ -423,6 +423,10 @@ namespace botevent {
 		bool noIdleDefend = false; // the strategy fights on its own terms
 		bool noCorpseLoot = false; // the cosmetic corpse-open of the generic loot pass
 		bool noReroll = true; // the next-task roll waits for LEAVE
+		// #31 stay-until-done: a bot already performing does not leave when the event (or its raid window)
+		// reads as over while the event's work is still there; it leaves when the work is gone, its run time
+		// is up, or a safety exit fires (low hp, death, stranded). The engine decides what "work" is per event.
+		bool stayUntilDone = false;
 	};
 
 	struct Strategy {
@@ -597,7 +601,7 @@ namespace botevent {
 									  { "corpse_with_substance", pred::corpse, Act::LOOT, 85 }, // before the next golem: the corpse is lootable for ~10 s
 									  { "patrol", pred::always, Act::PATROL, 10 },
 								  },
-			                      { true, true, true } };
+			                      { true, true, true, true } }; // stayUntilDone: golems of the raid still alive
 		return s;
 	}
 

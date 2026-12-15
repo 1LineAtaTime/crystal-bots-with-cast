@@ -2835,6 +2835,36 @@ inline uint32_t s_moveBlocker5mFail = 0;
 inline uint32_t s_moveBlocker5mLogged = 0; // per-event lines this window (cap MOVE_BLOCKER_LOG_CAP)
 inline constexpr uint32_t MOVE_BLOCKER_LOG_CAP = 30;
 
+// #31 creature push: a bot drags a PUSHABLE monster (monster.lua `pushable = true`, e.g. the Cake
+// Golem) off the tile it needs, as a player would, through Game::playerMoveCreatureByID (the client's
+// drag path: adjacency, isPushable, throw range, BLOCKPATH, PZ, occupied tile, onMoveCreature events).
+// Never a player, an NPC or a player's summon. pushBlockingCreature (bot_liveness.cpp) issues the drag;
+// the move runs as a dispatcher walk event, so resolveCreaturePush reads the result back from the map
+// on a later tick ([CREATURE_PUSH] ... result=ok|fail). Per 5 min: "[CREATURE_PUSH] summary".
+enum class CreaturePush : uint8_t {
+	NONE, // no single pushable monster on the tile (or not adjacent)
+	ISSUED, // the drag was sent
+	WAIT, // cooldown, exhaust or the previous push not read back yet
+	NO_TILE, // no free tile next to the monster to put it on
+};
+struct CreaturePushPending {
+	uint32_t monsterId = 0;
+	Position from {}, to {};
+	int64_t issuedMs = 0;
+	const char* why = "";
+};
+inline constexpr int64_t CREATURE_PUSH_COOLDOWN_MS = 1500;
+inline constexpr int64_t CREATURE_PUSH_RESOLVE_MS = 1500;
+inline constexpr uint32_t CREATURE_PUSH_LOG_CAP = 80;
+inline std::unordered_map<uint32_t, CreaturePushPending> s_creaturePushPending; // bot guid -> push in flight
+inline std::unordered_map<uint32_t, int64_t> s_creaturePushLastMs; // bot guid -> last push issued
+inline uint32_t s_creaturePush5mIssued = 0;
+inline uint32_t s_creaturePush5mOk = 0;
+inline uint32_t s_creaturePush5mFail = 0;
+inline uint32_t s_creaturePush5mNoTile = 0;
+inline uint32_t s_creaturePush5mLure = 0;
+inline uint32_t s_creaturePush5mLogged = 0;
+
 inline uint64_t moveBlockerKey(const Position& p) {
 	return (static_cast<uint64_t>(p.x) << 24) | (static_cast<uint64_t>(p.y) << 8) | static_cast<uint64_t>(p.z);
 }
@@ -8898,6 +8928,7 @@ private:
 		bool virt = false; // carried by the hibernated twin
 		int64_t joinedMs = 0, arrivedMs = 0, performUntilMs = 0, searchUntilMs = 0;
 		int64_t virtArriveMs = 0, nextActMs = 0, legStartMs = 0, nextWalkMs = 0;
+		int64_t stayHoldMs = 0; // #31 stay-until-done: when the event first read as over while work was left (0 = not holding)
 		Position walkGoal {};
 		uint32_t targetId = 0;
 		bool engaged = false;
@@ -9011,6 +9042,8 @@ private:
 	bool eventSantaPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // Christmas, Santa (#59)
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
 	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
+	bool eventStayUntilDone(const BotState& bot, EventRun& run); // #31: a performing run holds on while the event's work is left
+	bool eventPerformActive(const BotState& bot, EventRun& run); // eventRunActive, or held by stay-until-done
 	bool eventLeaveStep(BotState& bot, EventRun& run);
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
@@ -9184,6 +9217,13 @@ private:
 	// #368 item 3 / #377 item 6: drag a movable solid item off the bot's next walk tile (bot_liveness.cpp).
 	MoveBlockerPush pushMovableBlocker(BotState& bot, const std::shared_ptr<Player>& player,
 	                                   const std::shared_ptr<Tile>& tile, Direction dir);
+	// #31: drag a pushable monster off `at` (next to the bot) to a free neighbour tile, not onto
+	// `keepFree` (the walk's next tiles, a lure's goal / machine tiles), never `protectId` (bot_liveness.cpp).
+	CreaturePush pushBlockingCreature(BotState& bot, const std::shared_ptr<Player>& player, const Position& at,
+	                                  const std::vector<Position>& keepFree, uint32_t protectId, const char* why);
+	void resolveCreaturePush(BotState& bot);
+	// #31: the golem this bot holds on a cake lure (0 = none), so the walk hook never pushes it (bot_event.cpp).
+	uint32_t eventLureGolemOf(uint32_t guid) const;
 
 	// NPC blocking — squeeze past an NPC standing in a narrow corridor when A* has
 	// found no route around it (e.g. Roshamuul temple). See implementation for the

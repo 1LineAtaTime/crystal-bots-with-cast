@@ -630,7 +630,7 @@ namespace {
 		// the lurer and the machine); lures that found every downhill tile taken (boxed); golems handed
 		// to an idle lurer the golem turned to; yield requests refused because the bot was luring;
 		// golem_gone split by a corpse at the last tile (killed) vs extracted from 3-4 tiles off.
-		uint64_t pickSkipCloser = 0, passes = 0, escapes = 0, boxed = 0, handoffs = 0, yieldRefused = 0, killed = 0, extractedFar = 0;
+		uint64_t pickSkipCloser = 0, passes = 0, escapes = 0, boxed = 0, pushes = 0, narrow = 0, clears = 0, handoffs = 0, yieldRefused = 0, killed = 0, extractedFar = 0;
 		std::map<std::string, uint64_t> fails;
 		std::map<std::string, uint64_t> lostTo; // v3: who the golem turned to when aggro was lost
 		// v4 (#31): why each `golem_lost` happened (`lure lostwhy` cause=), and the fixes' own counters:
@@ -668,6 +668,11 @@ namespace {
 		const char* lostKind = "none"; // v3: who the golem first turned to when aggro was lost
 		int32_t lostThiefDist = -1;
 		int64_t lastEscapeMs = 0; // v3: last pack-escape step
+		bool pushLogged = false; // #31: one `lure push` line per lure
+		uint32_t clearId = 0; // #31: a city critter (rat, dog, cat) the bot hits because it boxes the lurer in
+		int64_t clearMs = 0;
+		Position stillPos {}; // #31: the bot's tile since stillSinceMs (unbox only when it stands still)
+		int64_t stillSinceMs = 0;
 		int32_t lastHpPct = 100; // v3: the golem's health when last seen (golem_gone: killed or extracted)
 		// v4 (#31) loss telemetry: the last lure tick, the last move the lure made, the last time the
 		// golem was within LURE_CLOSE of the bot (both positions), and why the run was not ticked.
@@ -687,6 +692,10 @@ namespace {
 		uint64_t switches = 0, rolesToLure = 0, rolesToKill = 0;
 	};
 	CakeLureWorld s_cakeLure;
+	// #31 stay-until-done: when golems were last seen per raid city, and the grace that bridges two raid waves.
+	std::array<int64_t, 5> s_cakeWorkSeenMs {};
+	uint64_t s_stayHolds = 0;
+	constexpr int64_t STAY_GRACE_MS = 180000;
 	// v4 (#31): a lure starts (a pick or a handoff): clear the loss telemetry.
 	void lureTelemetryReset(CakeLureRun &L, const char* move, int64_t now, bool handoff, int32_t distNow) {
 		L.walkStartDist = distNow;
@@ -1305,6 +1314,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				if (spec && !spec->isRemoved() && spec->getHealth() > 0 && spec->getPosition().z == 7 && lower(spec->getName()) == kGolemName
 				    && b.contains(toPt(spec->getPosition()))) {
 					s_ev.golems[i]++;
+					s_cakeWorkSeenMs[i] = nowMs; // #31 stay-until-done grace
 					cl.golemPos.push_back(spec->getPosition());
 				}
 			}
@@ -1830,7 +1840,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
 				                s_cakeLure.held, s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared, cities);
 				// v3 (#31) closed-loop line: success rate and the v3 fix counters, all cities summed.
-				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, esc = 0, boxed = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
+				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, esc = 0, boxed = 0, push = 0, narw = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
 				for (const auto &cl : s_cakeLure.city) {
 					st += cl.starts;
 					ok += cl.success;
@@ -1841,14 +1851,16 @@ void BotEngine::eventTick(int64_t nowMs) {
 					pass += cl.passes;
 					esc += cl.escapes;
 					boxed += cl.boxed;
+					push += cl.pushes;
+					narw += cl.narrow;
 					hand += cl.handoffs;
 					yref += cl.yieldRefused;
 					skipC += cl.pickSkipCloser;
 					kil += cl.killed;
 					farX += cl.extractedFar;
 				}
-				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% rateExHandoff={}% lost_aggro={} stalled={} pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
-				                st, ok, st ? ok * 100 / st : 0, (st > hand) ? ok * 100 / (st - hand) : 0, lost, stall, pass, esc, boxed, hand, yref, skipC, kil, farX);
+				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% rateExHandoff={}% lost_aggro={} stalled={} pass={} escape={} boxed={} push={} narrow={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
+				                st, ok, st ? ok * 100 / st : 0, (st > hand) ? ok * 100 / (st - hand) : 0, lost, stall, pass, esc, boxed, push, narw, hand, yref, skipC, kil, farX);
 				// v4 (#31) closed-loop line: golem_lost by cause (target <= 17 per stage-1 run), fix counters.
 				std::map<std::string, uint64_t> why;
 				uint64_t gl = 0, cuts = 0, leash = 0, href = 0;
@@ -1995,6 +2007,60 @@ bool BotEngine::eventRunActive(const EventRun &run) const {
 		return false;
 	}
 	return run.ev != EventId::CAKE || stNow == run.stage;
+}
+
+// #31 stay-until-done (strategy flag Multipliers::stayUntilDone): a bot already PERFORMING holds on when the
+// event reads as over while its work is still there. Cake stage 1: golems alive in the run's raid city, or
+// the quest still on stage 1 with golems seen in that city less than STAY_GRACE_MS ago (between two raid
+// waves every city reads 0 for a moment, and eventActive turns false: 12:47 Sesebi left 2497 s early, the
+// next raid landed ~25 s later). The run still leaves on its own time, low hp and every safety exit.
+bool BotEngine::eventStayUntilDone(const BotState &bot, EventRun &run) {
+	const int64_t now = OTSYS_TIME();
+	if (run.phase != Phase::PERFORM || now >= run.performUntilMs || !botevent::strategyFor(run.ev, run.stage).mult.stayUntilDone) {
+		run.stayHoldMs = 0;
+		return false;
+	}
+	const char* why = nullptr;
+	int32_t left = 0;
+	std::string where = "-";
+	if (run.ev == EventId::CAKE && run.stage == 1) {
+		const size_t ci = std::min<size_t>(run.site, 4);
+		where = kRaid[ci].site.name;
+		left = s_ev.golems[ci];
+		if (left > 0) {
+			why = "work";
+		} else if (s_ev.cakeStage == 1 && s_cakeWorkSeenMs[ci] > 0 && now - s_cakeWorkSeenMs[ci] < STAY_GRACE_MS) {
+			why = "grace";
+		}
+	}
+	if (!why) {
+		if (run.stayHoldMs != 0) {
+			g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left=0 result=gone held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
+			                where, (now - run.stayHoldMs) / 1000);
+			run.stayHoldMs = 0;
+		}
+		return false;
+	}
+	if (run.stayHoldMs == 0) {
+		run.stayHoldMs = now;
+		s_stayHolds++;
+		g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left={} why={} runLeft={}s", bot.name, bot.guid, botevent::eventName(run.ev), where,
+		                left, why, (run.performUntilMs - now) / 1000);
+	}
+	return true;
+}
+
+// The run's event for a performing bot: on, or held on by stay-until-done (logs the hold's end on resume).
+bool BotEngine::eventPerformActive(const BotState &bot, EventRun &run) {
+	if (eventRunActive(run)) {
+		if (run.stayHoldMs != 0) {
+			g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} result=resumed held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
+			                (OTSYS_TIME() - run.stayHoldMs) / 1000);
+			run.stayHoldMs = 0;
+		}
+		return true;
+	}
+	return eventStayUntilDone(bot, run);
 }
 
 // #59: the raided city to go to, cake stage 1's rule (botevent::cake::pickCity): live goblins against the trip
@@ -2907,7 +2973,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 
 	// --- context ---
 	botevent::Ctx c;
-	c.active = eventRunActive(run);
+	c.active = eventPerformActive(bot, run);
 	c.stage = run.stage;
 	c.hpPct = maxHpNow > 0 ? static_cast<int32_t>(hpNow * 100 / maxHpNow) : 100;
 	c.retreatHpPct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
@@ -3606,6 +3672,11 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 // A Piece of Cake stage 1: city choice and the lure machine
 // =============================================================================================
 
+uint32_t BotEngine::eventLureGolemOf(uint32_t guid) const {
+	const auto it = s_cakeLure.runs.find(guid);
+	return it != s_cakeLure.runs.end() && it->second.phase != CakeLurePhase::NONE ? it->second.golemId : 0;
+}
+
 int32_t BotEngine::eventPickCakeCity(const BotState &bot, int32_t exclude, bool needLureSlot) const {
 	botevent::cake::CityIn in[5];
 	for (size_t i = 0; i < 5; ++i) {
@@ -3753,6 +3824,104 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		L.lastMoveMs = now;
 		L.walkStartDist = evCheb(L.golemPos, bot.currentPos);
 	};
+	// #31 creature push: drag the monster on `cell` (next to the bot) aside, never the bot's own golem
+	// and never onto `goal` or an extraction tile. True when a push was sent or is still in flight.
+	auto lurePush = [&](const Position &cell, const Position &goal, const char* why) {
+		if (cell.z != bot.currentPos.z || evCheb(cell, bot.currentPos) != 1) {
+			return false;
+		}
+		std::vector<Position> keep(cl.machine.begin(), cl.machine.end());
+		keep.push_back(goal);
+		keep.push_back(L.golemPos);
+		const auto r = pushBlockingCreature(bot, player, cell, keep, L.golemId, why);
+		if (r == CreaturePush::ISSUED) {
+			cl.pushes++;
+			mark("push");
+			if (!L.pushLogged) {
+				L.pushLogged = true;
+				g_logger().info("[EVENT] lure push bot='{}' guid={} city='{}' golem={} at=({},{},{}) cell=({},{},{}) why={}", bot.name, bot.guid,
+				                kRaid[ci].site.name, L.golemId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, cell.x, cell.y, cell.z, why);
+			}
+			return true;
+		}
+		return r == CreaturePush::WAIT && s_creaturePushPending.contains(bot.guid);
+	};
+	// #31 unbox: a monster (not our golem) on a neighbour tile keeps the bot in. Candidates nearest to
+	// `toward` (or lowest on the field when toward is unset). First drag a pushable one aside; when none can
+	// be pushed, hit a city critter (rat, dog, cat: never a golem, player, NPC or player summon) with a plain
+	// auto-attack until it dies. No spell: an area spell would touch the golems. True = acting on it.
+	auto unbox = [&](const Position &toward, const char* why) {
+		if (L.clearId != 0) {
+			return true;
+		}
+		struct C {
+			Position p;
+			int32_t k;
+		};
+		std::vector<C> cs;
+		for (int32_t dy = -1; dy <= 1; ++dy) {
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Position np(static_cast<uint16_t>(bot.currentPos.x + dx), static_cast<uint16_t>(bot.currentPos.y + dy), bot.currentPos.z);
+				const uint16_t v = field.at(toPt(np));
+				const auto t = g_game().map.getTile(np);
+				if (v == botevent::cake::FIELD_INF || !t || t->getCreatureCount() != 1 || np == L.golemPos) {
+					continue;
+				}
+				const auto tc = t->getTopCreature();
+				if (!tc || !tc->getMonster() || tc->getID() == L.golemId) {
+					continue;
+				}
+				cs.push_back({ np, toward.x != 0 ? evCheb(np, toward) : static_cast<int32_t>(v) });
+			}
+		}
+		std::ranges::stable_sort(cs, {}, &C::k);
+		for (const auto &c : cs) {
+			if (lurePush(c.p, toward.x != 0 ? toward : c.p, why)) {
+				return true;
+			}
+		}
+		for (const auto &c : cs) {
+			const auto t = g_game().map.getTile(c.p);
+			const auto tc = t ? t->getTopCreature() : nullptr;
+			const auto m = tc ? tc->getMonster() : nullptr;
+			if (!m || isGolem(m) || m->isRemoved() || m->getHealth() <= 0 || m->isInGhostMode() || !m->isAttackable()) {
+				continue;
+			}
+			if (const auto master = m->getMaster(); master && master->getPlayer()) {
+				continue;
+			}
+			player->setAttackedCreature(m);
+			player->setFollowCreature(nullptr);
+			L.clearId = m->getID();
+			L.clearMs = now;
+			cl.clears++;
+			mark("clear");
+			g_logger().info("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' monster='{}' id={} at=({},{},{}) bot=({},{},{}) golem={} why={} result=attack", bot.name, bot.guid,
+			                kRaid[ci].site.name, m->getName(), m->getID(), c.p.x, c.p.y, c.p.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, L.golemId, why);
+			return true;
+		}
+		return false;
+	};
+	// A critter being cleared: done when it died (or after 6 s); the auto-attack stops, the lure goes on.
+	if (L.clearId != 0) {
+		const auto cc = g_game().getCreatureByID(L.clearId);
+		const bool dead = !cc || cc->isRemoved() || cc->getHealth() <= 0;
+		if (dead || now - L.clearMs > 6000) {
+			g_logger().info("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' id={} result={} ms={}", bot.name, bot.guid, kRaid[ci].site.name, L.clearId,
+			                dead ? "killed" : "timeout", now - L.clearMs);
+			if (const auto at = player->getAttackedCreature(); at && at->getID() == L.clearId) {
+				eventStopAttack(bot, player);
+			}
+			L.clearId = 0;
+		}
+	}
+	if (bot.currentPos != L.stillPos) {
+		L.stillPos = bot.currentPos;
+		L.stillSinceMs = now;
+	}
 	// #10 aggro: get the golem to take this bot. With no target it takes the nearest creature that
 	// moves in its view: close to 1 tile. Following someone else from 2+ tiles away, it switches
 	// to an opponent that stands on its next step (Monster::onCreatureMove): go to that tile.
@@ -3980,6 +4149,62 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		L.closeBot = bot.currentPos;
 		L.closeGolem = L.golemPos;
 	}
+	// #31 owner feedback (narrow passages): the golem on the hook fell behind or turned away, but other
+	// golems of the pack follow the bot right here (a 1-2 tile street lets only a file through). Carry on
+	// with the nearest follower instead of walking back for the old one (`back`) or re-aggroing it
+	// (`showUp`): the old one is released, the lure never ends for it. True when switched.
+	auto keepFollower = [&](const char* why) {
+		if (L.phase != CakeLurePhase::DRAG) {
+			return false;
+		}
+		std::shared_ptr<Creature> best;
+		uint16_t bestF = botevent::cake::FIELD_INF;
+		int32_t keep = 0;
+		for (const auto &spec : Spectators().find<Monster>(bot.currentPos, false, 3, 3, 3, 3)) {
+			const auto m = spec->getMonster();
+			if (!isGolem(spec) || !m || m->getAttackedCreature() != player || spec->getPosition().z != bot.currentPos.z) {
+				continue;
+			}
+			keep++;
+			if (spec->getID() == L.golemId || evCheb(spec->getPosition(), bot.currentPos) > 2) {
+				continue;
+			}
+			if (const auto c = s_cakeLure.claim.find(spec->getID()); c != s_cakeLure.claim.end() && c->second != bot.guid) {
+				continue;
+			}
+			const uint16_t f = field.at(toPt(spec->getPosition()));
+			if (f != botevent::cake::FIELD_INF && (!best || f < bestF)) {
+				best = spec;
+				bestF = f;
+			}
+		}
+		if (!best) {
+			return false;
+		}
+		// Street width across the walk at the bot: walkable golem tiles on the perpendicular line (+-2).
+		const int32_t ax = std::abs(static_cast<int32_t>(L.golemPos.x) - static_cast<int32_t>(bot.currentPos.x));
+		const int32_t ay = std::abs(static_cast<int32_t>(L.golemPos.y) - static_cast<int32_t>(bot.currentPos.y));
+		int32_t width = 0;
+		for (int32_t k = -2; k <= 2; ++k) {
+			const Position wp(static_cast<uint16_t>(bot.currentPos.x + (ax >= ay ? 0 : k)), static_cast<uint16_t>(bot.currentPos.y + (ax >= ay ? k : 0)), bot.currentPos.z);
+			width += golemWalkStatic(wp) ? 1 : 0;
+		}
+		const uint32_t oldId = L.golemId;
+		const Position oldPos = L.golemPos;
+		s_cakeLure.claim.erase(oldId);
+		L.golemId = best->getID();
+		L.golemPos = best->getPosition();
+		s_cakeLure.claim[L.golemId] = bot.guid;
+		L.progressMs = now;
+		L.lostSinceMs = 0;
+		L.bestField = bestF;
+		lureTelemetryReset(L, "narrow", now, false, evCheb(L.golemPos, bot.currentPos));
+		cl.narrow++;
+		g_logger().info("[EVENT] lure narrow bot='{}' guid={} city='{}' why={} keep={} dropped=1 width={} old={} oldAt=({},{},{}) oldDist={} new={} newAt=({},{},{}) newField={}",
+		                bot.name, bot.guid, kRaid[ci].site.name, why, keep, width, oldId, oldPos.x, oldPos.y, oldPos.z, evCheb(oldPos, bot.currentPos), L.golemId,
+		                L.golemPos.x, L.golemPos.y, L.golemPos.z, bestF);
+		return true;
+	};
 
 	if (L.phase == CakeLurePhase::AGGRO) {
 		if (onUs) {
@@ -4065,6 +4290,9 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				return;
 			}
 		}
+		if (keepFollower("lost_aggro")) {
+			return;
+		}
 		if (firstLost) {
 			L.lostKind = kind;
 			L.lostThiefDist = thief ? evCheb(thief->getPosition(), L.golemPos) : -1;
@@ -4119,7 +4347,13 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			// falls behind, go back when it is about to lose us.
 			// No progress for 12 s at 3-5 tiles: the golem has no path to us (its follow search is 100
 			// nodes and the raid pack blocks it). Walk back next to it and start over from there.
-			if (dist >= 6 || (dist >= 3 && now - L.progressMs > 12000)) {
+			if ((dist >= 6 || (dist >= 3 && now - L.progressMs > 12000)) && keepFollower(dist >= 6 ? "fell_behind" : "no_progress")) {
+				return;
+			} else if ((dist >= 6 || (dist >= 3 && now - L.progressMs > 12000)) && now - L.stillSinceMs >= 3000 && unbox(L.golemPos, "lure_back")) {
+				// #31 (owner screenshot, (32290,32868)): the way back to the golem is shut by a critter or a
+				// pack: drag it aside or clear it instead of re-asking a path search that finds none for 86 s.
+				return;
+			} else if (dist >= 6 || (dist >= 3 && now - L.progressMs > 12000)) {
 				mark("back");
 				goTo(bot, L.golemPos, 1);
 			} else if (dist <= botevent::cake::DRAG_STEP_DIST) {
@@ -4134,8 +4368,14 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 					                kRaid[ci].site.name, L.golemPos.x, L.golemPos.y, L.golemPos.z, gf, bf, nx.x, nx.y, nx.z, field.at(nx));
 					mark("pass");
 					if (!stepTo(toPos(nx))) {
-						mark("pass_goto");
-						goTo(bot, toPos(nx), 0);
+						// #31: the first step round the golem is taken by another (pushable) monster: drag it
+						// aside as a player would, instead of re-asking a path search that finds none.
+						const Position first(static_cast<uint16_t>(bot.currentPos.x + std::clamp(nx.x - static_cast<int32_t>(bot.currentPos.x), -1, 1)),
+						                     static_cast<uint16_t>(bot.currentPos.y + std::clamp(nx.y - static_cast<int32_t>(bot.currentPos.y), -1, 1)), bot.currentPos.z);
+						if (!lurePush(first, toPos(nx), "lure_pass")) {
+							mark("pass_goto");
+							goTo(bot, toPos(nx), 0);
+						}
 					}
 				} else if (botevent::cake::downhill(field, toPt(bot.currentPos), stand, nx)) {
 					mark("downhill");
@@ -4148,6 +4388,8 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 					                kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bf, gf, nx.x, nx.y, nx.z, field.at(nx));
 					mark("escape");
 					stepTo(toPos(nx));
+				} else if (unbox(Position(), "lure_boxed")) {
+					// #31: boxed in by a pack: a pushable golem on the way down the field was dragged aside.
 				} else if (!L.boxedLogged) {
 					L.boxedLogged = true;
 					cl.boxed++;
@@ -5609,7 +5851,7 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 			return true;
 		}
 		case Phase::PERFORM: {
-			const bool active = eventRunActive(run); // #59: the Grynch twin leaves when its city's raid is over
+			const bool active = eventPerformActive(bot, run); // #31 stay-until-done; #59: the Grynch twin leaves when its city's raid is over
 			// Stage 1: a city left without golems is left for one that has some (the virtual trip is a timer).
 			if (active && run.ev == EventId::CAKE && run.stage == 1 && s_ev.golems[std::min<uint8_t>(run.site, 4)] == 0
 			    && eventSwitchCity(bot, run, "city_empty")) {
@@ -5705,8 +5947,8 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			for (const auto &[k, v] : cl.lostWhy) {
 				lostWhy += fmt::format(" {}={}", k, v);
 			}
-			const std::string v3line = fmt::format("      v3: pass={} escape={} boxed={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={} lostTo=({})\n"
-			                                       "      v4: lostWhy=({}) legCuts={} leashStops={} handoffRefused={}\n", cl.passes, cl.escapes, cl.boxed,
+			const std::string v3line = fmt::format("      v3: pass={} escape={} boxed={} push={} narrow={} clear={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={} lostTo=({})\n"
+			                                       "      v4: lostWhy=({}) legCuts={} leashStops={} handoffRefused={}\n", cl.passes, cl.escapes, cl.boxed, cl.pushes, cl.narrow, cl.clears,
 			                   cl.handoffs, cl.yieldRefused, cl.pickSkipCloser, cl.killed, cl.extractedFar, lostTo.empty() ? std::string() : lostTo.substr(1),
 			                   lostWhy.empty() ? std::string() : lostWhy.substr(1), cl.legCuts, cl.leashStops, cl.handoffRefused);
 			out += fmt::format("    {}: live={} spawned={} luredSince={} killAllowed={} bots={} lurers={} cap={} incoming={} busy={} lureStart={} aggro={} (block={}/{}) success={} fail={}{} switchedOut={} capMove={} capLeave={} capToKill={} machine={}{}\n",

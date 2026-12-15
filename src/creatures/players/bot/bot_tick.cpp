@@ -5920,6 +5920,13 @@ void BotEngine::tick() {
 				s_moveBlocker5mRoute, s_moveBlocker5mFail, s_moveBlockerAvoid.size());
 		}
 		s_moveBlocker5mPush = s_moveBlocker5mRoute = s_moveBlocker5mFail = s_moveBlocker5mLogged = 0;
+		// #31: pushable monsters dragged aside (acceptance: ok close to issued; fail = a drag the core refused).
+		if (s_creaturePush5mIssued + s_creaturePush5mNoTile > 0) {
+			g_logger().info("[CREATURE_PUSH] summary issued={} ok={} fail={} noTile={} lure={} pending={} (per 5min)", s_creaturePush5mIssued,
+				s_creaturePush5mOk, s_creaturePush5mFail, s_creaturePush5mNoTile, s_creaturePush5mLure, s_creaturePushPending.size());
+		}
+		s_creaturePush5mIssued = s_creaturePush5mOk = s_creaturePush5mFail = s_creaturePush5mNoTile = s_creaturePush5mLure = 0;
+		s_creaturePush5mLogged = 0;
 		if (s_jitterDwellCount > 0 || s_jitterUturnCount > 0 || s_jitterRerollCount > 0) {
 			g_logger().info("[JITTER] dwell={} uturn={} midRouteReroll={} (per 5min)",
 				s_jitterDwellCount, s_jitterUturnCount, s_jitterRerollCount);
@@ -7057,6 +7064,28 @@ void BotEngine::processBot(BotState& bot) {
 		auto nextTile = g_game().map.getTile(nextPos);
 		if (nextTile && nextTile->hasFlag(TILESTATE_BLOCKSOLID)) {
 			pushMovableBlocker(bot, player, nextTile, nextDir);
+		}
+	}
+
+	// #31: a pushable monster (Cake Golem, ...) that stepped onto the next walk tile is dragged aside,
+	// as a player would (pushBlockingCreature, bot_liveness.cpp; [CREATURE_PUSH]). Not in a fight (the
+	// bot's target, or a PK), and never the golem the bot is luring.
+	resolveCreaturePush(bot);
+	if (!player->listWalkDir.empty() && bot.state != BotAIState::COMBAT && bot.state != BotAIState::PK_ATTACK) {
+		const Position nextPos = getNextPosition(player->listWalkDir.back(), player->getPosition());
+		const auto nextTile = g_game().map.getTile(nextPos);
+		if (nextTile && nextTile->getCreatureCount() == 1 && !nextTile->hasFlag(TILESTATE_BLOCKSOLID)) {
+			const auto top = nextTile->getTopCreature();
+			if (top && top->getMonster() && top != player->getAttackedCreature()) {
+				std::vector<Position> ahead;
+				Position p = nextPos;
+				const auto &q = player->listWalkDir;
+				for (size_t i = 1; i <= 3 && i < q.size(); ++i) {
+					p = getNextPosition(q[q.size() - 1 - i], p);
+					ahead.push_back(p);
+				}
+				pushBlockingCreature(bot, player, nextPos, ahead, eventLureGolemOf(bot.guid), "walk");
+			}
 		}
 	}
 

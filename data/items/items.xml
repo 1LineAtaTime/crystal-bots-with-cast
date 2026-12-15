@@ -60137,7 +60137,152 @@
 		<attribute key="weight" value="500" />
 	</item>
 	<item id="31962" name="reserved sprite" />
-	<item fromid="31963" toid="32006" name="event item" />
+	<item id="31963" article="a" name="heap of orger spicy frog">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31964" article="an" name="orger spicy frog">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31965" article="a" name="heap of orger mango">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31966" article="an" name="orger mango">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31967" article="a" name="heap of orger smelly slime">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31968" article="an" name="orger smelly slime">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31969" article="a" name="heap of orger bone">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31970" article="an" name="orger bone">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31971" article="a" name="heap of orger fish">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31972" article="an" name="orger fish">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31973" article="a" name="heap of orger bulb of garlic">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31974" article="an" name="orger bulb of garlic">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31975" article="a" name="heap of orger bottle of vinegar">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31976" article="an" name="orger bottle of vinegar">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31977" article="a" name="heap of orger flour">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31978" article="an" name="orger flour">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31979" article="a" name="heap of orger ham">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31980" article="an" name="orger ham">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31981" article="a" name="heap of orger red mushroom">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31982" article="an" name="orger red mushroom">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31983" article="a" name="heap of orger raven herb">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31984" article="an" name="orger raven herb">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31985" article="a" name="heap of orger peanut">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31986" article="an" name="orger peanut">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31987" article="a" name="heap of orger cheese">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31988" article="an" name="orger cheese">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31989" article="a" name="heap of orger egg">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31990" article="an" name="orger egg">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31991" article="a" name="heap of orger tomato">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31992" article="an" name="orger tomato">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31993" article="a" name="heap of orger banana">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31994" article="an" name="orger banana">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31995" article="a" name="heap of orger haunch of boar">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31996" article="an" name="orger haunch of boar">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31997" article="a" name="heap of orger peas">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="31998" article="an" name="orger peas">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="31999" article="a" name="heap of orger worn leather boots">
+		<attribute key="description" value="An ingredient for King Chuck's stew." />
+	</item>
+	<item id="32000" article="a pair of" name="orger worn leather boots">
+		<attribute key="description" value="An ingredient for King Chuck's stew. It belongs in his cauldron." />
+		<attribute key="weight" value="100" />
+	</item>
+	<item id="32001" article="a" name="heap of orger firewood">
+		<attribute key="description" value="Wood for the fire under King Chuck's cauldron." />
+	</item>
+	<item id="32002" article="some" name="orger firewood">
+		<attribute key="description" value="Wood for the fire under King Chuck's cauldron." />
+		<attribute key="weight" value="500" />
+	</item>
+	<item id="32003" name="event item" />
+	<item id="32004" article="a" name="barrel of strong orger beer" />
+	<item id="32005" article="an" name="orger treasure">
+		<attribute key="containerSize" value="8" />
+	</item>
+	<item id="32006" name="event item" />
 	<item id="32007" article="a" name="super cask" />
 	<item id="32008" article="an" name="empty super cask" />
 	<item id="32009" article="a" name="veal">
@@ -60174,12 +60319,67 @@
 	<item id="32021" name="burning wall">
 		<attribute key="primarytype" value="walls" />
 	</item>
-	<item fromid="32022" toid="32035" name="addled egg">
+	<item id="32022" article="a" name="vomit puddle">
+		<attribute key="description" value="An orger was here. Someone should clean this up." />
+	</item>
+	<!-- Orcsoberfest "Do not Feed the Porker" (#85): the pigsty porker grows 32023 -> 32024 -> 32025 (Meager Porker 32023) -->
+	<item id="32023" article="a" name="meager porker" />
+	<item id="32024" article="a" name="porker" />
+	<item id="32025" article="a" name="porker" />
+	<!-- the food the Orgers drop (officially: 1.00 oz, not stackable); they vanish 3 min after they appear (own default) -->
+	<item id="32026" name="potato peelings">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32027" name="old meat">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32028" name="flaccid salad">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32029" name="rotten tomatoes">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32030" article="a" name="bread crust">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32031" article="an" name="addled egg">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item fromid="32032" toid="32035" name="addled egg">
 		<attribute key="primarytype" value="quest items" />
 		<attribute key="weight" value="100" />
 	</item>
 	<item fromid="32036" toid="32038" name="reserved sprite" />
-	<item fromid="32039" toid="32042" name="unknown" />
+	<item fromid="32039" toid="32041" article="an" name="armable beer trap">
+		<attribute key="primarytype" value="utilities" />
+	</item>
+	<item id="32042" article="an" name="omnious cauldron">
+		<attribute key="description" value="Get tasty! Jump in!" />
+	</item>
 	<item id="32043" article="a" name="bass">
 		<attribute key="primarytype" value="food" />
 		<attribute key="showCount" value="1" />
@@ -60298,6 +60498,9 @@
 		<attribute key="weaponType" value="club" />
 		<attribute key="attack" value="10" />
 		<attribute key="weight" value="343" />
+		<attribute key="duration" value="600" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="weaponType" value="club" />
 			<attribute key="slot" value="hand" />

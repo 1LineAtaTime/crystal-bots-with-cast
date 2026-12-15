@@ -31,7 +31,8 @@
 --     check can refuse. The game teleports of the island stay closed until their stage is built.
 --   * Outside the window (closed-window behaviour, as Tibia Anniversary): a player who logs in on the
 --     island area while the Orcsoberfest island is not loaded, and who came over the tent (KV flag)
---     or stands on a place only Orcsoberfest has (z1-z4, the game rooms on z10), is moved to the tent
+--     or stands on a place only Orcsoberfest has (z1-z4, the game rooms on z10, the Feeding Grounds on z11/z12),
+--     is moved to the tent
 --     in Thais.
 --
 -- OWN DEFAULTS (the official data gives none): the creature spawn spots and counts (island-monster.xml), the
@@ -39,7 +40,10 @@
 --
 -- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest | fishroll on|off|auto |
 --     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua) | the stages'
---     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua)
+--     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua; whackreset, whackspawn,
+--     whackhead, whacklen, whackpoints, whackend, whackstatus: events/orcsoberfest_whack.lua; sausagereset,
+--     sausagemin, sausagekind, sausagelen, sausagehungry, sausagestatus: events/orcsoberfest_sausage.lua;
+--     racereset, racelen, racedog, racewagon, racestatus: events/orcsoberfest_race.lua)
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
@@ -57,11 +61,13 @@ local POS = {
 O.POS = POS
 
 local TELEPORT_ITEM = 1949 -- magic forcefield
--- the island and everything under it (Percht Island's box plus the z10 game rooms)
+-- the island and everything under it (Percht Island's box plus the z10 game rooms; the Feeding Grounds on
+-- z11/z12 are O.isFeedingTile, events/orcsoberfest_feeding.lua)
 local BOX = { fromX = 33740, toX = 33920, fromY = 30980, toY = 31145, fromZ = 1, toZ = 10 }
 local DEMON_EXP_PCT = 50
 
 -- the island's game teleports (LuN's map, Crystal coordinates); closed until their stage is built
+-- (Whack the Orc: events/orcsoberfest_whack.lua; the Sausage contest: _sausage.lua; the Food Race: _race.lua)
 local ATTRACTIONS = {
 	{ pos = Position(33805, 31081, 7), name = "The Feeding Grounds" },
 	{ pos = Position(33858, 31084, 7), name = "The Great Food Race" },
@@ -280,7 +286,8 @@ local login = CreatureEvent("SeasonalOrcsoberfestLogin")
 function login.onLogin(player)
 	local pos = player:getPosition()
 	local flagged = player:kv():scoped(ID):get("onIsland") == true
-	if not inBox(pos) then
+	local cave = O.isFeedingTile ~= nil and O.isFeedingTile(pos)
+	if not inBox(pos) and not cave then
 		if flagged then
 			setOnIsland(player, false)
 		end
@@ -295,7 +302,7 @@ function login.onLogin(player)
 		end
 		return true
 	end
-	if flagged or pos.z <= 4 or pos.z == 10 then
+	if flagged or pos.z <= 4 or pos.z == 10 or cave then
 		player:teleportTo(POS.thaisLanding)
 		POS.thaisLanding:sendMagicEffect(CONST_ME_TELEPORT)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "The Orcsoberfest is over and its island is gone. You find yourself back at the tent south of Thais.")

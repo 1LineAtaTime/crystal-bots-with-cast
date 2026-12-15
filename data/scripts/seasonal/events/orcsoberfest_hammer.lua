@@ -204,6 +204,9 @@ function beam.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", H.points))
 	end
 	if round >= H.rounds then
+		if O.welcomeMark then
+			O.welcomeMark(player, "nails")
+		end
 		k:set("round", 0)
 		k:set("cooldown", now + H.cooldown)
 		log("%s nailed a beam (%d/%d), cooldown until %s", player:getName(), round, H.rounds, os.date("%H:%M", now + H.cooldown))

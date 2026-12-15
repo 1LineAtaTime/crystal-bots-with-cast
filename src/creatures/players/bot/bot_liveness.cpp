@@ -19,6 +19,7 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 #include "creatures/players/bot/bot_walksync.hpp"
+#include "creatures/monsters/monster.hpp"
 #include "map/house/house.hpp" // #357: House::isInvited / getId in the refused-step probe
 
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -569,6 +570,128 @@ MoveBlockerPush BotEngine::pushMovableBlocker(BotState& bot, const std::shared_p
 	noteMoveBlocker(bot, movable.front(), at, "push",
 		fmt::format(" to=({},{},{}) items={} dir={}", lastTo.x, lastTo.y, lastTo.z, movable.size(), static_cast<int>(dir)));
 	return MoveBlockerPush::PUSHED;
+}
+
+// ============================================================================
+// #31 creature push (state + rationale: bot_engine_impl.hpp, CreaturePush). A player drags a pushable
+// monster that stands where they need to go; a bot boxed in by a Cake Golem pack used to stand still
+// until its lure timed out (`stalled`, 5 in a row on one tile in the 2026-12-15 watch run).
+// ============================================================================
+namespace {
+	void noteCreaturePush(const BotState& bot, const std::shared_ptr<Creature>& c, const Position& from, const Position& to,
+	                      const char* result, const char* why, const std::string& detail = {}) {
+		if (s_creaturePush5mLogged >= CREATURE_PUSH_LOG_CAP) {
+			return;
+		}
+		s_creaturePush5mLogged++;
+		g_logger().info("[CREATURE_PUSH] bot='{}' guid={} monster='{}' id={} from=({},{},{}) to=({},{},{}) result={} why={} state={}{}", bot.name,
+		                bot.guid, c ? c->getName() : std::string("?"), c ? c->getID() : 0, from.x, from.y, from.z, to.x, to.y, to.z, result, why,
+		                botStateName(bot.state), detail);
+	}
+}
+
+CreaturePush BotEngine::pushBlockingCreature(BotState& bot, const std::shared_ptr<Player>& player, const Position& at,
+                                             const std::vector<Position>& keepFree, uint32_t protectId, const char* why) {
+	if (!player) {
+		return CreaturePush::NONE;
+	}
+	const Position from = player->getPosition();
+	if (from.z != at.z || from == at || !Position::areInRange<1, 1>(from, at)) {
+		return CreaturePush::NONE;
+	}
+	const auto tile = g_game().map.getTile(at);
+	if (!tile || tile->getCreatureCount() != 1 || tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+		return CreaturePush::NONE; // nobody, a crowd, or a solid item (pushMovableBlocker's job)
+	}
+	const auto top = tile->getTopCreature();
+	const auto monster = top ? top->getMonster() : nullptr;
+	if (!monster || !monster->isPushable() || monster->isInGhostMode() || monster->getID() == protectId || monster->isFamiliar()) {
+		return CreaturePush::NONE;
+	}
+	if (const auto master = monster->getMaster(); master && master->getPlayer()) {
+		return CreaturePush::NONE; // a player's summon
+	}
+	const int64_t now = OTSYS_TIME();
+	if (s_creaturePushPending.contains(bot.guid)) {
+		return CreaturePush::WAIT;
+	}
+	if (const auto it = s_creaturePushLastMs.find(bot.guid); it != s_creaturePushLastMs.end() && now - it->second < CREATURE_PUSH_COOLDOWN_MS) {
+		return CreaturePush::WAIT;
+	}
+	if (!player->canDoAction()) {
+		return CreaturePush::WAIT;
+	}
+	const int32_t vx = static_cast<int32_t>(at.x) - static_cast<int32_t>(from.x);
+	const int32_t vy = static_cast<int32_t>(at.y) - static_cast<int32_t>(from.y);
+	struct Cand {
+		Position pos;
+		int32_t rank;
+	};
+	std::vector<Cand> cands;
+	for (int32_t ox = -1; ox <= 1; ++ox) {
+		for (int32_t oy = -1; oy <= 1; ++oy) {
+			if (ox == 0 && oy == 0) {
+				continue;
+			}
+			const Position p(static_cast<uint16_t>(at.x + ox), static_cast<uint16_t>(at.y + oy), at.z);
+			if (p == from || std::ranges::find(keepFree, p) != keepFree.end()) {
+				continue;
+			}
+			const auto t = g_game().map.getTile(p);
+			// The drag's own checks (BLOCKPATH, PZ, someone there) plus what a player would not do to a
+			// monster: stairs / holes / teleports, a step-in script cell, a house, a magic field.
+			if (!t || !t->getGround() || t->getHouse() || t->hasFlag(TILESTATE_BLOCKSOLID) || t->hasFlag(TILESTATE_BLOCKPATH)
+			    || t->hasFlag(TILESTATE_FLOORCHANGE) || t->hasFlag(TILESTATE_TELEPORT) || t->hasFlag(TILESTATE_PROTECTIONZONE)
+			    || t->hasFlag(TILESTATE_MAGICFIELD) || t->getCreatureCount() > 0 || isStepTriggerCell(p)
+			    || t->queryAdd(0, monster, 1, 0) != RETURNVALUE_NOERROR) {
+				continue;
+			}
+			// Sideways first (off the line the bot walks), then back beside the bot, then ahead.
+			const int32_t dot = ox * vx + oy * vy;
+			cands.push_back({ p, dot == 0 ? 0 : (dot < 0 ? 1 : 2) });
+		}
+	}
+	std::ranges::stable_sort(cands, {}, &Cand::rank);
+	if (cands.empty()) {
+		s_creaturePush5mNoTile++;
+		s_creaturePushLastMs[bot.guid] = now; // do not rescan every tick
+		noteCreaturePush(bot, monster, at, Position(), "no_free_tile", why);
+		return CreaturePush::NO_TILE;
+	}
+	const Position to = cands.front().pos;
+	g_game().playerMoveCreatureByID(player->getID(), monster->getID(), at, to);
+	s_creaturePushPending[bot.guid] = CreaturePushPending { monster->getID(), at, to, now, why };
+	s_creaturePushLastMs[bot.guid] = now;
+	s_creaturePush5mIssued++;
+	if (std::strncmp(why, "lure", 4) == 0) {
+		s_creaturePush5mLure++;
+	}
+	noteCreaturePush(bot, monster, at, to, "issued", why, fmt::format(" cands={}", cands.size()));
+	return CreaturePush::ISSUED;
+}
+
+void BotEngine::resolveCreaturePush(BotState& bot) {
+	const auto it = s_creaturePushPending.find(bot.guid);
+	if (it == s_creaturePushPending.end()) {
+		return;
+	}
+	const auto pend = it->second;
+	const int64_t now = OTSYS_TIME();
+	const auto c = g_game().getCreatureByID(pend.monsterId);
+	const Position at = c ? c->getPosition() : Position();
+	if (c && at == pend.to) {
+		s_creaturePush5mOk++;
+		noteCreaturePush(bot, c, pend.from, pend.to, "ok", pend.why, fmt::format(" ms={}", now - pend.issuedMs));
+		s_creaturePushPending.erase(it);
+		return;
+	}
+	if (now - pend.issuedMs < CREATURE_PUSH_RESOLVE_MS) {
+		return; // the drag is a dispatcher walk event (or a 600 ms action task): not run yet
+	}
+	s_creaturePush5mFail++;
+	noteCreaturePush(bot, c, pend.from, pend.to, "fail", pend.why,
+	                 c ? fmt::format(" now=({},{},{})", at.x, at.y, at.z) : std::string(" gone=1"));
+	s_creaturePushPending.erase(it);
 }
 
 // Once per awake-bot tick (processBot, after the teleport / z-change handling and before the FC
