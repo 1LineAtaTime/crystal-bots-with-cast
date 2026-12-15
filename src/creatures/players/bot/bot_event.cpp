@@ -422,6 +422,10 @@ namespace {
 	//       8 aborts), and a WALK leg close to a crowded stand re-aims at a free tile in the arrival radius
 	//       (crowdRetargets=) or waits while all are taken (crowdWaits=, max EVENT_CROWD_WAITS x 4 s; 20 aborts
 	//       at the Magician Quarter basin). Lightbearer and Stampede stuck <= 5 % of runs.
+	//   #52 round 3 (fix re-run: 21 of 176 Lightbearer runs stuck): the walk-off goes to a quiet refuge
+	//       (pzRefuge=stay/home/local/none, pzWaitDone=), a run casts no PZ-locking rune at a monster (pzRuneSkips=),
+	//       and a Yalahar walk the planner gave up on at once goes through a via checkpoint (walkFastFails=,
+	//       viaWalks=, viaOk=). Thresholds: pzWaitExpired <= 10 % of pzWaits, Lightbearer stuck <= 5 %.
 	struct EventGuards {
 		struct Ban {
 			EventId ev = EventId::NONE;
@@ -2970,20 +2974,20 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 }
 
 void BotEngine::eventWalkEnded(BotState &bot, EventRun &run, int64_t now) {
-	const bool near = run.walkGoal.z == bot.currentPos.z && evCheb(run.walkGoal, bot.currentPos) <= 4;
+	const bool atGoal = run.walkGoal.z == bot.currentPos.z && evCheb(run.walkGoal, bot.currentPos) <= 4;
 	if (run.viaIdx >= 0) {
-		if (near) {
+		if (atGoal) {
 			s_guards.viaOk++;
 		}
 		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via {} via={} at=({},{},{}) sec={} total={}", bot.name, bot.guid,
-		                botevent::eventName(run.ev), near ? "ok" : "fail", run.viaIdx, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+		                botevent::eventName(run.ev), atGoal ? "ok" : "fail", run.viaIdx, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		                (now - run.legStartMs) / 1000, s_guards.viaOk);
 		run.viaIdx = -1;
-		if (near) {
+		if (atGoal) {
 			return; // the next WALK leg tries the stand from here
 		}
 	}
-	if (near || now - run.legStartMs >= EVENT_WALK_FAST_MS || run.walkFromPos.z != bot.currentPos.z || evCheb(run.walkFromPos, bot.currentPos) > 2) {
+	if (atGoal || now - run.legStartMs >= EVENT_WALK_FAST_MS || run.walkFromPos.z != bot.currentPos.z || evCheb(run.walkFromPos, bot.currentPos) > 2) {
 		return;
 	}
 	run.walkFastFails++;
