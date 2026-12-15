@@ -1,7 +1,7 @@
 cfg_file,name,town_id,town_name,vocation_mask,min_level,max_level,script_category,is_quest,keep_distance_ek,keep_distance_ms,keep_distance_ed,keep_distance_rp,min_monsters,enabled,skip_reimport
 Chosen.cfg,Chosen,12,Farmine,15,150,9999,hunt,0,0,3,3,3,0,1,1
 Chosen_Corruption_Hole.cfg,Corruption Hole Chosen,8,Thais,15,200,9999,hunt,0,0,3,3,3,0,1,1
-Nightmare_Isles.cfg,Nightmare Isles,9,Venore,15,400,9999,hunt,0,0,3,3,3,0,1,1
+Nightmare_Isles.cfg,Nightmare Isles (Darashia north portal),13,Darashia,15,400,9999,hunt,0,0,3,3,3,0,1,1
 RoshamuulUp.cfg,Roshamuul Upper,21,Roshamuul,15,300,9999,hunt,0,0,3,3,3,0,1,1
 RoshamuulLow.cfg,Roshamuul Lower,8,Thais,15,170,700,hunt,0,0,3,3,3,3,1,1
 RoshamuulPrison-1.cfg,Roshamuul Prison -1,21,Roshamuul,15,350,9999,hunt,0,0,3,3,3,4,1,1

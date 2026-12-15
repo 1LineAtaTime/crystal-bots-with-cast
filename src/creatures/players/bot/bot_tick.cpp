@@ -2144,6 +2144,7 @@ bool BotEngine::virtualTryStartHunt(BotState &bot, bool warmStart) {
 		if (isScriptHuntRepelled(s)) return no(WR_REPELLED); // hunt-flagged player nearby
 		if (dangerWantsParty(s.id)) { dangerAvoidPick_++; return no(WR_DANGER_PARTY); } // #96: party-only now
 		if (isScriptDeathAvoided(bot.guid, s)) return no(WR_DEATH_AVOID); // #99 death loop: avoided type / death spot
+		if (seasonHuntClosed(s)) return no(WR_SEASON_CLOSED); // #67: its MWC portal is not open today (twin of the live pick)
 		// Empty targetNames is allowed for non-quest hunts — bot attacks all monsters during PATROLLING.
 		return true;
 	};
@@ -2397,6 +2398,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
 			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
 			if (!partyTeamGateAllows(script, teamGate)) continue; // #508: tolerance-only script, team too weak
+			if (seasonHuntClosed(script)) continue; // #67: its MWC portal is not open today
 		}
 		eligible.push_back(&script);
 	}
@@ -5483,6 +5485,8 @@ void BotEngine::tick() {
 	inViewRollAndLog(OTSYS_TIME());
 	// Seasonal events: world-state refresh (3 s) + the [EVENT] 60s summary.
 	eventTick(OTSYS_TIME());
+	// #67: Mini World Change portal hunts (Nightmare Isles): portal scan + the [MWC_HUNT] 60s line.
+	seasonHuntTick(OTSYS_TIME());
 	static int64_t s_lastProximityLog = 0;
 	if (OTSYS_TIME() - s_lastProximityLog > 60000) {
 		s_lastProximityLog = OTSYS_TIME();

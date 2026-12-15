@@ -1183,7 +1183,11 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			// through this same teleport. Spiral-near-destination is the only correct repair,
 			// and it is sufficient — wp[i] and wp[i+1] share a position for a synth bridge.
 			Position landing = safeTeleportLanding(bot, wp, nullptr, nullptr, "teleportWp");
+			const Position tpBefore = player->getPosition(); // #67: where the bot stood when the row ran
 			BOT_TELEPORT(player, landing, true);
+			if (bot.huntScriptId > 0) {
+				seasonHuntNoteTeleportRow(bot, tpBefore, wp); // #67: [MWC_HUNT] enter|exit via=portal|bridge
+			}
 			bot.currentPos = landing;
 			bot.lastPos = landing;
 			castLog(bot, fmt::format("{}: TELEPORT wp {}/{} → ({},{},{})",

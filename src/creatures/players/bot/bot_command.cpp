@@ -400,6 +400,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command == "guilds" || command.rfind("guilds ", 0) == 0) {
 		return guildCommand(command.substr(std::string_view("guilds").size()));
 	}
+	// #67: `seasonhunt` -- the Nightmare Isles portal hunts: open portal, gated scripts, entries (bot_seasonhunt.cpp).
+	if (command == "seasonhunt" || command.rfind("seasonhunt ", 0) == 0) {
+		return seasonHuntCommand(command.substr(std::string_view("seasonhunt").size()));
+	}
 	if (command == "wprank" || command.rfind("wprank ", 0) == 0) {
 		return wpRankCommand(command.substr(std::string_view("wprank").size()));
 	}
