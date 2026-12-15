@@ -292,7 +292,18 @@ return function(Calendar)
 		-- Planned: calendar only (later phases). Never active, not shown in the client.
 		-- -------------------------------------------------------------------------------------
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
-		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
+		{
+			-- events/bewitched.lua: the witches' cauldron under the Green Claw Swamp, Minzy, 8-hour phases
+			-- of 200 ingredients, Bane Bringer raids. Every phase filled -> 50 % more experience for 10 days.
+			-- Bewitched: June 21st -> 25th.
+			id = "bewitched",
+			name = "Bewitched",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "06-21", "06-25" }),
+			rewardDays = 10,
+			display = disp("World Quest: help the swamp witches brew against the bane-bringers. Bring the ingredient of each 8-hour phase to the cauldron under the Green Claw Swamp. Success: 50 % more experience for 10 days.", "#1e8449", "#145a32", 8),
+		},
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
