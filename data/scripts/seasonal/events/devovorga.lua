@@ -388,7 +388,7 @@ local function stageText(w)
 		end
 		return w.rumbled and "2 incarnations" or string.format("2 awake, rumble at %s", Seasonal.fmtTs(w.wokeAt + RUMBLE_S))
 	end
-	return "3 " .. tostring(w.sub)
+	return "3 (" .. tostring(w.sub) .. ")"
 end
 
 -- the world's creatures for the stored state (boot, live start, after a GM change)
