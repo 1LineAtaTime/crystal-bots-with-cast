@@ -229,6 +229,7 @@ struct ParsedRuneMeta {
 	std::string diagonalAreaPattern;
 	double minMlCoef = 0, maxMlCoef = 0;
 	double minConst = 0, maxConst = 0;
+	bool pzLock = false; // rune:setPzLocked(true): casting it PZ-locks the caster (field, wall and bomb runes, paralyze)
 };
 
 // Source-of-truth area matrix, parsed from data/scripts/lib/register_spells.lua.
@@ -660,6 +661,7 @@ static std::unordered_map<uint16_t, ParsedRuneMeta> parseLuaRuneFiles(const std:
 	std::regex areaRe("createCombatArea\\s*\\(\\s*(AREA_\\w+)(?:\\s*,\\s*([A-Za-z_][A-Za-z0-9_]*))?");
 	std::regex areaFallbackRe("[,(]\\s*(AREA_\\w+)");
 	std::regex runeIdRe("rune:runeId\\s*\\(\\s*(\\d+)");
+	std::regex pzLockRe("setPzLocked\\s*\\(\\s*true");
 	std::regex mlMinRe("local\\s+min\\s*=.*(?:maglevel|magicLevel|magLevel)\\s*\\*\\s*([\\d.]+).*?\\+\\s*([\\d.]+)");
 	std::regex mlMaxRe("local\\s+max\\s*=.*(?:maglevel|magicLevel|magLevel)\\s*\\*\\s*([\\d.]+).*?\\+\\s*([\\d.]+)");
 	std::regex mlMinSimpleRe("local\\s+min\\s*=.*(?:maglevel|magicLevel|magLevel)\\s*\\*\\s*([\\d.]+)");
@@ -680,6 +682,7 @@ static std::unordered_map<uint16_t, ParsedRuneMeta> parseLuaRuneFiles(const std:
 
 		if (!std::regex_search(content, m, runeIdRe)) continue;
 		meta.runeId = static_cast<uint16_t>(std::stoi(m[1].str()));
+		meta.pzLock = std::regex_search(content, pzLockRe);
 
 		if (std::regex_search(content, m, areaRe)) {
 			meta.isAoe = true;
@@ -781,6 +784,7 @@ struct ResolvedRune {
 	uint16_t runeId = 0;
 	CombatType_t combatType = COMBAT_NONE;
 	bool isAoe = false;
+	bool pzLock = false; // crystal #52: casting it PZ-locks the caster (ParsedRuneMeta::pzLock)
 	double avgMlCoef = 0;
 	double avgConst = 0;
 	const AreaMatrix* cardinalMatrix = nullptr;
@@ -8982,11 +8986,24 @@ private:
 		// (crowdWaits, free of the walk tries) while every tile in the arrival radius is taken.
 		int64_t pzWaitMs = 0;
 		uint8_t crowdWaits = 0;
+		// crystal #52 round 3: the PZ walk-off goes to a quiet non-PZ refuge near the bot (pzRefuge, picked
+		// pzRefugePicks times this wait), not to the home temple; a WALK leg that the planner gave up on at
+		// once (walkFastFails; walkFromPos = where the leg started) goes through the site's via checkpoints
+		// (viaIdx = the checkpoint of the leg in flight, -1 = the stand; viaMask = checkpoints already used).
+		Position pzRefuge {};
+		uint8_t pzRefugePicks = 0;
+		Position walkFromPos {};
+		uint8_t walkFastFails = 0;
+		uint8_t viaMask = 0;
+		int8_t viaIdx = -1;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
 	// instead of the idle stranded recovery (bot_stranded.cpp -> bot_event.cpp, `[EVENT] defend-resume`).
 	void noteEventDefendResume(BotState& bot);
+	// crystal #52 round 3: an awake bot on an event run does not cast a PZ-locking rune at a monster (it
+	// still may at a player): the run's next town leg cannot start while the caster is PZ-locked.
+	bool eventHoldsPzRune(const BotState& bot, uint16_t runeId);
 	// crystal #88: the Fury Dungeon's one floor change as an explicit step (bot_event.cpp). down = the hole
 	// on z13 (approach / patrol), else the stairs up on z14 (leave). False = not applicable or out of tries.
 	bool eventFuryFloorStep(BotState& bot, EventRun& run, bool down);
@@ -9033,6 +9050,8 @@ private:
 	const botevent::Site* eventSite(const EventRun& run) const;
 	bool eventStartLeg(BotState& bot, EventRun& run, botevent::Leg leg, const botevent::Site& site, bool leaving);
 	bool eventLegInFlight(BotState& bot, EventRun& run);
+	// crystal #52 round 3: a WALK leg is over (arrived / dropped): note a via checkpoint reached or a fast fail.
+	void eventWalkEnded(BotState& bot, EventRun& run, int64_t now);
 	void eventWalkTo(BotState& bot, EventRun& run, const Position& goal);
 	void eventArrive(BotState& bot, EventRun& run);
 	bool eventPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);

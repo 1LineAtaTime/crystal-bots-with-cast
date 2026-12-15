@@ -127,6 +127,14 @@ namespace {
 		  Position(33016, 32385, 11) },
 	};
 	constexpr uint8_t LB_SITES = 3;
+	// crystal #52 round 3: via checkpoints for a Yalahar walk (Lucius, the Magician Quarter basin) that the planner
+	// gave up on at once (fix re-run 2026-12-15: 8 runs spent their 4 walk tries in ~8 s from the streets). The
+	// quarters are walled: botnavsim zroute temple -> Lucius (PASS 445 tiles) crosses them by 10 stairs / holes;
+	// these are the landings of that route. A walk to the nearest unused one first, then the stand again (each
+	// checkpoint at most once per run, a via walk spends no walk try).
+	const Position kYalaharVia[] = { Position(32800, 31254, 7), Position(32867, 31199, 5), Position(32834, 31142, 7), Position(32863, 31105, 7),
+		                             Position(32889, 31052, 7) };
+	constexpr int64_t EVENT_WALK_FAST_MS = 15000; // a WALK leg that ends this soon, not 3 tiles from where it began, failed at once
 	constexpr botevent::Pt kLbBackStart[LB_SITES] = { {}, {}, { 32997, 32397, 11 } }; // first row of each back leg
 	constexpr int64_t LB_REACH_MS = 45000; // the tile next to the basin not reached in this long: try another, then give up
 	constexpr int32_t LB_TRIES = 3; // torch uses the core did not count / tiles not reached, per basin
@@ -424,6 +432,10 @@ namespace {
 		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
 		uint64_t furyFcDown = 0, furyFcUp = 0, furyFcFails = 0, furyStrandHome = 0;
 		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0, furyStray = 0, furyStrayRepeat = 0;
+		// #52 round 3: the walk-off's refuge picks, waits that ended with the lock gone, PZ-locking runes not cast
+		// at a monster during a run; WALK legs the planner gave up on at once, via-checkpoint walks and arrivals.
+		uint64_t pzWaitDone = 0, pzRefugeStay = 0, pzRefugeHome = 0, pzRefugeLocal = 0, pzRefugeNone = 0, pzRuneSkips = 0;
+		uint64_t walkFastFails = 0, viaWalks = 0, viaOk = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
@@ -817,6 +829,31 @@ namespace {
 		}
 		const auto c = tile->getTopCreature();
 		return !c || c->getID() == selfId;
+	}
+	// crystal #52 round 3: the PZ walk-off's refuge. Hostile monsters (no player's summons) on pos's floor
+	// within r tiles; a refuge is a standable, non-PZ, non-house tile with none within PZ_REFUGE_QUIET.
+	constexpr int32_t PZ_REFUGE_QUIET = 7;
+	constexpr int32_t PZ_REFUGE_RADIUS = 14;
+	constexpr uint8_t PZ_REFUGE_MAX_PICKS = 8;
+	int32_t hostilesNear(const Position &pos, int32_t r) {
+		int32_t n = 0;
+		for (const auto &m : Spectators().find<Monster>(pos, false, r, r, r, r)) {
+			if (!m || m->isRemoved() || m->getHealth() <= 0 || m->getPosition().z != pos.z) {
+				continue;
+			}
+			if (const auto master = m->getMaster(); master && master->getPlayer()) {
+				continue;
+			}
+			n++;
+		}
+		return n;
+	}
+	bool refugeTile(const Position &pos, uint32_t selfId) {
+		if (!standable(pos, selfId)) {
+			return false;
+		}
+		const auto tile = g_game().map.getTile(pos);
+		return tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE) && !tile->getHouse();
 	}
 	std::shared_ptr<Container> substanceCorpse(const Position &pos, std::shared_ptr<Item>* outItem) {
 		const auto tile = g_game().map.getTile(pos);
@@ -1890,12 +1927,27 @@ void BotEngine::eventTick(int64_t nowMs) {
 				}
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
-			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
+			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={} "
+			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaOk={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
 			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
-			                s_guards.furyStray, s_guards.furyStrayRepeat, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
+			                s_guards.furyStray, s_guards.furyStrayRepeat, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits,
+			                s_guards.pzWaitDone, s_guards.pzRefugeStay, s_guards.pzRefugeHome, s_guards.pzRefugeLocal, s_guards.pzRefugeNone, s_guards.pzRuneSkips,
+			                s_guards.walkFastFails, s_guards.viaWalks, s_guards.viaOk);
 		}
 	}
+}
+
+bool BotEngine::eventHoldsPzRune(const BotState &bot, uint16_t runeId) {
+	if (bot.hibernated || eventRuns_.count(bot.guid) == 0) {
+		return false;
+	}
+	s_guards.pzRuneSkips++;
+	if (s_guards.pzRuneSkips <= 20 || s_guards.pzRuneSkips % 500 == 0) {
+		g_logger().info("[EVENT] pz-rune skip bot='{}' guid={} rune={} at=({},{},{}) total={}", bot.name, bot.guid, runeId, bot.currentPos.x, bot.currentPos.y,
+		                bot.currentPos.z, s_guards.pzRuneSkips);
+	}
+	return true;
 }
 
 void BotEngine::noteEventDefendResume(BotState &bot) {
@@ -2443,6 +2495,7 @@ void BotEngine::eventWalkTo(BotState &bot, EventRun &run, const Position &goal) 
 	run.leg = Leg::WALK;
 	run.legStartMs = OTSYS_TIME();
 	run.moveCheckMs = 0; // crystal #75: a fresh no-progress watch per leg
+	run.walkFromPos = bot.currentPos;
 }
 
 bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botevent::Site &site, bool leaving) {
@@ -2458,31 +2511,125 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 			const int64_t holdMs = g_configManager().getNumber(PZ_LOCKED) * 2 + 60000;
 			if (run.pzWaitMs == 0) {
 				run.pzWaitMs = now;
+				run.pzRefugePicks = 0;
+				run.pzRefuge = Position();
 				s_guards.pzWaits++;
 				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} total={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), site.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, holdMs / 1000,
 				                s_guards.pzWaits);
 			}
 			if (now - run.pzWaitMs < holdMs) {
-				if (!bot.hasWalkTarget && p->listWalkDir.empty()) {
-					if (const auto town = g_game().map.towns.getTown(bot.townId)) {
-						const Position temple = town->getTemplePosition();
-						bot.walkTarget = temple;
+				// Round 3 (fix re-run 2026-12-15: 13 of 14 waits expired): the walk-off went to the bot's home
+				// temple, a PZ a locked bot cannot enter (or a temple on another continent the planner has no
+				// way to), so the bot wedged among the Magician Quarter basin's spawns and every hit renewed the
+				// lock. Now it goes to a quiet non-PZ refuge, as a player waits a lock out: where it stands if
+				// no monster is near, else the site's way out of the spawn (the Lightbearer basin's `home`,
+				// Lucius' road), else the nearest reachable non-PZ tile with no monster in sight.
+				if (!bot.hasWalkTarget && p->listWalkDir.empty() && run.pzRefugePicks < PZ_REFUGE_MAX_PICKS) {
+					const Position here = bot.currentPos;
+					const auto hereTile = g_game().map.getTile(here);
+					const int32_t mobsHere = hostilesNear(here, PZ_REFUGE_QUIET);
+					const char* kind = nullptr;
+					Position goal {};
+					if (mobsHere == 0 && hereTile && !hereTile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+						kind = "stay";
+					}
+					if (!kind && run.ev == EventId::LIGHTBEARER) {
+						for (const auto &ls : kLbSite) {
+							if (ls.site.home.x == 0 || !ls.site.region.contains(toPt(here))) {
+								continue;
+							}
+							const Position home = toPos(ls.site.home);
+							if ((home.z != here.z || evCheb(home, here) > 4) && refugeTile(home, p->getID()) && hostilesNear(home, PZ_REFUGE_QUIET) == 0) {
+								kind = "home";
+								goal = home;
+								break;
+							}
+						}
+					}
+					if (!kind) {
+						// Same floor, within PZ_REFUGE_RADIUS, every 2nd tile; quiet first, then nearest, a
+						// reachable one (A*) among the 4 best.
+						std::vector<Position> mobs;
+						for (const auto &m : Spectators().find<Monster>(here, false, PZ_REFUGE_RADIUS + PZ_REFUGE_QUIET, PZ_REFUGE_RADIUS + PZ_REFUGE_QUIET,
+						                                                PZ_REFUGE_RADIUS + PZ_REFUGE_QUIET, PZ_REFUGE_RADIUS + PZ_REFUGE_QUIET)) {
+							const auto master = m ? m->getMaster() : nullptr;
+							if (m && !m->isRemoved() && m->getHealth() > 0 && m->getPosition().z == here.z && !(master && master->getPlayer())) {
+								mobs.push_back(m->getPosition());
+							}
+						}
+						std::vector<std::pair<int32_t, Position>> cands;
+						for (int32_t dx = -PZ_REFUGE_RADIUS; dx <= PZ_REFUGE_RADIUS; dx += 2) {
+							for (int32_t dy = -PZ_REFUGE_RADIUS; dy <= PZ_REFUGE_RADIUS; dy += 2) {
+								const int32_t d = std::max(std::abs(dx), std::abs(dy));
+								if (d < 4) {
+									continue;
+								}
+								const Position c(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+								bool quiet = true;
+								for (const auto &mp : mobs) {
+									if (evCheb(mp, c) <= PZ_REFUGE_QUIET) {
+										quiet = false;
+										break;
+									}
+								}
+								if (quiet && refugeTile(c, p->getID())) {
+									cands.emplace_back(d, c);
+								}
+							}
+						}
+						std::sort(cands.begin(), cands.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+						std::vector<Direction> dirs;
+						for (size_t i = 0; i < cands.size() && i < 4; ++i) {
+							dirs.clear();
+							if (p->getPathTo(cands[i].second, dirs, 0, 0, true, false, PZ_REFUGE_RADIUS + 6)) {
+								kind = "local";
+								goal = cands[i].second;
+								break;
+							}
+						}
+					}
+					const bool stay = kind && kind[0] == 's';
+					if (stay && run.pzRefuge == here) {
+						return true; // still standing in the quiet spot already logged
+					}
+					if (!stay) {
+						run.pzRefugePicks++; // a stay is free: re-checked every tick, it costs one spectator scan
+					}
+					const char* how = kind ? kind : "none";
+					if (!kind) {
+						s_guards.pzRefugeNone++;
+					} else if (stay) {
+						s_guards.pzRefugeStay++;
+					} else if (kind[0] == 'h') {
+						s_guards.pzRefugeHome++;
+					} else {
+						s_guards.pzRefugeLocal++;
+					}
+					run.pzRefuge = stay ? here : goal;
+					if (goal.x != 0) {
+						bot.walkTarget = goal;
 						bot.hasWalkTarget = true;
 						bot.currentPOI = nullptr;
 						bot.pendingNavDest.clear();
 						bot.followingCityRoute = false;
 						bot.pathFailCount = 0;
 						bot.state = BotAIState::IDLE;
-						s_plannerWalk[bot.guid] = temple;
+						s_plannerWalk[bot.guid] = goal;
 						s_walkTargetTimer.erase(bot.guid);
 					}
+					g_logger().info("[EVENT] pz-refuge bot='{}' guid={} ev={} kind={} at=({},{},{}) mobsHere={} to=({},{},{}) pick={} waitSec={}", bot.name,
+					                bot.guid, botevent::eventName(run.ev), how, here.x, here.y, here.z, mobsHere, goal.x, goal.y, goal.z, run.pzRefugePicks,
+					                (now - run.pzWaitMs) / 1000);
 				}
 				return true;
 			}
 			s_guards.pzWaitExpired++;
 			run.pzWaitMs = -1; // once per run; the tries below run as before
 		} else if (run.pzWaitMs > 0) {
+			s_guards.pzWaitDone++;
+			g_logger().info("[EVENT] pz-wait done bot='{}' guid={} ev={} sec={} picks={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+			                (now - run.pzWaitMs) / 1000, run.pzRefugePicks, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.pzWaitDone);
 			run.pzWaitMs = 0;
 		}
 		if (bot.hasWalkTarget && run.leg != Leg::WALK) {
@@ -2661,8 +2808,40 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		// (20 stuck aborts). Close to the stand, aim at the free tile of the arrival circle nearest the bot;
 		// all taken: wait for one without spending a try.
 		const auto player = bot.hibernated ? nullptr : bot.getPlayer();
+		// Round 3: the last walk failed at once. Close to the stand that is the crowd (checked below from 20 tiles
+		// out); further off, on a Yalahar Lightbearer site, walk to a via checkpoint of the quarter crossing first.
+		const bool fastFailed = run.walkFastFails > 0;
+		const int32_t crowdReach = fastFailed ? 20 : EVENT_CROWD_REACH;
+		if (fastFailed && player && !leaving && run.ev == EventId::LIGHTBEARER && site.townId == TOWN_YALAHAR
+		    && (goal.z != bot.currentPos.z || evCheb(goal, bot.currentPos) > site.arriveRadius + crowdReach)) {
+			int32_t best = -1, bestD = INT32_MAX;
+			for (int32_t i = 0; i < static_cast<int32_t>(std::size(kYalaharVia)); ++i) {
+				if ((run.viaMask & (1u << i)) != 0) {
+					continue;
+				}
+				const int32_t d = evCheb(kYalaharVia[i], bot.currentPos) + (kYalaharVia[i].z != bot.currentPos.z ? 40 : 0);
+				if (d > 4 && d < bestD) {
+					bestD = d;
+					best = i;
+				}
+			}
+			run.walkFastFails = 0;
+			if (best >= 0) {
+				run.viaMask = static_cast<uint8_t>(run.viaMask | (1u << best));
+				const Position via = kYalaharVia[best];
+				eventWalkTo(bot, run, via);
+				run.viaIdx = static_cast<int8_t>(best);
+				run.phase = Phase::APPROACH;
+				s_guards.viaWalks++;
+				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via to=({},{},{}) via={} stand=({},{},{}) at=({},{},{}) dist={} total={}", bot.name, bot.guid,
+				                botevent::eventName(run.ev), via.x, via.y, via.z, best, goal.x, goal.y, goal.z, bot.currentPos.x, bot.currentPos.y,
+				                bot.currentPos.z, evCheb(via, bot.currentPos), s_guards.viaWalks);
+				return true;
+			}
+		}
+		run.walkFastFails = 0;
 		if (player && goal == toPos(site.stand) && goal.z == bot.currentPos.z
-		    && evCheb(goal, bot.currentPos) <= site.arriveRadius + EVENT_CROWD_REACH && !standable(goal, player->getID())) {
+		    && evCheb(goal, bot.currentPos) <= site.arriveRadius + crowdReach && !standable(goal, player->getID())) {
 			Position best {};
 			int32_t bestD = INT32_MAX;
 			for (int32_t dx = -site.arriveRadius; dx <= site.arriveRadius; ++dx) {
@@ -2780,6 +2959,7 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 				bot.hasWalkTarget = false;
 				clearPlannerWalk(bot.guid);
 			}
+			eventWalkEnded(bot, run, now);
 			break;
 		default:
 			return false;
@@ -2787,6 +2967,33 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 	run.leg = Leg::STUCK; // none in flight
 	run.legScript = 0;
 	return false;
+}
+
+void BotEngine::eventWalkEnded(BotState &bot, EventRun &run, int64_t now) {
+	const bool near = run.walkGoal.z == bot.currentPos.z && evCheb(run.walkGoal, bot.currentPos) <= 4;
+	if (run.viaIdx >= 0) {
+		if (near) {
+			s_guards.viaOk++;
+		}
+		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via {} via={} at=({},{},{}) sec={} total={}", bot.name, bot.guid,
+		                botevent::eventName(run.ev), near ? "ok" : "fail", run.viaIdx, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+		                (now - run.legStartMs) / 1000, s_guards.viaOk);
+		run.viaIdx = -1;
+		if (near) {
+			return; // the next WALK leg tries the stand from here
+		}
+	}
+	if (near || now - run.legStartMs >= EVENT_WALK_FAST_MS || run.walkFromPos.z != bot.currentPos.z || evCheb(run.walkFromPos, bot.currentPos) > 2) {
+		return;
+	}
+	run.walkFastFails++;
+	s_guards.walkFastFails++;
+	const auto p = bot.getPlayer();
+	const auto tile = g_game().map.getTile(bot.currentPos);
+	g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-fastfail to=({},{},{}) at=({},{},{}) dist={} ms={} pz={} house={} pzTile={} pending={} total={}", bot.name,
+	                bot.guid, botevent::eventName(run.ev), run.walkGoal.x, run.walkGoal.y, run.walkGoal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+	                evCheb(run.walkGoal, bot.currentPos), now - run.legStartMs, p && p->isPzLocked() ? 1 : 0, tile && tile->getHouse() ? 1 : 0,
+	                tile && tile->hasFlag(TILESTATE_PROTECTIONZONE) ? 1 : 0, run.walkFastFails, s_guards.walkFastFails);
 }
 
 void BotEngine::eventArrive(BotState &bot, EventRun &run) {
