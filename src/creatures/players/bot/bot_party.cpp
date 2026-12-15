@@ -2405,6 +2405,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
 			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
 			if (!partyTeamGateAllows(script, teamGate)) continue; // #508: tolerance-only script, team too weak
+			if (seasonHuntClosed(script)) continue; // #67: its MWC portal is not open today
 		}
 		eligible.push_back(&script);
 	}

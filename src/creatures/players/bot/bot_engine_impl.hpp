@@ -8959,6 +8959,19 @@ private:
 	void eventTick(int64_t nowMs);
 	// /cavebot event status|on|off|force <id> [min]|unforce|spawn pumpkin|sites
 	std::string eventCommand(const std::string& arg);
+	// #67 Nightmare Isles (bot_seasonhunt.cpp): hunts whose only way in is a Mini World Change portal.
+	// Pick gate: true = this hunt goes through a portal that is not on the map now (WR_SEASON_CLOSED).
+	bool seasonHuntClosed(const HuntScript& s);
+	// Per engine tick: portal scan (10 s, self-gated) + the 60 s [MWC_HUNT] line.
+	void seasonHuntTick(int64_t nowMs);
+	// A hunt TELEPORT row ran: `before` = where the bot stood. Logs via=portal|bridge for a portal hunt.
+	void seasonHuntNoteTeleportRow(const BotState& bot, const Position& before, const Position& row);
+	// pickBotTown: true = keep the hunt's own town for this bot. A portal hunt's isle reaches no town on
+	// foot (the way in and out is the MoveEvent), so the reach rule fell to the nearest temple (Roshamuul);
+	// travel_from walks back to the hunt's town. Logs `[MWC_HUNT] town keep` once per bot and hunt.
+	bool seasonHuntKeepsTown(const BotState& bot, uint32_t straight);
+	// /cavebot seasonhunt [status]
+	std::string seasonHuntCommand(const std::string& arg);
 	// /cavebot <bot> event join <id>|leave|status
 	std::string eventBotCommand(BotState& bot, const std::string& arg);
 	// helpers (bot_event.cpp)
@@ -11348,6 +11361,7 @@ private:
 		WR_DISABLED = 0, WR_NO_PATROL, WR_CATEGORY, WR_VOC_MASK, WR_LEVEL_LOW, WR_LEVEL_HIGH,
 		// From here on a rejection is "interesting": the bot could have taken it but for this.
 		WR_QUEST_CD, WR_RESERVED, WR_SPAWN_GROUP, WR_PLAYER_CLAIM, WR_REPELLED, WR_DANGER_PARTY, WR_DEATH_AVOID, WR_CANT_HURT,
+		WR_SEASON_CLOSED, // #67: the hunt's Mini World Change portal is not on the map today
 		WR_POI_ZERO_WEIGHT, WR_POI_VISITED, WR_POI_PZ, WR_POI_CROWDED, WR_POI_LEVEL_GATE,
 		WR_COUNT
 	};

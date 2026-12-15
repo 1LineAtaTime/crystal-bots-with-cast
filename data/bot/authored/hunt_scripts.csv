@@ -241,7 +241,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1616,Library Tomb,10,50,150,3,0,3,3,3,1,0,hunt,cloud_bot,library_tomb/waypoints.in,Ankrahmun,,0
 2068,Chosen,12,150,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Chosen.cfg,Farmine,,0
 2069,Corruption Hole Chosen,8,200,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Chosen_Corruption_Hole.cfg,Thais,,0
-2070,Nightmare Isles,9,400,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Nightmare_Isles.cfg,Venore,,0
+2070,Nightmare Isles (Darashia north portal),13,400,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Nightmare_Isles.cfg,Darashia,,0
 2071,Roshamuul Upper,21,300,9999,15,0,3,3,3,1,0,hunt,manual,cfg/RoshamuulUp.cfg,Roshamuul,,0
 2072,Roshamuul Lower,8,170,700,15,0,3,3,3,1,0,hunt,manual,cfg/RoshamuulLow.cfg,Thais,,3
 2073,Roshamuul Prison -1,21,350,9999,15,0,3,3,3,1,0,hunt,manual,cfg/RoshamuulPrison-1.cfg,Roshamuul,,4
@@ -345,3 +345,5 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2171,Event leg: Venore to its Fury Gate,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0
 2180,Event leg: Drefia to Darashia,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0
 2181,Event leg: Darashia to Drefia,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0
+2182,Nightmare Isles (Darashia west portal),13,400,9999,15,0,3,3,3,1,0,hunt,manual,Nightmare_Isles.cfg patrol + #67 portal leg,Darashia,,0
+2183,Nightmare Isles (Ankrahmun north portal),10,400,9999,15,0,3,3,3,1,0,hunt,manual,Nightmare_Isles.cfg patrol + #67 portal leg,Ankrahmun,,0

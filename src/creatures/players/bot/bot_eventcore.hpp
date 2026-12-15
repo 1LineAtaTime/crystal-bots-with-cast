@@ -803,6 +803,76 @@ namespace botevent {
 		}
 	} // namespace winterlight
 
+	// Nightmare Isles Mini World Change. Not an event strategy: the isles are an
+	// ordinary hunt (hunt scripts 2070 / 2182 / 2183, one per portal) whose only way in is seasonal. Crystal's
+	// data-global/scripts/world_changes/nightmare_isles.lua loads, at boot and only on a day the calendar
+	// rolled `mwc_nightmare_isles`, one of three overlays (`Seasonal.variant`, persisted for the day). Each
+	// puts a "dimensional portal" (item 10840/10842, a MoveEvent on its unique id, not a Teleport item) on
+	// the Darama mainland; stepping on it moves the player to LANDING. The isle exit (uid 35020) sends the
+	// player to the open portal's exit tile. The isle creatures are base-map spawns (all year).
+	namespace nightmare {
+		struct Portal {
+			const char* name;
+			Pt gate;         // the portal tile (overlay item with uid `uid`)
+			uint16_t uid;
+			Pt exit;         // where the isle exit (uid 35020) puts a player while this portal is open
+			uint32_t townId; // the hunt's town (13 Darashia, 10 Ankrahmun)
+		};
+		// Order = nightmareIsleConfig in nightmare_isles.lua (the Seasonal.variant index - 1).
+		inline constexpr Portal PORTALS[3] = {
+			{ "Ankrahmun north", { 33255, 32676, 7 }, 64003, { 33255, 32678, 7 }, 10 },
+			{ "Darashia north", { 33215, 32271, 7 }, 64002, { 33215, 32273, 7 }, 13 },
+			{ "Darashia west", { 33033, 32398, 7 }, 64001, { 33032, 32400, 7 }, 13 },
+		};
+		inline constexpr Pt LANDING { 33497, 32616, 8 };   // every portal's destination
+		inline constexpr Pt ISLE_EXIT { 33498, 32613, 8 }; // uid 35020 (startup/tables/teleport.lua)
+
+		// The portal whose gate tile is `p`, -1 = none.
+		inline int32_t portalAt(const Pt &p) {
+			for (int32_t i = 0; i < 3; ++i) {
+				const Pt &g = PORTALS[i].gate;
+				if (g.x == p.x && g.y == p.y && g.z == p.z) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		// The portal of the unique id an item on a gate tile carries, -1 = none.
+		inline int32_t portalOfUid(uint16_t uid) {
+			for (int32_t i = 0; i < 3; ++i) {
+				if (PORTALS[i].uid == uid) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		// The portal a hunt goes through: the first travel_to row on a gate tile, -1 = an ordinary hunt.
+		inline int32_t portalOfLeg(const std::vector<Pt> &travelTo) {
+			for (const auto &p : travelTo) {
+				const int32_t i = portalAt(p);
+				if (i >= 0) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		// Pick gate: a hunt through portal `need` is offered only while that portal is on the map
+		// (`open` = the portal found on its gate tile, -1 = none). Every other hunt is not affected.
+		enum class Pick : uint8_t { NOT_SEASONAL = 0, OPEN, CLOSED };
+		inline Pick pickVerdict(int32_t need, int32_t open) {
+			if (need < 0) {
+				return Pick::NOT_SEASONAL;
+			}
+			return need == open ? Pick::OPEN : Pick::CLOSED;
+		}
+		// The landing row of a hunt's teleport-step: `via=portal` when the core's MoveEvent put the bot there
+		// (it stands within 1 tile of the row when the row runs), `bridge` when the engine's TELEPORT row had
+		// to move it (the step failed; acceptance: 0).
+		inline bool viaPortal(const Pt &bot, const Pt &row) {
+			return bot.z == row.z && cheb(bot, row) <= 1;
+		}
+	} // namespace nightmare
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
 		if (e == EventId::GRYNCH) {
 			return grynchRaid();

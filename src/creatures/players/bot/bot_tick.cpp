@@ -2144,6 +2144,7 @@ bool BotEngine::virtualTryStartHunt(BotState &bot, bool warmStart) {
 		if (isScriptHuntRepelled(s)) return no(WR_REPELLED); // hunt-flagged player nearby
 		if (dangerWantsParty(s.id)) { dangerAvoidPick_++; return no(WR_DANGER_PARTY); } // #96: party-only now
 		if (isScriptDeathAvoided(bot.guid, s)) return no(WR_DEATH_AVOID); // #99 death loop: avoided type / death spot
+		if (seasonHuntClosed(s)) return no(WR_SEASON_CLOSED); // #67: its MWC portal is not open today (twin of the live pick)
 		// Empty targetNames is allowed for non-quest hunts — bot attacks all monsters during PATROLLING.
 		return true;
 	};
@@ -2397,6 +2398,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
 			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
 			if (!partyTeamGateAllows(script, teamGate)) continue; // #508: tolerance-only script, team too weak
+			if (seasonHuntClosed(script)) continue; // #67: its MWC portal is not open today
 		}
 		eligible.push_back(&script);
 	}
@@ -3782,6 +3784,20 @@ uint32_t BotEngine::pickBotTown(const BotState& bot, const char* site) {
 			why = chosen == straight ? "straight" : "hunt";
 		}
 	}
+	// (a1) #67: a Mini World Change portal hunt (Nightmare Isles) keeps its own town from the walk out to the
+	// walk home, LEAVING included: the isle reaches no town on foot, so (a)'s reach mask and the fallback
+	// below read it as Roshamuul, and its travel_from ends in the hunt's town. Live and virtual alike.
+	if (chosen == 0 && !townPickOff_ && bot.huntScriptId != 0 && bot.huntTownId != 0 && isServiceableTown(bot.huntTownId)
+	    && (bot.huntPhase == HuntPhase::TRAVEL_TO || bot.huntPhase == HuntPhase::PATROLLING || bot.huntPhase == HuntPhase::LEAVING)
+	    && (bot.state == BotAIState::HUNTING || bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING)) {
+		if (straight == 0) {
+			townPickCore(pos, 0, straight, why); // cache only: the straight pick for the log
+		}
+		if (seasonHuntKeepsTown(bot, straight)) {
+			chosen = bot.huntTownId;
+			why = chosen == straight ? "straight" : "season";
+		}
+	}
 	// (a2) inside an event site's region the bot is in the site's town. The authored event leg
 	// ends as a city walk (huntScriptId = 0, IDLE), so (a) stops covering it on arrival; Cake Keep Isle
 	// (33305,32066,7) is > TOWN_PICK_NEAR from every temple and no town routes from it (the boat is an NPC
@@ -3839,7 +3855,7 @@ uint32_t BotEngine::pickBotTown(const BotState& bot, const char* site) {
 		townPickLast_.erase(bot.guid);
 		return chosen;
 	}
-	(!std::strcmp(why, "hunt") ? townPick5m_.hunt : (!std::strcmp(why, "event") ? townPick5m_.event : townPick5m_.reach))++;
+	(!std::strcmp(why, "hunt") || !std::strcmp(why, "season") ? townPick5m_.hunt : (!std::strcmp(why, "event") ? townPick5m_.event : townPick5m_.reach))++;
 	const uint64_t key = (static_cast<uint64_t>(straight) << 32) | chosen;
 	if (auto& last = townPickLast_[bot.guid]; last != key) {
 		last = key;
@@ -5485,6 +5501,8 @@ void BotEngine::tick() {
 	inViewRollAndLog(OTSYS_TIME());
 	// Seasonal events: world-state refresh (3 s) + the [EVENT] 60s summary.
 	eventTick(OTSYS_TIME());
+	// #67: Mini World Change portal hunts (Nightmare Isles): portal scan + the [MWC_HUNT] 60s line.
+	seasonHuntTick(OTSYS_TIME());
 	static int64_t s_lastProximityLog = 0;
 	if (OTSYS_TIME() - s_lastProximityLog > 60000) {
 		s_lastProximityLog = OTSYS_TIME();

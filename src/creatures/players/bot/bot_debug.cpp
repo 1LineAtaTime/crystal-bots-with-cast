@@ -2092,6 +2092,7 @@ std::string BotEngine::whyReport(const BotState& bot, std::string_view filter) {
 	static constexpr const char* kWhyReasonNames[] = {
 		"disabled", "no_patrol", "category", "voc_mask", "level_low", "level_high",
 		"quest_cd", "reserved", "spawn_group", "player_claim", "repelled", "danger_party", "death_avoid", "cant_hurt",
+		"season_closed",
 		"zero_weight", "visited", "pz_locked", "crowded", "level_gate",
 	};
 	static_assert(std::size(kWhyReasonNames) == static_cast<size_t>(WR_COUNT));

@@ -78,6 +78,7 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 		if (isScriptHuntRepelled(script)) { rej(script, WR_REPELLED); continue; } // hunt-flagged player nearby
 		if (dangerWantsParty(script.id)) { dangerAvoidPick_++; rej(script, WR_DANGER_PARTY); continue; } // #96: party-only now
 		if (isScriptDeathAvoided(bot.guid, script)) { rej(script, WR_DEATH_AVOID); continue; } // #99 death loop: avoided type / death spot
+		if (seasonHuntClosed(script)) { rej(script, WR_SEASON_CLOSED); continue; } // #67: its MWC portal is not open today
 
 		// Empty targetNames is allowed — bot attacks all monsters during PATROLLING
 
@@ -108,6 +109,7 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 			if (isScriptHuntRepelled(script)) { rej(script, WR_REPELLED); continue; } // hunt-flagged player nearby
 			if (dangerWantsParty(script.id)) { dangerAvoidPick_++; rej(script, WR_DANGER_PARTY); continue; } // #96: party-only now
 			if (isScriptDeathAvoided(bot.guid, script)) { rej(script, WR_DEATH_AVOID); continue; } // #99
+			if (seasonHuntClosed(script)) { rej(script, WR_SEASON_CLOSED); continue; } // #67
 			// Empty targetNames is allowed — bot attacks all monsters during PATROLLING
 			eligible.push_back(&script);
 		}
