@@ -2367,6 +2367,30 @@ on a no-logout tile or in a dense spawn shows `anchors_now <reason> >= 1` and ze
 for him; `placeguard dawnport` must report `bots_above8=0`. Command: `/cavebot placeguard [status |
 dawnport | at x,y,z [level] | scan x,y,z [r] | rebuild]`.
 
+### 11b-2. The world area index
+
+**One lookup for "where am I".** `WorldAreas` (`src/game/zones/world_areas.cpp`, singleton
+`g_worldAreas()`) is a raster of 32x32-tile blocks over the Discovery System footprints
+(`data/scripts/discovery_geometry.lua`, generated from the client's Cyclopedia subarea masks; the same
+data that prints "You have entered/left <area>"). `discovery_system.lua` hands its `SUBAREA_LIST` to
+`WorldAreas.register` (`data/scripts/lib/world_areas.lua`) at load: exact subareas (floors 0-7 unless
+overridden) are rasterised, the underground approximations stay boxes. The Lua side also marks which
+subareas are cities (`WorldAreas.CITIES`: 20 towns, Thais .. Candia) and adds `CITY_BOXES` for city
+parts the client masks do not cover (Kazordoon z8-12, Edron depot/temple z8-10, Ankrahmun temple z8,
+Krailos z6-8, Roshamuul town). Lua: `Game.getWorldArea(pos)` -> `{subId, mainId, name, approx, city}`.
+Startup logs `[WORLD_AREA] index built ...` and `[WORLD_AREA] coverage temples_in_city=N/M outside: ...`.
+
+**Area music.** `data/scripts/globalevents/area_music.lua` uses the same index: a real player
+(or a bot with cast viewers) who enters an area hears its MusicTemplate track (server 0x85, type 1)
+2-5 s after arrival, never a track heard in the last `areaMusicCooldownMinSec`..`MaxSec` (600..1200 s,
+then it repeats in the same area), and never while in fight / PZ-locked (re-checked every 5 s).
+Throne rooms and boss lairs (MusicTemplate type 2) play at once. Track table: `WorldAreas.MUSIC_BY_MAIN` /
+`MUSIC_BY_SUB` / `MUSIC_BOXES`. City ambience (`data-global/scripts/custom/ambient_sounds.lua`,
+`areaAmbienceEnable`) loops day/night ambience in six cities. Telemetry `[AREA_MUSIC] player= area=
+track= reason=arrive|repeat|cooldown|battle`, `[AMBIENCE]`; GOD command `/areamusic where [player] | reset
+[player] | play <id> | stats | send x,y,z <player>`. Harness: the perceive tap emits `see_anthem kind=music|ambience
+id=` (profile `local-crystal-music`, scenarios in the issue).
+
 ## 11c. City-route detour splicing
 
 Authored city routes are frequently the naive concatenation of two legs joined at a POI.
