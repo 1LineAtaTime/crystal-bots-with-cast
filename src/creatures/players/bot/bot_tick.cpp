@@ -9003,6 +9003,13 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 				if (auto items = tile->getItemList()) {
 					for (const auto& item : *items) {
 						if (item->getID() < 100) continue;
+						// #76: never "use" litter lying on the tile. The route means a map object
+						// (lever, door, ladder); a pickupable item with no action id is something
+						// dropped there -- typically the empty flasks bots drop (maybeDropFlasks) --
+						// and a plain use of an empty flask ran cask_and_kegs.lua with no target.
+						if (item->isPickupable() && item->getAttribute<uint16_t>(ItemAttribute_t::ACTIONID) == 0) {
+							continue;
+						}
 						if (!useItem) useItem = item;
 						if (item->getAttribute<uint16_t>(ItemAttribute_t::ACTIONID) > 0 && !actionIdItem) actionIdItem = item;
 					}
