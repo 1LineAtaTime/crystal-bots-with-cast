@@ -38,7 +38,8 @@
 -- refusal and broadcast wording, the arrival tile.
 --
 -- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest | fishroll on|off|auto |
---     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua)
+--     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua) | the stages'
+--     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua)
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
@@ -441,6 +442,9 @@ function gm.onSay(player, words, param)
 		local n = tonumber(args[2])
 		O.lotsRoll = n and function() return n end or nil
 		out = "lotsroll " .. (n and tostring(n) or "auto")
+	elseif O.gmExtra and O.gmExtra[cmd] then
+		-- test hooks of the later stages (events/orcsoberfest_*.lua)
+		out = O.gmExtra[cmd](player, args)
 	elseif cmd == "xptest" then
 		out = string.format("xp demon 1000 -> %d, dragon 1000 -> %d", O.demonExpFor("Demon", 1000), O.demonExpFor("Dragon", 1000))
 	else
