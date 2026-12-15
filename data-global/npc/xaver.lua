@@ -4,7 +4,7 @@
 -- 33830,31082,7 on Crystal's island, behind his stall's counter).
 -- Xaver / Festive Point / Xaver: he sells worms for 1 gold
 -- ("worms") and trades furniture, treats, lots and gingerbread hearts for festive points; the
--- festive-point trade is Orcsoberfest.npcTalk (data/scripts/seasonal/events/orcsoberfest.lua).
+-- festive-point trade is Orcsoberfest.npcTalk (data/scripts/seasonal/events/orcsoberfest_prizes.lua).
 -- The look is the orger's (o amigável Orger do local, Xaver). Greeting, name,
 -- job and farewell lines: OWN WORDING (no transcript is published).
 local internalNpcName = "Xaver"
@@ -100,7 +100,7 @@ local function creatureSayCallback(npc, creature, type, message)
 	return true
 end
 
-npcHandler:setMessage(MESSAGE_GREET, "Welcome to the Orcsoberfest, |PLAYERNAME|! Ask me about {festive points} or buy some {worms}.")
+npcHandler:setMessage(MESSAGE_GREET, "Welcome to the Orcsoberfest, |PLAYERNAME|! Ask me about {festive points}, {furniture}, {treats}, {gingerbread hearts} and {lots}, or buy some {worms}.")
 npcHandler:setMessage(MESSAGE_FAREWELL, "Enjoy the festival!")
 npcHandler:setMessage(MESSAGE_WALKAWAY, "Enjoy the festival!")
 npcHandler:setMessage(MESSAGE_SENDTRADE, "Worms for the bass fishing, one gold each.")
@@ -108,6 +108,6 @@ npcHandler:setMessage(MESSAGE_SENDTRADE, "Worms for the bass fishing, one gold e
 npcHandler:setCallback(CALLBACK_MESSAGE_DEFAULT, creatureSayCallback)
 npcHandler:addModule(FocusModule:new(), npcConfig.name, true, true, true)
 
-npcType:addDialogOptions("worms", "festive points", "bye")
+npcType:addDialogOptions("worms", "festive points", "furniture", "treats", "gingerbread hearts", "lots", "bye")
 
 npcType:register(npcConfig)
