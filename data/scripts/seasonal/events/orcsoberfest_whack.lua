@@ -167,6 +167,9 @@ local function finish(reason)
 			if pts > 0 then
 				local k = kv(player)
 				k:set("wins", (tonumber(k:get("wins")) or 0) + 1)
+				if O.welcomeMark then
+					O.welcomeMark(player, "whack")
+				end
 				if Seasonal.isActive(ID) then
 					O.addPoints(player, pts, "whack the orc")
 					player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", pts))

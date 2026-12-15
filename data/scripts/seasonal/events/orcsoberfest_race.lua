@@ -207,6 +207,9 @@ local function finish(reason)
 			if s.state == "finished" then
 				local k = kv(player)
 				k:set("wins", (tonumber(k:get("wins")) or 0) + 1)
+				if O.welcomeMark then
+					O.welcomeMark(player, "race")
+				end
 			end
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("The Great Food Race is over: %d of %d food wagon%s reached the finish line.", finished, r.n, r.n == 1 and "" or "s"))
 			if pts > 0 and Seasonal.isActive(ID) then

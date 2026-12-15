@@ -158,6 +158,9 @@ function fishing.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 			if Seasonal.isActive(ID) then
 				O.addPoints(player, BASS_POINTS, "bass")
 			end
+			if O.welcomeMark then
+				O.welcomeMark(player, "bass")
+			end
 		else
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "A bass bites! Your eyes fixated on the fish, you wrestle, you fight. Finally he gets weary - a good catch!")
 		end
