@@ -79,10 +79,10 @@ monster.voices = {
 -- Loot based on statistics (1,449 kills, avg 19.59 gold)
 monster.loot = {
 	{ id = 3031, chance = 100000, maxCount = 14 }, -- gold coin (100%)
-	{ id = 7618, chance = 21390 }, -- health potion (21.39%)
-	{ id = 7620, chance = 20010 }, -- mana potion (20.01%)
+	{ id = 266, chance = 21390 }, -- health potion (21.39%)
+	{ id = 268, chance = 20010 }, -- mana potion (20.01%)
 	{ id = 3723, chance = 11530, maxCount = 2 }, -- white mushroom (11.53%)
-	{ id = 2643, chance = 3040 }, -- cape (3.04%)
+	{ id = 3565, chance = 3040 }, -- cape (3.04%)
 	{ id = 3178, chance = 1790, maxCount = 2 }, -- light stone shower rune (1.79%)
 	{ id = 3174, chance = 1520, maxCount = 5 }, -- lightest missile rune (1.52%)
 	{ id = 10319, chance = 140 }, -- ranger's cloak (0.14%)

@@ -83,7 +83,7 @@ monster.loot = {
 	{ id = 16122, chance = 99000, maxCount = 1 }, -- green crystal splinter
 	{ id = 7642, chance = 99000, maxCount = 1 }, -- great spirit potion
 	{ id = 3029, chance = 99000, maxCount = 3 }, -- small sapphire
-	{ id = 49949, chance = 7000, maxCount = 1 }, -- demonic core essence
+	{ id = 49909, chance = 7000, maxCount = 1 }, -- demonic core essence
 	{ id = 49894, chance = 7000, maxCount = 1 }, -- demonic matter
 	{ id = 3098, chance = 7000, maxCount = 1 }, -- ring of healing
 	{ id = 49893, chance = 1000, maxCount = 1 }, -- skin of malvaroth
