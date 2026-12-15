@@ -60015,7 +60015,7 @@
 		<attribute key="weight" value="2100" />
 	</item>
 	<item id="31928" name="reserved sprite" />
-	<item id="31929" name="unknown" />
+	<item id="31929" article="a" name="super cask" />
 	<item id="31930" name="reserved sprite" />
 	<item id="31931" article="a" name="pirate ship ballista">
 		<attribute key="primarytype" value="decoration" />
@@ -60125,8 +60125,11 @@
 		<attribute key="wrapableto" value="23398" />
 		<attribute key="rotateto" value="31955" />
 	</item>
-	<item id="31957" name="unknown" />
-	<item fromid="31958" toid="31959" name="unknown" />
+	<item id="31957" article="an" name="empty super cask" />
+	<item id="31958" article="a" name="nailing beam">
+		<attribute key="description" value="You can probably nail down some of these nails if you use your head." />
+	</item>
+	<item id="31959" article="a" name="nailing beam" />
 	<item id="31960" name="reserved sprite" />
 	<item id="31961" article="a" name="red gingerbread heart">
 		<attribute key="primarytype" value="food" />
@@ -60134,7 +60137,9 @@
 		<attribute key="weight" value="500" />
 	</item>
 	<item id="31962" name="reserved sprite" />
-	<item fromid="31963" toid="32008" name="event item" />
+	<item fromid="31963" toid="32006" name="event item" />
+	<item id="32007" article="a" name="super cask" />
+	<item id="32008" article="an" name="empty super cask" />
 	<item id="32009" article="a" name="veal">
 		<attribute key="primarytype" value="food" />
 		<attribute key="showCount" value="1" />
@@ -60190,7 +60195,24 @@
 		<attribute key="showCount" value="1" />
 		<attribute key="weight" value="500" />
 	</item>
-	<item fromid="32046" toid="32063" name="unknown" />
+	<item id="32046" article="a" name="simple fishing rod" />
+	<item id="32047" article="a" name="simple fishing rod" />
+	<item id="32048" article="a" name="stout fishing rod" />
+	<item id="32049" article="a" name="stout fishing rod" />
+	<item id="32050" article="a" name="advanced fishing rod" />
+	<item id="32051" article="a" name="advanced fishing rod" />
+	<item id="32052" article="a" name="simple fishing rod" />
+	<item id="32053" article="a" name="stout fishing rod" />
+	<item id="32054" article="a" name="advanced fishing rod" />
+	<item id="32055" article="a" name="simple fishing rod" />
+	<item id="32056" article="a" name="simple fishing rod" />
+	<item id="32057" article="a" name="simple fishing rod" />
+	<item id="32058" article="a" name="stout fishing rod" />
+	<item id="32059" article="a" name="stout fishing rod" />
+	<item id="32060" article="a" name="stout fishing rod" />
+	<item id="32061" article="a" name="advanced fishing rod" />
+	<item id="32062" article="a" name="advanced fishing rod" />
+	<item id="32063" article="a" name="advanced fishing rod" />
 	<item id="32064" name="all knowing sausages">
 		<attribute key="primarytype" value="quest items" />
 		<attribute key="description" value="The all knowing sausages know probably all mysteries of the world. Too bad they only want to talk about schnitzel" />
