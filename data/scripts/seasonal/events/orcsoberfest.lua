@@ -31,7 +31,8 @@
 --     check can refuse. The game teleports of the island stay closed until their stage is built.
 --   * Outside the window (closed-window behaviour, as Tibia Anniversary): a player who logs in on the
 --     island area while the Orcsoberfest island is not loaded, and who came over the tent (KV flag)
---     or stands on a place only Orcsoberfest has (z1-z4, the game rooms on z10), is moved to the tent
+--     or stands on a place only Orcsoberfest has (z1-z4, the game rooms on z10, the Feeding Grounds on z11/z12),
+--     is moved to the tent
 --     in Thais.
 --
 -- OWN DEFAULTS (the official data gives none): the creature spawn spots and counts (island-monster.xml), the
@@ -60,7 +61,8 @@ local POS = {
 O.POS = POS
 
 local TELEPORT_ITEM = 1949 -- magic forcefield
--- the island and everything under it (Percht Island's box plus the z10 game rooms)
+-- the island and everything under it (Percht Island's box plus the z10 game rooms; the Feeding Grounds on
+-- z11/z12 are O.isFeedingTile, events/orcsoberfest_feeding.lua)
 local BOX = { fromX = 33740, toX = 33920, fromY = 30980, toY = 31145, fromZ = 1, toZ = 10 }
 local DEMON_EXP_PCT = 50
 
@@ -284,7 +286,8 @@ local login = CreatureEvent("SeasonalOrcsoberfestLogin")
 function login.onLogin(player)
 	local pos = player:getPosition()
 	local flagged = player:kv():scoped(ID):get("onIsland") == true
-	if not inBox(pos) then
+	local cave = O.isFeedingTile ~= nil and O.isFeedingTile(pos)
+	if not inBox(pos) and not cave then
 		if flagged then
 			setOnIsland(player, false)
 		end
@@ -299,7 +302,7 @@ function login.onLogin(player)
 		end
 		return true
 	end
-	if flagged or pos.z <= 4 or pos.z == 10 then
+	if flagged or pos.z <= 4 or pos.z == 10 or cave then
 		player:teleportTo(POS.thaisLanding)
 		POS.thaisLanding:sendMagicEffect(CONST_ME_TELEPORT)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "The Orcsoberfest is over and its island is gone. You find yourself back at the tent south of Thais.")
