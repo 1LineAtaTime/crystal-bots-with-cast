@@ -37,7 +37,8 @@
 -- OWN DEFAULTS (the official data gives none): the creature spawn spots and counts (island-monster.xml), the
 -- refusal and broadcast wording, the arrival tile.
 --
--- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest
+-- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest | fishroll on|off|auto |
+--     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua)
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
@@ -111,7 +112,8 @@ end
 -- Xaver's lines go through here so the server log shows them (harness checks)
 function O.npcSay(npc, player, text, npcHandler)
 	npcHandler:say(text, npc, player)
-	log("xaver to %s: %s", player:getName(), text)
+	-- the logger reads {} as format placeholders: the keyword braces are dropped from the log line
+	log("xaver to %s: %s", player:getName(), (text:gsub("[{}]", "")))
 end
 
 function O.npcTalk(npc, player, message, npcHandler)
@@ -424,7 +426,21 @@ function gm.onSay(player, words, param)
 		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
 		local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
 		local ground = tile and tile:getGround()
-		out = string.format("tile %s: %s", args[2], ground and ("ground " .. ground:getId()) or "no ground")
+		local ids = {}
+		for _, it in ipairs(tile and tile:getItems() or {}) do
+			ids[#ids + 1] = tostring(it:getId())
+		end
+		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+	elseif cmd == "fishroll" then
+		-- test hook (stage 2): force every fishing try to catch (on), to fail (off), or roll (auto)
+		local v = (args[2] or "auto"):lower()
+		O.fishRoll = v == "on" and function() return true end or v == "off" and function() return false end or nil
+		out = "fishroll " .. v
+	elseif cmd == "lotsroll" then
+		-- test hook (stage 2): the next lots openings roll this number (1..10000), or "auto"
+		local n = tonumber(args[2])
+		O.lotsRoll = n and function() return n end or nil
+		out = "lotsroll " .. (n and tostring(n) or "auto")
 	elseif cmd == "xptest" then
 		out = string.format("xp demon 1000 -> %d, dragon 1000 -> %d", O.demonExpFor("Demon", 1000), O.demonExpFor("Dragon", 1000))
 	else
