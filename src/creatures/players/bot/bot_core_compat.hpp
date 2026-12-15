@@ -54,8 +54,9 @@ inline constexpr uint16_t ITEM_BACKPACK = 2854;
 
 // #24: Crystal (upstream #915) starts the decay of every IMMOVABLE map item when its tile loads;
 // Canary disables decay on map-loaded items. So on Crystal a map-placed floor-change item with a
-// duration is gone minutes after its tile loads (hole 610 -> ice 6683 in 10 s, 607/615 -> stone pile
-// 606, 868 -> stone pile 867). The portal graph classifies such items as what they settle into.
+// duration is gone minutes after its tile loads (607/615 -> stone pile 606, 868 -> stone pile 867). The
+// portal graph classifies such items as what they settle into. (Ice hole 610 decayed into ice 6683 in
+// 10 s until #57 made it permanent again; it is a plain HOLE portal, #60.)
 // A Canary-side compat header sets this false.
 inline constexpr bool BOT_MAP_ITEMS_DECAY_ON_LOAD = true;
 
