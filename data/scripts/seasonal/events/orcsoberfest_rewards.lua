@@ -246,6 +246,7 @@ local function subject(player, args)
 	end
 	return player
 end
+O.subjectOf = subject
 O.gmExtra.welcome = function(player, args)
 	player = subject(player, args)
 	local key = args and args[2]

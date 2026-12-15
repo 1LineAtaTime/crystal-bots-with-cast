@@ -60174,7 +60174,58 @@
 	<item id="32021" name="burning wall">
 		<attribute key="primarytype" value="walls" />
 	</item>
-	<item fromid="32022" toid="32035" name="addled egg">
+	<item id="32022" name="addled egg">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+	</item>
+	<!-- Orcsoberfest "Do not Feed the Porker" (#85): the pigsty porker grows 32023 -> 32024 -> 32025 (Meager Porker 32023) -->
+	<item id="32023" article="a" name="meager porker" />
+	<item id="32024" article="a" name="porker" />
+	<item id="32025" article="a" name="porker" />
+	<!-- the food the Orgers drop (officially: 1.00 oz, not stackable); they vanish 3 min after they appear (own default) -->
+	<item id="32026" name="potato peelings">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32027" name="old meat">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32028" name="flaccid salad">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32029" name="rotten tomatoes">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32030" article="a" name="bread crust">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item id="32031" article="an" name="addled egg">
+		<attribute key="primarytype" value="quest items" />
+		<attribute key="weight" value="100" />
+		<attribute key="duration" value="180" />
+		<attribute key="decayTo" value="0" />
+		<attribute key="showduration" value="1" />
+	</item>
+	<item fromid="32032" toid="32035" name="addled egg">
 		<attribute key="primarytype" value="quest items" />
 		<attribute key="weight" value="100" />
 	</item>
