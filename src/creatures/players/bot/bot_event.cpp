@@ -23,6 +23,7 @@
 #include "creatures/monsters/monster.hpp"
 #include "lua/creature/actions.hpp"
 
+#include <cctype>
 #include <cstring>
 #include <sstream>
 
@@ -189,6 +190,82 @@ namespace {
 		{ "Venore", { "Fury Dungeon via Venore", 9, kFuryDungeon, 2171, kFuryStand, 4, 0, { 32834, 32082, 7 }, { 32834, 32081, 7 } } },
 	};
 
+	// Christmas: data-global/scripts/globalevents/others/christmas.lua, untouched.
+	// Grynch raid: every hour between the server saves of Dec 20 and 28 one of 13 cities gets three waves of 25
+	// Grynch Clan Goblins (+0, +2, +3 min) at random tiles of its box (`raidCities`, fromPos..toPos, every floor
+	// of the range). Site = the city: town, region = the raid box (z one floor wider each way: the planner's
+	// city routes step over z6 in Ankrahmun), stand = a walkable town-centre tile (the temple where it is on the
+	// surface; Kazordoon's temple floor 11), arrive radius 12. No authored leg: travel to the town, then walk.
+	constexpr int32_t GY_CITIES = 13;
+	constexpr int32_t GY_SCAN_MARGIN = 10; // goblins flee: count them a little outside the box too
+	constexpr const char* kGoblinName = "grynch clan goblin";
+	constexpr int64_t GY_CHASE_MS = 45000; // a goblin fought this long without dying is given up (strong haste)
+	constexpr int64_t GY_GOAL_MS = 60000; // a known goblin walked to this long without seeing it is given up
+	struct GrynchCity {
+		const char* name;
+		botevent::Site site;
+		botevent::Box box; // christmas.lua's raid box (min/max of fromPos, toPos)
+	};
+	const GrynchCity kGrynch[GY_CITIES] = {
+		{ "Thais", { "Grynch raid Thais", 8, { 32283, 32144, 32457, 32297, 6, 10 }, 0, { 32369, 32241, 7 }, 12, 0, {} }, { 32283, 32144, 32457, 32297, 7, 9 } },
+		{ "Carlin", { "Grynch raid Carlin", 6, { 32273, 31745, 32434, 31862, 6, 9 }, 0, { 32345, 31800, 7 }, 12, 0, {} }, { 32273, 31745, 32434, 31862, 7, 8 } },
+		{ "Ab'Dendriel", { "Grynch raid Ab'Dendriel", 5, { 32571, 31574, 32748, 31714, 6, 11 }, 0, { 32732, 31634, 7 }, 12, 0, {} }, { 32571, 31574, 32748, 31714, 7, 10 } },
+		{ "Venore", { "Grynch raid Venore", 9, { 32863, 32009, 33027, 32160, 6, 12 }, 0, { 32957, 32076, 7 }, 12, 0, {} }, { 32863, 32009, 33027, 32160, 7, 11 } },
+		{ "Kazordoon", { "Grynch raid Kazordoon", 7, { 32539, 31876, 32682, 31996, 6, 13 }, 0, { 32649, 31925, 11 }, 12, 0, {} }, { 32539, 31876, 32682, 31996, 7, 12 } },
+		{ "Darashia", { "Grynch raid Darashia", 13, { 33192, 32381, 33307, 32491, 6, 9 }, 0, { 33215, 32440, 7 }, 12, 0, {} }, { 33192, 32381, 33307, 32491, 7, 8 } },
+		{ "Ankrahmun", { "Grynch raid Ankrahmun", 10, { 33058, 32762, 33253, 32898, 6, 9 }, 0, { 33139, 32854, 7 }, 12, 0, {} }, { 33058, 32762, 33253, 32898, 7, 8 } },
+		{ "Port Hope", { "Grynch raid Port Hope", 15, { 32515, 32724, 32708, 32810, 6, 8 }, 0, { 32594, 32745, 7 }, 12, 0, {} }, { 32515, 32724, 32708, 32810, 7, 7 } },
+		{ "Edron", { "Grynch raid Edron", 11, { 33145, 31748, 33361, 31931, 6, 11 }, 0, { 33200, 31840, 7 }, 12, 0, {} }, { 33145, 31748, 33361, 31931, 7, 10 } },
+		{ "Liberty Bay", { "Grynch raid Liberty Bay", 14, { 32249, 32757, 32371, 32908, 6, 9 }, 0, { 32320, 32830, 7 }, 12, 0, {} }, { 32249, 32757, 32371, 32908, 7, 8 } },
+		{ "Svargrond", { "Grynch raid Svargrond", 16, { 32150, 31040, 32369, 31246, 6, 8 }, 0, { 32212, 31132, 7 }, 12, 0, {} }, { 32150, 31040, 32369, 31246, 7, 7 } },
+		{ "Yalahar", { "Grynch raid Yalahar", 17, { 32727, 31145, 32880, 31284, 6, 8 }, 0, { 32787, 31276, 7 }, 12, 0, {} }, { 32727, 31145, 32880, 31284, 7, 7 } },
+		{ "Rathleton", { "Grynch raid Rathleton", 20, { 33576, 31875, 33697, 31946, 5, 8 }, 0, { 33594, 31899, 6 }, 12, 0, {} }, { 33576, 31875, 33697, 31946, 6, 7 } },
+	};
+	// Santa Claus (and his messenger) stand at `santaCities` of christmas.lua from boot while the calendar's
+	// "christmas" window is active (Dec 12 -> Jan 1 here; officially: Dec 12 -> 31). Site = that Santa: town,
+	// region = 40 tiles round him, three floors each way, stand = his tile (npc walkRadius 2), arrive radius 3.
+	// Every Santa is botnavsim-routed from its town (zroute PASS, both ways; Ankrahmun from the surface).
+	constexpr int32_t SANTA_N = 15;
+	constexpr const char* kSantaName = "santa claus";
+	constexpr int64_t SANTA_ABSENT_MS = 20000; // no Santa near his tile this long: `npc_absent`
+	struct SantaCity {
+		const char* city;
+		uint32_t townId;
+		Position pos;
+	};
+	const SantaCity kSantaCity[SANTA_N] = {
+		{ "Ab'Dendriel", 5, Position(32656, 31660, 8) }, { "Ankrahmun", 10, Position(33069, 32881, 6) }, { "Carlin", 6, Position(32314, 31839, 8) },
+		{ "Darashia", 13, Position(33235, 32480, 7) }, { "Edron", 11, Position(33192, 31813, 7) }, { "Farmine", 12, Position(32999, 31538, 10) },
+		{ "Gray Beach", 18, Position(33448, 31314, 8) }, { "Kazordoon", 7, Position(32637, 31883, 9) }, { "Liberty Bay", 14, Position(32318, 32839, 7) },
+		{ "Port Hope", 15, Position(32622, 32755, 7) }, { "Rathleton", 20, Position(33612, 31897, 6) }, { "Svargrond", 16, Position(32246, 31142, 7) },
+		{ "Thais", 8, Position(32364, 32206, 7) }, { "Venore", 9, Position(32914, 32077, 9) }, { "Yalahar", 17, Position(32809, 31248, 7) },
+	};
+	botevent::Site santaSite(int32_t i) {
+		const auto &s = kSantaCity[std::clamp(i, 0, SANTA_N - 1)];
+		botevent::Site site;
+		site.name = s.city;
+		site.townId = s.townId;
+		site.region = { s.pos.x - 40, s.pos.y - 40, s.pos.x + 40, s.pos.y + 40, std::max(0, s.pos.z - 3), std::min(15, s.pos.z + 3) };
+		site.stand = { s.pos.x, s.pos.y, s.pos.z };
+		if (s.townId == 10) {
+			// Ankrahmun: Santa stands on a roof (z6) that the temple side reaches only by stairs up, a hole
+			// down and stairs up again. The portal planner does not route through the goal's own floor
+			// (zroute (33161,32850,6) -> Santa: NO-ROUTE; debug arm 2: `stuck` after 4 walk tries), so the
+			// stand is the street below him (temple z8 -> here PASS 187, 3 hops) and the bot takes the
+			// last stairs from there in eventSantaPerform (PASS 5).
+			site.stand = { 33069, 32881, 7 };
+		}
+		site.arriveRadius = 3;
+		return site;
+	}
+	const std::array<botevent::Site, SANTA_N> kSantaSite = [] {
+		std::array<botevent::Site, SANTA_N> a {};
+		for (int32_t i = 0; i < SANTA_N; ++i) {
+			a[static_cast<size_t>(i)] = santaSite(i);
+		}
+		return a;
+	}();
+
 	// ---------------------------------------------------------------------------------------
 	// World adapter cache + runtime switches + telemetry. Engine-lifetime (fresh on reload).
 	// ---------------------------------------------------------------------------------------
@@ -277,6 +354,132 @@ namespace {
 	};
 	EventWorld s_ev;
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
+
+	// Christmas (#59): the calendar's public record (KV `seasonal` / `christmas`: active, occ), the live
+	// goblins per raid city (3 s scan while the calendar is on or the raid forced), each city's raid episode
+	// (first wave seen -> last wave over, botevent::christmas::cityRaided), the Santas on the map (30 s scan),
+	// each bot's present claim as last read from its player KV, and the closed-loop counters.
+	struct XmasCity {
+		int32_t live = 0, prevLive = 0, peak = 0, spawnedEp = 0;
+		int64_t episodeMs = 0, lastLiveMs = 0;
+		std::vector<uint32_t> ids;
+		std::vector<Position> pos;
+		// Goblins a bot walked to for GY_GOAL_MS without a way there (`grynch unreachable`): christmas.lua drops
+		// them on any tile of the box, inside houses and on roofs too. They are left out of `live` (and of every
+		// bot's search), so a city whose other goblins are dead is cleared instead of holding its crowd at the
+		// temple until the run's time is up (debug arm 3: Carlin kept live=2, both behind walls). Pruned each scan.
+		std::unordered_set<uint32_t> stranded;
+		int32_t bots = 0, incoming = 0; // event bots performing here / on their way (3 s count)
+		uint64_t raids = 0, waves = 0, over = 0, botKills = 0, botKillsEp = 0;
+	};
+	struct XmasClaim {
+		bool claimed = false;
+		int64_t readMs = 0;
+	};
+	struct XmasWorld {
+		int64_t nextKvMs = 0, nextScanMs = 0, nextSantaMs = 0;
+		bool kvFound = false, kvActive = false;
+		int64_t occ = 0;
+		std::array<XmasCity, GY_CITIES> city;
+		std::array<uint32_t, SANTA_N> santaId {};
+		std::array<Position, SANTA_N> santaPos {};
+		int32_t santas = 0;
+		std::unordered_map<uint32_t, XmasClaim> claims;
+		// Grynch closed loop: arrivals in a raided city (live, not the twin), the runs of those that made a
+		// kill (engaged%), kills, chases given up, goals given up as unreachable, walk legs cut for a goblin in view.
+		uint64_t arrivedLive = 0, engagedRuns = 0, kills = 0, giveups = 0, unreachable = 0, legCuts = 0, raids = 0, waves = 0, over = 0, spawnHook = 0;
+		// Santa closed loop: talks, presents the core recorded, fails by reason, joins refused (claimed / asleep).
+		uint64_t santaTalks = 0, presents = 0, joinClaimed = 0, joinAsleep = 0, reads = 0;
+		std::map<std::string, uint64_t> santaFails;
+		std::vector<int32_t> santaTripSec; // join -> the core's claim
+		std::array<uint64_t, SANTA_N> presentsBy {};
+	};
+	XmasWorld s_xmas;
+	inline bool gyCityRaided(size_t i, int64_t now) {
+		const auto &c = s_xmas.city[i];
+		return botevent::christmas::cityRaided(c.live, c.episodeMs, c.lastLiveMs, now);
+	}
+	inline bool isGoblin(const std::shared_ptr<Creature> &c) {
+		return c && c->getMonster() && !c->isRemoved() && c->getHealth() > 0 && !c->getMaster() && strcasecmp(c->getName().c_str(), kGoblinName) == 0;
+	}
+	// The bot's present as the core keeps it: Seasonal.claim's player KV `seasonal` / `christmas-present` = the
+	// occurrence (npc/santa_claus.lua). A missing key costs KVStore a DB read, hence the cache.
+	bool santaClaimRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs) {
+		const int64_t now = OTSYS_TIME();
+		auto &c = s_xmas.claims[guid];
+		if (!player || (c.readMs != 0 && now - c.readMs < maxAgeMs)) {
+			return c.claimed;
+		}
+		c.readMs = now;
+		c.claimed = false;
+		s_xmas.reads++;
+		if (s_xmas.occ != 0) {
+			if (const auto v = player->kv()->scoped("seasonal")->get("christmas-present"); v) {
+				c.claimed = std::llround(v->getNumber()) == s_xmas.occ;
+			}
+		}
+		return c.claimed;
+	}
+	// Which Santa: the bot's own town's, else the shortest trip (markEtas' rule: ~0.4 s per tile, plus a
+	// boat/carpet ride from another town). Only Santas the scan saw on the map.
+	int32_t santaPick(const Position &at, uint32_t townId) {
+		botevent::christmas::SantaIn in[SANTA_N];
+		for (int32_t i = 0; i < SANTA_N; ++i) {
+			const auto &s = kSantaSite[static_cast<size_t>(i)];
+			in[i].present = s_xmas.santaId[static_cast<size_t>(i)] != 0;
+			in[i].ownTown = townId == s.townId;
+			const int32_t tiles = std::max(std::abs(at.x - s.stand.x), std::abs(at.y - s.stand.y));
+			const bool here = s.region.contains({ at.x, at.y, at.z }) || townId == s.townId;
+			in[i].etaSec = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000);
+		}
+		return botevent::christmas::pickSanta(in, SANTA_N);
+	}
+	std::string gyWorldStr(int64_t now) {
+		std::string raided;
+		int32_t live = 0;
+		for (size_t i = 0; i < static_cast<size_t>(GY_CITIES); ++i) {
+			const auto &c = s_xmas.city[i];
+			live += c.live;
+			if (c.episodeMs != 0 || c.live > 0) {
+				raided += fmt::format("{}{}:live={},stranded={},peak={},sec={},botKills={}", raided.empty() ? "" : " ", kGrynch[i].name, c.live, c.stranded.size(),
+				                      c.peak, c.episodeMs ? (now - c.episodeMs) / 1000 : 0, c.botKillsEp);
+			}
+		}
+		return fmt::format("seasonalKv={} calendarActive={} occ={} goblinsLive={} raids={} waves={} over={} raided=[{}]", s_xmas.kvFound ? 1 : 0,
+		                   s_xmas.kvActive ? 1 : 0, s_xmas.occ, live, s_xmas.raids, s_xmas.waves, s_xmas.over, raided);
+	}
+	std::string gyLoopStr() {
+		std::string cities;
+		for (size_t i = 0; i < static_cast<size_t>(GY_CITIES); ++i) {
+			const auto &c = s_xmas.city[i];
+			if (c.raids || c.bots || c.incoming || c.botKills) {
+				cities += fmt::format(" {}:live={},bots={},incoming={},raids={},waves={},botKills={}", kGrynch[i].name, c.live, c.bots, c.incoming, c.raids, c.waves, c.botKills);
+			}
+		}
+		return fmt::format("arrivedLive={} engagedRuns={} engaged={}% kills={} giveups={} unreachable={} legCuts={} spawnHook={} |{}", s_xmas.arrivedLive,
+		                   s_xmas.engagedRuns, s_xmas.arrivedLive ? s_xmas.engagedRuns * 100 / s_xmas.arrivedLive : 0, s_xmas.kills, s_xmas.giveups, s_xmas.unreachable,
+		                   s_xmas.legCuts, s_xmas.spawnHook, cities);
+	}
+	std::string santaLoopStr() {
+		uint64_t fails = 0;
+		std::string fs;
+		for (const auto &[k, n] : s_xmas.santaFails) {
+			fails += n;
+			fs += fmt::format(" {}={}", k, n);
+		}
+		auto trips = s_xmas.santaTripSec;
+		std::sort(trips.begin(), trips.end());
+		std::string by;
+		for (size_t i = 0; i < static_cast<size_t>(SANTA_N); ++i) {
+			if (s_xmas.presentsBy[i]) {
+				by += fmt::format("{}{}={}", by.empty() ? "" : ",", kSantaCity[i].city, s_xmas.presentsBy[i]);
+			}
+		}
+		return fmt::format("santas={}/{} talks={} presents={} presentOk={}% fails={}{} byCity=[{}] join claimed={} asleep={} tripSec p50={} max={} reads={}", s_xmas.santas,
+		                   SANTA_N, s_xmas.santaTalks, s_xmas.presents, (s_xmas.presents + fails) ? s_xmas.presents * 100 / (s_xmas.presents + fails) : 100, fails,
+		                   fs.empty() ? std::string() : " (" + fs.substr(1) + ")", by, s_xmas.joinClaimed, s_xmas.joinAsleep, trips.empty() ? 0 : trips[trips.size() / 2],
+		                   trips.empty() ? 0 : trips.back(), s_xmas.reads);
+	}
 
 	// ---------------------------------------------------------------------------------------
 	// Stage 1 lure machine. A Cake Golem that steps on its
@@ -1254,6 +1457,114 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
+	// --- Christmas (#59): the calendar record every 10 s (written at boot for every id: in the KV cache); the
+	// raid cities' goblins every 3 s while the calendar is on (10 s while no city is raided); the Santas every 30 s.
+	if (nowMs >= s_xmas.nextKvMs) {
+		s_xmas.nextKvMs = nowMs + 10000;
+		const bool was = s_xmas.kvActive;
+		s_xmas.kvActive = botcompat::kvMapBool("seasonal", "christmas", "active", false, &s_xmas.kvFound);
+		s_xmas.occ = std::llround(botcompat::kvMapNumber("seasonal", "christmas", "occ", 0));
+		if (was != s_xmas.kvActive) {
+			g_logger().info("[EVENT] christmas world kv={} active={} occ={} santas={}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas);
+			s_xmas.nextSantaMs = 0;
+		}
+	}
+	const bool gyForced = s_ev.forcedUntil[evIdx(EventId::GRYNCH)] > nowMs;
+	if ((s_xmas.kvActive || gyForced) && nowMs >= s_xmas.nextScanMs) {
+		bool anyRaided = false;
+		for (size_t i = 0; i < static_cast<size_t>(GY_CITIES); ++i) {
+			auto &c = s_xmas.city[i];
+			const auto &b = kGrynch[i].box;
+			c.ids.clear();
+			c.pos.clear();
+			std::unordered_set<uint32_t> strandedNow;
+			const int32_t rx = (b.x1 - b.x0) / 2 + 1 + GY_SCAN_MARGIN, ry = (b.y1 - b.y0) / 2 + 1 + GY_SCAN_MARGIN;
+			for (int32_t z = b.z0; z <= b.z1; ++z) {
+				const Position ctr(static_cast<uint16_t>((b.x0 + b.x1) / 2), static_cast<uint16_t>((b.y0 + b.y1) / 2), static_cast<uint8_t>(z));
+				for (const auto &m : Spectators().find<Monster>(ctr, false, rx, rx, ry, ry, false)) {
+					if (isGoblin(m) && m->getPosition().z == z) {
+						if (c.stranded.contains(m->getID())) {
+							strandedNow.insert(m->getID());
+							continue;
+						}
+						c.ids.push_back(m->getID());
+						c.pos.push_back(m->getPosition());
+					}
+				}
+			}
+			c.stranded.swap(strandedNow);
+			c.live = static_cast<int32_t>(c.ids.size());
+			// A raid episode: the first goblins after a quiet city open it, later waves (+5 or more at once) are
+			// counted, and it closes when cityRaided says the last wave is over.
+			if (c.live > 0 && c.episodeMs == 0) {
+				c.episodeMs = nowMs;
+				c.spawnedEp = c.live;
+				c.peak = c.live;
+				c.botKillsEp = 0;
+				c.raids++;
+				s_xmas.raids++;
+				g_logger().info("[EVENT] grynch raid start city='{}' live={} forced={}", kGrynch[i].name, c.live, gyForced ? 1 : 0);
+			} else if (c.episodeMs != 0 && c.live >= c.prevLive + 5) {
+				c.spawnedEp += c.live - c.prevLive;
+				c.waves++;
+				s_xmas.waves++;
+				g_logger().info("[EVENT] grynch wave city='{}' live={} (+{}) sec={}", kGrynch[i].name, c.live, c.live - c.prevLive, (nowMs - c.episodeMs) / 1000);
+			}
+			if (c.live > 0) {
+				c.lastLiveMs = nowMs;
+			}
+			c.peak = std::max(c.peak, c.live);
+			if (c.episodeMs != 0 && !gyCityRaided(i, nowMs)) {
+				c.over++;
+				s_xmas.over++;
+				g_logger().info("[EVENT] grynch raid over city='{}' sec={} spawned~{} peak={} botKills={} stranded={} bots={} incoming={}", kGrynch[i].name,
+				                (nowMs - c.episodeMs) / 1000, c.spawnedEp, c.peak, c.botKillsEp, c.stranded.size(), c.bots, c.incoming);
+				c.episodeMs = 0;
+			}
+			c.prevLive = c.live;
+			anyRaided = anyRaided || c.episodeMs != 0;
+		}
+		for (auto &c : s_xmas.city) {
+			c.bots = c.incoming = 0;
+		}
+		for (const auto &[g, r] : eventRuns_) {
+			if (r.ev == EventId::GRYNCH) {
+				auto &c = s_xmas.city[std::min<size_t>(r.site, GY_CITIES - 1)];
+				(r.phase == Phase::PERFORM ? c.bots : c.incoming) += (r.phase == Phase::LEAVE) ? 0 : 1;
+			}
+		}
+		s_xmas.nextScanMs = nowMs + (anyRaided || gyForced ? 3000 : 10000);
+	} else if (!s_xmas.kvActive && !gyForced) {
+		for (auto &c : s_xmas.city) {
+			c.live = c.prevLive = 0;
+			c.episodeMs = 0;
+			c.ids.clear();
+			c.pos.clear();
+		}
+	}
+	if (nowMs >= s_xmas.nextSantaMs) {
+		s_xmas.nextSantaMs = nowMs + 30000;
+		const int32_t before = s_xmas.santas;
+		s_xmas.santas = 0;
+		for (size_t i = 0; i < static_cast<size_t>(SANTA_N); ++i) {
+			uint32_t id = 0;
+			if (s_xmas.kvActive || s_ev.forcedUntil[evIdx(EventId::SANTA)] > nowMs) {
+				for (const auto &n : Spectators().find<Npc>(kSantaCity[i].pos, false, 4, 4, 4, 4)) {
+					if (n && !n->isRemoved() && n->getPosition().z == kSantaCity[i].pos.z && lower(n->getName()) == kSantaName) {
+						id = n->getID();
+						s_xmas.santaPos[i] = n->getPosition();
+						break;
+					}
+				}
+			}
+			s_xmas.santaId[i] = id;
+			s_xmas.santas += id != 0 ? 1 : 0;
+		}
+		if (before != s_xmas.santas) {
+			g_logger().info("[EVENT] christmas santas={}/{} (was {}) kvActive={} occ={}", s_xmas.santas, SANTA_N, before, s_xmas.kvActive ? 1 : 0, s_xmas.occ);
+		}
+	}
+
 	// --- 60 s summary while anything is going on ---
 	if (nowMs >= s_ev.nextSummaryMs) {
 		s_ev.nextSummaryMs = nowMs + 60000;
@@ -1292,6 +1603,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                    s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps);
 			} else if (spec.id == EventId::LIGHTBEARER) {
 				world = lbWorldStr(static_cast<int64_t>(std::time(nullptr)));
+			} else if (spec.id == EventId::GRYNCH) {
+				world = gyWorldStr(nowMs);
+			} else if (spec.id == EventId::SANTA) {
+				world = fmt::format("seasonalKv={} calendarActive={} occ={} santas={}/{}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas, SANTA_N);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -1333,6 +1648,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
 				g_logger().info("[EVENT] 60s lightbearer runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], lbClosedLoopStr());
+			}
+			if (spec.id == EventId::GRYNCH) {
+				// #59 closed loop: arrivals in a raided city that made a kill (target engaged >= 60 %).
+				g_logger().info("[EVENT] 60s grynch runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, gyLoopStr());
+			}
+			if (spec.id == EventId::SANTA) {
+				// #59 closed loop: presents the core recorded vs failed visits (target presentOk >= 90 %).
+				g_logger().info("[EVENT] 60s santa runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], santaLoopStr());
 			}
 			if (spec.id == EventId::CAKE && stage == 1) {
 				std::string cities;
@@ -1443,10 +1766,67 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// (result 0): a failed or won Lightbearer has nothing left to light.
 		return (s_ev.lbKvActive && s_ev.lbResult == 0) || forced;
 	}
+	if (ev == EventId::GRYNCH) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #59: the calendar's christmas window AND a city with a raid on (goblins alive, or a wave still due).
+		bool raided = false;
+		for (size_t i = 0; i < static_cast<size_t>(GY_CITIES) && !raided; ++i) {
+			raided = s_xmas.city[i].live > 0;
+		}
+		return (s_xmas.kvActive && raided) || forced;
+	}
+	if (ev == EventId::SANTA) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #59: the calendar's christmas window AND Santa Claus on the map (christmas.lua places him at boot only).
+		return (s_xmas.kvActive && s_xmas.santas > 0) || forced;
+	}
 	return false;
 }
 
+// The run's own event is still on: for the Grynch raid, its city (a raid elsewhere does not keep it going).
+bool BotEngine::eventRunActive(const EventRun &run) const {
+	if (run.ev == EventId::GRYNCH) {
+		// The city's raid with its wave grace (a cleared first wave keeps the crowd for the second).
+		const int64_t now = OTSYS_TIME();
+		return s_ev.forcedUntil[evIdx(EventId::GRYNCH)] > now || (s_xmas.kvActive && gyCityRaided(std::min<size_t>(run.site, GY_CITIES - 1), now));
+	}
+	int32_t stNow = 0;
+	if (!eventActive(run.ev, &stNow)) {
+		return false;
+	}
+	return run.ev != EventId::CAKE || stNow == run.stage;
+}
+
+// #59: the raided city to go to, cake stage 1's rule (botevent::cake::pickCity): live goblins against the trip
+// (~0.4 s per tile, plus a boat/carpet ride from another town) and the event bots already headed there.
+int32_t BotEngine::eventPickGrynchCity(const BotState &bot) const {
+	botevent::cake::CityIn in[GY_CITIES];
+	for (size_t i = 0; i < static_cast<size_t>(GY_CITIES); ++i) {
+		in[i].live = s_xmas.city[i].live;
+		const auto &site = kGrynch[i].site;
+		const int32_t tiles = evCheb(bot.currentPos, toPos(site.stand));
+		const bool here = site.region.contains(toPt(bot.currentPos)) || bot.townId == site.townId;
+		in[i].etaSec = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000);
+	}
+	for (const auto &[g, r] : eventRuns_) {
+		if (g != bot.guid && r.ev == EventId::GRYNCH) {
+			in[std::min<size_t>(r.site, GY_CITIES - 1)].crowd++;
+		}
+	}
+	return botevent::cake::pickCity(in, GY_CITIES, -1, static_cast<uint64_t>(uniform_random(0, INT32_MAX - 1)));
+}
+
 const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
+	if (run.ev == EventId::GRYNCH) {
+		return &kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].site;
+	}
+	if (run.ev == EventId::SANTA) {
+		return &kSantaSite[std::min<size_t>(run.site, SANTA_N - 1)];
+	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
 	}
@@ -1584,9 +1964,24 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 			}
 		}
 	}
+	if (spec->id == EventId::SANTA) {
+		// #59: the present is the player's own (Santa's dialog, the core's claim in the player KV): a hibernated
+		// bot has no Player to talk with, so it does not go. Already given this occurrence = FULL. The KV is
+		// read only when the roll lets the bot go (a missing key costs a DB read).
+		if (bot.hibernated || !player) {
+			s_xmas.joinAsleep++;
+			return false;
+		}
+		if (in.roll <= in.chancePct && santaClaimRead(bot.guid, player, 60000)) {
+			in.limitReached = true;
+			s_xmas.joinClaimed++;
+		}
+	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
-	if (verdict == botevent::Join::FULL && spec->id == EventId::LIGHTBEARER) {
+	if (verdict == botevent::Join::FULL && spec->id == EventId::SANTA) {
+		g_logger().info("[EVENT] full bot='{}' guid={} ev=santa claimed=1 occ={} forced={}", bot.name, bot.guid, s_xmas.occ, forceRoll > 0 ? 1 : 0);
+	} else if (verdict == botevent::Join::FULL && spec->id == EventId::LIGHTBEARER) {
 		const auto &lp = lbPlayerRead(bot.guid, player, 60000);
 		g_logger().info("[EVENT] full bot='{}' guid={} ev=lightbearer torch={} given={} lit={} reach={} lvl={} forced={}", bot.name, bot.guid,
 		                lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(in.level, 0)), in.level, forceRoll > 0 ? 1 : 0);
@@ -1690,6 +2085,38 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		g_logger().info("[EVENT] lb start bot='{}' guid={} lvl={} torch={} given={} lit={} reach={} goal={} basin={} site='{}' budget={}s result={} occ={}", bot.name,
 		                bot.guid, level, lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(level, 0)),
 		                botevent::lbGoalName(n.goal), n.basin + 1, kLbSite[run.site].site.name, (run.performUntilMs - now) / 1000, s_ev.lbResult, s_ev.lbOcc);
+	}
+	if (ev == EventId::GRYNCH) {
+		// #59: a raided city by live goblins, trip and crowd; forced with no raid anywhere: the bot's own raid
+		// city, else Thais.
+		int32_t c = eventPickGrynchCity(bot);
+		for (int32_t i = 0; c < 0 && i < GY_CITIES; ++i) {
+			if (kGrynch[i].site.townId == bot.townId) {
+				c = i;
+			}
+		}
+		run.site = static_cast<uint8_t>(c < 0 ? 0 : c);
+	}
+	if (ev == EventId::SANTA) {
+		// #59: the own town's Santa, else the shortest trip; forced with no Santa on the map: the own town's
+		// Santa tile, else Thais (the visit then ends `npc_absent`). The run's time covers the whole visit
+		// (set here, as the Lightbearer's), so a long trip does not get a fresh budget on arrival.
+		int32_t s = santaPick(bot.currentPos, bot.townId);
+		for (int32_t i = 0; s < 0 && i < SANTA_N; ++i) {
+			if (kSantaCity[i].townId == bot.townId) {
+				s = i;
+			}
+		}
+		run.site = static_cast<uint8_t>(s < 0 ? 12 : s);
+		const auto player = bot.getPlayer();
+		run.santaKnown = player != nullptr;
+		run.santaPrev = santaClaimRead(bot.guid, player, 0);
+		run.santaLegMs = now;
+		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
+		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
+		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
+		g_logger().info("[EVENT] santa start bot='{}' guid={} town={} santa='{}' present={} claimed={} budget={}s occ={}", bot.name, bot.guid, bot.townId,
+		                kSantaCity[run.site].city, s_xmas.santaId[run.site] != 0 ? 1 : 0, run.santaPrev ? 1 : 0, (run.performUntilMs - now) / 1000, s_xmas.occ);
 	}
 	auto &r = eventRuns_[bot.guid] = run;
 	const auto* site = eventSite(r);
@@ -1900,6 +2327,18 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 	const int64_t now = OTSYS_TIME();
 	switch (run.leg) {
 		case Leg::TOWN:
+			// #59 debug arm 1: a town trip that startTravel handed to a hunt's leave route (RECOVERY_PICK, the bot
+			// was under the destination city) ended IDLE in that town with travelDestTownId still set, and the
+			// run waited on it for ever. Arrived in the destination town and no longer travelling or hunting:
+			// the leg is over, clear the stale destination.
+			if (bot.travelDestTownId != 0 && bot.travelDestTownId == bot.townId
+			    && (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING)) {
+				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town stale_dest={} state={} -> done at=({},{},{})", bot.name, bot.guid,
+				                botevent::eventName(run.ev), bot.travelDestTownId, static_cast<int>(bot.state), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+				bot.travelDestTownId = 0;
+				bot.travelPhase.clear();
+				break;
+			}
 			if (bot.travelDestTownId != 0 || bot.state == BotAIState::TRAVELING) {
 				return true;
 			}
@@ -1937,7 +2376,13 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	run.phase = Phase::PERFORM;
 	const bool markRepeat = ((run.ev == EventId::CAKE && run.stage == 3) || run.ev == EventId::LIGHTBEARER) && run.arrivedMs != 0;
 	run.arrivedMs = now;
-	if (!(run.ev == EventId::CAKE && run.stage == 3) && run.ev != EventId::LIGHTBEARER) { // #30 / #52: the errand's budget was set at the join
+	if (run.ev == EventId::GRYNCH && !run.virt) {
+		// #59 engaged% row: a live arrival while the city still has goblins.
+		const size_t ci = std::min<size_t>(run.site, GY_CITIES - 1);
+		run.gyArrivedLive = s_xmas.city[ci].live > 0;
+		s_xmas.arrivedLive += run.gyArrivedLive ? 1 : 0;
+	}
+	if (!(run.ev == EventId::CAKE && run.stage == 3) && run.ev != EventId::LIGHTBEARER && run.ev != EventId::SANTA) { // #30 / #52 / #59: budget set at the join
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
@@ -2014,6 +2459,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	if (run.ev == EventId::LIGHTBEARER) {
 		return eventLbPerform(bot, run, player);
 	}
+	if (run.ev == EventId::SANTA) {
+		return eventSantaPerform(bot, run, player);
+	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
 	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
@@ -2039,6 +2487,22 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.engaged = false; // between creatures: the event's end may send the bot home now
 			g_logger().info("[EVENT] kill bot='{}' guid={} ev=full_moon target=were id={} kills={} at=({},{},{}) weresLive={}", bot.name, bot.guid,
 			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.weresLive);
+		} else if (run.ev == EventId::GRYNCH) {
+			// #59: the goblin this bot fought is gone (killed by it or by someone else hitting it too).
+			auto &gc = s_xmas.city[std::min<size_t>(run.site, GY_CITIES - 1)];
+			run.kills++;
+			s_xmas.kills++;
+			if (run.gyArrivedLive && run.kills == 1) {
+				s_xmas.engagedRuns++; // counted at the first kill, so the 60 s line is current while runs go on
+			}
+			gc.botKills++;
+			gc.botKillsEp++;
+			run.engaged = false; // between goblins: a cleared city may send the bot home now
+			g_logger().info("[EVENT] kill bot='{}' guid={} ev=grynch target=goblin id={} kills={} at=({},{},{}) city='{}' cityLive={} chaseSec={}", bot.name, bot.guid,
+			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].name, gc.live,
+			                run.gyTargetId == run.targetId && run.gyTargetMs ? (now - run.gyTargetMs) / 1000 : -1);
+			run.gyTargetId = 0;
+			run.gyTargetMs = 0;
 		} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
 			run.kills++;
 			(run.ev == EventId::STAMPEDE ? s_ev.elephantKills : s_ev.furyKills)++;
@@ -2066,8 +2530,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 
 	// --- context ---
 	botevent::Ctx c;
-	int32_t stageNow = 0;
-	c.active = eventActive(run.ev, &stageNow) && (run.ev != EventId::CAKE || stageNow == run.stage);
+	c.active = eventRunActive(run);
 	c.stage = run.stage;
 	c.hpPct = player->getMaxHealth() > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / player->getMaxHealth()) : 100;
 	c.retreatHpPct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
@@ -2350,6 +2813,57 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		if (c.targetInView && target) {
 			s_ev.mwcTarget[bot.guid] = target->getName();
 		}
+	} else if (run.ev == EventId::GRYNCH) {
+		// #59: the goblin it fights keeps priority while it is in view, for GY_CHASE_MS (they flee with strong
+		// haste: a melee bot can chase one across the city for ever). Else the goblin in view nearest to the
+		// bot, fewer event bots already on it first. Given-up goblins are skipped for the rest of the run.
+		const auto skipped = [&run](uint32_t id) { return std::find(run.gySkip.begin(), run.gySkip.end(), id) != run.gySkip.end(); };
+		if (targetAlive && run.targetId != run.gyTargetId) {
+			run.gyTargetId = run.targetId;
+			run.gyTargetMs = now;
+		}
+		if (targetAlive && run.gyTargetMs != 0 && now - run.gyTargetMs > GY_CHASE_MS) {
+			run.gySkip.push_back(run.targetId);
+			run.gyGiveups++;
+			s_xmas.giveups++;
+			g_logger().info("[EVENT] grynch giveup bot='{}' guid={} goblin={} chaseSec={} dist={} goblinAt=({},{},{}) at=({},{},{}) vocBit={}", bot.name, bot.guid,
+			                run.targetId, (now - run.gyTargetMs) / 1000, evCheb(target->getPosition(), bot.currentPos), target->getPosition().x, target->getPosition().y,
+			                target->getPosition().z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, huntVocBit(getBaseVocation(bot.vocationId)));
+			eventStopAttack(bot, player);
+			run.targetId = 0;
+			run.gyTargetId = 0;
+			run.gyTargetMs = 0;
+			run.engaged = false;
+			target = nullptr;
+		}
+		const bool tAlive = target && !target->isRemoved() && target->getHealth() > 0;
+		if (tAlive && target->getPosition().z == bot.currentPos.z && evCheb(target->getPosition(), bot.currentPos) <= 7) {
+			c.targetInView = true;
+		} else {
+			int32_t bestS = INT32_MAX;
+			for (const auto &m : Spectators().find<Monster>(bot.currentPos, false, 7, 7, 5, 5)) {
+				if (!isGoblin(m) || m->getPosition().z != bot.currentPos.z || skipped(m->getID())) {
+					continue;
+				}
+				int32_t onIt = 0;
+				for (const auto &[g, r] : eventRuns_) {
+					onIt += (g != bot.guid && r.ev == EventId::GRYNCH && r.targetId == m->getID()) ? 1 : 0;
+				}
+				const int32_t sc = evCheb(m->getPosition(), bot.currentPos) + 3 * onIt;
+				if (sc < bestS) {
+					bestS = sc;
+					target = m;
+				}
+			}
+			c.targetInView = bestS != INT32_MAX;
+		}
+		const auto &gc = s_xmas.city[std::min<size_t>(run.site, GY_CITIES - 1)];
+		for (const auto id : gc.ids) {
+			if (!skipped(id)) {
+				c.goblinKnown = true;
+				break;
+			}
+		}
 	} else {
 		std::shared_ptr<Creature> pk = s_ev.pumpkinId ? g_game().getCreatureByID(s_ev.pumpkinId) : nullptr;
 		c.targetInView = pk && !pk->isRemoved() && pk->getHealth() > 0 && pk->getPosition().z == bot.currentPos.z && evCheb(pk->getPosition(), bot.currentPos) <= 7;
@@ -2454,9 +2968,61 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			if (t) {
 				eventAttack(bot, run, player, t);
 			}
+			if (run.ev == EventId::GRYNCH) {
+				run.gyGoalId = 0; // #59: time spent fighting is not time spent failing to reach the search goal
+			}
 			return true;
 		}
 		case Act::SEARCH: {
+			if (run.ev == EventId::GRYNCH) {
+				// #59: walk to the nearest known goblin of the city (the 3 s scan, any floor of the raid box: a floor
+				// away counts as 20 tiles). One the bot has walked to for GY_GOAL_MS without seeing it is given up
+				// (a goblin on a tile behind a fence or a locked door: christmas.lua lands them at random tiles).
+				const auto &gc = s_xmas.city[std::min<size_t>(run.site, GY_CITIES - 1)];
+				int32_t best = -1, bestW = INT32_MAX;
+				Position bestPos;
+				for (size_t k = 0; k < gc.ids.size(); ++k) {
+					if (std::find(run.gySkip.begin(), run.gySkip.end(), gc.ids[k]) != run.gySkip.end()) {
+						continue;
+					}
+					// The scan is up to 3 s old: a goblin killed since (debug arm 3: by this very bot, then
+					// counted `unreachable` one tick after its kill) is no goal.
+					const auto gcr = g_game().getCreatureByID(gc.ids[k]);
+					if (!isGoblin(gcr)) {
+						continue;
+					}
+					const Position gp = gcr->getPosition(); // where it is now, not at the scan
+					const int32_t w = evCheb(gp, bot.currentPos) + 20 * std::abs(static_cast<int32_t>(gp.z) - static_cast<int32_t>(bot.currentPos.z));
+					if (w < bestW) {
+						bestW = w;
+						best = static_cast<int32_t>(k);
+						bestPos = gp;
+					}
+				}
+				if (best < 0) {
+					return true;
+				}
+				const uint32_t gid = gc.ids[static_cast<size_t>(best)];
+				const Position goal = bestPos;
+				if (gid != run.gyGoalId) {
+					run.gyGoalId = gid;
+					run.gyGoalMs = now;
+				} else if (now - run.gyGoalMs > GY_GOAL_MS) {
+					run.gySkip.push_back(gid);
+					s_xmas.unreachable++;
+					s_xmas.city[std::min<size_t>(run.site, GY_CITIES - 1)].stranded.insert(gid);
+					g_logger().info("[EVENT] grynch unreachable bot='{}' guid={} goblin={} goblinAt=({},{},{}) at=({},{},{}) walkSec={}", bot.name, bot.guid, gid, goal.x,
+					                goal.y, goal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, (now - run.gyGoalMs) / 1000);
+					run.gyGoalId = 0;
+					return true;
+				}
+				if (now >= run.nextWalkMs || evCheb(goal, run.walkGoal) > 4 || goal.z != run.walkGoal.z) {
+					run.nextWalkMs = now + 4000;
+					run.walkGoal = goal;
+					approach(goal, 1);
+				}
+				return true;
+			}
 			Position goal = s_ev.pumpkinId ? s_ev.pumpkinPos : kPumpkinSpawns[run.patrolIdx % 3];
 			if (!s_ev.pumpkinId && evCheb(goal, bot.currentPos) <= 3) {
 				run.patrolIdx++;
@@ -2516,6 +3082,15 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			return true;
 		}
 		case Act::PATROL: {
+			if (run.ev == EventId::GRYNCH) {
+				// #59: no goblin known (between two waves): wait about the city's centre for the next one.
+				const Position stand = toPos(kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].site.stand);
+				if (now >= run.nextWalkMs && (stand.z != bot.currentPos.z || evCheb(stand, bot.currentPos) > 6)) {
+					run.nextWalkMs = now + 10000;
+					approach(stand, 3);
+				}
+				return true;
+			}
 			if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
 				// Stampede: three open spots along the strip. Fury Gates: four rooms of the lower floor.
 				const bool st = run.ev == EventId::STAMPEDE;
@@ -3867,6 +4442,155 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 }
 
 // =============================================================================================
+// Christmas (#59): the Santa visit (the Grynch raid runs through eventPerform)
+// =============================================================================================
+
+bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t maxHp = player->getMaxHealth();
+	const int32_t hpPct = maxHp > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / maxHp) : 100;
+	const int32_t retreat = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
+	if (now < run.nextActMs && hpPct >= retreat) {
+		return true;
+	}
+	run.nextActMs = now + 500;
+	const size_t si = std::min<size_t>(run.site, SANTA_N - 1);
+	const auto &sc = kSantaCity[si];
+
+	// The claim as the core has it: at once after the bot's own "present", else every 5 s.
+	const bool claimed = santaClaimRead(bot.guid, player, run.santaDirty ? 0 : 5000);
+	run.santaDirty = false;
+	if (run.santaKnown && claimed && !run.santaPrev) {
+		const int32_t tripSec = static_cast<int32_t>((now - run.joinedMs) / 1000);
+		s_xmas.presents++;
+		s_xmas.presentsBy[si]++;
+		s_xmas.santaTripSec.push_back(tripSec);
+		g_logger().info("[EVENT] santa present bot='{}' guid={} santa='{}' tripSec={} talks={} bag={} occ={} at=({},{},{})", bot.name, bot.guid, sc.city, tripSec,
+		                run.santaTalkTries, player->getItemTypeCount(6510), s_xmas.occ, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		castLog(bot, fmt::format("EVENT: Santa Claus in {} gave me a present", sc.city));
+	}
+	run.santaKnown = true;
+	run.santaPrev = claimed;
+
+	// Santa walks about his tile (walkRadius 2): the scan's id, else a look round his tile.
+	std::shared_ptr<Npc> santa;
+	if (const auto id = s_xmas.santaId[si]; id != 0) {
+		if (const auto cr = g_game().getCreatureByID(id); cr && !cr->isRemoved() && cr->getNpc()) {
+			santa = cr->getNpc();
+		}
+	}
+	if (!santa) {
+		for (const auto &cr : Spectators().find<Npc>(sc.pos, false, 6, 6, 6, 6)) {
+			if (cr && !cr->isRemoved() && cr->getPosition().z == sc.pos.z && lower(cr->getName()) == kSantaName) {
+				santa = cr->getNpc();
+				break;
+			}
+		}
+	}
+	const Position sp = santa ? santa->getPosition() : sc.pos;
+
+	botevent::Ctx c;
+	c.active = eventRunActive(run);
+	c.stage = 1;
+	c.hpPct = hpPct;
+	c.retreatHpPct = retreat;
+	c.performLeftMs = run.performUntilMs - now;
+	c.santaClaimed = claimed;
+	c.santaNear = santa && sp.z == bot.currentPos.z && evCheb(sp, bot.currentPos) <= 2;
+	c.santaTalking = run.talkStep != 0;
+	const auto d = botevent::decide(botevent::santaVisit(), c);
+	if (run.lastAct != botevent::actName(d.act)) {
+		run.lastAct = botevent::actName(d.act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
+		g_logger().info("[EVENT] act bot='{}' guid={} ev=santa act={} why={} santa='{}' found={} dist={} claimed={} at=({},{},{})", bot.name, bot.guid, run.lastAct, d.why,
+		                sc.city, santa ? 1 : 0, sp.z == bot.currentPos.z ? evCheb(sp, bot.currentPos) : -1, claimed ? 1 : 0, bot.currentPos.x, bot.currentPos.y,
+		                bot.currentPos.z);
+	}
+	auto leave = [&](const char* why) {
+		run.phase = Phase::LEAVE;
+		run.lastAct = why;
+		run.leaveTries = {};
+		run.virtArriveMs = 0;
+		run.talkStep = 0;
+		g_logger().info("[EVENT] leave bot='{}' guid={} ev=santa reason={} santa='{}' sec={} claimed={} talks={} hp={}%", bot.name, bot.guid, why, sc.city,
+		                (now - run.joinedMs) / 1000, claimed ? 1 : 0, run.santaTalkTries, hpPct);
+	};
+	auto fail = [&](const char* why) {
+		s_xmas.santaFails[why]++;
+		g_logger().info("[EVENT] santa fail bot='{}' guid={} santa='{}' reason={} talks={} found={} at=({},{},{})", bot.name, bot.guid, sc.city, why, run.santaTalkTries,
+		                santa ? 1 : 0, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		castLog(bot, fmt::format("EVENT: no present from Santa in {} ({})", sc.city, why));
+		leave(why);
+	};
+
+	switch (d.act) {
+		case Act::LEAVE:
+		case Act::RETREAT:
+			leave(d.why);
+			return true;
+		case Act::SEARCH: {
+			if (!santa) {
+				// Not on the map near his tile (the calendar opened after the boot that places him, or a GM
+				// removed him): wait SANTA_ABSENT_MS at his tile, then give up.
+				run.santaAbsentMs = run.santaAbsentMs ? run.santaAbsentMs : now;
+				if (now - run.santaAbsentMs > SANTA_ABSENT_MS) {
+					fail("npc_absent");
+				}
+				return true;
+			}
+			run.santaAbsentMs = 0;
+			if (sp.z == bot.currentPos.z && evCheb(sp, bot.currentPos) <= 10) {
+				if (player->listWalkDir.empty()) {
+					goTo(bot, sp, 1);
+				}
+			} else if (now >= run.nextWalkMs) {
+				run.nextWalkMs = now + 8000;
+				eventWalkTo(bot, run, sp);
+			}
+			return true;
+		}
+		case Act::SANTA_TALK: {
+			// Santa's own keywords (npc/santa_claus.lua; official transcript): "hi", "present", then "bye".
+			if (run.talkStep == 0) {
+				if (!santa) {
+					return true;
+				}
+				botSayLocal(player, "hi");
+				run.talkStep = 1;
+				run.santaTalkTries++;
+				s_xmas.santaTalks++;
+				run.nextActMs = now + uniform_random(1800, 2600);
+				g_logger().info("[EVENT] santa talk bot='{}' guid={} santa='{}' lines=hi,present,bye dist={} try={}", bot.name, bot.guid, sc.city, evCheb(sp, bot.currentPos),
+				                run.santaTalkTries);
+				return true;
+			}
+			if (run.talkStep == 1) {
+				botSayToNpc(player, "present");
+				run.talkStep = 2;
+				run.santaDirty = true;
+				run.nextActMs = now + uniform_random(1800, 2800);
+				return true;
+			}
+			if (run.talkStep == 2) {
+				botSayToNpc(player, "bye");
+				run.talkStep = 3;
+				run.santaDirty = true;
+				run.nextActMs = now + uniform_random(1200, 2000);
+				return true;
+			}
+			// The dialog is over: did the core record the present? (read at once above: santaDirty)
+			run.talkStep = 0;
+			if (!santaClaimRead(bot.guid, player, 0) && run.santaTalkTries >= 2) {
+				fail("present_refused");
+			}
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -3957,6 +4681,17 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 		                run.markSteps, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0, e.item ? 1 : 0,
 		                e.cupcake ? 1 : 0, markSiteName(run.site), (now - run.joinedMs) / 1000);
 	}
+	if (run.ev == EventId::GRYNCH) {
+		// #59: engaged% (live arrivals in a raided city whose run made a kill) is counted at the first kill.
+		g_logger().info("[EVENT] grynch end bot='{}' guid={} reason={} city='{}' kills={} giveups={} skipped={} arrivedLive={} sec={}", bot.name, bot.guid, why,
+		                kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].name, run.kills, run.gyGiveups, run.gySkip.size(), run.gyArrivedLive ? 1 : 0,
+		                (now - run.joinedMs) / 1000);
+	}
+	if (run.ev == EventId::SANTA) {
+		g_logger().info("[EVENT] santa end bot='{}' guid={} reason={} santa='{}' claimed={} talks={} sec={}", bot.name, bot.guid, why,
+		                kSantaCity[std::min<size_t>(run.site, SANTA_N - 1)].city, santaClaimRead(bot.guid, player, 0) ? 1 : 0, run.santaTalkTries,
+		                (now - run.joinedMs) / 1000);
+	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		const auto &lp = lbPlayerRead(bot.guid, player, 0);
 		g_logger().info("[EVENT] lb end bot='{}' guid={} reason={} litRun={} lit={}/10 ({}) skip={} torch={} site='{}' sec={}", bot.name, bot.guid, why, run.lbLit,
@@ -4036,12 +4771,48 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 		endEventRun(bot, "no_site", true);
 		return false;
 	}
-	// A run on its way for a stage the event has left (stage 2 -> 3: the eaters' trip is over) ends too.
+	// A run on its way for a stage the event has left (stage 2 -> 3: the eaters' trip is over) ends too, and
+	// so does one on its way to a city whose Grynch raid is over (#59).
 	if (run.phase == Phase::TRAVEL || run.phase == Phase::APPROACH) {
-		int32_t stNow = 0;
-		if (!eventActive(run.ev, &stNow) || (run.ev == EventId::CAKE && stNow != run.stage)) {
+		if (!eventRunActive(run)) {
 			endEventRun(bot, "event_over", true);
 			return false;
+		}
+	}
+	// #59: a Grynch raider on a walk leg (to a goblin seen on the scan, or back to the city centre) that has a
+	// goblin in view on its floor, or whose goblin is dead or 8+ tiles off the walk's goal, stops the walk and
+	// decides again. Checked once a second.
+	if (run.ev == EventId::GRYNCH && run.phase == Phase::PERFORM && run.leg == Leg::WALK && player && OTSYS_TIME() >= run.gyCutMs) {
+		const int64_t nowCut = OTSYS_TIME();
+		run.gyCutMs = nowCut + 1000;
+		const char* why = nullptr;
+		for (const auto &m : Spectators().find<Monster>(bot.currentPos, false, 7, 7, 5, 5)) {
+			if (isGoblin(m) && m->getPosition().z == bot.currentPos.z && std::find(run.gySkip.begin(), run.gySkip.end(), m->getID()) == run.gySkip.end()) {
+				why = "goblin_in_view";
+				break;
+			}
+		}
+		if (!why && run.gyGoalId != 0 && nowCut - run.legStartMs > 15000) {
+			const auto gob = g_game().getCreatureByID(run.gyGoalId);
+			if (!isGoblin(gob)) {
+				why = "goal_gone";
+			} else if (gob->getPosition().z != run.walkGoal.z || evCheb(gob->getPosition(), run.walkGoal) >= 8) {
+				why = "goal_moved";
+			}
+		}
+		if (why) {
+			bot.hasWalkTarget = false;
+			clearPlannerWalk(bot.guid);
+			run.leg = Leg::STUCK;
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
+			run.nextWalkMs = 0;
+			run.nextActMs = 0;
+			s_xmas.legCuts++;
+			g_logger().info("[EVENT] grynch legcut bot='{}' guid={} why={} walkSec={} at=({},{},{})", bot.name, bot.guid, why, (nowCut - run.legStartMs) / 1000, bot.currentPos.x,
+			                bot.currentPos.y, bot.currentPos.z);
 		}
 	}
 	// v4 (#31): a lure on the hook is never left to a walk leg (a patrol walk started before the
@@ -4111,8 +4882,9 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
-	if (run.ev == EventId::LIGHTBEARER) {
+	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA) {
 		// #52: the torch use is the player's own (the core's Action): a hibernated bot lights nothing.
+		// #59: the same for Santa's present (his dialog, the core's claim): no virtual presents.
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
@@ -4154,8 +4926,8 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
 		return false;
 	}
-	if (run.ev == EventId::LIGHTBEARER) {
-		endEventRun(bot, "hibernate", false); // #52: never carried by the twin (hibernateEventRun)
+	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA) {
+		endEventRun(bot, "hibernate", false); // #52 / #59: never carried by the twin (hibernateEventRun)
 		return false;
 	}
 	run.virt = true;
@@ -4174,8 +4946,7 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 	switch (run.phase) {
 		case Phase::TRAVEL:
 		case Phase::APPROACH: {
-			int32_t stNow = 0;
-			if (!eventActive(run.ev, &stNow) || (run.ev == EventId::CAKE && stNow != run.stage)) {
+			if (!eventRunActive(run)) {
 				endEventRun(bot, "event_over", true);
 				return false;
 			}
@@ -4211,15 +4982,14 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 			return true;
 		}
 		case Phase::PERFORM: {
-			int32_t stageNow = 0;
-			const bool active = eventActive(run.ev, &stageNow) && (run.ev != EventId::CAKE || stageNow == run.stage);
+			const bool active = eventRunActive(run); // #59: the Grynch twin leaves when its city's raid is over
 			// Stage 1: a city left without golems is left for one that has some (the virtual trip is a timer).
 			if (active && run.ev == EventId::CAKE && run.stage == 1 && s_ev.golems[std::min<uint8_t>(run.site, 4)] == 0
 			    && eventSwitchCity(bot, run, "city_empty")) {
 				return true;
 			}
 			if (now >= run.performUntilMs || !active) {
-				const char* why = active ? "perform_time" : "event_over";
+				const char* why = active ? "perform_time" : (run.ev == EventId::GRYNCH ? "wave_cleared" : "event_over");
 				run.phase = Phase::LEAVE;
 				run.lastAct = why;
 				run.virtArriveMs = 0;
@@ -4354,6 +5124,12 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   s_ev.furyLive, s_ev.furyKills, s_ev.gateSteps, s_ev.gateBounces, s_ev.exitSteps, fv[0], fv[3], fv[4], fv[5], fv[6], fv[7]);
 		}
 		out += fmt::format("  lightbearer world: {}\n  lightbearer loop: {}\n", lbWorldStr(static_cast<int64_t>(std::time(nullptr))), lbClosedLoopStr());
+		{
+			const auto &gv = s_ev.verdicts[evIdx(EventId::GRYNCH)];
+			const auto &sv = s_ev.verdicts[evIdx(EventId::SANTA)];
+			out += fmt::format("  grynch world: {}\n  grynch loop: {} verdicts yes={} level={} cap={} roll={}\n  santa loop: {} verdicts yes={} cap={} roll={} full={}\n",
+			                   gyWorldStr(now), gyLoopStr(), gv[0], gv[3], gv[6], gv[7], santaLoopStr(), sv[0], sv[6], sv[7], sv[8]);
+		}
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
 		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
 		for (const auto &[k, v] : s_ev.endReasons) {
@@ -4380,7 +5156,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 	if (sub == "force") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates|lightbearer [minutes]";
+			return "Usage: event force cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa [minutes]";
 		}
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
@@ -4409,6 +5185,42 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		s_ev.nextPumpkinScanMs = 0;
 		g_logger().info("[EVENT] test-spawn pumpkin id={} pos=({},{},{})", m->getID(), pos.x, pos.y, pos.z);
 		return fmt::format("The Mutated Pumpkin spawned at ({},{},{}) id={}.", pos.x, pos.y, pos.z, m->getID());
+	}
+	if (sub == "spawn" && a1 == "grynch") {
+		// TEST HOOK (#59): one wave of christmas.lua's raid in a city (`event spawn grynch <city|index>`), with the
+		// call its spawnWave makes: WAVE_SIZE (25) times Game.createMonster("Grynch Clan Goblin", a random tile of
+		// the city's box on a random floor of its range, extended=false, force=false); a tile that refuses the
+		// goblin stays empty, as in the core. The raid globalevent fires only hourly inside Dec 20 -> 28; no date
+		// logic is touched. Run it again 2 and 3 min later for the raid's next waves.
+		int32_t ci = -1;
+		if (!a2.empty() && std::isdigit(static_cast<unsigned char>(a2[0]))) {
+			ci = std::atoi(a2.c_str());
+		}
+		for (int32_t i = 0; ci < 0 && i < GY_CITIES; ++i) {
+			if (!a2.empty() && lower(kGrynch[i].name).rfind(a2, 0) == 0) {
+				ci = i;
+			}
+		}
+		if (ci < 0 || ci >= GY_CITIES) {
+			return "Usage: event spawn grynch <thais|carlin|ab'dendriel|venore|kazordoon|darashia|ankrahmun|port hope|edron|liberty bay|svargrond|yalahar|rathleton|0..12>";
+		}
+		const auto &b = kGrynch[ci].box;
+		int32_t placed = 0;
+		for (int32_t k = 0; k < 25; ++k) {
+			const auto m = Monster::createMonster("Grynch Clan Goblin");
+			if (!m) {
+				return "Monster type 'Grynch Clan Goblin' not loaded.";
+			}
+			const Position pos(static_cast<uint16_t>(uniform_random(b.x0, b.x1)), static_cast<uint16_t>(uniform_random(b.y0, b.y1)), static_cast<uint8_t>(uniform_random(b.z0, b.z1)));
+			if (g_game().placeCreature(m, pos, false, false)) {
+				m->onSpawn(pos);
+				placed++;
+			}
+		}
+		s_xmas.spawnHook++;
+		s_xmas.nextScanMs = 0;
+		g_logger().info("[EVENT] test-spawn grynch city='{}' placed={}/25", kGrynch[ci].name, placed);
+		return fmt::format("Grynch wave in {}: {}/25 goblins placed (test hook, christmas.lua's spawnWave call).", kGrynch[ci].name, placed);
 	}
 	if (sub == "lure" && a1 == "map") {
 		// ASCII around a city's machine: '#' a golem cannot walk, 'P' protection zone, 'X' extraction
@@ -4502,9 +5314,15 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		for (const auto &ls : kLbSite) {
 			line(ls.site);
 		}
+		for (const auto &gy : kGrynch) {
+			line(gy.site);
+		}
+		for (const auto &ss : kSantaSite) {
+			line(ss);
+		}
 		return out;
 	}
-	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates|lightbearer> [min]|unforce|spawn pumpkin|sites|lure map <city>|cake clear";
+	return "Usage: /cavebot event status|on|off|force <cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa> [min]|unforce|spawn pumpkin|spawn grynch <city>|sites|lure map <city>|cake clear";
 }
 
 std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) {
@@ -4515,7 +5333,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
-			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates|lightbearer";
+			return "Usage: event join cake|halloween|full_moon|stampede|fury_gates|lightbearer|grynch|santa";
 		}
 		if (isEventRunning(bot.guid)) {
 			return fmt::format("Bot '{}' is already on an event.", bot.name);
@@ -4604,6 +5422,17 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		                   lp.litFound ? 1 : 0, lbMaskStr(lbReach(level, skip)), lbMaskStr(skip), botevent::lbGoalName(n.goal), n.basin + 1,
 		                   kLbSite[lbSiteFor(n)].site.name, s_ev.lbOcc, s_ev.lbResult);
 	}
+	if (sub == "santa") {
+		// #59: the bot's present as the core stores it (fresh read) and which Santa it would visit.
+		const auto player = bot.getPlayer();
+		if (!player) {
+			return fmt::format("Bot '{}' is hibernated (no KV to read).", bot.name);
+		}
+		const bool claimed = santaClaimRead(bot.guid, player, 0);
+		const int32_t s = santaPick(bot.currentPos, bot.townId);
+		return fmt::format("Bot '{}': santa claimed={} occ={} kvActive={} santas={}/{} bags={} -> santa='{}'", bot.name, claimed ? 1 : 0, s_xmas.occ,
+		                   s_xmas.kvActive ? 1 : 0, s_xmas.santas, SANTA_N, player->getItemTypeCount(6510), s >= 0 ? kSantaCity[s].city : "-");
+	}
 	if (sub == "tryjoin") {
 		// TEST HOOK (#3): the next-task join bin as doActivityReroll runs it, with the roll forced to 1
 		// (every other gate as usual: active event, eligibility, cap, the cake bite cap).
@@ -4651,6 +5480,14 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	                                  botevent::cake::markVisitedCount(r.markVisitedPrev), markVisitedStr(r.markVisitedPrev), r.markArmedPrev ? 1 : 0,
 	                                  r.markTile.x, r.markTile.y, r.markTile.z, r.talkStep)
 	                    : std::string())
+	    + (r.ev == EventId::GRYNCH ? fmt::format(" | grynch city='{}' cityLive={} raided={} goal={} skip={} giveups={} arrivedLive={}",
+	                                             kGrynch[std::min<size_t>(r.site, GY_CITIES - 1)].name, s_xmas.city[std::min<size_t>(r.site, GY_CITIES - 1)].live,
+	                                             gyCityRaided(std::min<size_t>(r.site, GY_CITIES - 1), now) ? 1 : 0, r.gyGoalId, r.gySkip.size(), r.gyGiveups,
+	                                             r.gyArrivedLive ? 1 : 0)
+	                               : std::string())
+	    + (r.ev == EventId::SANTA ? fmt::format(" | santa='{}' found={} claimedPrev={} talks={} talk={}", kSantaCity[std::min<size_t>(r.site, SANTA_N - 1)].city,
+	                                            s_xmas.santaId[std::min<size_t>(r.site, SANTA_N - 1)] != 0 ? 1 : 0, r.santaPrev ? 1 : 0, r.santaTalkTries, r.talkStep)
+	                              : std::string())
 	    + (r.ev == EventId::LIGHTBEARER ? fmt::format(" | lb site='{}' litRun={} skip={} tile=({},{},{}) uses={} reachTries={} talk={}",
 	                                                  kLbSite[std::min<uint8_t>(r.site, LB_SITES - 1)].site.name, r.lbLit, lbMaskStr(r.lbSkip), r.lbTile.x,
 	                                                  r.lbTile.y, r.lbTile.z, r.lbTries, r.lbReachTries, r.talkStep)

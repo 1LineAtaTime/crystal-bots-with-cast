@@ -62,7 +62,9 @@ namespace botevent {
 		                           STAMPEDE = 4, // Mini World Change: Terrified Elephants east of Port Hope
 		                           FURY_GATES = 5, // Mini World Change: a Fury Gate outside one of 10 cities -> the Fury Dungeon
 		                           LIGHTBEARER = 6, // The Lightbearer world quest (Nov 11 -> 15): torch from Lucius, light the basins
-		                           COUNT = 7 };
+		                           GRYNCH = 7, // Christmas: Grynch Clan Goblins raid one city (Dec 20 -> 28, christmas.lua)
+		                           SANTA = 8, // Christmas: one present per occurrence from Santa Claus (Dec 12 -> 31)
+		                           COUNT = 9 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -77,6 +79,10 @@ namespace botevent {
 				return "fury_gates";
 			case EventId::LIGHTBEARER:
 				return "lightbearer";
+			case EventId::GRYNCH:
+				return "grynch";
+			case EventId::SANTA:
+				return "santa";
 			default:
 				return "none";
 		}
@@ -99,6 +105,12 @@ namespace botevent {
 		}
 		if (s == "lightbearer" || s == "basins" || s == "basin" || s == "torch") {
 			return EventId::LIGHTBEARER;
+		}
+		if (s == "grynch" || s == "goblins" || s == "grynch_raid" || s == "xmas_raid") {
+			return EventId::GRYNCH;
+		}
+		if (s == "santa" || s == "santa_claus" || s == "present" || s == "christmas" || s == "xmas") {
+			return EventId::SANTA;
 		}
 		return EventId::NONE;
 	}
@@ -344,6 +356,11 @@ namespace botevent {
 		LbGoal lbGoal = LbGoal::DONE;
 		bool lbAtGoal = false; // the run's site is the goal's site (Lucius / that basin)
 		bool lbTalking = false; // a Lucius dialog is in progress
+		// christmas (#59): the Grynch raid (targetInView / engaged as halloween) and the Santa visit
+		bool goblinKnown = false; // a live goblin of the run's city the bot has not given up (scan, any floor)
+		bool santaClaimed = false; // the core recorded this occurrence's present for the bot (player KV)
+		bool santaNear = false; // Santa Claus is within talk reach (2 tiles, same floor)
+		bool santaTalking = false; // a Santa dialog is in progress
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -363,10 +380,11 @@ namespace botevent {
 		                       MARK_GO, // head for the next errand site
 		                       LB_TALK, // Lucius: ask for the magical torch
 		                       LB_LIGHT, // use the torch on the basin
-		                       LB_GO }; // head for the next basin (or to Lucius)
+		                       LB_GO, // head for the next basin (or to Lucius)
+		                       SANTA_TALK }; // Santa Claus: hi, present (his own keywords)
 	inline const char* actName(Act a) {
 		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
-			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go" };
+			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -516,6 +534,23 @@ namespace botevent {
 		}
 		inline bool lbGo(const Ctx &c) {
 			return c.lbGoal != LbGoal::DONE && !c.lbAtGoal;
+		}
+		// christmas (#59)
+		inline bool goblinKnown(const Ctx &c) {
+			return c.goblinKnown;
+		}
+		inline bool santaTalking(const Ctx &c) {
+			return c.santaTalking;
+		}
+		inline bool santaClaimed(const Ctx &c) {
+			return c.santaClaimed;
+		}
+		inline bool santaNear(const Ctx &c) {
+			return c.santaNear;
+		}
+		// The run's time does not cut a bot that stands next to Santa: it asks first.
+		inline bool santaTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.santaNear;
 		}
 	} // namespace pred
 
@@ -675,7 +710,52 @@ namespace botevent {
 		return s;
 	}
 
+	// Christmas, the Grynch raid (Christmas, "Raids#Grynch Clan Goblin Invasion"; Crystal
+	// christmas.lua): three waves of 25 Grynch Clan Goblins land in one city within 3 minutes. They never
+	// attack and flee at once with strong haste, so the bot chases: a goblin in view first, else the
+	// nearest known goblin of the city (SEARCH, any floor of the raid box), else the city's open spots. The
+	// run ends when the city's raid is over (`wave_cleared`: no goblin left, no further wave due). The
+	// goblin being fought is finished first (`engaged`, reset after each kill as full_moon).
+	inline const Strategy &grynchRaid() {
+		static const Strategy s { "grynch:raid",
+			                      {
+									  { "wave_cleared", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "goblin_in_view", pred::target, Act::ATTACK, 70 },
+									  { "goblin_known", pred::goblinKnown, Act::SEARCH, 30 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
+	// Christmas, the Santa visit (Santa Claus, transcript: "hi" -> "present" -> "Here is your
+	// present!"): walk to Santa Claus in a city, greet him, ask for the present. Crystal's npc/santa_claus.lua
+	// hands one present bag per character per occurrence (Seasonal.claim, player KV `seasonal` /
+	// `christmas-present`); the bot only reads that claim.
+	inline const Strategy &santaVisit() {
+		static const Strategy s { "santa:visit",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::santaTalking, Act::SANTA_TALK, 97 }, // a dialog is finished first
+									  { "present_received", pred::santaClaimed, Act::LEAVE, 96 },
+									  { "perform_time", pred::santaTimeUp, Act::LEAVE, 90 },
+									  { "ask_present", pred::santaNear, Act::SANTA_TALK, 85 },
+									  { "find_santa", pred::always, Act::SEARCH, 20 },
+								  },
+			                      { false, true, true } };
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
+		if (e == EventId::GRYNCH) {
+			return grynchRaid();
+		}
+		if (e == EventId::SANTA) {
+			return santaVisit();
+		}
 		if (e == EventId::LIGHTBEARER) {
 			return lightbearerBasins();
 		}
@@ -1376,6 +1456,47 @@ namespace botevent {
 		}
 	} // namespace lightbearer
 
+	// ---- Christmas (#59): the raid's wave window and the Santa pick ----------------------------
+	namespace christmas {
+		// christmas.lua spawns a raid's three waves at +0, +2 and +3 minutes (raidWaves). A city stays
+		// raided while goblins live there, and for WAVE_GRACE_MS after the last one died while a later wave
+		// may still come (EPISODE_MS after the raid started): a cleared first wave does not send the crowd
+		// home two minutes before the second lands.
+		inline constexpr int64_t WAVE_GRACE_MS = 90000;
+		inline constexpr int64_t EPISODE_MS = 240000;
+		inline bool cityRaided(int32_t live, int64_t episodeStartMs, int64_t lastLiveMs, int64_t nowMs) {
+			if (live > 0) {
+				return true;
+			}
+			return episodeStartMs != 0 && nowMs - lastLiveMs < WAVE_GRACE_MS && nowMs - episodeStartMs < EPISODE_MS;
+		}
+		// Which Santa Claus to visit: the one in the bot's own town (officially: "in or near each major town,
+		// usually near the Depot"), else the shortest trip. present = the NPC is on the map; eta < 0 = unknown.
+		struct SantaIn {
+			bool present = false;
+			bool ownTown = false;
+			int32_t etaSec = -1;
+		};
+		inline int32_t pickSanta(const SantaIn* s, int32_t n) {
+			int32_t best = -1;
+			int64_t bestEta = INT64_MAX;
+			for (int32_t i = 0; i < n; ++i) {
+				if (!s[i].present) {
+					continue;
+				}
+				if (s[i].ownTown) {
+					return i;
+				}
+				const int64_t eta = s[i].etaSec >= 0 ? s[i].etaSec : INT32_MAX;
+				if (eta < bestEta) {
+					bestEta = eta;
+					best = i;
+				}
+			}
+			return best;
+		}
+	} // namespace christmas
+
 	// ---- event table -------------------------------------------------------------------------
 	struct EventSpec {
 		EventId id;
@@ -1384,8 +1505,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 6> &eventTable() {
-		static const std::array<EventSpec, 6> t { {
+	inline const std::array<EventSpec, 8> &eventTable() {
+		static const std::array<EventSpec, 8> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1404,6 +1525,12 @@ namespace botevent {
 			// The Lightbearer: no level limit and partly free (recommended 20). Level 50 = the
 			// easiest basin bots walk to (Drefia, necromancers); each basin has its own floor (bot_event.cpp).
 			{ EventId::LIGHTBEARER, "The Lightbearer", { 50, 0, false, 0 }, 40, 100 },
+			// Christmas, Grynch raid: harmless goblins (80 hp, never attack), free and premium cities
+			// alike, no level limit. Level 8 keeps Rookgaard-level bots out. 75 goblins per raid: cap 40.
+			{ EventId::GRYNCH, "Grynch raid (Christmas)", { 8, 0, false, 0 }, 40, 100 },
+			// Christmas, Santa Claus: every character may ask once per occurrence, no level or premium rule.
+			// Fifteen Santas, and a talk is short: a cap of 30 keeps a handful at each.
+			{ EventId::SANTA, "Santa Claus (Christmas)", { 0, 0, false, 0 }, 30, 100 },
 		} };
 		return t;
 	}
