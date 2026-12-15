@@ -64,7 +64,7 @@
 	  killedAt }. Player KV `devovorga`/`eligible` = occ. Live creatures are tracked in memory.
 
 	GM: /devovorga status | wake | rumble | kill <name|all> | stage3 | cocoon | reset | result <0|1|2> |
-	    eligible [0|1] | go <vengoth|lair|above|reward|soul|fury|knowledge|power|hatred> | tile x,y,z | xptest
+	    eligible [0|1] (0 also empties the chest claims) | go <vengoth|lair|above|reward|soul|fury|knowledge|power|hatred> | tile x,y,z | xptest
 ]]
 
 local ID = "devovorga"
@@ -966,6 +966,17 @@ rewardInner:register()
 -- -----------------------------------------------------------------------------------------
 -- Reward chests
 -- -----------------------------------------------------------------------------------------
+-- once per occurrence, keyed to the world's occurrence: Seasonal.claim keys to the public record, which
+-- after the window describes the NEXT occurrence, while the reward room stays open until the month ends
+local function chestClaimed(player, key)
+	local occ = getWorld().occ
+	return occ ~= 0 and player:kv():scoped(ID):get("chest-" .. key) == occ
+end
+
+local function claimChest(player, key)
+	player:kv():scoped(ID):set("chest-" .. key, getWorld().occ)
+end
+
 local chest = Action()
 function chest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	local c
@@ -986,8 +997,9 @@ function chest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("You need level %d to open this chest.", c.level))
 		return true
 	end
-	if Seasonal.hasClaimed(player, ID, c.key) then
+	if chestClaimed(player, c.key) then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "The chest is empty.")
+		log("%s: the %s chest is empty (taken in this occurrence)", player:getName(), c.key)
 		return true
 	end
 	local reward
@@ -1005,7 +1017,7 @@ function chest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 		log("%s could not carry the %s reward (%d)", player:getName(), c.key, ret)
 		return true
 	end
-	Seasonal.claim(player, ID, c.key)
+	claimChest(player, c.key)
 	player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("You have found %s.", c.name))
 	log("%s took the %s reward", player:getName(), c.key)
 	return true
@@ -1227,6 +1239,9 @@ function gm.onSay(player, words, param)
 	elseif cmd == "eligible" then
 		if args[2] == "0" then
 			player:kv():scoped(ID):remove("eligible")
+			for _, r in ipairs(REWARD_CHESTS) do
+				player:kv():scoped(ID):remove("chest-" .. r.key)
+			end
 		elseif args[2] == "1" then
 			player:kv():scoped(ID):set("eligible", getWorld().occ)
 		end
