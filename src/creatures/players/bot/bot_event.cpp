@@ -419,7 +419,7 @@ namespace {
 		std::unordered_map<uint32_t, std::vector<Ban>> bans; // guid -> sites given up `stuck`
 		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
 		uint64_t furyFcDown = 0, furyFcUp = 0, furyFcFails = 0, furyStrandHome = 0;
-		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0;
+		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0, furyStray = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
@@ -1862,10 +1862,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				}
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
-			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
+			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
 			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
-			                s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
+			                s_guards.furyStray, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
 		}
 	}
 }
@@ -5296,6 +5296,29 @@ void BotEngine::dropEventRun(uint32_t guid, const char* reason) {
 bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &player) {
 	auto it = eventRuns_.find(bot.guid);
 	if (it == eventRuns_.end()) {
+		// crystal #88 (fix re-run, mwc arm): a bot with no run can still end up in the Fury Dungeon: its town
+		// route crossed the gate tile, which takes anyone (fury_gates.lua). It then dwelt on the landing, its
+		// town walks wedged (NAV_WEDGED; the archway is not in the portal graph). Put it out where the archway
+		// would have: the gate city's exit, as endEventRun does for a run that ends inside.
+		if (player && !bot.hibernated && kFuryDungeon.contains(toPt(bot.currentPos)) && player->getHealth() > 0) {
+			const Position home = toPos(s_ev.furyGate >= 0 && s_ev.furyGate < 10 ? kFury[s_ev.furyGate].site.home : kFury[8].site.home);
+			const Position from = bot.currentPos;
+			const bool moved = botEngineTeleport("fury_stray", player, home, false) == RETURNVALUE_NOERROR;
+			s_guards.furyStray++;
+			g_logger().warn("[EVENT] fury stray-out bot='{}' guid={} state={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid,
+			                static_cast<int>(bot.state), from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_guards.furyStray);
+			if (moved) {
+				g_game().addMagicEffect(home, CONST_ME_TELEPORT);
+				bot.currentPos = player->getPosition();
+				bot.lastPos = bot.currentPos;
+				bot.hasWalkTarget = false;
+				clearPlannerWalk(bot.guid);
+				if (bot.fcState != FloorChangeState::NONE) {
+					resetFloorChange(bot);
+				}
+				syncTownIdToPos(bot);
+			}
+		}
 		return false;
 	}
 	auto &run = it->second;
