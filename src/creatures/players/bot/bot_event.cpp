@@ -423,7 +423,7 @@ namespace {
 		std::unordered_map<uint32_t, std::vector<Ban>> bans; // guid -> sites given up `stuck`
 		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
 		uint64_t furyFcDown = 0, furyFcUp = 0, furyFcFails = 0, furyStrandHome = 0;
-		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0, furyStray = 0;
+		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0, furyStray = 0, furyStrayRepeat = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
@@ -436,6 +436,8 @@ namespace {
 	const Position kFuryHole(33295, 31797, 13);
 	const Position kFuryStairs(33295, 31797, 14);
 	constexpr uint8_t FURY_FC_MAX_TRIES = 4;
+	constexpr int64_t FURY_STRAY_REPEAT_MS = 5 * 60 * 1000;
+	std::unordered_map<uint32_t, int64_t> s_furyStrayMs; // guid -> last stray-out
 	constexpr int64_t FURY_FC_WALK_MS = 45000; // the walk to a tile beside the hole / stairs (<= 20 tiles)
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
 
@@ -1531,6 +1533,16 @@ void BotEngine::eventTick(int64_t nowMs) {
 			g_logger().info("[EVENT] fury_gates world kv={} active={} endTs={} gate={} city='{}' dungeonLive={} forced={}", s_ev.furyKvFound ? 1 : 0,
 			                s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate, s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive,
 			                furyForced ? 1 : 0);
+			// crystal #88: the live gate is a tile bot pathfinding routes around (Tile::setBotAvoidStepTiles); Kazordoon's
+			// exit is next to it and bots put out there routed / chased straight back in (furyStray=1312 in one arm).
+			// The event's own STEP onto it moves with FLAG_NOLIMIT, which the avoid test does not see.
+			std::vector<Position> avoid;
+			if (s_ev.furyGate >= 0 && s_ev.furyGate < 10) {
+				avoid.push_back(toPos(kFury[s_ev.furyGate].site.gate));
+			}
+			g_logger().info("[EVENT] fury gate avoid tiles={}{}", avoid.size(),
+			                avoid.empty() ? std::string() : fmt::format(" at=({},{},{})", avoid[0].x, avoid[0].y, avoid[0].z));
+			Tile::setBotAvoidStepTiles(std::move(avoid));
 		}
 	}
 
@@ -1866,10 +1878,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				}
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
-			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
+			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
 			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
-			                s_guards.furyStray, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
+			                s_guards.furyStray, s_guards.furyStrayRepeat, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
 		}
 	}
 }
@@ -5306,12 +5318,25 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 		// would have: the gate city's exit, as endEventRun does for a run that ends inside.
 		if (player && !bot.hibernated && (kFuryLandingRoom.contains(toPt(bot.currentPos)) || kFuryCaves.contains(toPt(bot.currentPos)))
 		    && player->getHealth() > 0) {
-			const Position home = toPos(s_ev.furyGate >= 0 && s_ev.furyGate < 10 ? kFury[s_ev.furyGate].site.home : kFury[8].site.home);
+			// Rate limit (fix re-run: one bot was put out 561 times, its route led straight back over the gate): a bot put out
+			// in the last 5 min goes to its town's temple instead of the gate city's exit.
+			const int64_t nowStray = OTSYS_TIME();
+			auto &lastStray = s_furyStrayMs[bot.guid];
+			const bool repeat = lastStray != 0 && nowStray - lastStray < FURY_STRAY_REPEAT_MS;
+			lastStray = nowStray;
+			Position home = toPos(s_ev.furyGate >= 0 && s_ev.furyGate < 10 ? kFury[s_ev.furyGate].site.home : kFury[8].site.home);
+			if (repeat) {
+				if (const auto town = g_game().map.towns.getTown(bot.townId)) {
+					home = town->getTemplePosition();
+				}
+				s_guards.furyStrayRepeat++;
+			}
 			const Position from = bot.currentPos;
 			const bool moved = botEngineTeleport("fury_stray", player, home, false) == RETURNVALUE_NOERROR;
 			s_guards.furyStray++;
-			g_logger().warn("[EVENT] fury stray-out bot='{}' guid={} state={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid,
-			                static_cast<int>(bot.state), from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_guards.furyStray);
+			g_logger().warn("[EVENT] fury stray-out bot='{}' guid={} state={} from=({},{},{}) to=({},{},{}) {} ok={} total={} repeats={}", bot.name, bot.guid,
+			                static_cast<int>(bot.state), from.x, from.y, from.z, home.x, home.y, home.z, repeat ? "temple" : "gate_exit", moved ? 1 : 0,
+			                s_guards.furyStray, s_guards.furyStrayRepeat);
 			if (moved) {
 				g_game().addMagicEffect(home, CONST_ME_TELEPORT);
 				bot.currentPos = player->getPosition();
