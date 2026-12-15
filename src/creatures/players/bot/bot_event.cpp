@@ -176,6 +176,10 @@ namespace {
 	};
 	constexpr uint16_t kFuryGateAid = 9710;
 	constexpr botevent::Box kFuryDungeon { 33250, 31740, 33390, 31865, 13, 14 };
+	// The dungeon proper, for the no-run stray check: the landing room on z13 and the z14 caves (botnavsim wpchart,
+	// offline proof run). kFuryDungeon is wider and takes in hunts 1246 / 1464 on z13 (x >= 33320).
+	constexpr botevent::Box kFuryLandingRoom { 33280, 31778, 33310, 31805, 13, 13 };
+	constexpr botevent::Box kFuryCaves { 33265, 31790, 33320, 31860, 14, 14 };
 	constexpr botevent::Pt kFuryStand { 33290, 31812, 14 };
 	const Position kFuryLanding(33290, 31786, 13); // where the gate puts the bot, south of the exit archway
 	const Position kFuryExit(33290, 31785, 13); // the archway (aid 9715)
@@ -5300,7 +5304,8 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 		// route crossed the gate tile, which takes anyone (fury_gates.lua). It then dwelt on the landing, its
 		// town walks wedged (NAV_WEDGED; the archway is not in the portal graph). Put it out where the archway
 		// would have: the gate city's exit, as endEventRun does for a run that ends inside.
-		if (player && !bot.hibernated && kFuryDungeon.contains(toPt(bot.currentPos)) && player->getHealth() > 0) {
+		if (player && !bot.hibernated && (kFuryLandingRoom.contains(toPt(bot.currentPos)) || kFuryCaves.contains(toPt(bot.currentPos)))
+		    && player->getHealth() > 0) {
 			const Position home = toPos(s_ev.furyGate >= 0 && s_ev.furyGate < 10 ? kFury[s_ev.furyGate].site.home : kFury[8].site.home);
 			const Position from = bot.currentPos;
 			const bool moved = botEngineTeleport("fury_stray", player, home, false) == RETURNVALUE_NOERROR;
