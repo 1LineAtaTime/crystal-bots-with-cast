@@ -16,6 +16,7 @@
 // ============================================================================
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
+#include "game/zones/world_areas.hpp"
 
 // ============================================================================
 // POI selection
@@ -42,6 +43,16 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 
 	// When PZ-locked, skip POIs in protection zones (depot, temple, boat)
 	bool pzLocked = isBotPzLocked(bot);
+
+	// #71 (botAmbientCitiesOnly): the dynamic idle spots below (boat stroll, NPC visit, fishing) are
+	// offered only inside a city area. Authored POIs (depot, temple, boat) and house visits stay as they are.
+	const bool cityOnlyPoi = citiesOnly_ && ambientCityRuleApplies(bot);
+	auto outsideCity = [&](const Position& p) -> bool {
+		if (!cityOnlyPoi || g_worldAreas().isCity(p)) return false;
+		cityPoiRefused5m_++;
+		cityPoiRefusedTotal_++;
+		return true;
+	};
 
 	// BOT_LIVENESS_PACK Phase A.4: per-POI crowd cap. Skip a candidate POI if there are
 	// already N awake bots within R tiles of its position. Cached config (per-tick refresh).
@@ -126,7 +137,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 	}
 	if (boatPos.x > 0 && !bot.visitedPOIs.count("_boat_nearby")) {
 		Position nearBoat = findRandomTileNear(boatPos, 4);
-		if (nearBoat.x > 0) {
+		if (nearBoat.x > 0 && !outsideCity(nearBoat)) {
 			dynSlots[1] = BotPOI { "_boat_nearby", nearBoat, POIType::BOAT };
 			candidates.push_back(&dynSlots[1]);
 			weights.push_back(proxAdjust(nearBoat, getPOIWeight(POIType::BOAT)));
@@ -224,7 +235,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			}
 			Position approachTile;
 			bool isFallback = false;
-			if (resolveNpcApproach(bot, npcName, approachTile, isFallback) && !isCrowded(approachTile)
+			if (resolveNpcApproach(bot, npcName, approachTile, isFallback) && !isCrowded(approachTile) && !outsideCity(approachTile)
 			    && !levelGateRefuses(bot, approachTile, "npc_visit")) { // #344: the sample loop can end on a gated NPC
 				dynSlots[2] = BotPOI { "_npc_visit", approachTile, POIType::NPC };
 				candidates.push_back(&dynSlots[2]);
@@ -250,7 +261,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 		&& uniform_random(1, 100) <= livenessCfg_.fishPct;
 	if (fishAllowed && !bot.hibernated && !bot.visitedPOIs.count("_fishing") && !pzLocked) {
 		FishingSpot spot;
-		if (selectFishingSpot(bot, spot) && !isCrowded(spot.stand)
+		if (selectFishingSpot(bot, spot) && !isCrowded(spot.stand) && !outsideCity(spot.stand)
 		    && !isFishSpotClaimed(spot, bot.guid) && !levelGateRefuses(bot, spot.stand, "fishing")) { // #344
 			// Claim BOTH tiles now, speculatively — same discipline as resolveNpcApproach's
 			// approach-tile claim: offering a candidate reserves it, and the commit/discard

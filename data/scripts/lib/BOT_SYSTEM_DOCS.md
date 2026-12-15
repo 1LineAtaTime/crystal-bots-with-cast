@@ -2354,6 +2354,7 @@ path picks its rules:
 | nologout | `TILESTATE_NOLOGOUT` | yes | yes | yes (quest walkthroughs and hunters on their own route exempt) |
 | dense | 3+ non-summon monsters within ~7 tiles, same floor, not PZ (4x4-cell cache, 3 s) | yes, held 60 s; plus the 30-tile keep-out | yes (not a retiring leg) | no (hunters belong in spawns) |
 | dawnport | the Dawnport islands (flood from the town 1/2 temples) for a bot above level 8 | -- | yes; a Dawnport anchor only recruits level <= 8 | yes |
+| city | outside every city area of the world area index (below), when `botAmbientCitiesOnly` is on | yes | yes (not a retiring leg) | IDLE/DWELLING bots only (not quest, Adventurer's Stone, party hunt, raid, gang, event) |
 
 Dawnport also: hunts of towns 1/2 are capped at `max_level` 8 at load, and a 10 s sweep sends an
 above-8 bot found on the islands to its home temple (hibernated: snapped; awake: rescue teleport).
@@ -2367,7 +2368,7 @@ on a no-logout tile or in a dense spawn shows `anchors_now <reason> >= 1` and ze
 for him; `placeguard dawnport` must report `bots_above8=0`. Command: `/cavebot placeguard [status |
 dawnport | at x,y,z [level] | scan x,y,z [r] | rebuild]`.
 
-### 11b-2. The world area index
+### 11b-2. City areas and the world area index
 
 **One lookup for "where am I".** `WorldAreas` (`src/game/zones/world_areas.cpp`, singleton
 `g_worldAreas()`) is a raster of 32x32-tile blocks over the Discovery System footprints
@@ -2379,6 +2380,25 @@ subareas are cities (`WorldAreas.CITIES`: 20 towns, Thais .. Candia) and adds `C
 parts the client masks do not cover (Kazordoon z8-12, Edron depot/temple z8-10, Ankrahmun temple z8,
 Krailos z6-8, Roshamuul town). Lua: `Game.getWorldArea(pos)` -> `{subId, mainId, name, approx, city}`.
 Startup logs `[WORLD_AREA] index built ...` and `[WORLD_AREA] coverage temples_in_city=N/M outside: ...`.
+
+**The city rule.** `botAmbientCitiesOnly` (config.lua, default true; `/cavebot botcfg` "WORLD_AREA
+keys") adds `PG_CITY` to the ambient rules: a roam anchor outside a city area recruits nobody, roam
+staging and non-retiring legs stay inside, and an IDLE/DWELLING bot woken outside a city lands on the
+next city tile of the wake ladder or the temple fallback (`[WAKE_TEMPLE_FALLBACK]`). Hunters,
+travellers, quest walkthroughs, party hunts, raids, gang members and event runners never get the rule.
+Idle wander too: the dynamic idle spots of a POI pick (boat stroll, NPC visit, fishing) are offered only
+inside a city (`idle_spot=` refusals), and an ambient bot whose reroll would dwell where it stands outside
+a city (a hunt just ended out in the field) walks to a POI of its town instead (`[PLACE_GUARD] city
+dwell_redirect bot= reason= pos= area= poi=`). Authored POIs (depot, temple, boat) and house visits are
+left as they are (city-like even where the Cyclopedia footprint misses them).
+Off = the earlier behaviour. The rule is inert until the index is built (`index=not-built`).
+
+Telemetry: the 5-min `[PLACE_GUARD] 5m city on= | placed/outside: roam_stage=a/b roam_leg=a/b
+wake=a/b | refused city: anchor= stage= leg= wake= inview= idle_spot= | dwell_redirect= no_poi= |
+anchors_now eligible= outside_city= | index=` line (acceptance with the key on: every `outside` is 0), the per-path `.city=` refusals in the
+`[PLACE_GUARD] 5m refused=` line and the 60 s `[ROAM] guard` line. Command: `/cavebot placeguard city
+[reset]` = totals since load plus every awake ambient bot outside a city right now; `placeguard at x,y,z`
+also shows `idle= city= area=`.
 
 **Area music.** `data/scripts/globalevents/area_music.lua` uses the same index: a real player
 (or a bot with cast viewers) who enters an area hears its MusicTemplate track (server 0x85, type 1)

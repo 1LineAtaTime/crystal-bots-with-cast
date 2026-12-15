@@ -1387,6 +1387,10 @@ areaMusicCooldownMinSec = 600
 areaMusicCooldownMaxSec = 1200
 -- City ambience (wind/birds/city noise) inside the cities listed in ambient_sounds.lua.
 areaAmbienceEnable = true
+-- #71 Ambient bots stay inside city areas: idle/dwelling/roaming bots are only placed, woken, staged or
+-- sent on a roam leg inside a city (Cyclopedia city subareas + city boxes, data/scripts/lib/world_areas.lua).
+-- Hunters, travellers, quest/event/party bots are not affected. /cavebot placeguard city = the audit.
+botAmbientCitiesOnly = true
 
 -- #104 disguised rescues: a rescue teleport (home, patrol start, party catch-up) never happens in
 -- sight of a real player or cast viewer. The bot walks out of view first, or lands off-screen near
