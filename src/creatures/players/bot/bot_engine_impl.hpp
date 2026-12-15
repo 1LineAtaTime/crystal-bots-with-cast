@@ -4329,6 +4329,27 @@ inline std::unordered_map<uint32_t, uint32_t> s_travelThenDest;
 // exitCombat live, and the virtual twin's normalisation of a fight carried into hibernation. Before,
 // the fight ended in HUNTING/IDLE and dropped the journey.
 inline std::unordered_map<uint32_t, int64_t> s_fightJourney;
+// #54: a journey whose source town has no dock walks a recovery route home first (startTravel ->
+// findNearestRecoveryRoute). guid -> the journey to pick up again when that route ends; before, the
+// route ended in IDLE with travelDestTownId still set and the bot stood there until a reroll cleared
+// it (8+ min at Liberty Bay, forever for a pinned or event bot). resumes caps the loop
+// (recovery -> journey -> recovery ...). [TRAVEL_RECOVERY] / [TRAVEL_RESUME] after=recovery.
+struct TravelAfterRecovery {
+	uint32_t dest = 0;
+	uint8_t resumes = 0;
+	int64_t since = 0;
+};
+inline std::unordered_map<uint32_t, TravelAfterRecovery> s_travelAfterRecovery;
+inline constexpr uint8_t TRAVEL_RECOVERY_MAX_RESUMES = 2;
+// #54 watchdog: guid -> since when an awake bot stands IDLE/DWELLING with a journey still set
+// (travelDestTownId != 0) outside a fight. After TRAVEL_STALL_MS the journey is resumed (or cleared
+// when it cannot be) and [TRAVEL_STALL] is logged. Closed-loop signal: [TRAVEL_STALL] should stay
+// at 0; every line names a path that drops a journey without ending it.
+inline std::unordered_map<uint32_t, int64_t> s_travelStallSince;
+inline std::unordered_map<uint32_t, uint8_t> s_travelStallFires;
+inline uint64_t s_travelStallTotal = 0;
+inline uint64_t s_travelResumeAfterRecoveryTotal = 0;
+inline constexpr int64_t TRAVEL_STALL_MS = 60 * 1000;
 // #301: guid -> since when a journey resumed after a fight waits for its PZ lock to clear (doTraveling),
 // instead of the pz_abort a fresh lock gets. Bounded by pzLocked + 30 s, then the pz_abort runs.
 inline std::unordered_map<uint32_t, int64_t> s_journeyPzHold;
@@ -7739,6 +7760,12 @@ private:
 	// Travel handlers (Phase 5)
 	void doTraveling(BotState& bot);
 	void startTravel(BotState& bot, uint32_t destTownId);
+	// #54 (bot_travel.cpp): a recovery route started by startTravel has ended (live or virtual);
+	// pick the journey up again from the town it reached. True = the bot was handed a new
+	// journey (TRAVELING) or the stale one was cleared -- the caller must not overwrite the state.
+	bool resumeTravelAfterRecovery(BotState& bot, const char* side);
+	// #54 watchdog (bot_travel.cpp), awake bots, every tick: see s_travelStallSince.
+	void checkTravelStall(BotState& bot);
 	// #270: a journey saved as TRAVELING (bot_state_persistence keeps only the destination) resumed
 	// from where the bot stands: on the destination's dock it walks into town, in the destination it
 	// has arrived, anywhere else it re-plans from its own town's nearest dock. [TRAVEL_RESTORE].
