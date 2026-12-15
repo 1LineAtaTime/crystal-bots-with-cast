@@ -97,6 +97,16 @@ return function(Calendar)
 			display = disp("Happy New Year! Fireworks over the temples.", "#f1c40f", "#9a7d0a", 2, true),
 		},
 		{
+			-- events/anniversary.lua: Old Rags -> the sewing table in Thais -> one hour of party time
+			-- (Piñata Dragons around Thais, +15 % experience); Kendra ferries to Vigintia/Nostalgia.
+			-- Tibia Anniversary: January 7th -> 10th (the old row said 12-01 -> 01-08).
+			id = "anniversary",
+			name = "Tibia Anniversary",
+			kind = "season",
+			rule = R.fixed({ "01-07", "01-10" }),
+			display = disp("Tibia's birthday: stuff the cuddly dragons on the sewing table in Thais with old rags for a party with Piñata Dragons and +15 % experience. Kendra ferries you to Vigintia and Nostalgia.", "#ff9ff3", "#a3527e", 3, true),
+		},
+		{
 			id = "first_dragon",
 			name = "The First Dragon",
 			kind = "bar",
@@ -234,7 +244,6 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Planned: calendar only (later phases). Never active, not shown in the client.
 		-- -------------------------------------------------------------------------------------
-		{ id = "anniversary", name = "Tibia Anniversary", kind = "season", planned = true, rule = R.fixed({ "12-01", "01-08" }) },
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
 		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", planned = true, official = true, rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }), rewardDays = 7 },
 		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", planned = true, official = true, rule = R.fixed({ "04-16", "04-23" }) },
