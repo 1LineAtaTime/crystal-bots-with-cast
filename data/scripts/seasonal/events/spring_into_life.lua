@@ -174,12 +174,7 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Hidden nest: once per nest per occurrence -> a surprise nest
 -- -----------------------------------------------------------------------------------------
-local nest = Action()
-
-function nest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if item:getActionId() ~= NEST_AID then
-		return false
-	end
+local function useNest(player, item)
 	if not Seasonal.isActive(ID) then
 		return false
 	end
@@ -190,6 +185,7 @@ function nest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	local o, found = foundOf(player)
 	if found:sub(i, i) == "1" then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You have already searched this nest.")
+		log("nest %d '%s' already searched by %s", i, NESTS[i][4], player:getName())
 		return true
 	end
 	player:addItem(SURPRISE_NEST, 1, true)
@@ -203,8 +199,43 @@ function nest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	return true
 end
 
+local nest = Action()
+
+function nest.onUse(player, item, fromPosition, target, toPosition, isHotkey)
+	if item:getActionId() ~= NEST_AID then
+		return false
+	end
+	return useNest(player, item)
+end
+
 nest:aid(NEST_AID)
 nest:register()
+
+-- A nest is created on top of the tile's down items, but some nest tiles carry a decoration
+-- the server keeps above them (Thais Park: grass 6218, an always-on-top item). The client's
+-- "use" picks that decoration, so a click on the tile never reaches the nest. One position
+-- action per nest tile hands any use on the tile to the nest lying there.
+local function nestOnTile(pos)
+	local tile = Tile(pos)
+	local item = tile and tile:getItemById(HIDDEN_NEST)
+	if item and item:getActionId() == NEST_AID then
+		return item
+	end
+	return nil
+end
+
+for _, n in ipairs(NESTS) do
+	local tileUse = Action()
+	function tileUse.onUse(player, item, fromPosition, target, toPosition, isHotkey)
+		local found = nestOnTile(item:getPosition())
+		if not found then
+			return false
+		end
+		return useNest(player, found)
+	end
+	tileUse:position(posOf(n))
+	tileUse:register()
+end
 
 local noMove = EventCallback("SeasonalSpringNestNoMove")
 
