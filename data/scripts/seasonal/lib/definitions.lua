@@ -176,6 +176,18 @@ return function(Calendar)
 			display = disp("World Quest: the Demon Mother in the Jakundaf Desert needs babysitters. Fulfil six wishes of a Demon Infant and bring it back pleased. 500 pleased babies: +50 % experience for a week.", "#c0392b", "#78281f", 8),
 		},
 		{
+			-- events/autumn_vintage.lua: Bunches of Winterberries, Emilie in Thais and the Winterberry
+			-- cellar: fill the vat, tread it, sugar / water / berrypests. 40 loads -> potions +33 % for a week.
+			-- Annual Autumn Vintage: October 1st -> 8th and 17th -> 24th.
+			id = "autumn_vintage",
+			name = "Annual Autumn Vintage",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ { "10-01", "10-08" }, { "10-17", "10-24" } }),
+			rewardDays = 7,
+			display = disp("World Quest: the Combined Magical Winterberry Society needs you. Bring winterberries to Emilie in Thais and tread them in the cellar. 40 loads: health and mana potions +33 % for a week.", "#b9770e", "#7e5109", 8),
+		},
+		{
 			id = "cooking_month",
 			name = "Hot Cuisine",
 			kind = "season",
@@ -283,7 +295,6 @@ return function(Calendar)
 		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
-		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", planned = true, official = true, rule = R.fixed({ { "10-01", "10-08" }, { "10-17", "10-24" } }), rewardDays = 7 },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
 		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
 		{ id = "nimmersatt", name = "Nimmersatt's Lair", kind = "raid", planned = true, rule = R.interval({ days = 180, randomTime = true }) },
