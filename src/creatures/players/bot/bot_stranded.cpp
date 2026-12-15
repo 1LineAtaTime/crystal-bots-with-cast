@@ -321,9 +321,19 @@ bool BotEngine::tickIdleDefense(BotState& bot) {
 			target = nullptr;
 			// A stranded bot does not stay to farm the spawn: once the attacker is dead it goes home
 			// (recovery route or rescue teleport) instead of picking the next monster.
-			if (bot.state != BotAIState::TRAVELING && recoverStrandedBot(bot, "defend_kill")) {
-				s_idleDefend.erase(bot.guid);
-				return true;
+			// crystal #73: not a bot on an event run. Its site is far from every serviceable temple on
+			// purpose (Percht Island, the Yalahar basins, the Stampede strip), and the run drives it again
+			// as soon as this fight is over (tickEventRun runs after this function, from where the bot
+			// stands). The scale wave 2026-12-15 sent 560 such bots home mid-run (464 Lightbearer, 54
+			// Stampede, 42 Winterlight). The hibernated twin has no idle defense, and its reroll already
+			// returns on isEventRunning before recoverStrandedBot (doActivityReroll).
+			if (bot.state != BotAIState::TRAVELING) {
+				if (isEventRunning(bot.guid)) {
+					noteEventDefendResume(bot);
+				} else if (recoverStrandedBot(bot, "defend_kill")) {
+					s_idleDefend.erase(bot.guid);
+					return true;
+				}
 			}
 		} else if (target->getPosition().z != bot.currentPos.z) {
 			clearIdleDefense(bot, "floor");
