@@ -8973,11 +8973,18 @@ private:
 		Position moveRefPos {};
 		int64_t moveRefMs = 0, moveCheckMs = 0;
 		bool houseEscaped = false; // the leg already said `alana sio` once this run
+		// crystal #88: the Fury Dungeon's floor-change step (hole on z13 / stairs on z14): failed tries since the
+		// last good step, and since when the walk to the tile beside it has run.
+		uint8_t fcTries = 0;
+		int64_t fcWalkMs = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
 	// instead of the idle stranded recovery (bot_stranded.cpp -> bot_event.cpp, `[EVENT] defend-resume`).
 	void noteEventDefendResume(BotState& bot);
+	// crystal #88: the Fury Dungeon's one floor change as an explicit step (bot_event.cpp). down = the hole
+	// on z13 (approach / patrol), else the stairs up on z14 (leave). False = not applicable or out of tries.
+	bool eventFuryFloorStep(BotState& bot, EventRun& run, bool down);
 	// crystal #75: a bot boxed in inside a house (player furniture round the door) leaves the way any
 	// character can: `alana sio "<own name>"` (House: "Everyone can cast this on themselves").
 	bool escapeHouseBySpell(BotState& bot, const char* why);

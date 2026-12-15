@@ -391,7 +391,7 @@ namespace {
 	};
 	EventWorld s_ev;
 
-	// Shared run guards (crystal #73 / #75, scale wave 2026-12-15) and their closed-loop counters,
+	// Shared run guards (crystal #73 / #75 / #88, scale wave 2026-12-15) and their closed-loop counters,
 	// printed as the `[EVENT] 60s guards` line. Thresholds:
 	//   #73 defendResume= counts fights that no longer send a bot home: 0 `[STRANDED] ... why=defend_kill`
 	//       inside a run (the arms measured 42 / 464 / 54).
@@ -399,6 +399,8 @@ namespace {
 	//       (stuckBans= / stuckSkip=): 0 repeated same-site stuck aborts per bot; a WALK leg that has not moved
 	//       for EVENT_WALK_NOMOVE_MS is cut (nomoveCuts=), and a bot boxed in inside a house says
 	//       `alana sio "<own name>"` once per run (houseEscapes= / houseEscapeFails=).
+	//   #88 the Fury Dungeon's hole (z13) and stairs (z14) as explicit steps (furyFc=down/up/fail), and a run
+	//       that still ends inside the dungeon is put out at the gate city (furyStrandHome=, should stay 0).
 	struct EventGuards {
 		struct Ban {
 			EventId ev = EventId::NONE;
@@ -407,11 +409,18 @@ namespace {
 		};
 		std::unordered_map<uint32_t, std::vector<Ban>> bans; // guid -> sites given up `stuck`
 		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
+		uint64_t furyFcDown = 0, furyFcUp = 0, furyFcFails = 0, furyStrandHome = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
 	constexpr int64_t EVENT_WALK_NOMOVE_MS = 90000; // a WALK leg that has not moved 3+ tiles this long is cut
 	constexpr int64_t EVENT_WALK_GAP_MS = 5000; // the watch not run this long (a fight owned the bot): start over
+	// The Fury Dungeon's only floor change: a hole on z13 right over the stairs up on z14 (botnavsim zroute: hole
+	// DOWN (33295,31797,13) -> lands (33295,31798,14); stairs UP (33295,31797,14) -> lands (33295,31796,13)).
+	const Position kFuryHole(33295, 31797, 13);
+	const Position kFuryStairs(33295, 31797, 14);
+	constexpr uint8_t FURY_FC_MAX_TRIES = 4;
+	constexpr int64_t FURY_FC_WALK_MS = 45000; // the walk to a tile beside the hole / stairs (<= 20 tiles)
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
 
 	// Christmas (#59): the calendar's public record (KV `seasonal` / `christmas`: active, occ), the live
@@ -1845,16 +1854,17 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 		}
 		if (anyShown) {
-			// crystal #73 / #75 closed loop (totals since load; thresholds at s_guards).
+			// crystal #73 / #75 / #88 closed loop (totals since load; thresholds at s_guards).
 			size_t bansLive = 0;
 			for (const auto &[g, v] : s_guards.bans) {
 				for (const auto &b : v) {
 					bansLive += b.untilMs > nowMs ? 1 : 0;
 				}
 			}
-			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={}",
+			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
+			                "furyFc=down:{},up:{},fail:{} furyStrandHome={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
-			                s_guards.houseEscapeFails);
+			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome);
 		}
 	}
 }
@@ -3430,6 +3440,10 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				// Stampede: three open spots along the strip. Fury Gates: four rooms of the lower floor.
 				const bool st = run.ev == EventId::STAMPEDE;
 				const size_t n = st ? 3 : 4;
+				// crystal #88: every Fury patrol room is on z14; a bot back on z13 takes the hole as a step.
+				if (!st && bot.currentPos.z == kFuryHole.z && eventFuryFloorStep(bot, run, true)) {
+					return true;
+				}
 				Position goal = st ? kStampedePatrol[run.patrolIdx % n] : kFuryPatrol[run.patrolIdx % n];
 				if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 2) {
 					run.patrolIdx++;
@@ -5119,6 +5133,84 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
+// crystal #88: the Fury Dungeon's one floor change, as the gate step does it: a same-floor walk to a free tile
+// beside the hole (z13) / the stairs (z14), then one step onto it; the core's floor change does the rest.
+// The cross-floor planner walk it replaces stalled next to the landing in 7 of 36 scale-wave runs. Offline
+// (botnavsim, Crystal dump): landing -> beside the hole 15 tiles, hole -> stand 19, patrol rooms -> beside the
+// stairs <= 60, stairs -> landing 15, every stall position of the wave -> the hole / stairs <= 13; the hole and
+// the stairs zroute PASS (.work/fix88).
+bool BotEngine::eventFuryFloorStep(BotState &bot, EventRun &run, bool down) {
+	if (run.ev != EventId::FURY_GATES || run.fcTries >= FURY_FC_MAX_TRIES) {
+		return false;
+	}
+	const Position &fc = down ? kFuryHole : kFuryStairs;
+	if (bot.currentPos.z != fc.z || !kFuryDungeon.contains(toPt(bot.currentPos))) {
+		return false;
+	}
+	const auto player = bot.getPlayer();
+	if (!player) {
+		return false;
+	}
+	const int64_t now = OTSYS_TIME();
+	if (now < run.nextWalkMs) {
+		return true; // a short walk or the last step is still settling
+	}
+	run.leg = Leg::STUCK; // nothing else drives the bot meanwhile
+	const int32_t d = evCheb(fc, bot.currentPos);
+	if (d > 1) {
+		if (run.fcWalkMs == 0 || now - run.fcWalkMs > 3 * FURY_FC_WALK_MS) {
+			run.fcWalkMs = now; // a fresh walk (or one left long ago: the bot was elsewhere in between)
+		}
+		if (now - run.fcWalkMs > FURY_FC_WALK_MS) {
+			run.fcTries++;
+			run.fcWalkMs = now;
+			s_guards.furyFcFails++;
+			g_logger().info("[EVENT] fury-fc bot='{}' guid={} dir={} walk-timeout at=({},{},{}) dist={} try={}", bot.name, bot.guid, down ? "down" : "up",
+			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, d, run.fcTries);
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
+		}
+		if (player->listWalkDir.empty()) {
+			bot.hasWalkTarget = false;
+			clearPlannerWalk(bot.guid);
+			goTo(bot, fc, 1); // same floor: a plain path to any free tile beside it
+		}
+		run.nextWalkMs = now + 1000;
+		return true;
+	}
+	if (!player->listWalkDir.empty()) {
+		player->listWalkDir.clear();
+		player->stopEventWalk();
+	}
+	const Position from = bot.currentPos;
+	const ReturnValue ret = g_game().internalMoveCreature(player, getDirectionTo(from, fc, false), FLAG_NOLIMIT);
+	const Position landed = player->getPosition();
+	const bool moved = landed.z != fc.z;
+	if (moved) {
+		s_lastZChangeTime[bot.guid] = now; // what the tick's jump detector would do (the position is synced here)
+		if (bot.fcState != FloorChangeState::NONE) {
+			resetFloorChange(bot);
+		} else {
+			zForgetBotPlanHistory(bot.guid, "teleport");
+		}
+		bot.currentPos = landed;
+		bot.lastPos = landed;
+		run.fcTries = 0;
+		run.fcWalkMs = 0;
+		(down ? s_guards.furyFcDown : s_guards.furyFcUp)++;
+	} else {
+		run.fcTries++;
+		s_guards.furyFcFails++;
+	}
+	run.nextWalkMs = now + (moved ? 500 : uniform_random(1500, 2500));
+	g_logger().info("[EVENT] fury-fc bot='{}' guid={} dir={} fc=({},{},{}) -> {} from=({},{},{}) landed=({},{},{}) ret={} try={} phase={}", bot.name, bot.guid,
+	                down ? "down" : "up", fc.x, fc.y, fc.z, moved ? "ok" : "fail", from.x, from.y, from.z, landed.x, landed.y, landed.z, static_cast<int>(ret),
+	                run.fcTries, botevent::phaseName(run.phase));
+	return true;
+}
+
 bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	const auto* site = eventSite(run);
 	if (!site) {
@@ -5132,6 +5224,11 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 		// west of its landing. Walk to the landing, then step on the exit; the core puts the bot at `home`
 		// (the gate city's exitPosition / Svargrond's harbour), where the run ends.
 		const bool wl = run.ev == EventId::WINTERLIGHT;
+		// crystal #88: from z14 the way to the landing is the stairs up, taken as a step (the cross-floor walk-out
+		// stalled on z14 in 4 of 36 runs, `exit_stuck` after 827-1212 s).
+		if (!wl && bot.currentPos.z == kFuryStairs.z && eventFuryFloorStep(bot, run, false)) {
+			return true;
+		}
 		const Position &exitTile = wl ? kWlBoatBack : kFuryExit;
 		const Position &landing = wl ? kWlIslandLanding : kFuryLanding;
 		// #58 arm 3: the walk to the island landing stops up to 3 tiles short (33778,31108,7), 4 from the boat.
@@ -5231,6 +5328,36 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 			bot.hasWalkTarget = false;
 			clearPlannerWalk(bot.guid);
 			syncTownIdToPos(bot);
+		}
+	}
+	if (run.ev == EventId::FURY_GATES && why != "death" && kFuryDungeon.contains(toPt(bot.currentPos))) {
+		// crystal #88: the dungeon's only way out is the archway; the normal recovery has no route to it (the scale
+		// wave's aborted bots climbed the stairs and fell through the hole for the rest of the hour, NAV_WEDGED).
+		// Where the archway would have put it: the gate city's exitPosition. Hibernated: the position only.
+		const Position home = toPos(run.site < 10 ? kFury[run.site].site.home : kFury[8].site.home);
+		const Position from = bot.currentPos;
+		if (bot.hibernated || !player) {
+			bot.currentPos = home;
+			bot.lastPos = home;
+			syncTownIdToPos(bot);
+			g_logger().info("[EVENT] fury virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, from.x, from.y,
+			                from.z, home.x, home.y, home.z);
+		} else {
+			const bool moved = botEngineTeleport("fury_home", player, home, false) == RETURNVALUE_NOERROR;
+			s_guards.furyStrandHome++;
+			g_logger().warn("[EVENT] fury strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why,
+			                from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_guards.furyStrandHome);
+			if (moved) {
+				g_game().addMagicEffect(home, CONST_ME_TELEPORT);
+				bot.currentPos = player->getPosition();
+				bot.lastPos = bot.currentPos;
+				bot.hasWalkTarget = false;
+				clearPlannerWalk(bot.guid);
+				if (bot.fcState != FloorChangeState::NONE) {
+					resetFloorChange(bot);
+				}
+				syncTownIdToPos(bot);
+			}
 		}
 	}
 	if (abort && (why == "stuck" || why == "exit_stuck")) {
@@ -5415,6 +5542,12 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 				}
 				endEventRun(bot, "stuck", true);
 				return false;
+			}
+			// crystal #88: inside the Fury Dungeon on the landing floor (z13) the way to the z14 stand is the hole,
+			// taken as a step; never a cross-floor planner walk (it stalled 4-5 tiles short of the hole, 3 of 36 runs).
+			if (run.ev == EventId::FURY_GATES && site->region.contains(toPt(bot.currentPos)) && bot.currentPos.z == kFuryHole.z
+			    && site->stand.z == kFuryStairs.z && eventFuryFloorStep(bot, run, true)) {
+				return true;
 			}
 			const Leg leg = botevent::nextLeg(*site, bot.townId, toPt(bot.currentPos), run.tries);
 			if (leg == Leg::ARRIVED) {
