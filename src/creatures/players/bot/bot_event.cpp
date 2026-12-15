@@ -401,6 +401,11 @@ namespace {
 	//       `alana sio "<own name>"` once per run (houseEscapes= / houseEscapeFails=).
 	//   #88 the Fury Dungeon's hole (z13) and stairs (z14) as explicit steps (furyFc=down/up/fail), and a run
 	//       that still ends inside the dungeon is put out at the gate city (furyStrandHome=, should stay 0).
+	//   #52 re-run (Lightbearer, 2026-12-15 fix arm: 29 of 97 runs stuck): a TOWN leg of a PZ-locked bot waits
+	//       the lock out (pzWaits= / pzWaitExpired=; doTravel's pz_abort dropped the journey twice in a second,
+	//       8 aborts), and a WALK leg close to a crowded stand re-aims at a free tile in the arrival radius
+	//       (crowdRetargets=) or waits while all are taken (crowdWaits=, max EVENT_CROWD_WAITS x 4 s; 20 aborts
+	//       at the Magician Quarter basin). Lightbearer and Stampede stuck <= 5 % of runs.
 	struct EventGuards {
 		struct Ban {
 			EventId ev = EventId::NONE;
@@ -410,11 +415,14 @@ namespace {
 		std::unordered_map<uint32_t, std::vector<Ban>> bans; // guid -> sites given up `stuck`
 		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
 		uint64_t furyFcDown = 0, furyFcUp = 0, furyFcFails = 0, furyStrandHome = 0;
+		uint64_t pzWaits = 0, pzWaitExpired = 0, crowdRetargets = 0, crowdWaits = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
 	constexpr int64_t EVENT_WALK_NOMOVE_MS = 90000; // a WALK leg that has not moved 3+ tiles this long is cut
 	constexpr int64_t EVENT_WALK_GAP_MS = 5000; // the watch not run this long (a fight owned the bot): start over
+	constexpr uint8_t EVENT_CROWD_WAITS = 15; // 4 s each: one minute for a tile at a crowded stand
+	constexpr int32_t EVENT_CROWD_REACH = 6; // tiles past the arrival radius from which the stand's crowd is checked
 	// The Fury Dungeon's only floor change: a hole on z13 right over the stairs up on z14 (botnavsim zroute: hole
 	// DOWN (33295,31797,13) -> lands (33295,31798,14); stairs UP (33295,31797,14) -> lands (33295,31796,13)).
 	const Position kFuryHole(33295, 31797, 13);
@@ -1850,9 +1858,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				}
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
-			                "furyFc=down:{},up:{},fail:{} furyStrandHome={}",
+			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
-			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome);
+			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
+			                s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits);
 		}
 	}
 }
@@ -2354,6 +2363,28 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 	auto &tries = leaving ? run.leaveTries : run.tries;
 	const int64_t now = OTSYS_TIME();
 	if (leg == Leg::TOWN) {
+		// Lightbearer re-run: a bot that just fought is PZ-locked, and doTravel drops a pz-locked journey on its
+		// first tick ("pz_abort"), so both town tries went in a second (MQ basin -> Drefia, 8 aborts). Wait the
+		// lock out where the bot stands, without spending a try; bounded like doTravel's own resume hold.
+		if (const auto p = bot.hibernated ? nullptr : bot.getPlayer(); p && p->isPzLocked()) {
+			const int64_t holdMs = g_configManager().getNumber(PZ_LOCKED) + 30000;
+			if (run.pzWaitMs == 0) {
+				run.pzWaitMs = now;
+				s_guards.pzWaits++;
+				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} total={}", bot.name, bot.guid,
+				                botevent::eventName(run.ev), site.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, holdMs / 1000,
+				                s_guards.pzWaits);
+			}
+			if (now - run.pzWaitMs < holdMs) {
+				return true;
+			}
+			if (run.pzWaitMs > 0) {
+				s_guards.pzWaitExpired++;
+				run.pzWaitMs = -1; // logged once; the tries below run as before
+			}
+		} else {
+			run.pzWaitMs = 0;
+		}
 		tries.town++;
 		startTravel(bot, site.townId);
 		const bool ok = bot.travelDestTownId == site.townId || bot.state == BotAIState::TRAVELING;
@@ -2506,10 +2537,53 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		return moved;
 	}
 	if (leg == Leg::WALK) {
-		tries.walk++;
+		if (now < run.nextWalkMs) {
+			return true; // a crowd wait (below) or a step's settle time
+		}
 		// The stand; for a site behind a gate with no authored leg (Percht Island), the tile in front of the
 		// gate while the bot is still outside the region.
-		const Position goal = toPos(botevent::walkGoal(site, toPt(bot.currentPos)));
+		Position goal = toPos(botevent::walkGoal(site, toPt(bot.currentPos)));
+		// Lightbearer re-run: 20+ bots at the Magician Quarter basin took every tile in its radius-2 circle, the
+		// planner walk to the stand tile gave up 3 tiles short within a second, and the 4 tries went in 3 s
+		// (20 stuck aborts). Close to the stand, aim at the free tile of the arrival circle nearest the bot;
+		// all taken: wait for one without spending a try.
+		const auto player = bot.hibernated ? nullptr : bot.getPlayer();
+		if (player && goal == toPos(site.stand) && goal.z == bot.currentPos.z
+		    && evCheb(goal, bot.currentPos) <= site.arriveRadius + EVENT_CROWD_REACH && !standable(goal, player->getID())) {
+			Position best {};
+			int32_t bestD = INT32_MAX;
+			for (int32_t dx = -site.arriveRadius; dx <= site.arriveRadius; ++dx) {
+				for (int32_t dy = -site.arriveRadius; dy <= site.arriveRadius; ++dy) {
+					const Position p(static_cast<uint16_t>(goal.x + dx), static_cast<uint16_t>(goal.y + dy), goal.z);
+					if (!standable(p, player->getID())) {
+						continue;
+					}
+					const int32_t dd = evCheb(p, bot.currentPos) * 4 + evCheb(p, goal);
+					if (dd < bestD) {
+						bestD = dd;
+						best = p;
+					}
+				}
+			}
+			if (best.x != 0) {
+				goal = best;
+				s_guards.crowdRetargets++;
+			} else if (run.crowdWaits < EVENT_CROWD_WAITS) {
+				run.crowdWaits++;
+				s_guards.crowdWaits++;
+				run.nextWalkMs = now + 4000;
+				if (run.crowdWaits == 1) {
+					g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-crowdwait stand=({},{},{}) r={} at=({},{},{}) total={}", bot.name,
+					                bot.guid, botevent::eventName(run.ev), goal.x, goal.y, goal.z, site.arriveRadius, bot.currentPos.x,
+					                bot.currentPos.y, bot.currentPos.z, s_guards.crowdWaits);
+				}
+				if (!leaving) {
+					run.phase = Phase::APPROACH;
+				}
+				return true;
+			}
+		}
+		tries.walk++;
 		eventWalkTo(bot, run, goal);
 		if (!leaving) {
 			run.phase = Phase::APPROACH;
@@ -2621,6 +2695,8 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	run.searchUntilMs = now + 240000;
 	run.virtArriveMs = 0;
 	run.leg = Leg::STUCK;
+	run.crowdWaits = 0; // a Lightbearer run walks on to its next basin: a fresh crowd budget there
+	run.pzWaitMs = 0;
 	if (!markRepeat) {
 		s_ev.arrives[evIdx(run.ev)]++;
 	}
