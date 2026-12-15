@@ -152,6 +152,18 @@ return function(Calendar)
 			display = disp("Spring into Life: five hidden nests wait in every town, rabbits and chickens carry coloured eggs, and Dragon Hatchlings give 25 % more experience.", "#a3e048", "#5b8a1e", 6),
 		},
 		{
+			-- events/demons_lullaby.lua: the Demon Mother in the Jakundaf Desert hands out Demon Infants;
+			-- 6 wishes -> a pleased infant -> a doll; 500 returned -> +50 % experience until May 21.
+			-- Demon's Lullaby: May 7th -> 14th (+7 days of rewards).
+			id = "demons_lullaby",
+			name = "Demon's Lullaby",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "05-07", "05-14" }),
+			rewardDays = 7,
+			display = disp("World Quest: the Demon Mother in the Jakundaf Desert needs babysitters. Fulfil six wishes of a Demon Infant and bring it back pleased. 500 pleased babies: +50 % experience for a week.", "#c0392b", "#78281f", 8),
+		},
+		{
 			id = "cooking_month",
 			name = "Hot Cuisine",
 			kind = "season",
@@ -257,7 +269,6 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
 		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", planned = true, official = true, rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }), rewardDays = 7 },
-		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", planned = true, official = true, rule = R.fixed({ "05-07", "05-14" }), rewardDays = 7 },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
