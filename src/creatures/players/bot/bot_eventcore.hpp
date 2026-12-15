@@ -64,7 +64,8 @@ namespace botevent {
 		                           LIGHTBEARER = 6, // The Lightbearer world quest (Nov 11 -> 15): torch from Lucius, light the basins
 		                           GRYNCH = 7, // Christmas: Grynch Clan Goblins raid one city (Dec 20 -> 28, christmas.lua)
 		                           SANTA = 8, // Christmas: one present per occurrence from Santa Claus (Dec 12 -> 31)
-		                           COUNT = 9 };
+		                           WINTERLIGHT = 9, // Winterlight Solstice (Dec 22 -> Jan 10): hunt Percht Island, reached by the Svargrond small boat
+		                           COUNT = 10 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -83,6 +84,8 @@ namespace botevent {
 				return "grynch";
 			case EventId::SANTA:
 				return "santa";
+			case EventId::WINTERLIGHT:
+				return "winterlight";
 			default:
 				return "none";
 		}
@@ -111,6 +114,9 @@ namespace botevent {
 		}
 		if (s == "santa" || s == "santa_claus" || s == "present" || s == "christmas" || s == "xmas") {
 			return EventId::SANTA;
+		}
+		if (s == "winterlight" || s == "percht" || s == "percht_island" || s == "solstice") {
+			return EventId::WINTERLIGHT;
 		}
 		return EventId::NONE;
 	}
@@ -150,6 +156,9 @@ namespace botevent {
 		// A walk-on gate into the region (MoveEvent tile, e.g. a Fury Gate, aid 9710): from <= 2 tiles of it
 		// the bot steps onto it (Leg::STEP) and the core's script moves it in. {0,0,0} = none.
 		Pt gate;
+		// The tile in front of the gate, for a site with a gate and no authored leg (Percht Island: the
+		// Svargrond small boat): in the site's town the WALK leg goes here, not to the stand behind the gate.
+		Pt gateFront;
 	};
 
 	enum class Leg : uint8_t { ARRIVED,
@@ -175,10 +184,20 @@ namespace botevent {
 		}
 	}
 
+	// Where a WALK leg goes: the stand, or, outside the region of a site behind a gate with no authored
+	// leg, the tile in front of the gate (the step onto the gate follows from there).
+	inline Pt walkGoal(const Site &s, Pt bot) {
+		if (s.gate.x != 0 && s.gateFront.x != 0 && s.legScriptId == 0 && !s.region.contains(bot)) {
+			return s.gateFront;
+		}
+		return s.stand;
+	}
+
 	inline constexpr uint8_t MAX_TOWN_TRIES = 2;
 	inline constexpr uint8_t MAX_SCRIPT_TRIES = 2;
 	inline constexpr uint8_t MAX_WALK_TRIES = 4;
-	inline constexpr uint8_t MAX_STEP_TRIES = 6; // gate steps (a refused step: the core bounced the bot)
+	inline constexpr uint8_t MAX_STEP_TRIES = 6;
+	inline constexpr int32_t GATE_FRONT_REACH = 4; // tiles from a gate with a front tile (no authored leg) at which the step starts // gate steps (a refused step: the core bounced the bot)
 
 	struct LegTries {
 		uint8_t town = 0, script = 0, walk = 0;
@@ -195,8 +214,11 @@ namespace botevent {
 		if (s.region.contains(bot)) {
 			return t.walk < MAX_WALK_TRIES ? Leg::WALK : Leg::STUCK;
 		}
-		// Next to the site's walk-on gate (the authored leg ends on the tile beside it): step on it.
-		if (s.gate.x != 0 && bot.z == s.gate.z && cheb(bot, s.gate) <= 2) {
+		// Next to the site's walk-on gate (the authored leg ends on the tile beside it): step on it. A site
+		// with no leg reaches the gate by a planner walk to its front tile, which stops up to 3 tiles short
+		// (debug arm 1, Percht Island: (32326,31108,7), 3 from the boat), hence the wider reach there; the
+		// step walks the last tiles itself (goTo next to the gate).
+		if (s.gate.x != 0 && bot.z == s.gate.z && cheb(bot, s.gate) <= ((s.gateFront.x != 0 && s.legScriptId == 0) ? GATE_FRONT_REACH : 2)) {
 			return t.step < MAX_STEP_TRIES ? Leg::STEP : Leg::STUCK;
 		}
 		if (botTown != s.townId) {
@@ -730,6 +752,24 @@ namespace botevent {
 		return s;
 	}
 
+	// Winterlight Solstice (Winterlight Solstice, "Percht Island"): the small boat at Svargrond's
+	// harbour takes players to Percht Island while the event runs; they hunt the island's Perchts,
+	// Schiachs and Baleful Bunnies (Infobox Hunt: level 80 for every vocation). The Percht Queen quest
+	// (disguise, lever room, throne room) is left to players. Same shape as the full moon: the creature
+	// being fought is finished when the event ends; `engaged` resets after each kill (bot_event.cpp).
+	inline const Strategy &winterlightHunt() {
+		static const Strategy s { "winterlight:hunt",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "percht_in_view", pred::target, Act::ATTACK, 70 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
 	// Christmas, the Santa visit (Santa Claus, transcript: "hi" -> "present" -> "Here is your
 	// present!"): walk to Santa Claus in a city, greet him, ask for the present. Crystal's npc/santa_claus.lua
 	// hands one present bag per character per occurrence (Seasonal.claim, player KV `seasonal` /
@@ -749,12 +789,29 @@ namespace botevent {
 		return s;
 	}
 
+	namespace winterlight {
+		// What a bot hunts on Percht Island (lower-case creature names, data-global/.../island-monster.xml):
+		// the three hostile island creatures. Never a Bonny Bunny (harmless, and the disguise's soft-hammer
+		// target), an Animated Snowman (a player's own craft), or anything of the queen's fight (The Percht
+		// Queen, Percht Minion, Warm Fire: the throne room is the quest's, players only).
+		inline bool isPrey(const std::string &lowerName) {
+			return lowerName == "percht" || lowerName == "schiach" || lowerName == "baleful bunny";
+		}
+		// Index of a prey name for the per-creature kill counters (0 percht, 1 schiach, 2 baleful bunny, -1 other).
+		inline int32_t preyIndex(const std::string &lowerName) {
+			return lowerName == "percht" ? 0 : (lowerName == "schiach" ? 1 : (lowerName == "baleful bunny" ? 2 : -1));
+		}
+	} // namespace winterlight
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
 		if (e == EventId::GRYNCH) {
 			return grynchRaid();
 		}
 		if (e == EventId::SANTA) {
 			return santaVisit();
+		}
+		if (e == EventId::WINTERLIGHT) {
+			return winterlightHunt();
 		}
 		if (e == EventId::LIGHTBEARER) {
 			return lightbearerBasins();
@@ -1505,8 +1562,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 8> &eventTable() {
-		static const std::array<EventSpec, 8> t { {
+	inline const std::array<EventSpec, 9> &eventTable() {
+		static const std::array<EventSpec, 9> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1531,6 +1588,10 @@ namespace botevent {
 			// Christmas, Santa Claus: every character may ask once per occurrence, no level or premium rule.
 			// Fifteen Santas, and a talk is short: a cap of 30 keeps a handful at each.
 			{ EventId::SANTA, "Santa Claus (Christmas)", { 0, 0, false, 0 }, 30, 100 },
+			// Winterlight Solstice: Percht Island is a premium hunt for level 80 of every vocation (the official data
+			// "Percht Island", Infobox Hunt; the quest page: premium, recommended 100). The island's surface (z7)
+			// holds 73 hostile creatures (28 Perchts, 33 Schiachs, 12 Baleful Bunnies): a cap of 12.
+			{ EventId::WINTERLIGHT, "Winterlight Solstice (Percht Island)", { 80, 0, true, 0 }, 12, 100 },
 		} };
 		return t;
 	}
