@@ -40,7 +40,8 @@
 -- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest | fishroll on|off|auto |
 --     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua) | the stages'
 --     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua; whackreset, whackspawn,
---     whackhead, whacklen, whackpoints, whackend, whackstatus: events/orcsoberfest_whack.lua)
+--     whackhead, whacklen, whackpoints, whackend, whackstatus: events/orcsoberfest_whack.lua; sausagereset,
+--     sausagemin, sausagekind, sausagelen, sausagehungry, sausagestatus: events/orcsoberfest_sausage.lua)
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
