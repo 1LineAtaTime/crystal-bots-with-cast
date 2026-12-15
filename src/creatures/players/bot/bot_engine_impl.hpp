@@ -8968,8 +8968,19 @@ private:
 		bool santaPrev = false, santaKnown = false, santaDirty = true;
 		int32_t santaTalkTries = 0;
 		int64_t santaLegMs = 0, santaAbsentMs = 0;
+		// crystal #75: a WALK leg's no-progress watch (where the bot stood when the watch last moved, since when,
+		// and the last tick the watch ran, so a fight in between does not count as standing still).
+		Position moveRefPos {};
+		int64_t moveRefMs = 0, moveCheckMs = 0;
+		bool houseEscaped = false; // the leg already said `alana sio` once this run
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
+	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
+	// instead of the idle stranded recovery (bot_stranded.cpp -> bot_event.cpp, `[EVENT] defend-resume`).
+	void noteEventDefendResume(BotState& bot);
+	// crystal #75: a bot boxed in inside a house (player furniture round the door) leaves the way any
+	// character can: `alana sio "<own name>"` (House: "Everyone can cast this on themselves").
+	bool escapeHouseBySpell(BotState& bot, const char* why);
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
 	// v3 (#31): a cake lurer with a golem on the hook never gives way to the bot-yield system (bot_event.cpp).
 	bool eventHoldsPlace(uint32_t guid) const;

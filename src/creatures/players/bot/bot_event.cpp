@@ -390,6 +390,28 @@ namespace {
 		std::vector<int32_t> wlTripSec; // seconds from the join to the arrival on the island
 	};
 	EventWorld s_ev;
+
+	// Shared run guards (crystal #73 / #75, scale wave 2026-12-15) and their closed-loop counters,
+	// printed as the `[EVENT] 60s guards` line. Thresholds:
+	//   #73 defendResume= counts fights that no longer send a bot home: 0 `[STRANDED] ... why=defend_kill`
+	//       inside a run (the arms measured 42 / 464 / 54).
+	//   #75 a `stuck` / `exit_stuck` abort bans that (event, site) for the bot for STUCK_SITE_COOLDOWN_MS
+	//       (stuckBans= / stuckSkip=): 0 repeated same-site stuck aborts per bot; a WALK leg that has not moved
+	//       for EVENT_WALK_NOMOVE_MS is cut (nomoveCuts=), and a bot boxed in inside a house says
+	//       `alana sio "<own name>"` once per run (houseEscapes= / houseEscapeFails=).
+	struct EventGuards {
+		struct Ban {
+			EventId ev = EventId::NONE;
+			uint8_t site = 0;
+			int64_t untilMs = 0;
+		};
+		std::unordered_map<uint32_t, std::vector<Ban>> bans; // guid -> sites given up `stuck`
+		uint64_t defendResume = 0, stuckBans = 0, stuckSkip = 0, nomoveCuts = 0, houseEscapes = 0, houseEscapeFails = 0;
+	};
+	EventGuards s_guards;
+	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
+	constexpr int64_t EVENT_WALK_NOMOVE_MS = 90000; // a WALK leg that has not moved 3+ tiles this long is cut
+	constexpr int64_t EVENT_WALK_GAP_MS = 5000; // the watch not run this long (a fight owned the bot): start over
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
 
 	// Christmas (#59): the calendar's public record (KV `seasonal` / `christmas`: active, occ), the live
@@ -1670,6 +1692,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 	// --- 60 s summary while anything is going on ---
 	if (nowMs >= s_ev.nextSummaryMs) {
 		s_ev.nextSummaryMs = nowMs + 60000;
+		bool anyShown = false;
 		for (const auto &spec : botevent::eventTable()) {
 			int32_t stage = 0;
 			const bool active = eventActive(spec.id, &stage);
@@ -1686,6 +1709,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (!active && total == 0) {
 				continue;
 			}
+			anyShown = true;
 			const size_t i = evIdx(spec.id);
 			const auto &v = s_ev.verdicts[i];
 			std::string world;
@@ -1820,7 +1844,31 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                whyS.empty() ? std::string() : whyS.substr(1));
 			}
 		}
+		if (anyShown) {
+			// crystal #73 / #75 closed loop (totals since load; thresholds at s_guards).
+			size_t bansLive = 0;
+			for (const auto &[g, v] : s_guards.bans) {
+				for (const auto &b : v) {
+					bansLive += b.untilMs > nowMs ? 1 : 0;
+				}
+			}
+			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={}",
+			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
+			                s_guards.houseEscapeFails);
+		}
 	}
+}
+
+void BotEngine::noteEventDefendResume(BotState &bot) {
+	const auto it = eventRuns_.find(bot.guid);
+	if (it == eventRuns_.end()) {
+		return;
+	}
+	const auto &run = it->second;
+	s_guards.defendResume++;
+	g_logger().info("[EVENT] defend-resume bot='{}' guid={} ev={} phase={} leg={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+	                botevent::phaseName(run.phase), botevent::legName(run.leg), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.defendResume);
+	castLog(bot, fmt::format("EVENT: attacker dead, back to the {} run", botevent::eventName(run.ev)));
 }
 
 // Is this event (stage) running in the world? Read from the adapter cache, never from a date.
@@ -2296,6 +2344,26 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		g_logger().info("[EVENT] santa start bot='{}' guid={} town={} santa='{}' present={} claimed={} budget={}s occ={}", bot.name, bot.guid, bot.townId,
 		                kSantaCity[run.site].city, s_xmas.santaId[run.site] != 0 ? 1 : 0, run.santaPrev ? 1 : 0, (run.performUntilMs - now) / 1000, s_xmas.occ);
 	}
+	// crystal #75: a site this bot gave up `stuck` is not picked again for STUCK_SITE_COOLDOWN_MS (the scale wave
+	// re-joined a Port Hope Santa three times, 16 min each). A forced join (GM / test hook) is not held back.
+	if (!force) {
+		if (auto bit = s_guards.bans.find(bot.guid); bit != s_guards.bans.end()) {
+			std::erase_if(bit->second, [now](const EventGuards::Ban &b) { return b.untilMs <= now; });
+			for (const auto &b : bit->second) {
+				if (b.ev == ev && b.site == run.site) {
+					s_guards.stuckSkip++;
+					const auto* bs = eventSite(run);
+					g_logger().info("[EVENT] skip bot='{}' guid={} ev={} site='{}' why=stuck_cooldown left={}s from=({},{},{}) total={}", bot.name, bot.guid,
+					                botevent::eventName(ev), bs ? bs->name : "?", (b.untilMs - now) / 1000, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+					                s_guards.stuckSkip);
+					return false;
+				}
+			}
+			if (bit->second.empty()) {
+				s_guards.bans.erase(bit);
+			}
+		}
+	}
 	auto &r = eventRuns_[bot.guid] = run;
 	const auto* site = eventSite(r);
 	s_ev.joins[evIdx(ev)]++;
@@ -2335,6 +2403,7 @@ void BotEngine::eventWalkTo(BotState &bot, EventRun &run, const Position &goal) 
 	run.walkGoal = goal;
 	run.leg = Leg::WALK;
 	run.legStartMs = OTSYS_TIME();
+	run.moveCheckMs = 0; // crystal #75: a fresh no-progress watch per leg
 }
 
 bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botevent::Site &site, bool leaving) {
@@ -2543,7 +2612,39 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 		case Leg::WALK:
 			if (bot.hasWalkTarget && bot.walkTarget == run.walkGoal) {
 				if (now - run.legStartMs < 6 * 60 * 1000) {
-					return true;
+					// crystal #75: no progress. The scale wave's Port Hope Santa walk stood on (32640,32747,7), boxed in
+					// inside house 3222 by its furniture, for the 4 min walk budget x 4 tries (968 s) per run. The
+					// watch starts over after a gap (a fight owned the bot) or once the bot moved 3+ tiles.
+					if (run.moveCheckMs == 0 || now - run.moveCheckMs > EVENT_WALK_GAP_MS || run.moveRefPos.z != bot.currentPos.z
+					    || evCheb(run.moveRefPos, bot.currentPos) > 2) {
+						run.moveRefPos = bot.currentPos;
+						run.moveRefMs = now;
+					}
+					run.moveCheckMs = now;
+					if (now - run.moveRefMs < EVENT_WALK_NOMOVE_MS) {
+						return true;
+					}
+					const auto tile = g_game().map.getTile(bot.currentPos);
+					if (tile && tile->getHouse() && !run.houseEscaped) {
+						// Inside a house: leave it the way any character can (once per run), then plan the leg again.
+						run.houseEscaped = true;
+						const bool out = escapeHouseBySpell(bot, "event_walk");
+						(out ? s_guards.houseEscapes : s_guards.houseEscapeFails)++;
+						if (!out) {
+							run.moveRefMs = now; // one more watch window, then the plain cut below
+							return true;
+						}
+					} else {
+						s_guards.nomoveCuts++;
+						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-nomove phase={} to=({},{},{}) at=({},{},{}) stillSec={} legSec={} house={} total={}",
+						                bot.name, bot.guid, botevent::eventName(run.ev), botevent::phaseName(run.phase), run.walkGoal.x, run.walkGoal.y,
+						                run.walkGoal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, (now - run.moveRefMs) / 1000,
+						                (now - run.legStartMs) / 1000, tile && tile->getHouse() ? 1 : 0, s_guards.nomoveCuts);
+					}
+					if (const auto p = bot.getPlayer(); p && !p->listWalkDir.empty()) {
+						p->listWalkDir.clear();
+						p->stopEventWalk();
+					}
 				}
 				bot.hasWalkTarget = false;
 				clearPlannerWalk(bot.guid);
@@ -5131,6 +5232,13 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 			clearPlannerWalk(bot.guid);
 			syncTownIdToPos(bot);
 		}
+	}
+	if (abort && (why == "stuck" || why == "exit_stuck")) {
+		// crystal #75: this site is not picked again for this bot for a while (startEventRun).
+		auto &bans = s_guards.bans[bot.guid];
+		std::erase_if(bans, [&](const EventGuards::Ban &b) { return b.untilMs <= now || (b.ev == run.ev && b.site == run.site); });
+		bans.push_back({ run.ev, run.site, now + STUCK_SITE_COOLDOWN_MS });
+		s_guards.stuckBans++;
 	}
 	g_logger().info("[EVENT] {} bot='{}' guid={} ev={} reason={} phase={} sec={} bites={} kills={} looted={} delivered={} virt={} at=({},{},{}) -> reroll",
 	                abort ? "abort" : "end", bot.name, bot.guid, botevent::eventName(run.ev), why, botevent::phaseName(run.phase),

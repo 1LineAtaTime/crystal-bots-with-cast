@@ -4673,6 +4673,14 @@ bool BotEngine::checkIdleStuck(BotState& bot) {
 		w.sinceMs = now; // a new IDLE stretch (the bot was in another state, or this is its first IDLE tick)
 	}
 	w.lastSeenMs = now;
+	// crystal #75: an event run holds IDLE between its actions (exempt below), so its IDLE stretch must
+	// start when the run ends. Before, the watch kept counting through the run and fired in the very
+	// tick a run ended (IDLE_STUCK idleSec=966-1021 right after an `abort`), forcing a reroll that
+	// re-joined the same event at once (scale wave 2026-12-15: 20/15/16 per arm).
+	if (isEventRunning(bot.guid)) {
+		w.sinceMs = now;
+		return false;
+	}
 	if (now - w.sinceMs < IDLE_STUCK_MS) return false;
 
 	// Legitimate long holders: not stuck. Re-evaluated every tick, logged never.

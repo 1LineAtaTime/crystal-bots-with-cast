@@ -1122,6 +1122,44 @@ void BotEngine::endHouseVisit(uint32_t guid, const char* reason) {
 	g_logger().info("[HOUSE_VISIT_END] guid={} house={} reason={} arrived={}", guid, houseId, reason, arrived ? 1 : 0);
 }
 
+// crystal #75: a bot that cannot walk out of a house (the scale wave 2026-12-15: house 3222, Port Hope, where a
+// magical tree and a bamboo wall sat between the dwell tile and the door; the walk stood on (32640,32747,7)
+// for 16 min per try) leaves the way any character can. House: `alana sio "character"` kicks
+// that character to the front door, and "everyone can cast this on themselves" (data/scripts/spells/house/
+// house_kick.lua: the caster's own name -> the house's exit position). Spoken, so a watcher sees the words.
+bool BotEngine::escapeHouseBySpell(BotState& bot, const char* why) {
+	auto player = bot.getPlayer();
+	if (!player || bot.hibernated || player->isRemoved()) {
+		return false;
+	}
+	const auto tile = player->getTile();
+	const auto house = tile ? tile->getHouse() : nullptr;
+	if (!house) {
+		return false;
+	}
+	if (!player->listWalkDir.empty()) {
+		player->listWalkDir.clear();
+		player->stopEventWalk();
+	}
+	const Position from = player->getPosition();
+	std::string words = fmt::format("alana sio \"{}\"", player->getName());
+	const std::string said = words;
+	const auto res = botSaySpell(player, words);
+	if (res == TALKACTION_BREAK) {
+		player->saySpell(TALKTYPE_SAY, said, false);
+	}
+	const Position to = player->getPosition();
+	const bool moved = to != from;
+	if (moved) {
+		bot.currentPos = to;
+		bot.lastPos = to;
+	}
+	g_logger().info("[HOUSE_ESCAPE] bot='{}' guid={} why={} house={} from=({},{},{}) to=({},{},{}) ok={} ret={}", bot.name, bot.guid, why,
+		house->getId(), from.x, from.y, from.z, to.x, to.y, to.z, moved ? 1 : 0, static_cast<int>(res));
+	castLog(bot, fmt::format("HOUSE: boxed in, '{}' -> {}", said, moved ? "out at the door" : "refused"));
+	return moved;
+}
+
 // ============================================================================
 // Debug commands
 // ============================================================================
