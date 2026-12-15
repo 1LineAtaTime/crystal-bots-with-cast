@@ -273,8 +273,21 @@ function questReward.onUse(player, item, fromPosition, itemEx, toPosition)
 		return true
 	end
 
+	-- A chest that opens only under a quest condition: setting.canOpen(player) -> ok, refusal message.
+	if setting.canOpen then
+		local ok, refusal = setting.canOpen(player)
+		if not ok then
+			if refusal then
+				player:sendTextMessage(MESSAGE_EVENT_ADVANCE, refusal)
+			end
+			return true
+		end
+	end
+
 	if setting.weight then
-		local message = "You have found a " .. getItemName(setting.container) .. "."
+		-- A chest with no container hands over its reward item itself (e.g. the Nightmare Teddy): name that,
+		-- not the missing container ("You have found a . But you have no room to take it.").
+		local message = "You have found a " .. getItemName(setting.container or setting.reward[1][1]) .. "."
 		local backpack = player:getSlotItem(CONST_SLOT_BACKPACK)
 		if not backpack or backpack:getEmptySlots(true) < 1 then
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, message .. " But you have no room to take it.")

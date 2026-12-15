@@ -2874,6 +2874,17 @@ ChestUnique = {
 		reward = { { 21982, 1 } },
 		weight = 6.00,
 		questName = "NightmareTeddyQuest",
+		-- the official Nightmare Teddy Quest quest details: the drawers "can only be opened by players who have taken
+		-- part in killing all six Terrorsleeps". The kills are counted per player by
+		-- scripts/quests/nightmare_teddy/creaturescripts_terrorsleep_kill.lua (questKV "terrorsleeps").
+		canOpen = function(player)
+			local kills = player:questKV("NightmareTeddyQuest"):get("terrorsleeps") or 0
+			if kills >= 6 then
+				return true
+			end
+			-- No official text is known for the refusal; this one only says what is missing.
+			return false, string.format("The drawers will not open. Only those who took part in killing all six Terrorsleeps may open them (%d/6).", kills)
+		end,
 	},
 	-- Ferumbras' Ascension Quest
 	[6306] = {

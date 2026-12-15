@@ -20,6 +20,10 @@
 // (`seasonHuntClosed`, every live / virtual / party pick: `why` reason `season_closed`). The kernel half
 // (portal table, verdicts) is botevent::nightmare in bot_eventcore.hpp, unit-tested.
 //
+// Town: out on a portal hunt (walk out, patrol, walk home) the bot keeps the hunt's town. The isle reaches
+// no town on foot, so pickBotTown read it as Roshamuul (nearest temple) and the depot / shop / walk-home
+// code keyed off the wrong town: `[MWC_HUNT] town keep` once per bot and hunt, `townKeep=` in the 60 s line.
+//
 // Telemetry: `[MWC_HUNT] nightmare world` on every change, `[MWC_HUNT] enter|exit ... via=portal|bridge`
 // per landing row (a `bridge` = the engine's TELEPORT row had to move the bot: the portal step failed;
 // acceptance 0), and the 60 s `[MWC_HUNT] 60s` line. `/cavebot seasonhunt` prints the same.
@@ -44,7 +48,10 @@ namespace {
 		struct Counters {
 			uint64_t closedRejects = 0, openPasses = 0;
 			uint64_t enterPortal = 0, enterBridge = 0, exitPortal = 0, exitBridge = 0;
+			uint64_t townKeep = 0; // bots that kept the hunt's town where the isle reads as another (once per hunt)
 		} win, total;
+		// guid -> (script id, huntStartTime) whose town keep was logged
+		std::unordered_map<uint32_t, std::pair<uint32_t, int64_t>> townKeepLogged;
 	};
 	SeasonHuntState s_sh;
 
@@ -82,7 +89,8 @@ bool BotEngine::seasonHuntClosed(const HuntScript& s) {
 	if (s_sh.indexedData != static_cast<const void*>(huntScripts_.data()) || s_sh.indexedSize != huntScripts_.size()) {
 		s_sh.portalOf.clear();
 		std::vector<botevent::Pt> leg;
-		for (const auto &h : huntScripts_) {
+		uint32_t fcRefreshed = 0;
+		for (auto &h : huntScripts_) {
 			leg.clear();
 			for (const auto &w : h.travelToWaypoints) {
 				leg.push_back(toPt(w.pos));
@@ -90,6 +98,19 @@ bool BotEngine::seasonHuntClosed(const HuntScript& s) {
 			const int32_t p = nm::portalOfLeg(leg);
 			if (p >= 0) {
 				s_sh.portalOf[h.id] = p;
+				// The ridge ramps by the portals are part of the overlay. Read the walk-on floor change of
+				// every row again on the map as it is now: a row whose ramp was not on the map when the CSV
+				// was read was followed as a plain stand, so stepping on it left the bot one floor up with
+				// no GRACE-FC arrival (WP_OFFFLOOR noplan -> skip; the boot zgraph cache has no overlay).
+				for (auto* list : { &h.travelToWaypoints, &h.patrolWaypoints, &h.travelFromWaypoints }) {
+					for (auto &w : *list) {
+						const bool fc = isWalkOnFcTile(w.pos);
+						if (fc != w.isWalkOnFc) {
+							w.isWalkOnFc = fc;
+							fcRefreshed++;
+						}
+					}
+				}
 			}
 		}
 		s_sh.indexedData = huntScripts_.data();
@@ -98,7 +119,7 @@ bool BotEngine::seasonHuntClosed(const HuntScript& s) {
 		for (const auto &[id, p] : s_sh.portalOf) {
 			list += fmt::format("{}{}:{}", list.empty() ? "" : " ", id, portalName(p));
 		}
-		g_logger().info("[MWC_HUNT] nightmare index scripts={} [{}]", s_sh.portalOf.size(), list);
+		g_logger().info("[MWC_HUNT] nightmare index scripts={} [{}] fcRefreshed={}", s_sh.portalOf.size(), list, fcRefreshed);
 	}
 	const auto it = s_sh.portalOf.find(s.id);
 	const int32_t need = it == s_sh.portalOf.end() ? -1 : it->second;
@@ -142,10 +163,10 @@ void BotEngine::seasonHuntTick(int64_t nowMs) {
 		s_sh.nextLogMs = nowMs + 60000;
 		const auto &w = s_sh.win;
 		// Quiet while nothing is gated and nothing happened (an ordinary day with the isles closed logs the rejects).
-		if (!s_sh.portalOf.empty() && (w.closedRejects || w.openPasses || w.enterPortal || w.enterBridge || w.exitPortal || w.exitBridge)) {
-			g_logger().info("[MWC_HUNT] 60s nightmare portal={} name='{}' kv={} picks open={} closed={} | enter portal={} bridge={} | exit portal={} bridge={}",
+		if (!s_sh.portalOf.empty() && (w.closedRejects || w.openPasses || w.enterPortal || w.enterBridge || w.exitPortal || w.exitBridge || w.townKeep)) {
+			g_logger().info("[MWC_HUNT] 60s nightmare portal={} name='{}' kv={} picks open={} closed={} | enter portal={} bridge={} | exit portal={} bridge={} | townKeep={}",
 			                s_sh.open, portalName(s_sh.open), s_sh.kvActive ? 1 : 0, w.openPasses, w.closedRejects, w.enterPortal, w.enterBridge, w.exitPortal,
-			                w.exitBridge);
+			                w.exitBridge, w.townKeep);
 		}
 		s_sh.win = {};
 	}
@@ -178,6 +199,30 @@ void BotEngine::seasonHuntNoteTeleportRow(const BotState& bot, const Position& b
 	                bot.huntScriptId, portalName(p), portal ? "portal" : "bridge", before.x, before.y, before.z, row.x, row.y, row.z, s_sh.open);
 }
 
+bool BotEngine::seasonHuntKeepsTown(const BotState& bot, uint32_t straight) {
+	const auto it = s_sh.portalOf.find(bot.huntScriptId);
+	if (it == s_sh.portalOf.end()) {
+		return false;
+	}
+	if (straight != 0 && straight != bot.huntTownId) {
+		auto &logged = s_sh.townKeepLogged[bot.guid];
+		const std::pair<uint32_t, int64_t> key { bot.huntScriptId, bot.huntStartTime };
+		if (logged != key) {
+			logged = key;
+			s_sh.win.townKeep++;
+			s_sh.total.townKeep++;
+			const auto nameOf = [](uint32_t id) -> std::string {
+				const auto t = g_game().map.towns.getTown(id);
+				return t ? t->getName() : "?";
+			};
+			g_logger().info("[MWC_HUNT] town keep bot='{}' hunt={} portal='{}' town={}:{} straight={}:{} phase={} at=({},{},{}){}", bot.name,
+			                bot.huntScriptId, portalName(it->second), bot.huntTownId, nameOf(bot.huntTownId), straight, nameOf(straight),
+			                static_cast<int>(bot.huntPhase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.hibernated ? " virtual=1" : "");
+		}
+	}
+	return true;
+}
+
 std::string BotEngine::seasonHuntCommand(const std::string& arg) {
 	(void)arg;
 	std::string scripts;
@@ -192,7 +237,7 @@ std::string BotEngine::seasonHuntCommand(const std::string& arg) {
 	}
 	const auto &t = s_sh.total;
 	return fmt::format("seasonhunt nightmare: kv={} active={} portal={} name='{}' | scripts:{} | since boot: picks open={} closed={}, enter portal={} bridge={}, "
-	                   "exit portal={} bridge={}",
+	                   "exit portal={} bridge={}, townKeep={}",
 	                   s_sh.kvFound ? 1 : 0, s_sh.kvActive ? 1 : 0, s_sh.open, portalName(s_sh.open), scripts.empty() ? " (not indexed yet)" : scripts, t.openPasses,
-	                   t.closedRejects, t.enterPortal, t.enterBridge, t.exitPortal, t.exitBridge);
+	                   t.closedRejects, t.enterPortal, t.enterBridge, t.exitPortal, t.exitBridge, t.townKeep);
 }

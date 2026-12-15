@@ -8966,6 +8966,10 @@ private:
 	void seasonHuntTick(int64_t nowMs);
 	// A hunt TELEPORT row ran: `before` = where the bot stood. Logs via=portal|bridge for a portal hunt.
 	void seasonHuntNoteTeleportRow(const BotState& bot, const Position& before, const Position& row);
+	// pickBotTown: true = keep the hunt's own town for this bot. A portal hunt's isle reaches no town on
+	// foot (the way in and out is the MoveEvent), so the reach rule fell to the nearest temple (Roshamuul);
+	// travel_from walks back to the hunt's town. Logs `[MWC_HUNT] town keep` once per bot and hunt.
+	bool seasonHuntKeepsTown(const BotState& bot, uint32_t straight);
 	// /cavebot seasonhunt [status]
 	std::string seasonHuntCommand(const std::string& arg);
 	// /cavebot <bot> event join <id>|leave|status
