@@ -15,7 +15,7 @@
 	<monster centerx="33867" centery="31110" centerz="7" radius="3">
 		<monster name="Celebrating Orger" x="0" y="0" z="7" spawntime="60" />
 	</monster>
-	<monster centerx="33857" centery="31103" centerz="7" radius="3">
+	<monster centerx="33865" centery="31099" centerz="7" radius="3">
 		<monster name="Celebrating Orger" x="0" y="0" z="7" spawntime="60" />
 	</monster>
 	<monster centerx="33835" centery="31111" centerz="7" radius="3">

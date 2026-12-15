@@ -60179,7 +60179,10 @@
 		<attribute key="weight" value="100" />
 	</item>
 	<item fromid="32036" toid="32038" name="reserved sprite" />
-	<item fromid="32039" toid="32042" name="unknown" />
+	<item fromid="32039" toid="32041" article="an" name="armable beer trap">
+		<attribute key="primarytype" value="utilities" />
+	</item>
+	<item id="32042" name="unknown" />
 	<item id="32043" article="a" name="bass">
 		<attribute key="primarytype" value="food" />
 		<attribute key="showCount" value="1" />
