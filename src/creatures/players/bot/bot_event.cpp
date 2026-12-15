@@ -2517,6 +2517,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				run.pzWaitMs = now;
 				run.pzRefugePicks = 0;
 				run.pzRefuge = Position();
+				run.pzQuietReached = false;
 				s_guards.pzWaits++;
 				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} total={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), site.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, holdMs / 1000,
@@ -2594,6 +2595,12 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 						}
 					}
 					const bool stay = kind && kind[0] == 's';
+					// The hold is for the lock, not the walk: the first quiet stay restarts the clock (arm 1 of
+					// round 3: the walk from the basin to Lucius' road took 144 s of the 180 s hold).
+					if (stay && !run.pzQuietReached) {
+						run.pzQuietReached = true;
+						run.pzWaitMs = now;
+					}
 					if (stay && run.pzRefuge == here) {
 						return true; // still standing in the quiet spot already logged
 					}

@@ -8992,6 +8992,7 @@ private:
 		// (viaIdx = the checkpoint of the leg in flight, -1 = the stand; viaMask = checkpoints already used).
 		Position pzRefuge {};
 		uint8_t pzRefugePicks = 0;
+		bool pzQuietReached = false; // the hold clock restarted once, on the first quiet stay of this wait
 		Position walkFromPos {};
 		uint8_t walkFastFails = 0;
 		uint8_t viaMask = 0;
