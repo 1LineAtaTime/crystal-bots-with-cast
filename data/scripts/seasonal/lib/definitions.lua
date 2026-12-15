@@ -141,6 +141,17 @@ return function(Calendar)
 			display = disp("Every daily reward is doubled this month.", "#27ae60", "#196f3d", 3, true),
 		},
 		{
+			-- events/spring_into_life.lua: 70 hidden nests (5 per town) give Surprise Nests once per
+			-- year, chickens / rabbits / silver rabbits drop coloured eggs, Dragon Hatchlings +25 %
+			-- experience. Spring into Life: April 16th -> 23rd.
+			id = "spring_into_life",
+			name = "Spring into Life",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "04-16", "04-23" }),
+			display = disp("Spring into Life: five hidden nests wait in every town, rabbits and chickens carry coloured eggs, and Dragon Hatchlings give 25 % more experience.", "#a3e048", "#5b8a1e", 6),
+		},
+		{
 			id = "cooking_month",
 			name = "Hot Cuisine",
 			kind = "season",
@@ -246,7 +257,6 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
 		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", planned = true, official = true, rule = R.fixed({ { "03-15", "03-23" }, { "09-15", "09-23" } }), rewardDays = 7 },
-		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", planned = true, official = true, rule = R.fixed({ "04-16", "04-23" }) },
 		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", planned = true, official = true, rule = R.fixed({ "05-07", "05-14" }), rewardDays = 7 },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", planned = true, official = true, rule = R.fixed({ "06-21", "06-25" }), rewardDays = 10 },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
