@@ -8944,6 +8944,18 @@ private:
 		int32_t lbLit = 0, lbTries = 0, lbReachTries = 0, lbTalkTries = 0;
 		int64_t lbLegMs = 0, lbTileMs = 0, lbUseMs = 0, lbBusyMs = 0, lbTalkMs = 0;
 		Position lbTile {}; // the tile next to the basin the bot walks to
+		// Christmas (#59). Grynch raid: site = the raid city (bot_event.cpp kGrynch); the goblin the bot walks
+		// to (SEARCH) and since when, the goblin it fights and since when, goblins given up this run, the
+		// last walk-leg cut check, and whether it arrived live while the city was raided (the engaged% row).
+		uint32_t gyGoalId = 0, gyTargetId = 0;
+		int64_t gyGoalMs = 0, gyTargetMs = 0, gyCutMs = 0;
+		std::vector<uint32_t> gySkip;
+		bool gyArrivedLive = false;
+		int32_t gyGiveups = 0;
+		// Santa visit: site = the Santa city (kSanta); the claim as last read, the dialog tries, timers.
+		bool santaPrev = false, santaKnown = false, santaDirty = true;
+		int32_t santaTalkTries = 0;
+		int64_t santaLegMs = 0, santaAbsentMs = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
@@ -8979,6 +8991,9 @@ private:
 	bool eventMarkPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // cake stage 3 (#30)
 	bool eventMarkExitIsle(BotState& bot, EventRun& run);
 	bool eventLbPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // The Lightbearer (#52)
+	bool eventSantaPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // Christmas, Santa (#59)
+	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
+	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
 	bool eventLeaveStep(BotState& bot, EventRun& run);
 	bool eventAttack(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
 	void eventStopAttack(BotState& bot, const std::shared_ptr<Player>& player);
