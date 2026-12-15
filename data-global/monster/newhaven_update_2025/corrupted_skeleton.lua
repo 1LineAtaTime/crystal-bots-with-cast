@@ -77,7 +77,7 @@ monster.voices = {
 -- Loot based on statistics (1,408 kills, avg 9.5 gold)
 monster.loot = {
 	{ id = 3031, chance = 100000, maxCount = 15 }, -- gold coin (100%)
-	{ id = 7618, chance = 26280 }, -- health potion (26.28%)
+	{ id = 266, chance = 26280 }, -- health potion (26.28%)
 	{ id = 3723, chance = 15130, maxCount = 2 }, -- white mushroom (15.13%)
 	{ id = 3337, chance = 4470 }, -- bone club (4.47%)
 	{ id = 3115, chance = 2980 }, -- bone (2.98%)

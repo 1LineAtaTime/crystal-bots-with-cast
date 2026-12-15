@@ -34,12 +34,24 @@ local function enabled()
 	return configKeys.AREA_MUSIC_ENABLE == nil or configManager.getBoolean(configKeys.AREA_MUSIC_ENABLE)
 end
 
-local function cooldownMs()
+-- #83: read at USE time, so `/reload config` (needs allowReload = true) changes the cooldown of
+-- every track played after it; a cooldown already running keeps its end. A change is logged once.
+function AreaMusic.cooldownRange()
 	local lo = configKeys.AREA_MUSIC_COOLDOWN_MIN_SEC and configManager.getNumber(configKeys.AREA_MUSIC_COOLDOWN_MIN_SEC) or 600
 	local hi = configKeys.AREA_MUSIC_COOLDOWN_MAX_SEC and configManager.getNumber(configKeys.AREA_MUSIC_COOLDOWN_MAX_SEC) or 1200
 	if hi < lo then
 		hi = lo
 	end
+	return lo, hi
+end
+
+local function cooldownMs()
+	local lo, hi = AreaMusic.cooldownRange()
+	local seen = AreaMusic.cooldownSeen
+	if seen and (seen[1] ~= lo or seen[2] ~= hi) then
+		logger.info("[AREA_MUSIC] cooldown config changed {}..{}s -> {}..{}s (applies to tracks played from now on)", seen[1], seen[2], lo, hi)
+	end
+	AreaMusic.cooldownSeen = { lo, hi }
 	return math.random(lo, hi) * 1000
 end
 
@@ -148,7 +160,9 @@ function areaMusicStartup.onStartup()
 	if WorldAreas.ready then
 		WorldAreas.checkCoverage()
 	end
-	logger.info("[AREA_MUSIC] enabled={} cooldown={}..{}s", tostring(enabled()), configKeys.AREA_MUSIC_COOLDOWN_MIN_SEC and configManager.getNumber(configKeys.AREA_MUSIC_COOLDOWN_MIN_SEC) or 600, configKeys.AREA_MUSIC_COOLDOWN_MAX_SEC and configManager.getNumber(configKeys.AREA_MUSIC_COOLDOWN_MAX_SEC) or 1200)
+	local lo, hi = AreaMusic.cooldownRange()
+	AreaMusic.cooldownSeen = { lo, hi }
+	logger.info("[AREA_MUSIC] enabled={} cooldown={}..{}s", tostring(enabled()), lo, hi)
 	return true
 end
 

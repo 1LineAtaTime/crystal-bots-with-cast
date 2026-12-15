@@ -66,15 +66,15 @@ monster.voices = {
 -- Loot based on statistics (21 kills, avg 88.57 gold)
 monster.loot = {
 	{ id = 3031, chance = 100000, minCount = 13, maxCount = 46 }, -- gold coin (100%)
-	{ id = 7618, chance = 23810, minCount = 1, maxCount = 3 }, -- health potion (23.81%)
-	{ id = 7620, chance = 23810, minCount = 1, maxCount = 3 }, -- mana potion (23.81%)
+	{ id = 266, chance = 23810, minCount = 1, maxCount = 3 }, -- health potion (23.81%)
+	{ id = 268, chance = 23810, minCount = 1, maxCount = 3 }, -- mana potion (23.81%)
 	{ id = 3338, chance = 14290 }, -- bone sword (14.29%)
 	{ id = 3359, chance = 4760 }, -- brass armor (4.76%)
 	{ id = 8820, chance = 4760 }, -- magician's robe (4.76%)
 	{ id = 3375, chance = 4760 }, -- soldier helmet (4.76%)
 	{ id = 3074, chance = 4760 }, -- wand of vortex (4.76%)
 	{ id = 3723, chance = 4760, maxCount = 2 }, -- white mushroom (4.76%)
-	{ id = 44773, chance = 4760 }, -- refined bow (4.76%)
+	{ id = 51760, chance = 4760 }, -- refined bow (4.76%)
 }
 
 monster.attacks = {
