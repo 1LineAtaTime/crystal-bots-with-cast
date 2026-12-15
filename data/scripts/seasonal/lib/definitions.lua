@@ -291,7 +291,27 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Planned: calendar only (later phases). Never active, not shown in the client.
 		-- -------------------------------------------------------------------------------------
-		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", planned = true, official = true, rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }) },
+		{
+			-- events/orcsoberfest.lua: Orcsoberfest Island (LuN's map as an overlay on Percht Island's
+			-- coordinates), the tent teleport south of Thais, Xaver. Orcsoberfest: from the
+			-- second Friday until the third Friday of March and October.
+			id = "orcsoberfest",
+			name = "Orcsoberfest",
+			kind = "bar",
+			official = true,
+			rule = R.nthWeekday({ months = { 3, 10 }, n = 2, weekday = FRIDAY, toN = 3 }),
+			display = disp("World Quest: a tent south of Thais leads to Orcsoberfest Island. Celebrate with the orgers, play their games and earn festive points.", "#d4ac0d", "#9a7d0a", 8),
+		},
+		{
+			-- the Orcsoberfest world reward (the official Orcsoberfest quest details: "the weekend following the
+			-- event, from server save on Friday until server save on Monday"): +50 % experience from
+			-- creatures of the Demon bestiary class (events/orcsoberfest.lua)
+			id = "orcsoberfest_bonus",
+			name = "Orcsoberfest Reward",
+			kind = "bonus",
+			rule = R.nthWeekday({ months = { 3, 10 }, n = 3, weekday = FRIDAY, days = 3 }),
+			display = disp("Orcsoberfest world reward: creatures of the demon class give 50% more experience.", "#f7dc6f", "#b7950b", 7),
+		},
 		{
 			-- events/bewitched.lua: the witches' cauldron under the Green Claw Swamp, Minzy, 8-hour phases
 			-- of 200 ingredients, Bane Bringer raids. Every phase filled -> 50 % more experience for 10 days.
