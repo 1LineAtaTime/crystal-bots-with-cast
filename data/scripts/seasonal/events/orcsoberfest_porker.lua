@@ -280,7 +280,8 @@ local DROP = ORCSOBERFEST_ORGER_DROP
 local orgerThink = CreatureEvent("SeasonalOrcsoberfestOrgerThink")
 
 function orgerThink.onThink(creature, interval)
-	if not O.mapLoaded() or not O.inBox(creature:getPosition()) then
+	local here = creature:getPosition()
+	if not O.mapLoaded() or not (O.inBox(here) or (O.inFeedingGrounds ~= nil and O.inFeedingGrounds(here))) then
 		return true
 	end
 	local cid = creature:getId()

@@ -60319,9 +60319,8 @@
 	<item id="32021" name="burning wall">
 		<attribute key="primarytype" value="walls" />
 	</item>
-	<item id="32022" name="addled egg">
-		<attribute key="primarytype" value="quest items" />
-		<attribute key="weight" value="100" />
+	<item id="32022" article="a" name="vomit puddle">
+		<attribute key="description" value="An orger was here. Someone should clean this up." />
 	</item>
 	<!-- Orcsoberfest "Do not Feed the Porker" (#85): the pigsty porker grows 32023 -> 32024 -> 32025 (Meager Porker 32023) -->
 	<item id="32023" article="a" name="meager porker" />

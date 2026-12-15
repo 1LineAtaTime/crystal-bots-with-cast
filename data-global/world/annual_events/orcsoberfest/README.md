@@ -42,6 +42,9 @@ file. The original is not edited and is not in the repository.
 
 - **The Feeding Grounds cave** (real 33759,31048,8) is not in LuN's map. It was not found on the OpenTibiaBR
   or the community. A community release by Lucas Giovanni (a 12.00 .rar, not downloaded)
-  does not mention it, and a the community post (2026-08-14) lists it as missing. A later stage can map it by hand from the tibia-map-data z8/z9 minimap.
+  does not mention it, and a the community post (2026-08-14) lists it as missing. Since stage 12 it is
+  **built at island load** from `feeding_grounds.lua` (generated from the tibia-map-data z8/z9 minimap by
+  a map-building script; real floor 8 -> Crystal z11, floor 9 -> z12, an own default because
+  Crystal's z8/z9 are taken there). The floors are minimap colour, not the real tiles.
 - `island-monster.xml` is an **own default** (44 spawns: celebrating orgers around the games, cows and roast
   pork at the farm, sheep, bears, bandits and smugglers), because the official data has no spawn map of the island.
