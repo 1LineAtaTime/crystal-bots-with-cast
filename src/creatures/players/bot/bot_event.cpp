@@ -116,7 +116,11 @@ namespace {
 		// Lucius stands at his official spot in the Magician Quarter's north road (lightbearer.lua LUCIUS_YALAHAR).
 		{ { "Lucius (Yalahar)", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32892, 31093, 7 }, 3, 0, {} }, -1, 0, Position() },
 		// Yalahar temple -> MQ basin: one planner walk (zroute PASS 610 tiles); Lucius -> basin PASS 268, back PASS 267.
-		{ { "Magician Quarter basin", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32825, 31032, 8 }, 2, 0, { 32892, 31097, 7 } }, 9, 130,
+		// Arrival radius 3, never below POI_ARRIVAL_DIST (3): the planner walk counts itself arrived within 3 tiles
+		// of the stand, so with radius 2 a bot stopped 3 tiles out (the crowd took the inner tiles) re-planned at
+		// once and spent its 4 walk tries in 3 s (2026-12-15 fix re-run: 9 of 79 runs stuck). The perform step
+		// walks on to a tile next to the basin.
+		{ { "Magician Quarter basin", TOWN_YALAHAR, { 32740, 31000, 32960, 31330, 5, 8 }, 0, { 32825, 31032, 8 }, 3, 0, { 32892, 31097, 7 } }, 9, 130,
 		  Position(32824, 31032, 8) },
 		// Darashia -> Drefia z11: leg 2181 (hunt 1211s way down) then a planner walk (PASS 53). Back: leg 2180 (rope up, hunt 1211's way home).
 		{ { "Drefia basin", TOWN_DARASHIA, { 32975, 32355, 33075, 32430, 8, 12 }, 2181, { 33016, 32386, 11 }, 3, 2180, { 33213, 32454, 7 } }, 6, 50,
