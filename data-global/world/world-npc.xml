@@ -1117,9 +1117,6 @@
 	<npc centerx="33102" centery="31057" centerz="7" radius="1">
 		<npc name="Zurak (Arena)" x="0" y="0" z="7" spawntime="60" />
 	</npc>
-	<npc centerx="33494" centery="31057" centerz="7" radius="1">
-		<npc name="Kendra" x="0" y="0" z="7" spawntime="60" />
-	</npc>
 	<npc centerx="32892" centery="31061" centerz="7" radius="1">
 		<npc name="Tamara" x="0" y="0" z="7" spawntime="60" />
 	</npc>
@@ -1974,9 +1971,6 @@
 	</npc>
 	<npc centerx="32321" centery="32258" centerz="7" radius="1">
 		<npc name="Suzy" x="0" y="0" z="7" spawntime="60" />
-	</npc>
-	<npc centerx="32261" centery="32262" centerz="7" radius="1">
-		<npc name="Kendra (Thais)" x="0" y="0" z="7" spawntime="60" />
 	</npc>
 	<npc centerx="33422" centery="32262" centerz="7" radius="1">
 		<npc name="Aurita" x="0" y="0" z="7" spawntime="60" />
