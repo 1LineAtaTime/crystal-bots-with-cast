@@ -3,6 +3,11 @@
 -- Game.loadMap loads no spawn files, so the island's monster/NPC spawn files are spawned and
 -- respawned from Lua by the overlay helper. It shares coordinates with Orcsoberfest Island:
 -- the `area` tag refuses two overlays on the same area.
+-- Those two files are the island's only spawn source: its 178 monster spawns and its 4 NPCs
+-- (Frosty, the three Percht Sleighs) were removed from data-global/world/world-monster.xml and
+-- world-npc.xml (same names, same positions), which spawned them all year and a second time
+-- inside the window. The island's tiles stay in world.otbm all year (no tile edits here): off
+-- season the island is empty and unreachable, its boats inert.
 --
 -- Travel (the official Winterlight Solstice quest details): there is no ferry NPC. A small boat lies at
 -- Svargrond's harbour (world map, 32328,31104..31107) and another at the island's west shore
