@@ -1378,6 +1378,20 @@ botEventPerformMaxSec = 1500
 -- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
 botEventRetreatHpPct = 35
 
+-- #5 Area music (official 13.00+ behaviour): a Cyclopedia area's track (0x85 music, the ids of the
+-- client's MusicTemplate table) starts 2-5 s after a real player or cast viewer arrives, plays once
+-- (2-3 min, no loop) and does not come back for areaMusicCooldownMin..MaxSec; none starts while the
+-- player has a battle sign. Areas = the Discovery System geometry (data/scripts/lib/world_areas.lua).
+areaMusicEnable = true
+areaMusicCooldownMinSec = 600
+areaMusicCooldownMaxSec = 1200
+-- City ambience (wind/birds/city noise) inside the cities listed in ambient_sounds.lua.
+areaAmbienceEnable = true
+-- #71 Ambient bots stay inside city areas: idle/dwelling/roaming bots are only placed, woken, staged or
+-- sent on a roam leg inside a city (Cyclopedia city subareas + city boxes, data/scripts/lib/world_areas.lua).
+-- Hunters, travellers, quest/event/party bots are not affected. /cavebot placeguard city = the audit.
+botAmbientCitiesOnly = true
+
 -- #104 disguised rescues: a rescue teleport (home, patrol start, party catch-up) never happens in
 -- sight of a real player or cast viewer. The bot walks out of view first, or lands off-screen near
 -- the destination; past botRescueMaxDeferSec it teleports anyway, dressed as a teleport scroll.

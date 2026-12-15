@@ -4413,7 +4413,8 @@ void BotEngine::rerollFallbackDwell(BotState& bot, const char* reason) {
 	if (hi < lo) hi = lo;
 	// #171: a fallback dwell never parks the bot outside PZ with a hostile monster in view. The POI
 	// bin's own failure ("poi_none") is excluded: selectNextPOI just returned nothing.
-	if (std::string_view(reason) != "poi_none" && avoidUnsafeDwell(bot, reason)) {
+	// #71: nor out in the field when ambient bots stay in cities (a hunt just ended there).
+	if (std::string_view(reason) != "poi_none" && (avoidUnsafeDwell(bot, reason) || avoidOutsideCityDwell(bot, reason))) {
 		return;
 	}
 	const int32_t secs = uniform_random(lo, hi);
@@ -4984,7 +4985,8 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	cumulative += wDwell;
 	if (roll <= cumulative) {
 		// #171: never stand still outside PZ with a hostile monster in view -- walk to a POI.
-		if (avoidUnsafeDwell(bot, "dwell")) {
+		// #71: nor outside a city when ambient bots stay in cities.
+		if (avoidUnsafeDwell(bot, "dwell") || avoidOutsideCityDwell(bot, "dwell")) {
 			s_rerollPoi++; recordActOutcome(ActOutcome::Poi);
 			return;
 		}

@@ -11,4 +11,5 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     scheduling/save_manager.cpp
     worlds/gameworlds.cpp
     zones/zone.cpp
+    zones/world_areas.cpp
 )

@@ -1109,6 +1109,29 @@
 	INT (BOT_EVENT_RETREAT_HP_PCT,         "botEventRetreatHpPct",          35)
 
 // ============================================================================
+// WORLD_AREA tunables (#5 area music, #71 ambient bots stay in cities).
+//
+// Both read the Cyclopedia area index (src/game/zones/world_areas.hpp), filled from the Discovery
+// System geometry by data/scripts/lib/world_areas.lua. Area music is Lua
+// (data/scripts/globalevents/area_music.lua); the city rule is the bot engine's.
+// Expanded at the very END of ConfigKey_t (after BOT_EVENT_CONFIG_KEYS): no ordinal moves.
+// Needs a FULL rebuild.
+// ============================================================================
+#define WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)                                       \
+	/* #5: play the official area track (0x85 music) to real players and cast         \
+	   viewers a few seconds after they arrive in a Cyclopedia area */                  \
+	BOOL(AREA_MUSIC_ENABLE,                "areaMusicEnable",               true)     \
+	/* #5: a track does not come back for this long (random in [min,max]) */          \
+	INT (AREA_MUSIC_COOLDOWN_MIN_SEC,      "areaMusicCooldownMinSec",       600)      \
+	INT (AREA_MUSIC_COOLDOWN_MAX_SEC,      "areaMusicCooldownMaxSec",       1200)     \
+	/* #5: city ambience (data-global/scripts/custom/ambient_sounds.lua) */           \
+	BOOL(AREA_AMBIENCE_ENABLE,             "areaAmbienceEnable",            true)     \
+	/* #71: ambient bots (idle, dwelling, roaming) appear only inside a city area:    \
+	   roam anchors, staging, legs and idle wakes (PLACE_GUARD reason "city").        \
+	   Hunters, travellers, quests, events and parties are not affected. */           \
+	BOOL(BOT_AMBIENT_CITIES_ONLY,          "botAmbientCitiesOnly",          true)
+
+// ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table
 // is expanded in ConfigKey_t (the order here is NOT the enum order and must not be used as one).
 //
@@ -1149,4 +1172,5 @@
 	BOT_TRADE_DELIVERY_CONFIG_KEYS(INT, BOOL, STR)                               \
 	BOT_BOOT_WARM_CONFIG_KEYS(INT, BOOL, STR)                                \
 	BOT_CHAT_CORPUS_CONFIG_KEYS(INT, BOOL, STR)          \
-	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)
+	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)                \
+	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)

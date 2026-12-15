@@ -2020,6 +2020,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		// Seasonal event strategies. Listed here in the SAME commit as the table (see the NOTE above).
 		out += "[BOT_CFG] BOT_EVENT keys (src/config/bot_config_keys.hpp; runtime: /cavebot event status)\n";
 		BOT_EVENT_CONFIG_KEYS(BOT_CFG_DUMP_INT, BOT_CFG_DUMP_BOOL, BOT_CFG_DUMP_STR)
+		// #5/#71. Listed here in the SAME commit as the table (see the NOTE above).
+		out += "[BOT_CFG] WORLD_AREA keys (src/config/bot_config_keys.hpp; area music + ambient city rule)\n";
+		WORLD_AREA_CONFIG_KEYS(BOT_CFG_DUMP_INT, BOT_CFG_DUMP_BOOL, BOT_CFG_DUMP_STR)
 #undef BOT_CFG_DUMP_INT
 #undef BOT_CFG_DUMP_BOOL
 #undef BOT_CFG_DUMP_STR
