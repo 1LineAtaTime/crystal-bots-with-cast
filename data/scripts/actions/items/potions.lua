@@ -82,6 +82,7 @@ function flaskPotion.onUse(player, item, fromPosition, target, toPosition, isHot
 
 	if potion.health or potion.mana or potion.combat then
 		local pct = ColoursOfMagic and ColoursOfMagic.potionPct() or 100 -- The Colours of Magic (seasonal): green rewards potions +10 %
+		pct = pct * (AutumnVintage and AutumnVintage.potionPct(player) or 100) / 100 -- Annual Autumn Vintage (seasonal): a won world gets potions +33 %
 		if potion.health then
 			doTargetCombatHealth(player, target, COMBAT_HEALING, math.floor(potion.health[1] * pct / 100), math.floor(potion.health[2] * pct / 100), CONST_ME_MAGIC_BLUE)
 		end
