@@ -70,7 +70,8 @@ function areaMusic.onSay(player, words, param)
 		for _ in pairs(AreaMusic and AreaMusic.state or {}) do
 			listeners = listeners + 1
 		end
-		local msg = string.format("[AREA_MUSIC] stats arrive=%d repeat=%d cooldown=%d battle=%d listeners=%d", s.arrive or 0, s["repeat"] or 0, s.cooldown or 0, s.battle or 0, listeners)
+		local lo, hi = AreaMusic.cooldownRange()
+		local msg = string.format("[AREA_MUSIC] stats arrive=%d repeat=%d cooldown=%d battle=%d listeners=%d cooldown_cfg=%d..%ds", s.arrive or 0, s["repeat"] or 0, s.cooldown or 0, s.battle or 0, listeners, lo, hi)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, msg)
 		logger.info("{}", msg)
 	else

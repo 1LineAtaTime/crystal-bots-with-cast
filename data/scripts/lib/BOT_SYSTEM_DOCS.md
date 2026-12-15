@@ -2377,8 +2377,15 @@ data that prints "You have entered/left <area>"). `discovery_system.lua` hands i
 `WorldAreas.register` (`data/scripts/lib/world_areas.lua`) at load: exact subareas (floors 0-7 unless
 overridden) are rasterised, the underground approximations stay boxes. The Lua side also marks which
 subareas are cities (`WorldAreas.CITIES`: 20 towns, Thais .. Candia) and adds `CITY_BOXES` for city
-parts the client masks do not cover (Kazordoon z8-12, Edron depot/temple z8-10, Ankrahmun temple z8,
-Krailos z6-8, Roshamuul town). Lua: `Game.getWorldArea(pos)` -> `{subId, mainId, name, approx, city}`.
+parts the client masks do not cover: hand rows (Kazordoon z2-4 + z8-12, Edron depot/temple z8-10,
+Ankrahmun temple z8, Krailos z6-8, Roshamuul town, Ab'Dendriel's shops z8, Edron's magic tower z3-6,
+Venore's halls z6-11, Svargrond z4/z6) and a GENERATED block (a maintainer script
+over a whole-map navdump: every PZ/house room inside a town envelope on any floor -- basement and
+harbour flats, upper floors, depots under the town -- dilated 2 tiles when spawn-free, plus the room
+around each shop/bank NPC there; no box holds a hostile spawn; rerun with `NAVDUMP=<dump> --apply`).
+A city box wins over a non-city footprint in `find()` too, so music and "which area" say the town on
+those floors; boxes are bucketed on a 64x64 grid. A maintainer script is an offline mirror
+of `find()`/`isCity()` (used by the generator; `navmap.py x1,y1,x2,y2 z` draws a floor). Lua: `Game.getWorldArea(pos)` -> `{subId, mainId, name, approx, city}`.
 Startup logs `[WORLD_AREA] index built ...` and `[WORLD_AREA] coverage temples_in_city=N/M outside: ...`.
 
 **The city rule.** `botAmbientCitiesOnly` (config.lua, default true; `/cavebot botcfg` "WORLD_AREA
@@ -2404,6 +2411,11 @@ also shows `idle= city= area=`.
 (or a bot with cast viewers) who enters an area hears its MusicTemplate track (server 0x85, type 1)
 2-5 s after arrival, never a track heard in the last `areaMusicCooldownMinSec`..`MaxSec` (600..1200 s,
 then it repeats in the same area), and never while in fight / PZ-locked (re-checked every 5 s).
+The cooldown keys are read when a track plays, so `/reload config` (needs `allowReload = true`)
+applies to every track played after it; a running cooldown keeps its end (`/areamusic reset <player>`
+clears it). The change is logged once: `[AREA_MUSIC] cooldown config changed a..b -> c..d`;
+`/areamusic stats` shows the live `cooldown_cfg=`. "Quirefang and More" plays in Quirefang, Krailos,
+Vandura and Roshamuul (confirmed); MusicTemplate ids 31/33/34/35 have no public area yet (unused).
 Throne rooms and boss lairs (MusicTemplate type 2) play at once. Track table: `WorldAreas.MUSIC_BY_MAIN` /
 `MUSIC_BY_SUB` / `MUSIC_BOXES`. City ambience (`data-global/scripts/custom/ambient_sounds.lua`,
 `areaAmbienceEnable`) loops day/night ambience in six cities. Telemetry `[AREA_MUSIC] player= area=

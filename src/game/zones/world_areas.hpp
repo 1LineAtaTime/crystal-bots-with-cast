@@ -33,7 +33,9 @@
 //
 // Lookup order matches DiscoverySystem.findSubarea: exact client footprints (rasterised,
 // mutually disjoint) on their floors, then box extras (city boxes, per-subarea extra boxes),
-// then the approximate underground boxes.
+// then the approximate underground boxes. #83: a city box wins over a NON-city footprint
+// (Kazordoon's upper floors and Carlin's harbour flats sit on "Surroundings" pixels), so
+// find() and isCity() agree there. Boxes are bucketed on a 64x64 grid (~300 city boxes).
 class WorldAreas {
 public:
 	struct Area {
@@ -88,6 +90,12 @@ private:
 		bool city;
 		bool approx;
 	};
+	static constexpr uint32_t GRID_SHIFT = 6; // 64x64 tiles per box bucket
+	static uint32_t gridKey(uint32_t gx, uint32_t gy) {
+		return (gx << 16) | gy;
+	}
+	static void bucket(std::unordered_map<uint32_t, std::vector<uint16_t>> &grid, const Box &b, uint16_t idx);
+	const Box* firstBox(const std::unordered_map<uint32_t, std::vector<uint16_t>> &grid, const std::vector<Box> &list, const Position &pos) const;
 	static constexpr uint32_t BLOCK_SHIFT = 5; // 32x32 tiles per raster block
 	static constexpr uint32_t BLOCK_SIZE = 1u << BLOCK_SHIFT;
 	using Block = std::array<uint16_t, BLOCK_SIZE * BLOCK_SIZE>; // areaIdx + 1, 0 = none
@@ -102,6 +110,8 @@ private:
 	std::unordered_map<uint16_t, uint16_t> bySub_;
 	std::vector<Box> boxes_;
 	std::vector<Box> cityBoxes_;
+	std::unordered_map<uint32_t, std::vector<uint16_t>> boxGrid_; // grid cell -> boxes_ indices (list order)
+	std::unordered_map<uint32_t, std::vector<uint16_t>> cityGrid_; // grid cell -> cityBoxes_ indices
 	std::unordered_map<uint32_t, std::unique_ptr<Block>> blocks_;
 	uint64_t rasterTiles_ = 0;
 	uint32_t generation_ = 0;

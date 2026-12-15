@@ -30,6 +30,8 @@ void WorldAreas::clear() {
 	bySub_.clear();
 	boxes_.clear();
 	cityBoxes_.clear();
+	boxGrid_.clear();
+	cityGrid_.clear();
 	blocks_.clear();
 	rasterTiles_ = 0;
 	ready_ = false;
@@ -121,6 +123,14 @@ void WorldAreas::build() {
 			cityBoxes_.push_back(b);
 		}
 	}
+	boxGrid_.clear();
+	cityGrid_.clear();
+	for (size_t i = 0; i < boxes_.size() && i < 0xFFFF; ++i) {
+		bucket(boxGrid_, boxes_[i], static_cast<uint16_t>(i));
+	}
+	for (size_t i = 0; i < cityBoxes_.size() && i < 0xFFFF; ++i) {
+		bucket(cityGrid_, cityBoxes_[i], static_cast<uint16_t>(i));
+	}
 	++generation_;
 	ready_ = true;
 	size_t cities = 0;
@@ -138,21 +148,50 @@ uint16_t WorldAreas::rasterAt(uint16_t x, uint16_t y) const {
 	return (*it->second)[((y & (BLOCK_SIZE - 1)) << BLOCK_SHIFT) | (x & (BLOCK_SIZE - 1))];
 }
 
+void WorldAreas::bucket(std::unordered_map<uint32_t, std::vector<uint16_t>> &grid, const Box &b, uint16_t idx) {
+	for (uint32_t gx = b.x1 >> GRID_SHIFT; gx <= (static_cast<uint32_t>(b.x2) >> GRID_SHIFT); ++gx) {
+		for (uint32_t gy = b.y1 >> GRID_SHIFT; gy <= (static_cast<uint32_t>(b.y2) >> GRID_SHIFT); ++gy) {
+			grid[gridKey(gx, gy)].push_back(idx); // indices arrive ascending: list order is kept
+		}
+	}
+}
+
+const WorldAreas::Box* WorldAreas::firstBox(const std::unordered_map<uint32_t, std::vector<uint16_t>> &grid, const std::vector<Box> &list, const Position &pos) const {
+	const auto it = grid.find(gridKey(pos.x >> GRID_SHIFT, pos.y >> GRID_SHIFT));
+	if (it == grid.end()) {
+		return nullptr;
+	}
+	const uint16_t zbit = static_cast<uint16_t>(1u << pos.z);
+	for (const uint16_t i : it->second) {
+		const auto &b = list[i];
+		if ((b.floors & zbit) && pos.x >= b.x1 && pos.x <= b.x2 && pos.y >= b.y1 && pos.y <= b.y2) {
+			return &b;
+		}
+	}
+	return nullptr;
+}
+
 const WorldAreas::Area* WorldAreas::find(const Position &pos) const {
 	if (!ready_ || pos.z > 15) {
 		return nullptr;
 	}
 	const uint16_t zbit = static_cast<uint16_t>(1u << pos.z);
-	if (const uint16_t r = rasterAt(pos.x, pos.y); r != 0) {
-		const auto &a = areas_[r - 1];
-		if (a.floors & zbit) {
-			return &a;
+	const Area* raster = nullptr;
+	if (const uint16_t r = rasterAt(pos.x, pos.y); r != 0 && (areas_[r - 1].floors & zbit)) {
+		raster = &areas_[r - 1];
+	}
+	// #83: a city box (a house block, a basement shop, a depot under a mountain) beats a non-city
+	// footprint, so "which area" agrees with isCity() there.
+	if (!raster || !raster->city) {
+		if (const auto* b = firstBox(cityGrid_, cityBoxes_, pos)) {
+			return &areas_[b->areaIdx];
 		}
 	}
-	for (const auto &b : boxes_) {
-		if ((b.floors & zbit) && pos.x >= b.x1 && pos.x <= b.x2 && pos.y >= b.y1 && pos.y <= b.y2) {
-			return &areas_[b.areaIdx];
-		}
+	if (raster) {
+		return raster;
+	}
+	if (const auto* b = firstBox(boxGrid_, boxes_, pos)) {
+		return &areas_[b->areaIdx];
 	}
 	return nullptr;
 }
@@ -168,12 +207,7 @@ bool WorldAreas::isCity(const Position &pos) const {
 			return true;
 		}
 	}
-	for (const auto &b : cityBoxes_) {
-		if ((b.floors & zbit) && pos.x >= b.x1 && pos.x <= b.x2 && pos.y >= b.y1 && pos.y <= b.y2) {
-			return true;
-		}
-	}
-	return false;
+	return firstBox(cityGrid_, cityBoxes_, pos) != nullptr;
 }
 
 const WorldAreas::Area* WorldAreas::bySubId(uint16_t subId) const {
