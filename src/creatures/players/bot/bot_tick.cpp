@@ -1771,6 +1771,20 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 				}
 				syncTownIdToPos(bot);
 				bot.huntWaypointIdx = 0;
+				if (bot.isRecoveryRoute && s_travelAfterRecovery.count(bot.guid)) {
+					// #54 twin: the live recovery-complete teardown, then the journey goes on.
+					activeHunts_.erase(bot.huntScriptId);
+					if (!script->spawnGroup.empty()) activeSpawnGroups_.erase(script->spawnGroup);
+					bot.recoveryWaypoints.clear();
+					bot.isRecoveryRoute = false;
+					bot.huntScriptId = 0;
+					bot.huntPhase = HuntPhase::PREPARING;
+					bot.state = BotAIState::IDLE;
+					if (resumeTravelAfterRecovery(bot, "virtual")) {
+						return;
+					}
+					break;
+				}
 				bot.huntResupplyStart = OTSYS_TIME();
 				bot.huntResupplyPhase = 0;
 				bot.prepareStep = 0;
@@ -2807,6 +2821,7 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 	s_travelSrcPOI.erase(guid);
 	s_travelTalkStep.erase(guid);
 	s_fightJourney.erase(guid);  // #301
+	s_travelAfterRecovery.erase(guid); s_travelStallSince.erase(guid); s_travelStallFires.erase(guid); // #54
 	s_journeyPzHold.erase(guid); // #301
 	s_roshTrip.erase(guid); // #291 (s_roshArriveMode is kept: it is where the bot is, not what it does)
 	s_lastRouteEndPos.erase(guid);
@@ -7192,6 +7207,9 @@ void BotEngine::processBot(BotState& bot) {
 	// Seasonal events (bot_event.cpp): a bot on an event run is driven by its strategy until LEAVE.
 	// Returns false (falls through to the state switch) while a leg rides the normal TRAVELING /
 	// HUNTING handlers or the bot is in COMBAT/FLEEING.
+	// #54: a journey left behind in IDLE/DWELLING (travelDestTownId set) is resumed or cleared after
+	// TRAVEL_STALL_MS. Before the event hook, whose TOWN leg waits on travelDestTownId.
+	checkTravelStall(bot);
 	if (!eventRuns_.empty() && tickEventRun(bot, player)) {
 		return;
 	}
