@@ -324,8 +324,20 @@ return function(Calendar)
 			rewardDays = 10,
 			display = disp("World Quest: help the swamp witches brew against the bane-bringers. Bring the ingredient of each 8-hour phase to the cauldron under the Green Claw Swamp. Success: 50 % more experience for 10 days.", "#1e8449", "#145a32", 8),
 		},
+		{
+			-- events/devovorga.lua: Devovorga's lair under Vengoth, A Beautiful Girl, the five incarnation portals (a
+			-- boot-only overlay from Wangsta's 9.6 map), the three stages, the reward room. the official data "Rise of
+			-- Devovorga": September 1st -> 7th, rewards (+50 % regeneration, +15 % experience from extra-dimensional
+			-- creatures, the reward room) until the end of September.
+			id = "devovorga",
+			name = "Rise of Devovorga",
+			kind = "bar",
+			official = true,
+			rule = R.fixed({ "09-01", "09-07" }),
+			rewardDays = 23,
+			display = disp("World Quest: Devovorga stirs deep under Vengoth. Wake her, slay her five incarnations behind the portals all over the world, then destroy her cocoon and Devovorga herself.", "#6c3483", "#4a235a", 8),
+		},
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
-		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", planned = true, official = true, rule = R.fixed({ "09-01", "09-07" }), rewardDays = 23 },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
 		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
 		{ id = "nimmersatt", name = "Nimmersatt's Lair", kind = "raid", planned = true, rule = R.interval({ days = 180, randomTime = true }) },
