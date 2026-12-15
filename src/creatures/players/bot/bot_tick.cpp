@@ -7192,7 +7192,8 @@ void BotEngine::processBot(BotState& bot) {
 	// Seasonal events (bot_event.cpp): a bot on an event run is driven by its strategy until LEAVE.
 	// Returns false (falls through to the state switch) while a leg rides the normal TRAVELING /
 	// HUNTING handlers or the bot is in COMBAT/FLEEING.
-	if (!eventRuns_.empty() && tickEventRun(bot, player)) {
+	// Called with no run too: a bot that wandered into the Fury Dungeon is put out there (crystal #88).
+	if (tickEventRun(bot, player)) {
 		return;
 	}
 

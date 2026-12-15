@@ -1657,9 +1657,12 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 	fpp.minTargetDist = 0;
 	fpp.maxTargetDist = staleRange ? 1 : attackRange;
 
+	// crystal #88 (fix re-run): the approach never crosses a step-in MoveEvent cell either (#420's retreat test).
+	// Kazordoon's Fury Gate (aid 9710) sits next to its exit; a bot put out there chased a wolf over the gate
+	// and was back in the dungeon in a second. Counted in [CHASE] 60s hazard=.
 	std::vector<Direction> dirList;
 	if (g_game().map.getPathMatching(player, tpos, dirList, FrozenPathingConditionCall(tpos), fpp)) {
-		if (!hasFloorChangeTileInPath(bot.currentPos, dirList)) {
+		if (!hasRetreatHazardInPath(bot.currentPos, dirList)) {
 			botStartAutoWalk(bot, player,dirList);
 			bot.lastCombatProgress = OTSYS_TIME();
 		}
@@ -1668,7 +1671,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 		fpp.clearSight = false;
 		dirList.clear();
 		if (g_game().map.getPathMatching(player, tpos, dirList, FrozenPathingConditionCall(tpos), fpp)) {
-			if (!hasFloorChangeTileInPath(bot.currentPos, dirList)) {
+			if (!hasRetreatHazardInPath(bot.currentPos, dirList)) {
 				botStartAutoWalk(bot, player,dirList);
 				bot.lastCombatProgress = OTSYS_TIME();
 			}
