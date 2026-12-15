@@ -9004,6 +9004,11 @@ private:
 		// last good step, and since when the walk to the tile beside it has run.
 		uint8_t fcTries = 0;
 		int64_t fcWalkMs = 0;
+		// crystal #52 re-run: a TOWN leg waits out the bot's PZ lock (doTravel drops a pz-locked journey on its
+		// first tick) since pzWaitMs; a WALK leg near a crowded stand re-aims at a free tile, or waits
+		// (crowdWaits, free of the walk tries) while every tile in the arrival radius is taken.
+		int64_t pzWaitMs = 0;
+		uint8_t crowdWaits = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes

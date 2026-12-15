@@ -7210,7 +7210,8 @@ void BotEngine::processBot(BotState& bot) {
 	// #54: a journey left behind in IDLE/DWELLING (travelDestTownId set) is resumed or cleared after
 	// TRAVEL_STALL_MS. Before the event hook, whose TOWN leg waits on travelDestTownId.
 	checkTravelStall(bot);
-	if (!eventRuns_.empty() && tickEventRun(bot, player)) {
+	// Called with no run too: a bot that wandered into the Fury Dungeon is put out there (crystal #88).
+	if (tickEventRun(bot, player)) {
 		return;
 	}
 
