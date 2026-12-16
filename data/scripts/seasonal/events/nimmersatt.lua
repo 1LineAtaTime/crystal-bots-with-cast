@@ -500,7 +500,7 @@ local function findSnowball(player)
 			if it:getId() == SNOWBALL and it:getActionId() == SNOWBALL_AID then
 				return it
 			end
-			local c = it:getContainer()
+			local c = it:isContainer() and Container(it:getUniqueId()) or nil
 			if c then
 				for _, sub in ipairs(c:getItems(true)) do
 					if sub:getId() == SNOWBALL and sub:getActionId() == SNOWBALL_AID then
