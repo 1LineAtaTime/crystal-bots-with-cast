@@ -1530,6 +1530,7 @@ namespace {
 		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
+		bool feastTrace = false;
 		uint64_t girlGreets = 0, girlCounted = 0, girlWoke = 0, gateSteps = 0, gateFails = 0;
 		uint64_t lairEnters = 0, lairHoles = 0, lairThrown = 0, lairRetreats = 0, lairDeaths = 0, lairDodges = 0;
 		std::array<uint64_t, 5> lairKills {}; // devo::LairFoe
@@ -7986,6 +7987,15 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				const auto fld = botevent::feast::field(grid, toPt(goal));
 				const botevent::Pt next = botevent::feast::kiteStep(grid, pos3, threats, blocked, fld, want);
 				const Position np(static_cast<uint16_t>(next.x), static_cast<uint16_t>(next.y), here.z);
+				if (s_od.feastTrace) {
+					std::string th;
+					for (const auto &t : threats) {
+						th += fmt::format(" {},{}", t.x - kFtArena.x0, t.y - kFtArena.y0);
+					}
+					g_logger().info("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} th=[{}]", bot.name, here.x - kFtArena.x0,
+					                here.y - kFtArena.y0, next.x - kFtArena.x0, next.y - kFtArena.y0, goal.x - kFtArena.x0, goal.y - kFtArena.y0, want,
+					                botevent::feast::reachOf(threats, pos3), player->listWalkDir.size(), th);
+				}
 				if (np == here) {
 					if (!player->listWalkDir.empty()) {
 						player->listWalkDir.clear();
@@ -10336,6 +10346,11 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			out += fmt::format(" {}={}", k, v);
 		}
 		return out;
+	}
+	if (sub == "feasttrace") {
+		// TEST HOOK (King Chuck's feast): every kite decision of the feast's bots as a `feast trace` line
+		s_od.feastTrace = a1 == "on";
+		return fmt::format("feast trace {}", s_od.feastTrace ? "on" : "off");
 	}
 	if (sub == "on" || sub == "off") {
 		s_ev.enabledOverride = sub == "on" ? 1 : 0;
