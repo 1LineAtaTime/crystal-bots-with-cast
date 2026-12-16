@@ -8057,9 +8057,18 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				if (dirs.empty()) {
 					return here;
 				}
+				// A queued walk whose next step is the plan's first is left alone: a restarted walk waits a whole step
+				// before its first one (Creature::startAutoWalk with more than one step), so replacing it every decision
+				// froze the bot (debug trace: 30 decisions on one tile with 3 steps queued while three elementals closed in).
 				if (!player->listWalkDir.empty()) {
+					if (player->listWalkDir.back() == dirs.front()) {
+						return np;
+					}
 					player->listWalkDir.clear();
 					player->stopEventWalk();
+				}
+				if (dirs.size() > 1 && player->getWalkDelay() <= 0) {
+					dirs.resize(1); // standing: one step goes at once; the rest follows at the next decision
 				}
 				std::reverse(dirs.begin(), dirs.end()); // startAutoWalk takes the first step from the back
 				player->startAutoWalk(dirs);
