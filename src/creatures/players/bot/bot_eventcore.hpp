@@ -1233,6 +1233,9 @@ namespace botevent {
 		// Bots per round at most: the stage's eight teleporters and the 3x3 white floor are a player's challenge;
 		// six bots leave the gates free for the players (own default; the core enforces the same number).
 		inline constexpr int32_t ROUND_BOT_CAP = 6;
+		// The wand after the teleport onto the white floor: a player's reaction, 0.4-1.2 s (own default; the cycle is
+		// 10-17 s, the farthest teleporter 16 steps from the white floor, botnavsim stage matrix).
+		inline constexpr int32_t REACT_MIN_MS = 400, REACT_MAX_MS = 1200;
 	} // namespace lcs
 
 	namespace pd {

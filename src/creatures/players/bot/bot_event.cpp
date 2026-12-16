@@ -7373,6 +7373,9 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 		                s_lcs.gatesOk);
 	}
 	run.lcsRoomPrev = static_cast<int8_t>(room);
+	if (room >= 0 || !onStage) {
+		run.lcsReactMs = 0; // safe (or off the stage): the next cycle's teleport starts a new reaction
+	}
 	if (inReward && run.lcsRoundSeen && !run.lcsWon) {
 		run.lcsWon = true;
 		s_lcs.roundsWon++;
@@ -7481,7 +7484,11 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 			if (!wand) {
 				return true;
 			}
-			if (run.lcsWandMs != 0 && now - run.lcsWandMs < 900) {
+			if (run.lcsReactMs == 0) {
+				// The teleport onto the white floor, then the wand: a player's reaction, not the same tick (own default).
+				run.lcsReactMs = now + uniform_random(botevent::lcs::REACT_MIN_MS, botevent::lcs::REACT_MAX_MS);
+			}
+			if (now < run.lcsReactMs || (run.lcsWandMs != 0 && now - run.lcsWandMs < 900)) {
 				return true;
 			}
 			if (run.lcsWandMs != 0) {
@@ -7593,7 +7600,7 @@ bool BotEngine::eventLcsLeave(BotState &bot, EventRun &run) {
 // endEventRun: the run's line, and a bot whose run ends under Darashia on an abort (exit_stuck, a GM drop): to the
 // temple (awake: counted strandHome=, should stay 0).
 void BotEngine::eventLcsEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
-	g_logger().info("[EVENT] lcs end bot='{}' guid={} reason={} abort={} round={} won={} gates={} wands={} gateFails={} talks={} at=({},{},{})", bot.name, bot.guid, why,
+	g_logger().info("[EVENT] lcs end bot='{}' guid={} reason={} abort={} round={} won={} gates={} wands={} gateFails={} talkFails={} at=({},{},{})", bot.name, bot.guid, why,
 	                abort ? 1 : 0, run.lcsRoundSeen ? 1 : 0, run.lcsWon ? 1 : 0, run.lcsGates, run.lcsWands, run.lcsGateFails, run.lcsTalkTries, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	if (!abort || why == "death" || !kLcsSite.region.contains(toPt(bot.currentPos))) {

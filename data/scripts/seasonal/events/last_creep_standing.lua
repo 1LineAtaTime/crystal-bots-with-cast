@@ -492,7 +492,7 @@ local function endRound(won)
 	local boxed = 0
 	for pid, e in pairs(r.all) do
 		local p = Player(pid)
-		if p and e.entered >= REWARD_MIN_TELEPORTS then
+		if p and not e.bot and e.entered >= REWARD_MIN_TELEPORTS then -- Casper gives bots no box
 			local b = boxes(p)
 			b.n = b.n + 1
 			setBoxes(p, b)

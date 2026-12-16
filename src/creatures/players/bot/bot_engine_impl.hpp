@@ -9043,6 +9043,7 @@ private:
 		int8_t lcsRoomPrev = -1;
 		int32_t lcsGates = 0, lcsWands = 0, lcsGateFails = 0;
 		Position lcsSpot {};
+		int64_t lcsReactMs = 0; // a cycle's wand waits for this (a player's reaction after the teleport onto the white floor)
 		int64_t lcsRoundTs = 0; // the round (unix s) the run waits for: the earliest nextTs seen before the stage
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
