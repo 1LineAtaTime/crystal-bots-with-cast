@@ -1450,7 +1450,7 @@ namespace {
 		int32_t islandLive = 0, orgersLive = 0;
 		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
 		int32_t orgersZ11 = 0, orgersZ12 = 0;
-		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0;
+		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0;
 		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
@@ -1591,10 +1591,10 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEEDING) {
 			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
-			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={}",
+			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={} pickNoRoom={}",
 			                   s_od.caveEnters, s_od.caveEnterFails, pct(s_od.caveEnters, s_od.caveEnterFails), s_od.orgerKills, s_od.foodPicks, s_od.feeds,
 			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks,
-			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails);
+			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails, s_od.pickNoRoom);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
 			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
@@ -6426,6 +6426,11 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			g_logger().info("[EVENT] od pickup bot='{}' guid={} ev={} what={} at=({},{},{}) picks={}", bot.name, bot.guid, evn, what, p.x, p.y, p.z, run.odPicks);
 		} else {
 			s_od.pickFails++;
+			if (rv == RETURNVALUE_NOTENOUGHROOM || rv == RETURNVALUE_NOTENOUGHCAPACITY) {
+				// A full backpack or no capacity: a player would stop picking up, so does the bot (it hunts on).
+				run.odNoRoom = true;
+				s_od.pickNoRoom++;
+			}
 			if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
 				g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_rv_{} item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn,
 				                static_cast<int>(rv), p.x, p.y, p.z, here.x, here.y, here.z, s_od.pickFails);
@@ -6483,7 +6488,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			}
 		}
 		c.bossInView = boss != nullptr;
-		c.grinderKnown = !c.grinderHeld && findItem(isGrinderId, 7, kOrLair).x != 0;
+		c.grinderKnown = !c.grinderHeld && !run.odNoRoom && findItem(isGrinderId, 7, kOrLair).x != 0;
 		prey = pickTarget([](const std::shared_ptr<Creature> &m) { return kOrLair.contains(toPt(m->getPosition())) && lower(m->getName()) == "spawn of the schnitzel"; });
 	} else if (ev == EventId::ORCS_FEEDING) {
 		c.foodHeld = 0;
@@ -6498,7 +6503,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		c.feedable = porker && !cooldown;
 		c.feedDue = botevent::orcs::feedDue(c.foodHeld, run.odFoodSinceMs ? now - run.odFoodSinceMs : 0, c.performLeftMs);
 		c.atWork = inCave;
-		c.foodKnown = inCave && findItem(isFoodId, 6, kOrCave).x != 0;
+		c.foodKnown = inCave && !run.odNoRoom && findItem(isFoodId, 6, kOrCave).x != 0;
 		if (inCave) {
 			prey = pickTarget([](const std::shared_ptr<Creature> &m) { return kOrCave.contains(toPt(m->getPosition())) && botevent::orcs::isOrger(lower(m->getName())); });
 		} else if (onIsland && run.odFeeds > 0) {

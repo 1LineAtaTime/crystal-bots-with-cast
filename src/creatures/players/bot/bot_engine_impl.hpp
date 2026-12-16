@@ -9032,6 +9032,7 @@ private:
 		Position odItemPos {}; // the grinder / food item being fetched
 		bool odEligible = false, odClaimed = false;
 		uint8_t odLeaveArea = 0; // the area the LEAVE phase last saw (a new area starts its own exit tries)
+		bool odNoRoom = false; // a pickup failed for room or capacity: the run stops picking up (a full backpack, debug run: 400 tries)
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
