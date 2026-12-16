@@ -27,10 +27,12 @@
 	    23 undead creatures (CipSoft's list), "+5 days of rewards".
 
 	Crystal: no map, NPC, item script or monster for any of it (the Spectral Scum monster file only). The ship and the
-	Ghost Captain's cave are on no map we found (every "ghost ship" hit was the permanent ship near Darashia): hand-
-	mapped from the tibia-map-data minimap (ship.lua, generated, floors 8 and
-	11-14) and BUILT at activation; nothing leads there but the crystal ball and the lever. Smaralda's house (the red
-	outline on the floor-7 minimap) is put up while the event runs.
+	Ghost Captain's cave are on no map we found (every "ghost ship" hit was the permanent ship near Darashia). They,
+	and Smaralda's tent (the red outline on the floor-7 minimap), are the event map
+	data-global/world/annual_events/pirates_death/pirates_death.otbm (README there: footage, minimap, credits), loaded
+	at a server start on a day the event is on (owner rule, Seasonal overlay) and never removed. Nothing leads to the
+	cave or the ship but the crystal ball and the lever. The script reads the event objects (switches, lever, exit,
+	vortices, grates, deck) from the loaded map.
 
 	OWN DEFAULTS (no number officially, the book, the transcripts, in the community):
 	  * RAID_PER_TOWN 8 scum within 12 tiles of each town's temple (not in a protection zone or a house); a raid
@@ -103,8 +105,9 @@ local LEVER_OFF, LEVER_ON = 2772, 2773
 local EXIT_TP, TELESCOPE, BAT = 1949, 938, 12246
 local VORTEX, GRATE, FLAME, FLAME_OUT = 12135, 12065, 1959, 11378
 local CRACK1, CRACK2, LEAK = 6284, 6290, 4597
-local DECK = 12129
-local WALL_V, WALL_H, WALL_C = 1450, 1451, 1452
+-- the deck planks of the map (footage: plain dark planks); a mended leak becomes DECK
+local DECK = 8308
+local DECK_IDS = { [8308] = true, [8309] = true, [8310] = true, [8311] = true, [8312] = true }
 
 local AID = {
 	ball = 52501,
@@ -142,9 +145,7 @@ local POS = {
 	lower = P(32212, 32313, 14),
 	cabin = P(32215, 32313, 11),
 }
-local CAVE_BOOKS = { P(32165, 32313, 8), P(32173, 32313, 8) }
 local TENT = { x1 = 32228, y1 = 32291, x2 = 32233, y2 = 32298, z = 7, door = P(32233, 32296, 7) }
-local TENT_SWITCHES = { P(32230, 32296, 7), P(32231, 32296, 7) }
 local SHIP_BOX = { x1 = 32188, y1 = 32298, x2 = 32226, y2 = 32322, z1 = 11, z2 = 14 }
 local SKY = { y1 = 32300, y2 = 32305, z = 12, rail = 32306 }
 local LANES = { 32201, 32205, 32209, 32213 }
@@ -346,109 +347,62 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Live state (this process)
 -- -----------------------------------------------------------------------------------------
-PD_LIVE = PD_LIVE or { built = false, gen = 0, npcs = {}, scums = {}, journey = nil, tentRemoved = {}, tentUp = false, crew = CREW_OFFICIAL }
+PD_LIVE = PD_LIVE or { built = false, gen = 0, npcs = {}, scums = {}, journey = nil, crew = CREW_OFFICIAL }
 local LIVE = PD_LIVE
 
-local TILES
-do
-	local ok, t = pcall(dofile, DIR .. "ship.lua")
-	TILES = ok and type(t) == "table" and t or nil
-	if not TILES then
-		Seasonal.warn("pirates_death: ship.lua: %s", tostring(t))
-	end
-end
-
+-- The event objects, read from the loaded event map (pirates_death.otbm) the first time they are needed.
 local CAVE_SWITCHES, LEVER_POS, EXIT_POS = {}, nil, nil
 local VORTICES, GRATES, DECK_TILES = {}, {}, { [11] = {}, [12] = {}, [13] = {}, [14] = {} }
-if TILES then
-	for _, t in ipairs(TILES) do
-		local pos = P(t[1], t[2], t[3])
-		if t[4] == SWITCH_OFF then
-			CAVE_SWITCHES[#CAVE_SWITCHES + 1] = pos
-		elseif t[4] == GRATE then
-			GRATES[#GRATES + 1] = pos
-		elseif t[4] == DECK and #t == 4 and DECK_TILES[t[3]] then
-			DECK_TILES[t[3]][#DECK_TILES[t[3]] + 1] = pos
-		end
-		for i = 5, #t do
-			if t[i] == LEVER_OFF then
-				LEVER_POS = pos
-			elseif t[i] == EXIT_TP then
-				EXIT_POS = pos
-			elseif t[i] == VORTEX then
-				VORTICES[#VORTICES + 1] = pos
+local CAVE_BOX = { x1 = 32158, y1 = 32298, x2 = 32178, y2 = 32319, z1 = 8, z2 = 8 }
+
+-- -----------------------------------------------------------------------------------------
+-- The map: scanned once per process (the .otbm is loaded at a server start on an event day)
+-- -----------------------------------------------------------------------------------------
+local function scanMap()
+	if LIVE.built then
+		return true
+	end
+	if not Seasonal.helpers.overlayLoaded(ID) or not Tile(POS.caveArrive) then
+		return false
+	end
+	CAVE_SWITCHES, LEVER_POS, EXIT_POS = {}, nil, nil
+	VORTICES, GRATES, DECK_TILES = {}, {}, { [11] = {}, [12] = {}, [13] = {}, [14] = {} }
+	for _, box in ipairs({ CAVE_BOX, SHIP_BOX }) do
+		for z = box.z1, box.z2 do
+			for y = box.y1, box.y2 do
+				for x = box.x1, box.x2 do
+					local pos = P(x, y, z)
+					local tile = Tile(pos)
+					local g = tile and tile:getGround()
+					if g then
+						local gid = g:getId()
+						local items = tile:getItems() or {}
+						if gid == SWITCH_OFF then
+							CAVE_SWITCHES[#CAVE_SWITCHES + 1] = pos
+						elseif gid == GRATE then
+							GRATES[#GRATES + 1] = pos
+						elseif DECK_IDS[gid] and #items == 0 and DECK_TILES[z] and not (pos == POS.charge) then
+							DECK_TILES[z][#DECK_TILES[z] + 1] = pos
+						end
+						for _, it in ipairs(items) do
+							local id = it:getId()
+							if id == LEVER_OFF or id == LEVER_ON then
+								LEVER_POS = pos
+							elseif id == EXIT_TP and z == CAVE_BOX.z1 then
+								EXIT_POS = pos
+							elseif id == VORTEX then
+								VORTICES[#VORTICES + 1] = pos
+							end
+						end
+					end
+				end
 			end
 		end
 	end
 	table.sort(CAVE_SWITCHES, function(a, b)
 		return a.x < b.x
 	end)
-end
-local CAVE_BOX = { x1 = 32158, y1 = 32298, x2 = 32178, y2 = 32319, z1 = 8, z2 = 8 }
-
--- -----------------------------------------------------------------------------------------
--- Building: the cave and the ship (once per process), Smaralda's house (while the event runs)
--- -----------------------------------------------------------------------------------------
-local function build()
-	if LIVE.built then
-		return true
-	end
-	if not TILES then
-		return false
-	end
-	local made, changed = 0, 0
-	for _, t in ipairs(TILES) do
-		local pos = P(t[1], t[2], t[3])
-		local gid = t[4]
-		local tile = Tile(pos)
-		if not tile then
-			Game.createTile(pos, true)
-			Game.createItem(gid, 1, pos)
-			made = made + 1
-		else
-			local g = tile:getGround()
-			if not g then
-				Game.createItem(gid, 1, pos)
-				made = made + 1
-			elseif g:getId() ~= gid then
-				g:transform(gid)
-				changed = changed + 1
-			end
-		end
-		tile = Tile(pos)
-		for i = 5, #t do
-			if tile and not tile:getItemById(t[i]) then
-				Game.createItem(t[i], 1, pos)
-			end
-		end
-	end
-	-- action ids on the event objects of the map
-	local function aidOn(pos, id, aid)
-		local tile = Tile(pos)
-		local it = tile and (tile:getItemById(id) or (tile:getGround() and tile:getGround():getId() == id and tile:getGround()))
-		if it then
-			it:setActionId(aid)
-			return true
-		end
-		return false
-	end
-	for _, p in ipairs(CAVE_SWITCHES) do
-		aidOn(p, SWITCH_OFF, AID.caveSwitch)
-	end
-	if LEVER_POS then
-		aidOn(LEVER_POS, LEVER_OFF, AID.lever)
-	end
-	if EXIT_POS then
-		aidOn(EXIT_POS, EXIT_TP, AID.exit)
-	end
-	for _, p in ipairs(VORTICES) do
-		aidOn(p, VORTEX, AID.vortex)
-	end
-	for _, p in ipairs(GRATES) do
-		aidOn(p, GRATE, AID.grate)
-	end
-	aidOn(POS.charge, DECK, AID.charge)
-	-- the sky north of the upper deck, for the bats (tiles without ground)
+	-- the sky north of the upper deck: ground-less tiles the bats fly over (not map content)
 	for _, x in ipairs(LANES) do
 		for y = SKY.y1, SKY.y2 do
 			local pos = P(x, y, SKY.z)
@@ -457,135 +411,9 @@ local function build()
 			end
 		end
 	end
-	-- telescopes, shrines, the flame, the cave books
-	for _, p in ipairs(TELESCOPES) do
-		local it = placeItem(p, TELESCOPE)
-		if it then
-			it:setActionId(AID.telescope)
-		end
-	end
-	for _, s in ipairs(SHRINES) do
-		local tile = Tile(s.pos)
-		if tile then
-			for _, it in ipairs(tile:getItems() or {}) do
-				if it:getId() >= 4881 and it:getId() <= 5005 then
-					it:remove()
-				end
-			end
-			local it = placeItem(s.pos, s.id)
-			if it then
-				it:setActionId(AID.shrine)
-			end
-		end
-	end
-	do
-		local tile = Tile(POS.flame)
-		if tile then
-			for _, it in ipairs(tile:getItems() or {}) do
-				if it:getId() >= 4881 and it:getId() <= 5005 then
-					it:remove()
-				end
-			end
-		end
-	end
-	for _, p in ipairs(CAVE_BOOKS) do
-		local b = placeItem(p, BOOK)
-		if b then
-			b:setAttribute(ITEM_ATTRIBUTE_TEXT, PD.BOOK_TEXT)
-		end
-	end
 	LIVE.built = true
-	log("ship built (%d tiles made, %d grounds changed, %d switches, lever %s, exit %s, %d vortices, %d grates, %d telescopes, %d shrines)", made, changed, #CAVE_SWITCHES, fmtPos(LEVER_POS), fmtPos(EXIT_POS), #VORTICES, #GRATES, #TELESCOPES, #SHRINES)
+	log("event map read: %d switches, lever %s, exit %s, %d vortices, %d grates, deck %d/%d/%d/%d", #CAVE_SWITCHES, fmtPos(LEVER_POS), fmtPos(EXIT_POS), #VORTICES, #GRATES, #DECK_TILES[11], #DECK_TILES[12], #DECK_TILES[13], #DECK_TILES[14])
 	return true
-end
-
-PD.BOOK_TEXT = table.concat({
-	"* You have to man all three decks at once and compete in the mission there for success.",
-	"* It is advised that the fourth member joins the crew on the lowest deck but other approaches are possible.",
-	"* On the upper deck, vampire bats will attack from the north. They must not collide with the ship. Each collision will add destruction points to the ship. If a certain amount of destruction points has been reached, the mission fails.",
-	"* Additionally, the spectral core of the ship is located on the upper deck. Due to the strains of your journey, it will take damage at random times. If it is 'killed', the ship will take a significant amount of destruction points which will almost certainly lead to a failure of the voyage.",
-	"* On the middle deck, the spiritual movement and energy source are located. The ship gains energy by discharging elemental forces that have to be brought to the corresponding elemental shrines. When someone approaches the purple flame, he will be charged with a certain elemental energy and change his appearance accordingly, though only for a limited time. This person has to reach the corresponding shrine and use it to discharge his energy. This will revitalise the purple flame. If the purple flame ever goes out, the ship will take considerable damage. Avoid the spectral vortexes and the grates. They will discharge you of elemental energy or confuse you temporarily. Sometimes sloth wraiths will spawn that can slow you down considerably. They are invulnerable but will disappear when lured on a spectral vortex.",
-	"* On the lowest deck of the ship, you will find an emergency kit and a ghost duster. Both items are ESSENTIAL for your task. The appointed people should take them as quickly as possible.",
-	"* On the lowest deck, ghost rats will spawn constantly. Use your ghost duster to destroy the rats. The rats' gnawing will occasionally destroy parts of the floor. The floor is destroyed in several stages. As long as no water is leaking, someone with an emergency kit can fix the holes, though the rats are able to gnaw through the fixed spot again. Each floor tile through which water is leaking will add destruction points to the ship.",
-	"* The journey will end with a failure once the ship has reached a certain amount of destruction points, or with success if the limit of destruction points has not been reached after a given period of time.",
-}, "\n")
-
-local function tentWallId(x, y)
-	if x == TENT.x1 and y == TENT.y1 then
-		return WALL_C
-	elseif x == TENT.x1 or x == TENT.x2 then
-		return WALL_V
-	end
-	return WALL_H
-end
-
-local function raiseTent()
-	if LIVE.tentUp then
-		return
-	end
-	LIVE.tentRemoved = {}
-	for y = TENT.y1, TENT.y2 do
-		for x = TENT.x1, TENT.x2 do
-			local pos = P(x, y, TENT.z)
-			local tile = Tile(pos)
-			if tile then
-				-- bushes and trees on the spot go while the house stands
-				for _, it in ipairs(tile:getItems() or {}) do
-					if it:hasProperty(CONST_PROP_BLOCKSOLID) then
-						LIVE.tentRemoved[#LIVE.tentRemoved + 1] = { pos = pos, id = it:getId() }
-						it:remove()
-					end
-				end
-				local edge = x == TENT.x1 or x == TENT.x2 or y == TENT.y1 or y == TENT.y2
-				if edge and pos ~= TENT.door then
-					placeItem(pos, tentWallId(x, y))
-				end
-			end
-		end
-	end
-	for _, p in ipairs(TENT_SWITCHES) do
-		local tile = Tile(p)
-		local g = tile and tile:getGround()
-		if g then
-			LIVE.tentRemoved[#LIVE.tentRemoved + 1] = { pos = p, ground = g:getId() }
-			g:transform(SWITCH_OFF)
-			g:setActionId(AID.tentSwitch)
-		end
-	end
-	local ball = placeItem(POS.ball, CRYSTAL_BALL)
-	if ball then
-		ball:setActionId(AID.ball)
-	end
-	LIVE.tentUp = true
-	log("Smaralda's house raised (%d bushes moved aside)", #LIVE.tentRemoved - #TENT_SWITCHES)
-end
-
-local function lowerTent()
-	for y = TENT.y1, TENT.y2 do
-		for x = TENT.x1, TENT.x2 do
-			local pos = P(x, y, TENT.z)
-			for _, id in ipairs({ WALL_V, WALL_H, WALL_C }) do
-				removeItem(pos, id)
-			end
-		end
-	end
-	removeItem(POS.ball, CRYSTAL_BALL)
-	for _, r in ipairs(LIVE.tentRemoved or {}) do
-		local tile = Tile(r.pos)
-		if tile then
-			if r.ground then
-				local g = tile:getGround()
-				if g then
-					g:transform(r.ground)
-					g:removeAttribute(ITEM_ATTRIBUTE_ACTIONID)
-				end
-			elseif not tile:getItemById(r.id) then
-				Game.createItem(r.id, 1, r.pos)
-			end
-		end
-	end
-	LIVE.tentRemoved = {}
-	LIVE.tentUp = false
 end
 
 -- -----------------------------------------------------------------------------------------
@@ -603,7 +431,8 @@ end
 
 local function placeNpcs()
 	for _, n in ipairs(NPCS) do
-		if not npcUp(n.key) then
+		-- the Ghost Captains stand on the event map: placed once it is in (scanSoon)
+		if not npcUp(n.key) and Tile(n.pos) then
 			local npc = Game.createNpc(n.name, n.pos, false, true)
 			if npc then
 				npc:setMasterPos(n.pos)
@@ -933,8 +762,8 @@ function PD.startJourney(players, why)
 	if LIVE.journey then
 		return false, "the ship is already at sea"
 	end
-	if not LIVE.built then
-		return false, "the ship is not built"
+	if not scanMap() then
+		return false, "the ship is not in this process (the event map loads at a server start on an event day)"
 	end
 	LIVE.journeyN = (LIVE.journeyN or 0) + 1
 	local j = { n = LIVE.journeyN, crew = {}, phase = "prep", startAt = nowMs(), deadline = nowMs() + PREP_S * 1000, hp = SHIP_HP, damage = {}, charges = {}, bats = {}, wraiths = {}, rats = {}, holes = {} }
@@ -1056,7 +885,7 @@ local function gnaw(j, rat)
 	local pos = rat:getPosition()
 	local tile = Tile(pos)
 	local g = tile and tile:getGround()
-	if not g or g:getId() ~= DECK or #(tile:getItems() or {}) > 0 and not tile:getItemById(CRACK1) and not tile:getItemById(CRACK2) then
+	if not g or not DECK_IDS[g:getId()] or #(tile:getItems() or {}) > 0 and not tile:getItemById(CRACK1) and not tile:getItemById(CRACK2) then
 		return
 	end
 	if tile:getItemById(CRACK2) then
@@ -1628,9 +1457,23 @@ login:register()
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
+-- Game.loadMap runs on the dispatcher: the map may be read a few seconds after the boot evaluation
+local function scanSoon(tries)
+	if not Seasonal.isActive(ID) then
+		return
+	end
+	if scanMap() then
+		placeNpcs()
+		return
+	end
+	if tries <= 0 then
+		return
+	end
+	addEvent(scanSoon, 3000, tries - 1)
+end
+
 local function materialise()
-	build()
-	raiseTent()
+	scanSoon(10)
 	placeNpcs()
 end
 
@@ -1642,7 +1485,6 @@ local function teardown(why)
 	end
 	clearShip(nil)
 	removeNpcs()
-	lowerTent()
 	local scum = clearScum()
 	local n = 0
 	for _, p in ipairs(Game.getPlayers()) do
@@ -1652,10 +1494,15 @@ local function teardown(why)
 			n = n + 1
 		end
 	end
-	log("closed (%s): Smaralda, the Ghost Captains, the house and %d scum removed, %d player(s) brought back to the lighthouse", why, scum, n)
+	log("closed (%s): Smaralda, the Ghost Captains and %d scum removed, %d player(s) brought back to the lighthouse", why, scum, n)
 end
 
 Seasonal.content(ID, {
+	-- the event map: loaded at a server start on a day the event is on, never removed (Seasonal overlay)
+	overlay = {
+		area = "pirates_death",
+		map = DIR .. "pirates_death.otbm",
+	},
 	onStart = function(ctx)
 		local w = getWorld()
 		local fresh = freshWorld(ctx.occ)
@@ -1670,7 +1517,7 @@ Seasonal.content(ID, {
 		materialise()
 		startTick()
 		raidTick()
-		log("active (%s): %d/%d journeys, ship %s, Smaralda %s, captain %s, crew %d", ctx.boot and "boot" or tostring(ctx.reason), w.journeys, JOURNEYS_TO_BLESS, LIVE.built and "built" or "missing", npcUp("smaralda") and "up" or "missing", npcUp("captain") and "up" or "missing", LIVE.crew or CREW_OFFICIAL)
+		log("active (%s): %d/%d journeys, ship %s, Smaralda %s, captain %s, crew %d", ctx.boot and "boot" or tostring(ctx.reason), w.journeys, JOURNEYS_TO_BLESS, LIVE.built and "map read" or "map not loaded", npcUp("smaralda") and "up" or "missing", npcUp("captain") and "up" or "missing", LIVE.crew or CREW_OFFICIAL)
 	end,
 	onInactive = function()
 		teardown("inactive")
@@ -1740,7 +1587,7 @@ local function infoLine(player)
 	if player then
 		mine = string.format("charge=%s mark=%s myscum=%d joined=%s myjourneys=%d pos=%s", j and j.charges[player:getId()] and j.charges[player:getId()].elem or "-", tostring(getMark(player)), getScum(player), tostring(joined(player)), lifetimeJourneys(player), fmtPos(player:getPosition()))
 	end
-	return string.format("active=%s occ=%s journeys=%d/%d blessed=%s bonus=%s raidK=%d scum=%d smaralda=%s captain=%s built=%s house=%s crew=%d journey=%s phase=%s hp=%s core=%s spark=%s flame=%s bats=%d holes=%d rats=%d wraiths=%d %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed), tostring(PD.bonusActive()), w.raidK, scumAlive(), tostring(npcUp("smaralda")), tostring(npcUp("captain")), tostring(LIVE.built), tostring(LIVE.tentUp), LIVE.crew or CREW_OFFICIAL, j and tostring(j.n) or "-", j and j.phase or "-", j and tostring(j.hp) or "-", core and string.format("%d/%d", core:getHealth(), core:getMaxHealth()) or "-", tostring(j and j.spark and Monster(j.spark) ~= nil or false), j and (j.flameOutUntil and "out" or (j.phase == "run" and "lit" or "-")) or "-", bats, holes, j and #aliveList(j.rats) or 0, j and #aliveList(j.wraiths) or 0, mine)
+	return string.format("active=%s occ=%s journeys=%d/%d blessed=%s bonus=%s raidK=%d scum=%d smaralda=%s captain=%s built=%s map=%s crew=%d journey=%s phase=%s hp=%s core=%s spark=%s flame=%s bats=%d holes=%d rats=%d wraiths=%d %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed), tostring(PD.bonusActive()), w.raidK, scumAlive(), tostring(npcUp("smaralda")), tostring(npcUp("captain")), tostring(LIVE.built), tostring(Seasonal.helpers.overlayLoaded(ID)), LIVE.crew or CREW_OFFICIAL, j and tostring(j.n) or "-", j and j.phase or "-", j and tostring(j.hp) or "-", core and string.format("%d/%d", core:getHealth(), core:getMaxHealth()) or "-", tostring(j and j.spark and Monster(j.spark) ~= nil or false), j and (j.flameOutUntil and "out" or (j.phase == "run" and "lit" or "-")) or "-", bats, holes, j and #aliveList(j.rats) or 0, j and #aliveList(j.wraiths) or 0, mine)
 end
 
 local function shrineSpot(elem)
@@ -1772,6 +1619,12 @@ Seasonal.gm(ID, {
 		end
 		if EXIT_POS then
 			list[#list + 1] = { name = "cave exit teleport", pos = EXIT_POS }
+		end
+		if VORTICES[1] then
+			list[#list + 1] = { name = "ship vortices", positions = VORTICES }
+		end
+		if GRATES[1] then
+			list[#list + 1] = { name = "ship grates", positions = GRATES }
 		end
 		for z = 11, 14 do
 			if DECK_TILES[z] and #DECK_TILES[z] > 0 then

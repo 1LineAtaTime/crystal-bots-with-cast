@@ -18,9 +18,9 @@
 --     usando mais 10 Pontos Schnitzel"; vomit "pode ser repetido a cada 15 minutos".
 --   * Orcsoberfest - Vomit.png: "Let's clean the scene! Earned 1 festive point."
 --
--- Crystal: the cave is not in LuN's map. It is built at island load from
--- data-global/world/annual_events/orcsoberfest/feeding_grounds.lua, generated from the tibia-map-data minimap
--- by a map-building script (floor 8 -> Crystal z11, floor 9 -> z12, real + 54,7). The z7
+-- Crystal: the cave is not in LuN's map. It is the event map data-global/world/annual_events/orcsoberfest/
+-- feeding_grounds.otbm (the tibia-map-data minimap's walkable area + footage materials, README there; floor 8 ->
+-- Crystal z11, floor 9 -> z12, real + 54,7), loaded with the island at a server start on an event day. The z7
 -- teleport 33805,31081 (tibiamaps "Teleport to The Feeding Grounds") is the way in.
 --
 -- OWN DEFAULTS (not published; searched as for the feast): the grounds by minimap colour (grass), the rock
@@ -40,9 +40,10 @@ local function log(fmt, ...)
 	Seasonal.log("orcsoberfest: " .. fmt, ...)
 end
 
-local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
 local VOMIT, BROOM, TELEPORT = 32022, 3454, 1949
-local GROUND = { g = 4526, i = 800, w = 799, s = 103, h = 385, l = 4526, e = 4526, f = 4526, r = 1128 }
+local HOLE, LADDER = 385, 1948
+-- the cave floor of feeding_grounds.otbm: rock soil 7880 and mossy floor 39369-39371
+local FLOOR = { [7880] = true, [39369] = true, [39370] = true, [39371] = true }
 
 local FG = {
 	cost = 10,
@@ -63,40 +64,36 @@ O.FEEDING = FG
 local P = {
 	entry = Position(33805, 31081, 7), -- the z7 attraction teleport
 	outside = Position(33805, 31083, 7),
-	-- the generated cave's two teleports (feeding_grounds.lua codes e and f; build() checks them)
+	-- the cave's two teleports (feeding_grounds.otbm; build() checks them)
 	exit = Position(33779, 31089, 11),
 	feast = Position(33822, 31107, 12),
 }
--- every tile of the cave (rock included), read at script load: the 2-hour check, the broom and the
--- closed-window login (events/orcsoberfest.lua) ask O.isFeedingTile
-local ROWS
-do
-	local ok, rows = pcall(dofile, DIR .. "feeding_grounds.lua")
-	ROWS = ok and type(rows) == "table" and rows or nil
-	if not ROWS then
-		Seasonal.warn("orcsoberfest: feeding_grounds.lua: %s", tostring(rows))
-	end
-end
-local CAVE = {}
-local function tileKey(x, y, z)
-	return (z * 100000 + y) * 100000 + x
-end
-for _, r in ipairs(ROWS or {}) do
-	local z, y, x0, codes = r[1], r[2], r[3], r[4]
-	for i = 1, #codes do
-		if codes:sub(i, i) ~= " " then
-			CAVE[tileKey(x0 + i - 1, y, z)] = true
-		end
-	end
-end
+-- the cave's boxes (feeding_grounds.otbm; Crystal z11/z12 hold nothing else there): the 2-hour check, the broom and
+-- the closed-window login (events/orcsoberfest.lua) ask O.isFeedingTile
+local BOXES = {
+	[11] = { x1 = 33756, y1 = 31003, x2 = 33867, y2 = 31109 },
+	[12] = { x1 = 33817, y1 = 31017, x2 = 33906, y2 = 31137 },
+}
 
 -- { built, walk = { positions }, exit, arrive, feast, feastBack, mobs = { [cid] = name }, vomit = { [key] = untilTs },
 --   loop }
 ORCSOBERFEST_FEEDING = ORCSOBERFEST_FEEDING or { mobs = {}, vomit = {}, loop = 0 }
 local S = ORCSOBERFEST_FEEDING
 
+-- in a box and on the cave's own ground (rock soil, moss, a hole, the mossy wall), or on no tile at all (a login
+-- with the map not loaded); other maps' tiles inside the boxes are not the cave
 local function inCave(pos)
-	return (pos.z == 11 or pos.z == 12) and CAVE[tileKey(pos.x, pos.y, pos.z)] == true
+	local b = BOXES[pos.z]
+	if not (b ~= nil and pos.x >= b.x1 and pos.x <= b.x2 and pos.y >= b.y1 and pos.y <= b.y2) then
+		return false
+	end
+	local tile = Tile(pos)
+	local g = tile and tile:getGround()
+	if not g then
+		return true
+	end
+	local gid = g:getId()
+	return FLOOR[gid] or gid == HOLE or (gid >= 15347 and gid <= 15350)
 end
 O.inFeedingGrounds = inCave
 O.isFeedingTile = inCave
@@ -124,62 +121,56 @@ end
 -- -----------------------------------------------------------------------------------------
 -- The cave
 -- -----------------------------------------------------------------------------------------
+-- the cave is map content (feeding_grounds.otbm, loaded with the island at a server start on an event day): read
+-- the walkable floor, the holes, the ladders and the two teleports from it
 local function build()
 	if S.built then
 		return true
 	end
-	local rows = ROWS
-	if not rows then
+	if not O.mapLoaded() then
 		return false
 	end
-	local made, walk = 0, {}
-	local ladders, holes = {}, {}
-	for _, r in ipairs(rows) do
-		local z, y, x0, codes = r[1], r[2], r[3], r[4]
-		for i = 1, #codes do
-			local c = codes:sub(i, i)
-			local gid = GROUND[c]
-			if gid then
-				local pos = Position(x0 + i - 1, y, z)
+	local walk, ladders, holes = {}, {}, 0
+	S.exit, S.feast = nil, nil
+	for z, b in pairs(BOXES) do
+		for y = b.y1, b.y2 do
+			for x = b.x1, b.x2 do
+				local pos = Position(x, y, z)
 				local tile = Tile(pos)
-				if not tile or not tile:getGround() then
-					Game.createTile(pos, true)
-					Game.createItem(gid, 1, pos)
-					made = made + 1
-				end
-				if c == "l" then
-					ladders[#ladders + 1] = pos
-				elseif c == "h" then
-					holes[#holes + 1] = pos
-				elseif c == "e" then
-					S.exit = pos
-				elseif c == "f" then
-					S.feast = pos
-				elseif c ~= "r" then
-					walk[#walk + 1] = pos
+				local g = tile and tile:getGround()
+				if g then
+					local gid = g:getId()
+					if gid == HOLE then
+						holes = holes + 1
+					elseif tile:getItemById(LADDER) then
+						ladders[#ladders + 1] = pos
+					elseif tile:getItemById(TELEPORT) then
+						if z == 11 then
+							S.exit = pos
+						else
+							S.feast = pos
+						end
+					elseif FLOOR[gid] and tile:getItemCount() == 0 then
+						-- rock soil / mossy floor with nothing on it (the slope's stones and the mossy wall block;
+						-- other maps' tiles inside the boxes are not the cave)
+						walk[#walk + 1] = pos
+					end
 				end
 			end
 		end
 	end
-	for _, pos in ipairs(ladders) do
-		if not Tile(pos):getItemById(1948) then
-			Game.createItem(1948, 1, pos)
-		end
-	end
-	for _, pos in ipairs({ S.exit, S.feast }) do
-		if pos and not Tile(pos):getItemById(TELEPORT) then
-			Game.createItem(TELEPORT, 1, pos)
-		end
+	if #walk == 0 then
+		return false
 	end
 	S.walk = walk
 	S.ladders = ladders
 	if S.exit ~= P.exit or S.feast ~= P.feast then
-		Seasonal.warn("orcsoberfest: feeding_grounds.lua teleports moved: update P.exit / P.feast")
+		Seasonal.warn("orcsoberfest: feeding_grounds.otbm teleports moved: update P.exit / P.feast")
 	end
 	S.arrive = S.exit and walkableNear(S.exit)
 	S.feastBack = S.feast and walkableNear(S.feast)
 	S.built = true
-	log("feeding: cave built (%d tiles, %d walkable, %d holes, %d ladders, exit %s, feast %s)", made, #walk, #holes, #ladders, S.exit and string.format("%d,%d,%d", S.exit.x, S.exit.y, S.exit.z) or "-", S.feast and string.format("%d,%d,%d", S.feast.x, S.feast.y, S.feast.z) or "-")
+	log("feeding: cave read from the map (%d walkable, %d holes, %d ladders, exit %s, feast %s)", #walk, holes, #ladders, S.exit and string.format("%d,%d,%d", S.exit.x, S.exit.y, S.exit.z) or "-", S.feast and string.format("%d,%d,%d", S.feast.x, S.feast.y, S.feast.z) or "-")
 	return true
 end
 

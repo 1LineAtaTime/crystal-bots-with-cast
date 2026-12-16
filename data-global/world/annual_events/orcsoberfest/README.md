@@ -34,17 +34,12 @@ file. The original is not edited and is not in the repository.
 - The base `world.otbm` keeps Percht Island all year. The overlay replaces z1-7 of the island tiles it
   covers. At activation `orcsoberfest.lua` removes the Percht tiles that are left over on z5/z6 (mountain
   tops) and z8/z9 (caves): the ground and every item, about 18.2k tiles. The z7 leftovers are sea and stay.
-- The overlay is boot-only (as Percht Island is), so the island exists only after a server boot inside the
-  window. A boot outside the window loads Percht Island again.
+- The overlay is boot-only (owner rule 2026-12-16, as every event map): the island and the Feeding Grounds load at a
+  server start on a day the event is on, and are not loaded by a later start outside the window (Percht Island is
+  back then). They are never removed at the event's end.
 - Towns, waypoints and zones of LuN's map are not copied. LuN's town 1 would rename Crystal's town 1.
 
 ## Missing
 
-- **The Feeding Grounds cave** (real 33759,31048,8) is not in LuN's map. It was not found on the OpenTibiaBR
-  or the community. A community release by Lucas Giovanni (a 12.00 .rar, not downloaded)
-  does not mention it, and a the community post (2026-08-14) lists it as missing. Since stage 12 it is
-  **built at island load** from `feeding_grounds.lua` (generated from the tibia-map-data z8/z9 minimap by
-  a map-building script; real floor 8 -> Crystal z11, floor 9 -> z12, an own default because
-  Crystal's z8/z9 are taken there). The floors are minimap colour, not the real tiles.
 - `island-monster.xml` is an **own default** (44 spawns: celebrating orgers around the games, cows and roast
   pork at the farm, sheep, bears, bandits and smugglers), because the official data has no spawn map of the island.

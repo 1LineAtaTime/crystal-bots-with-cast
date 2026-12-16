@@ -16,12 +16,15 @@
 
 	overlay = {
 	    area = "percht_island",            -- two active overlays on one area = refused (assert)
-	    map = "<path>.otbm",
+	    map = "<path>.otbm",               -- or maps = { "<a>.otbm", "<b>.otbm" } (loaded in order)
 	    monsters = "<path>-monster.xml",   -- optional: spawned + respawned from Lua, because
 	    npcs = "<path>-npc.xml",           --   Game.loadMap loads no spawn files (game.cpp)
 	}
-	    BOOT ONLY: loaded on the boot evaluation inside the window, never live. There is no
-	    unload; the daily server-save restart drops it.
+	    BOOT ONLY (owner rule, 2026-12-16): the maps load when the server starts on a day the event
+	    is on at any time of that server day (running at boot, or starting before the next server
+	    save), like a normal map. They are never loaded live and never removed: not at the
+	    event's end, only by the next daily restart, which loads them again only if the event is on
+	    that day. NPCs/monsters of the overlay are placed while the event is active.
 ]]
 
 return function(S)
@@ -196,32 +199,63 @@ return function(S)
 		addEvent(overlaySpawnLoop, RESPAWN_CHECK_MS, id, token, points, false)
 	end
 
-	function H.loadOverlay(id, o, ctx)
-		if not ctx.boot then
-			S.log("%s: overlay %s not loaded (boot-only; it loads at the next server start inside the window)", id, o.area or o.map)
-			return
+	local function overlayMaps(o)
+		return o.maps or { o.map }
+	end
+
+	-- id -> true once its overlay maps are loaded in this process (they stay until the restart)
+	SEASONAL_OVERLAY_LOADED = SEASONAL_OVERLAY_LOADED or {}
+
+	-- Boot: load the overlay maps of an event that is on today (runtime.evaluate, reason "boot").
+	function H.loadOverlayMaps(id, o, why)
+		if SEASONAL_OVERLAY_LOADED[id] then
+			return true
 		end
 		SEASONAL_OVERLAY_AREAS = SEASONAL_OVERLAY_AREAS or {}
 		if o.area and SEASONAL_OVERLAY_AREAS[o.area] and SEASONAL_OVERLAY_AREAS[o.area] ~= id then
 			S.warn("%s: overlay area '%s' is already taken by '%s' - refusing to stack overlays", id, o.area, SEASONAL_OVERLAY_AREAS[o.area])
-			return
+			return false
 		end
-		local f = io.open(o.map, "rb")
-		if not f then
-			S.warn("%s: overlay map %s not found", id, o.map)
-			return
+		local maps = overlayMaps(o)
+		for _, m in ipairs(maps) do
+			local f = io.open(m, "rb")
+			if not f then
+				S.warn("%s: overlay map %s not found", id, m)
+				return false
+			end
+			f:close()
 		end
-		f:close()
 		if o.area then
 			SEASONAL_OVERLAY_AREAS[o.area] = id
 		end
-		Game.loadMap(o.map)
+		for _, m in ipairs(maps) do
+			Game.loadMap(m)
+		end
+		SEASONAL_OVERLAY_LOADED[id] = true
+		S.log("%s: overlay maps loaded at server start (%s): %s", id, why or "event day", table.concat(maps, ", "))
+		return true
+	end
+
+	function H.overlayLoaded(id)
+		return SEASONAL_OVERLAY_LOADED[id] == true
+	end
+
+	function H.loadOverlay(id, o, ctx)
+		if not SEASONAL_OVERLAY_LOADED[id] then
+			if ctx.boot then
+				H.loadOverlayMaps(id, o, "active at boot")
+			end
+			if not SEASONAL_OVERLAY_LOADED[id] then
+				S.log("%s: overlay %s not in this process (maps load only at a server start on an event day)", id, o.area or table.concat(overlayMaps(o), ", "))
+				return
+			end
+		end
 		spawned[id] = spawned[id] or {}
 		local token = os.time() .. ":" .. math.random(1, 1e6)
 		spawned[id].overlay = { token = token }
 		local mons = o.monsters and H.parseSpawnFile(o.monsters, "monster") or {}
 		local npcs = o.npcs and H.parseSpawnFile(o.npcs, "npc") or {}
-		S.log("%s: overlay %s queued (%d monster spawns, %d NPCs from Lua)", id, o.map, #mons, #npcs)
+		S.log("%s: overlay %s populating (%d monster spawns, %d NPCs from Lua)", id, o.area or table.concat(overlayMaps(o), ", "), #mons, #npcs)
 		-- Game.loadMap runs on the dispatcher: populate once the map is in place
 		addEvent(function()
 			if not spawned[id] or not spawned[id].overlay or spawned[id].overlay.token ~= token or not S.isActive(id) then

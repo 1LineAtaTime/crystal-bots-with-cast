@@ -27,8 +27,8 @@
 --
 -- OWN DEFAULTS (not published; searched: the official sources, the tibia-map-data pack, the
 -- OpenTibiaBR / Tibia Bosses / the community ("schnitzel": 0 hits); in the community's API
--- is closed): the lair (a 13x11 room built at island load on the empty z10 at 33830-33842 x 31090-31100: the
--- real lair is not in the tibiamaps pack), the arrival and the exit teleport; the next town is drawn at
+-- is closed): the lair (a 13x11 room on the empty z10 at 33830-33842 x 31090-31100, the event map
+-- schnitzel_lair.otbm: the real lair is not in the tibiamaps pack), the arrival and the exit teleport; the next town is drawn at
 -- random (never the same twice in a row); the round's defeat = the 2-hour end (the Portuguese-language data), and everyone who
 -- used at least one grinder in that round gets the Welcome mark `schnitzel`; the black bar below 4 % hp;
 -- the boss never dies (it stays at 1 hp at least); 8 spawns at a time, a new one 10 s after one dies; the
@@ -46,7 +46,6 @@ local function log(fmt, ...)
 end
 
 local CAULDRON, GRINDER, SAUSAGES, EXIT_TP = 32042, 32093, 32064, 1949
-local LAIR_GROUND = 351 -- dirt floor
 
 local SZ = {
 	round = 2 * 60 * 60,
@@ -120,31 +119,13 @@ local function inLair(pos)
 end
 O.inSchnitzelLair = inLair
 
--- the room: dirt floor on every tile the island map leaves empty (the void around it is impassable)
+-- the room is map content (schnitzel_lair.otbm, loaded with the island at a server start on an event day)
 local function buildLair()
-	if S.built then
-		return
+	if not S.built and Tile(P.exit) and Tile(P.exit):getItemById(EXIT_TP) then
+		S.built = true
+		log("schnitzel: lair on the map (exit teleport at %d,%d,%d)", P.exit.x, P.exit.y, P.exit.z)
 	end
-	local made, had = 0, 0
-	for x = LAIR.x1, LAIR.x2 do
-		for y = LAIR.y1, LAIR.y2 do
-			local pos = Position(x, y, LAIR.z)
-			local tile = Tile(pos)
-			if tile and tile:getGround() then
-				had = had + 1
-			else
-				Game.createTile(pos, true)
-				Game.createItem(LAIR_GROUND, 1, pos)
-				made = made + 1
-			end
-		end
-	end
-	local tile = Tile(P.exit)
-	if tile and not tile:getItemById(EXIT_TP) then
-		Game.createItem(EXIT_TP, 1, P.exit)
-	end
-	S.built = true
-	log("schnitzel: lair built (%d tiles new, %d already there)", made, had)
+	return S.built == true
 end
 
 local function cauldronItem()
