@@ -1947,6 +1947,9 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 		for (const auto& rune : resolvedAoeRunes_) {
 			auto runeItem = findRuneInBackpack(player, rune.runeId);
 			if (!runeItem) continue;
+			// crystal #52: a PZ-locking rune (field / wall / bomb) at a monster would hold an event run's next
+			// town leg; a player target keeps every rune (PvP is unchanged).
+			if (rune.pzLock && !targetIsPlayer && eventHoldsPzRune(bot, rune.runeId)) continue;
 
 			// Check rune level/maglevel requirements + cooldowns via server spell system
 			auto runeSpell = g_spells().getRuneSpell(rune.runeId);

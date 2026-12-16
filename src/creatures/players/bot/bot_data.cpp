@@ -3524,6 +3524,7 @@ void BotEngine::buildSpellTables() {
 		rr.runeId = runeId;
 		rr.combatType = meta.combatType;
 		rr.isAoe = meta.isAoe;
+		rr.pzLock = meta.pzLock;
 		rr.avgMlCoef = (meta.minMlCoef + meta.maxMlCoef) / 2.0;
 		rr.avgConst = (meta.minConst + meta.maxConst) / 2.0;
 		if (auto it = areaMatrices_.find(meta.areaPattern); it != areaMatrices_.end()) {
@@ -3540,8 +3541,14 @@ void BotEngine::buildSpellTables() {
 			resolvedAoeRunes_.push_back(rr);
 		}
 	}
-	g_logger().info("[BotEngine] Resolved {} AoE runes + SD rune (id={})",
-		resolvedAoeRunes_.size(), resolvedSdRune_.runeId);
+	{
+		std::string pzRunes;
+		for (const auto& rr : resolvedAoeRunes_) {
+			if (rr.pzLock) pzRunes += fmt::format("{}{}", pzRunes.empty() ? "" : ",", rr.runeId);
+		}
+		g_logger().info("[BotEngine] Resolved {} AoE runes + SD rune (id={}) pzLocking=[{}]",
+			resolvedAoeRunes_.size(), resolvedSdRune_.runeId, pzRunes);
+	}
 
 	// BOT_PVP_REALISM: resolve haste spell words per vocation (strongest castable first).
 	pvpResolveHasteSpells();
