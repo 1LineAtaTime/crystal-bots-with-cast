@@ -360,7 +360,9 @@ end
 Seasonal.content(ID, {
 	overlay = {
 		area = "percht_island",
-		map = DIR .. "island.otbm",
+		-- the island (LuN's map), the Feeding Grounds cave under it (orcsoberfest_feeding.lua) and the Great
+		-- Schnitzel's lair (orcsoberfest_schnitzel.lua)
+		maps = { DIR .. "island.otbm", DIR .. "feeding_grounds.otbm", DIR .. "schnitzel_lair.otbm" },
 		monsters = DIR .. "island-monster.xml",
 		npcs = DIR .. "island-npc.xml",
 	},

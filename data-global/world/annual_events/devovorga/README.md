@@ -57,7 +57,9 @@ Crystal's `world.otbm` (the real map) already has all six lairs at the same coor
 ## Loading
 
 `devovorga.lua` declares the overlay (`area = "devovorga"`). Like the Orcsoberfest and Percht islands it is
-**boot-only**: the portals exist after a server boot inside the window; a boot outside the window has none. The
+**boot-only** (owner rule 2026-12-16, as every event map): the portals load at a server start on a day the event is
+on (also when the window opens later that day) and stay until the next restart, also after the event's end; a start
+on a day outside the window has none. The
 script's step-in events work on the position, so a portal tile without its item does nothing.
 
 ## Regenerate

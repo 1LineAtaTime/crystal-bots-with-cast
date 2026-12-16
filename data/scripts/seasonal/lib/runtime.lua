@@ -323,6 +323,20 @@ return function(Calendar, defs, config)
 		opts.dryRun  compute only: no KV writes, no hooks, no rates, no schedule file
 		opts.reason  "boot" | "serversave" | "gm" | "wake" (logged; "boot" marks onActive ctx.boot)
 	]]
+	-- Is the event on at any time of this server day (now .. the next server save)?
+	function S.dayOn(res, now, today)
+		if res.current then
+			return true
+		end
+		local saveTs = Calendar.dayStartTs((today or S.today(now)) + 1, S.ssOffset)
+		for _, o in ipairs(res.occs or {}) do
+			if (o.ok or o.pending) and o.startTs and o.endTs and o.startTs < saveTs and o.endTs > now then
+				return true
+			end
+		end
+		return false
+	end
+
 	function S.evaluate(now, opts)
 		opts = opts or {}
 		now = now or os.time()
@@ -354,6 +368,15 @@ return function(Calendar, defs, config)
 				pk:set(def.id, rec)
 				pk:persist(def.id)
 				S.cache[def.id] = res
+
+				-- event maps (overlay): loaded at the server start of a day the event is on, before
+				-- its onActive; never live, never removed (helpers.lua: overlay)
+				if opts.reason == "boot" and not def.external and not def.planned then
+					local spec = S.contents[def.id]
+					if spec and spec.overlay and S.helpers and S.dayOn(res, now, report.today) then
+						S.helpers.loadOverlayMaps(def.id, spec.overlay, res.current and "active at boot" or "starts later today")
+					end
+				end
 
 				if not def.external and not def.planned then
 					local prevRec = type(prev) == "table" and prev or rec
