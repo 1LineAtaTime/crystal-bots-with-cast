@@ -1431,13 +1431,62 @@ namespace {
 	}
 	const std::array<botevent::Site, 3> kDevoRewardSite = makeDevoRewardSites();
 
+	// ---- The stages #121 skipped ("Orcsoberfest minigames, King Chuck's feast, Devovorga stages 1
+	// and 3"): the island's minigames (#89 #87 #92 #95 #96), King Chuck's feast (#104), the girl and the stage-3 lair (#68).
+	// The tiles are the core's own (orcsoberfest_whack/sausage/race/feast.lua P tables, devovorga.lua POS); the casks,
+	// beams, rods and traps are read from the map at run time (eventOdWorldTick, odScanIslandGames / feast traps).
+	// Whack the Orc: the entry teleport puts you on the lever platform; the lever (one game at a time) puts you in the field.
+	const Position kWhLever(33854, 31112, 7), kWhEntry(33858, 31117, 7), kWhExit(33861, 31115, 7), kWhHammer(33849, 31105, 7);
+	constexpr botevent::Box kWhField { 33848, 31102, 33860, 31110, 7, 7 }, kWhPlat { 33853, 31112, 33861, 31115, 7, 7 };
+	constexpr uint16_t kWhOrc = 32041, kWhCat = 32040, kWhHammerId = 32013;
+	// The Sausage Eating Contest: the room behind the entry teleport, five booths north of it (stand y 31073, plate y 31072).
+	const Position kSaLever(33878, 31076, 7), kSaEntry(33876, 31076, 7), kSaExit(33887, 31078, 7);
+	constexpr botevent::Box kSaRoom { 33878, 31076, 33886, 31078, 7, 7 }, kSaBooths { 33878, 31072, 33886, 31074, 7, 7 };
+	// The Great Food Race: the z7 entrance -> the z10 lobby (lever, exit), the track east of it, the finish at x 33851.
+	const Position kRcEntry(33858, 31084, 7), kRcLever(33766, 31079, 10), kRcExit(33770, 31084, 10);
+	constexpr botevent::Box kRcLobby { 33761, 31075, 33773, 31084, 10, 10 }, kRcTrack { 33758, 31060, 33860, 31068, 10, 10 };
+	constexpr int32_t RC_FINISH_X = 33851;
+	constexpr uint16_t kRcFork = 31739;
+	// Hammerschlagen (super casks, nailing beams) and bass fishing (the rods, Xaver's worms): scanned on the island.
+	constexpr uint16_t kHmCaskFull[2] = { 31929, 32007 }, kHmBeam = 31958;
+	constexpr uint16_t kFiWorm = 3492, kFiTiny = 32045, kFiSmall = 32044, kFiBass = 32043;
+	// rod handles by kind (orcsoberfest_prizes.lua HANDLE): 1 simple (worm), 2 stout (tiny bass), 3 advanced (small bass)
+	constexpr uint16_t kFiHandle[6] = { 32047, 32049, 32051, 32056, 32059, 32062 };
+	constexpr uint8_t kFiHandleKind[6] = { 1, 2, 3, 1, 2, 3 };
+	const Position kXaver(33830, 31082, 7);
+	// King Chuck's feast (orcsoberfest_feast.lua P): the lever room (reached by the Feeding Grounds' z12 west teleport,
+	// kOrFeast), the arena, the 2x2 cauldron, the barrel by the cook, the north-west casks the captured beers go to.
+	const Position kFtLever(33766, 31110, 10), kFtLobbyExit(33768, 31118, 10), kFtArenaExit(33807, 31122, 10), kFtCauldron(33799, 31111, 10);
+	const Position kFtBarrel(33792, 31120, 10), kFtWait(33802, 31116, 10), kFtCasksMid(33792, 31103, 10);
+	constexpr botevent::Box kFtLobbyBox { 33759, 31105, 33775, 31119, 10, 10 }, kFtArena { 33788, 31100, 33811, 31125, 10, 10 };
+	constexpr uint16_t kFtTrap = 31924, kFtTrapArmed = 31927;
+	// Rise of Devovorga (devovorga.lua POS): the Vengoth energy gate -> the chamber; its west forcefield -> the gate's
+	// landing; the girl by the cocoon in stage 1; everyone thrown up to the z9 cave above when the blooms are done (the
+	// hole there drops back in). Harlow's boat from Yalahar (leg 2187 there, 2186 back).
+	const Position kDvGate(32950, 31520, 7), kDvLanding(32949, 31520, 7), kDvChamber(32914, 31519, 10), kDvExit(32911, 31516, 10);
+	const Position kDvExitFront(32913, 31517, 10), kDvGirl(32930, 31516, 10), kDvAbove(32945, 31513, 9), kDvHoleGuess(32943, 31514, 9);
+	constexpr botevent::Box kDvChamberBox { 32911, 31509, 32936, 31530, 10, 10 };
+	constexpr uint32_t DEVO_TO_LEG = 2187;
+	// the island's minigames: the island site, plus the race's z10 lobby and track
+	const botevent::Site kOrGamesSite { "Orcsoberfest minigames", TOWN_THAIS, { 33740, 30980, 33920, 31145, 7, 10 }, 0, { 33805, 31084, 7 }, 4, 0,
+		                                { 32361, 32297, 7 }, { 32360, 32296, 7 }, { 32361, 32297, 7 } };
+	// the feast: the Feeding Grounds' site (the cave is the way to the lever room)
+	const botevent::Site kOrFeastSite { "King Chuck's feast", TOWN_THAIS, { 33740, 30980, 33920, 31145, 7, 12 }, 0, { 33805, 31083, 7 }, 2, 0,
+		                                { 32361, 32297, 7 }, { 32360, 32296, 7 }, { 32361, 32297, 7 } };
+	// Devovorga stages 1 and 3: Yalahar -> Harlow -> the Vengoth dock (leg 2187), a planner walk to the gate's landing
+	// (botnavsim dock -> landing PASS, the reverse of leg 2186's walk); the gate step and the lair are the run's own.
+	const botevent::Site kDevoLairSite { "Devovorga's lair (Vengoth)", TOWN_YALAHAR, { 32835, 31440, 33010, 31600, 5, 10 }, DEVO_TO_LEG, { 32949, 31520, 7 }, 3,
+		                                 0, { 32858, 31549, 7 } };
+
 	inline bool isOdEvent(EventId e) {
 		return e == EventId::ORCS_ISLAND || e == EventId::ORCS_SCHNITZEL || e == EventId::ORCS_FEEDING || e == EventId::DEVO_INCARNATION
-			|| e == EventId::DEVO_REWARD;
+			|| e == EventId::DEVO_REWARD || e == EventId::ORCS_GAMES || e == EventId::ORCS_FEAST || e == EventId::DEVO_GIRL || e == EventId::DEVO_LAIR;
 	}
-	// Awake-only errands: the points, the food, the chest are the player's own (KV, the core's Actions).
+	// Awake-only errands: the points, the food, the chest are the player's own (KV, the core's Actions); so are the
+	// games, the feast, the greeting and the lair fight (a hibernated bot plays nothing).
 	inline bool isOdAwakeOnly(EventId e) {
-		return e == EventId::ORCS_SCHNITZEL || e == EventId::ORCS_FEEDING || e == EventId::DEVO_REWARD;
+		return e == EventId::ORCS_SCHNITZEL || e == EventId::ORCS_FEEDING || e == EventId::DEVO_REWARD || e == EventId::ORCS_GAMES || e == EventId::ORCS_FEAST
+			|| e == EventId::DEVO_GIRL || e == EventId::DEVO_LAIR;
 	}
 
 	struct OdWorld {
@@ -1466,6 +1515,20 @@ namespace {
 		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0, joinLairsFull = 0;
 		std::map<std::string, uint64_t> fails;
 		std::unordered_map<uint64_t, uint32_t> claims; // item tile -> guid of the bot fetching it
+		// --- the skipped stages (#89 #87 #92 #95 #96 #104 #68 stage 1/3)
+		int32_t dvWakes = 0;
+		int64_t islandScanMs = 0;
+		std::vector<Position> casks, beams, rods; // the island's super casks, nailing beams, rod handles (map scan)
+		std::array<uint64_t, 5> gPick {}, gStart {}, gWin {}, gFail {}, gSkipReal {}; // per game (orcsgames::Game)
+		uint64_t laneYields = 0, laneTakes = 0, laneViolations = 0, gamesDone = 0, gamePoints = 0;
+		uint64_t whackHits = 0, whackCats = 0, sausageEats = 0, sausageFull = 0, raceFinish = 0, raceForks = 0, hammerSips = 0, hammerNails = 0;
+		uint64_t fishCasts = 0, fishCatches = 0, wormsBought = 0, joinGamesCool = 0;
+		uint64_t feastPulls = 0, feastStarts = 0, feastWon = 0, feastOther = 0, feastBusy = 0, stewFetch = 0, stewRight = 0, stewWrong = 0, trapsArmed = 0;
+		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
+		uint64_t girlGreets = 0, girlCounted = 0, girlWoke = 0, gateSteps = 0, gateFails = 0;
+		uint64_t lairEnters = 0, lairHoles = 0, lairThrown = 0, lairRetreats = 0, lairDeaths = 0, lairDodges = 0;
+		std::array<uint64_t, 5> lairKills {}; // devo::LairFoe
+		std::map<std::string, uint64_t> gameFails;
 	};
 	OdWorld s_od;
 	std::vector<Position> s_furyAvoid; // the live Fury gate tile (crystal #88), merged with the Orcsoberfest tiles
@@ -1644,6 +1707,189 @@ namespace {
 	inline bool odRewardOpen() {
 		return s_od.dvResult == 1 && static_cast<int64_t>(std::time(nullptr)) < s_od.dvRewardUntil;
 	}
+	// The owner's lane rule: the real players (not a bot, not a GM / god, not in ghost mode) inside `b`; `who` gets
+	// one of their names for the log.
+	int32_t odRealIn(const botevent::Box &b, std::string* who = nullptr) {
+		const Position c(static_cast<uint16_t>((b.x0 + b.x1) / 2), static_cast<uint16_t>((b.y0 + b.y1) / 2), static_cast<uint8_t>(b.z0));
+		const int32_t rx = (b.x1 - b.x0) / 2 + 1, ry = (b.y1 - b.y0) / 2 + 1;
+		int32_t n = 0;
+		for (const auto &cr : Spectators().find<Player>(c, false, rx, rx, ry, ry)) {
+			const auto p = cr ? cr->getPlayer() : nullptr;
+			if (!p || p->isRemoved() || p->isBotPlayer() || p->isAccessPlayer() || p->isInGhostMode() || !b.contains(toPt(p->getPosition()))) {
+				continue;
+			}
+			n++;
+			if (who) {
+				*who = p->getName();
+			}
+		}
+		return n;
+	}
+	inline botevent::Box odAround(const Position &p, int32_t r) {
+		return { p.x - r, p.y - r, p.x + r, p.y + r, p.z, p.z };
+	}
+	// The island's game items (casks, beams, rod handles), one scan of the island's z7 box; the tiles are the map's
+	// (✶ LuN's overlay), so a moved map needs no code change. ~30k tiles, once per island load (and every 10 min).
+	void odScanIslandGames(int64_t nowMs) {
+		s_od.islandScanMs = nowMs;
+		s_od.casks.clear();
+		s_od.beams.clear();
+		s_od.rods.clear();
+		for (int32_t x = kOrIsland.x0; x <= kOrIsland.x1; ++x) {
+			for (int32_t y = kOrIsland.y0; y <= kOrIsland.y1; ++y) {
+				const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 7);
+				const auto tile = g_game().map.getTile(p);
+				const auto* items = tile ? tile->getItemList() : nullptr;
+				if (!items) {
+					continue;
+				}
+				for (const auto &it : *items) {
+					const uint16_t id = it ? it->getID() : 0;
+					if (id == kHmCaskFull[0] || id == kHmCaskFull[1] || id == 31957 || id == 32008) {
+						s_od.casks.push_back(p);
+					} else if (id == kHmBeam || id == 31959) {
+						s_od.beams.push_back(p);
+					} else if (std::ranges::find(kFiHandle, id) != std::end(kFiHandle) || (id >= 32052 && id <= 32054) || id == 32057 || id == 32060 || id == 32063) {
+						s_od.rods.push_back(p);
+					}
+				}
+			}
+		}
+		g_logger().info("[EVENT] orcsoberfest games scan casks={} beams={} rods={} ms={}", s_od.casks.size(), s_od.beams.size(), s_od.rods.size(), OTSYS_TIME() - nowMs);
+	}
+	// King Chuck's feast as the core mirrors it for bots (orcsoberfest_feast.lua mirrorForBots, world KV
+	// `orcsoberfest`/`feastbot`: on, stage, kind, the cook's wish and its heap's tile). Read at most once a second.
+	struct FeastView {
+		bool on = false;
+		int32_t seq = 0, stage = 0;
+		botevent::feast::Kind kind = botevent::feast::Kind::NONE;
+		uint16_t wish = 0;
+		Position pile {};
+		int64_t readMs = 0;
+	};
+	FeastView s_feast;
+	const FeastView &odFeast(int64_t nowMs) {
+		if (nowMs - s_feast.readMs < 1000) {
+			return s_feast;
+		}
+		s_feast = {};
+		s_feast.readMs = nowMs;
+		const auto v = g_kv().scoped("orcsoberfest")->get("feastbot");
+		if (!v || !std::holds_alternative<MapType>(v->getVariant())) {
+			return s_feast;
+		}
+		const auto &m = std::get<MapType>(v->getVariant());
+		const auto num = [&m](const std::string &k) -> int64_t {
+			const auto it = m.find(k);
+			return it != m.end() && it->second && !std::holds_alternative<StringType>(it->second->getVariant()) && !std::holds_alternative<BooleanType>(it->second->getVariant())
+				? std::llround(it->second->getNumber())
+				: 0;
+		};
+		const auto on = m.find("on");
+		s_feast.on = on != m.end() && on->second && std::holds_alternative<BooleanType>(on->second->getVariant()) && on->second->get<BooleanType>();
+		s_feast.seq = static_cast<int32_t>(num("seq"));
+		s_feast.stage = static_cast<int32_t>(num("stage"));
+		const auto k = m.find("kind");
+		s_feast.kind = botevent::feast::kindFrom(k != m.end() && k->second && std::holds_alternative<StringType>(k->second->getVariant()) ? k->second->get<StringType>() : std::string());
+		s_feast.wish = static_cast<uint16_t>(num("wish"));
+		s_feast.pile = Position(static_cast<uint16_t>(num("pileX")), static_cast<uint16_t>(num("pileY")), static_cast<uint8_t>(num("pileZ")));
+		s_feast.readMs = nowMs;
+		return s_feast;
+	}
+	// The feast's cooldown for a player as the lever reads it (cooldownOf: 3 feasts in 20 h, else 1 h since the last).
+	int64_t odFeastCooldown(const std::shared_ptr<Player> &p) {
+		const int64_t now = static_cast<int64_t>(std::time(nullptr));
+		const int64_t n = std::llround(odKv(p, "orcsoberfest", "feast", "count"));
+		const int64_t last = std::llround(odKv(p, "orcsoberfest", "feast", "last"));
+		if (n >= 3 && now - last < 20 * 3600) {
+			return last + 20 * 3600 - now;
+		}
+		return std::max<int64_t>(0, last + 3600 - now);
+	}
+	// A game's own cooldown left for a player (orcsoberfest_<game>.lua: player KV orcsoberfest.<game>.cooldown).
+	int64_t odGameCooldown(const std::shared_ptr<Player> &p, botevent::orcsgames::Game g) {
+		using G = botevent::orcsgames::Game;
+		const char* sub = g == G::HAMMER ? "hammer" : g == G::WHACK ? "whack" : g == G::SAUSAGE ? "sausage" : g == G::RACE ? "race" : nullptr;
+		if (!sub) {
+			return 0;
+		}
+		return std::max<int64_t>(0, std::llround(odKv(p, "orcsoberfest", sub, "cooldown")) - static_cast<int64_t>(std::time(nullptr)));
+	}
+	inline int64_t odFestive(const std::shared_ptr<Player> &p) {
+		return std::llround(odKv(p, "orcsoberfest", nullptr, "points"));
+	}
+	// The nearest tile in `list` on the bot's floor no other bot uses and no real player stands within `realR` of; the
+	// item test `ok` must pass (a full cask, a free rod ...).
+	Position odNearestFree(const std::vector<Position> &list, const Position &here, uint32_t guid, int32_t realR, bool (*ok)(const Position &)) {
+		Position best {};
+		int32_t bestD = INT32_MAX;
+		for (const auto &p : list) {
+			if (p.z != here.z || evCheb(p, here) >= bestD || !ok(p)) {
+				continue;
+			}
+			const auto cl = s_od.claims.find(odTileKey(p));
+			if (cl != s_od.claims.end() && cl->second != guid) {
+				continue;
+			}
+			if (odRealIn(odAround(p, realR)) > 0) {
+				continue;
+			}
+			best = p;
+			bestD = evCheb(p, here);
+		}
+		return best;
+	}
+	bool odCaskFull(const Position &p) {
+		return tileHasItemId(p, kHmCaskFull[0]) || tileHasItemId(p, kHmCaskFull[1]);
+	}
+	bool odBeamUp(const Position &p) {
+		return tileHasItemId(p, kHmBeam);
+	}
+	std::shared_ptr<Item> odItemOf(const Position &p, std::initializer_list<uint16_t> ids) {
+		const auto tile = g_game().map.getTile(p);
+		const auto* items = tile ? tile->getItemList() : nullptr;
+		if (!items) {
+			return nullptr;
+		}
+		for (const auto &it : *items) {
+			if (it && std::ranges::find(ids, it->getID()) != ids.end()) {
+				return it;
+			}
+		}
+		return nullptr;
+	}
+	// A free rod handle of `kind` (1..3) on the tile, nullptr = none (a cloth twin = busy for 15 s).
+	std::shared_ptr<Item> odRodHandle(const Position &p, uint8_t kind) {
+		const auto tile = g_game().map.getTile(p);
+		const auto* items = tile ? tile->getItemList() : nullptr;
+		if (!items) {
+			return nullptr;
+		}
+		for (const auto &it : *items) {
+			for (size_t i = 0; i < 6; ++i) {
+				if (it && it->getID() == kFiHandle[i] && (kind == 0 || kFiHandleKind[i] == kind)) {
+					return it;
+				}
+			}
+		}
+		return nullptr;
+	}
+	// A floor-change-down tile (a hole) within r of `c` on its floor: the z9 cave's way back into the chamber.
+	Position odHoleNear(const Position &c, int32_t r) {
+		Position best {};
+		int32_t bestD = INT32_MAX;
+		for (int32_t dx = -r; dx <= r; ++dx) {
+			for (int32_t dy = -r; dy <= r; ++dy) {
+				const Position p(static_cast<uint16_t>(c.x + dx), static_cast<uint16_t>(c.y + dy), c.z);
+				const auto tile = g_game().map.getTile(p);
+				if (tile && tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN) && std::max(std::abs(dx), std::abs(dy)) < bestD) {
+					best = p;
+					bestD = std::max(std::abs(dx), std::abs(dy));
+				}
+			}
+		}
+		return best;
+	}
 	std::string odLoopStr(EventId e) {
 		std::string fs;
 		for (const auto &[k, n] : s_od.fails) {
@@ -1679,6 +1925,44 @@ namespace {
 			                   s_od.incArrive[4], s_od.incKills[1], s_od.incKills[2], s_od.incKills[3], s_od.incKills[4],
 			                   s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4], s_od.joinNoPortal, s_od.joinLairsFull, s_od.incAlive[0] ? 1 : 0,
 			                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0);
+		}
+		if (e == EventId::ORCS_GAMES) {
+			// closed loop: laneViolations must stay 0 (a bot pulled a lane a real player had); winOk per game >= 50%
+			std::string gs;
+			for (size_t i = 0; i < botevent::orcsgames::GAMES; ++i) {
+				gs += fmt::format(" {}:{}/{}/{}/{}/{}", botevent::orcsgames::gameName(static_cast<botevent::orcsgames::Game>(i)), s_od.gPick[i], s_od.gStart[i], s_od.gWin[i],
+				                  s_od.gFail[i], s_od.gSkipReal[i]);
+			}
+			std::string gf;
+			for (const auto &[k, n] : s_od.gameFails) {
+				gf += fmt::format(" {}={}", k, n);
+			}
+			return fmt::format("games(pick/start/win/fail/skipReal)=({}) laneTakes={} laneYields={} laneViolations={} gamesDone={} points={} whackHits={} "
+			                   "sausageEats={} sausageFull={} raceFinish={} raceForks={} hammerSips={} hammerNails={} fishCasts={} fishCatches={} worms={} "
+			                   "joinCool={} casks={} beams={} rods={} gameFails=({})",
+			                   gs.substr(1), s_od.laneTakes, s_od.laneYields, s_od.laneViolations, s_od.gamesDone, s_od.gamePoints, s_od.whackHits, s_od.sausageEats,
+			                   s_od.sausageFull, s_od.raceFinish, s_od.raceForks, s_od.hammerSips, s_od.hammerNails, s_od.fishCasts, s_od.fishCatches, s_od.wormsBought,
+			                   s_od.joinGamesCool, s_od.casks.size(), s_od.beams.size(), s_od.rods.size(), gf.empty() ? std::string() : gf.substr(1));
+		}
+		if (e == EventId::ORCS_FEAST) {
+			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
+			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
+			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={}",
+			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
+			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
+			                   s_od.joinFeastReal, s_od.laneViolations);
+		}
+		if (e == EventId::DEVO_GIRL) {
+			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
+			return fmt::format("greets={} counted={} countOk={}% wakes={} gateSteps={} gateFails={} gateOk={}%", s_od.girlGreets, s_od.girlCounted,
+			                   pct(s_od.girlCounted, s_od.girlGreets - std::min(s_od.girlGreets, s_od.girlCounted)), s_od.dvWakes, s_od.gateSteps, s_od.gateFails,
+			                   pct(s_od.gateSteps, s_od.gateFails));
+		}
+		if (e == EventId::DEVO_LAIR) {
+			// closed loop: deaths / enters <= 20%; every kill of a bloom by a melee bot is a rule break (never: lairRule)
+			return fmt::format("enters={} holes={} retreats={} deaths={} dodges={} kills(bloom/spawn/cocoon/devovorga)={}/{}/{}/{} stage={} sub='{}'", s_od.lairEnters,
+			                   s_od.lairHoles, s_od.lairRetreats, s_od.lairDeaths, s_od.lairDodges, s_od.lairKills[1], s_od.lairKills[2], s_od.lairKills[3], s_od.lairKills[4],
+			                   s_od.dvStage, s_od.dvSub);
 		}
 		if (e == EventId::DEVO_REWARD) {
 			return fmt::format("chests={} chestFails={} chestOk={}% joinNotEligible={} joinClaimed={} joinAsleep={}", s_od.chests, s_od.chestFails,
@@ -2303,7 +2587,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                    s_lcs.kvActive ? 1 : 0, s_lcs.world ? 1 : 0, s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, s_lcs.roundOn ? 1 : 0,
 				                    s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1, s_lcs.wins, s_lcs.held, s_lcs.result);
 			} else if (isOdEvent(spec.id)) {
-				world = spec.id == EventId::DEVO_INCARNATION || spec.id == EventId::DEVO_REWARD
+				world = spec.id == EventId::DEVO_INCARNATION || spec.id == EventId::DEVO_REWARD || spec.id == EventId::DEVO_GIRL || spec.id == EventId::DEVO_LAIR
 					? fmt::format("seasonalKv={} calendarActive={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} portals={} reward={}", s_od.dvKvFound ? 1 : 0,
 				                  s_od.dvKvActive ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0, s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult,
 				                  odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0)
@@ -2574,8 +2858,16 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// #85: the calendar (or a force) AND the tent teleport on the map (the island is a boot-time overlay;
 		// the tent is placed only with it loaded). The Schnitzel hunt also needs the cauldron on the map.
 		const bool orOpen = s_od.tent && (s_od.orKvActive || forced);
-		if (ev == EventId::ORCS_ISLAND || ev == EventId::ORCS_FEEDING) {
+		if (ev == EventId::ORCS_ISLAND || ev == EventId::ORCS_FEEDING || ev == EventId::ORCS_GAMES || ev == EventId::ORCS_FEAST) {
 			return orOpen;
+		}
+		// #68 stage 1: the girl waits while the world is on stage 1 (devovorga.lua: her greetings wake Devovorga);
+		// stage 3: the chamber's fight phases (blooms, spawns, the cocoon, Devovorga), devo::lairOpen.
+		if (ev == EventId::DEVO_GIRL) {
+			return (s_od.dvKvActive || forced) && s_od.dvWorld && botevent::devo::girlAwake(s_od.dvStage, s_od.dvResult);
+		}
+		if (ev == EventId::DEVO_LAIR) {
+			return (s_od.dvKvActive || forced) && botevent::devo::lairOpen(s_od.dvStage, s_od.dvSub, s_od.dvResult);
 		}
 		if (ev == EventId::ORCS_SCHNITZEL) {
 			return orOpen && s_od.cauldron >= 0;
@@ -2707,6 +2999,15 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	}
 	if (run.ev == EventId::DEVO_REWARD) {
 		return &kDevoRewardSite[std::min<size_t>(run.site, 2)];
+	}
+	if (run.ev == EventId::ORCS_GAMES) {
+		return &kOrGamesSite;
+	}
+	if (run.ev == EventId::ORCS_FEAST) {
+		return &kOrFeastSite;
+	}
+	if (run.ev == EventId::DEVO_GIRL || run.ev == EventId::DEVO_LAIR) {
+		return &kDevoLairSite;
 	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
@@ -6187,6 +6488,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 			site.gateFront = { at.x, at.y + 1, at.z }; // the exit teleport's landing: outsidePos(), south of it
 			site.home = site.gateFront;
 		}
+		if (s_od.islandScanMs == 0 || nowMs - s_od.islandScanMs > 600000) {
+			odScanIslandGames(nowMs); // the minigames' casks, beams and rods (the overlay loads at boot)
+		}
 		s_od.islandLive = 0;
 		s_od.orgersLive = 0;
 		s_od.orgersZ11 = 0;
@@ -6211,6 +6515,7 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		s_od.cauldron = -1;
 		s_od.cauldronPos = {};
 		s_od.cauldronSinceMs = 0;
+		s_od.islandScanMs = 0;
 	}
 	if (tentWas != s_od.tent || cauldronWas != s_od.cauldron || cauldronPosWas != s_od.cauldronPos) {
 		// The tent, the island's game teleports, the cave's and the lair's, and the cauldron: walk-on teleports
@@ -6257,6 +6562,11 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		s_od.dvRewardUntil = num("rewardUntil");
 		s_od.dvRumbled = flag("rumbled");
 		s_od.dvS2done = flag("s2done");
+		const int32_t wakesWas = s_od.dvWakes;
+		s_od.dvWakes = static_cast<int32_t>(num("wakes"));
+		if (s_od.dvWakes != wakesWas) {
+			g_logger().info("[EVENT] devovorga wakes {} -> {} stage={}", wakesWas, s_od.dvWakes, num("stage"));
+		}
 		const auto it = m.find("sub");
 		s_od.dvSub = it != m.end() && it->second ? it->second->get<StringType>() : std::string();
 	} else {
@@ -6321,6 +6631,29 @@ bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr
 		} else if (odStatueClaimed(player)) {
 			s_od.joinClaimed++;
 			in.limitReached = true;
+		}
+	} else if (ev == EventId::ORCS_GAMES) {
+		// Every point game on this bot's own cooldown (the core's player KV): fishing alone is no run.
+		using G = botevent::orcsgames::Game;
+		if (odGameCooldown(player, G::HAMMER) > 0 && odGameCooldown(player, G::WHACK) > 0 && odGameCooldown(player, G::SAUSAGE) > 0
+		    && odGameCooldown(player, G::RACE) > 0) {
+			s_od.joinGamesCool++;
+			in.limitReached = true;
+		}
+	} else if (ev == EventId::ORCS_FEAST) {
+		// The way in is the Feeding Grounds (10 Schnitzel Points or access time left); King Chuck sees a character
+		// once an hour and 3 times in 20 hours; a real player in the lever room or the arena has the feast (owner rule).
+		std::string who;
+		if (!botevent::orcs::feedingAffordable(odPoints(player), odFeedAccessLeft(player))) {
+			s_od.joinPoor++;
+			in.limitReached = true;
+		} else if (odFeastCooldown(player) > 0) {
+			s_od.joinFeastCool++;
+			in.limitReached = true;
+		} else if (odRealIn(kFtLobbyBox, &who) + odRealIn(kFtArena, &who) > 0) {
+			s_od.joinFeastReal++;
+			in.limitReached = true;
+			g_logger().info("[EVENT] lane skip bot='{}' guid={} ev=orcs_feast real='{}' where=lobby_or_arena", bot.name, bot.guid, who);
 		}
 	}
 	return true;
@@ -6392,6 +6725,15 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		run.odPoints = odPoints(player);
 		g_logger().info("[EVENT] feeding start bot='{}' guid={} points={} accessLeft={}s", bot.name, bot.guid, run.odPoints, odFeedAccessLeft(player));
 	}
+	if (run.ev == EventId::ORCS_GAMES || run.ev == EventId::ORCS_FEAST) {
+		run.odFestive0 = player ? odFestive(player) : 0;
+		g_logger().info("[EVENT] {} start bot='{}' guid={} lvl={} festive={} schnitzel={} feastCool={}s", botevent::eventName(run.ev), bot.name, bot.guid, level,
+		                run.odFestive0, player ? odPoints(player) : -1, player ? odFeastCooldown(player) : -1);
+	}
+	if (run.ev == EventId::DEVO_GIRL || run.ev == EventId::DEVO_LAIR) {
+		g_logger().info("[EVENT] {} start bot='{}' guid={} lvl={} voc={} maxHp={} stage={} sub='{}' wakes={}", botevent::eventName(run.ev), bot.name, bot.guid, level,
+		                bot.vocationId, player ? player->getMaxHealth() : 0, s_od.dvStage, s_od.dvSub, s_od.dvWakes);
+	}
 	return true;
 }
 
@@ -6427,6 +6769,8 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			s_od.spawnKills++;
 		} else if (ev == EventId::DEVO_INCARNATION) {
 			s_od.incKills[std::min<size_t>(run.site, 4)]++;
+		} else if (ev == EventId::DEVO_LAIR) {
+			s_od.lairKills[std::min<size_t>(static_cast<size_t>(botevent::devo::lairFoe(lower(nm))), 4)]++;
 		}
 		g_logger().info("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{})", bot.name, bot.guid, evn, nm, run.targetId, run.kills,
 		                run.corpsePos.x, run.corpsePos.y, run.corpsePos.z);
@@ -6672,6 +7016,1312 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		}
 		return true;
 	};
+
+	// ---- The stages #121 skipped: the island's minigames, King Chuck's feast, the Devovorga girl and stage-3 lair ----
+	if (ev == EventId::ORCS_GAMES || ev == EventId::ORCS_FEAST || ev == EventId::DEVO_GIRL || ev == EventId::DEVO_LAIR) {
+		using botevent::orcsgames::Game;
+		const auto pos3 = toPt(here);
+		// Use a map item (a lever, a cask, a beam, a rod, a heap, a trap, the barrel, a plate) from where the bot stands.
+		auto useOn = [&](const Position &pos, const std::shared_ptr<Item> &item) -> bool {
+			const auto tile = g_game().map.getTile(pos);
+			if (!tile || !item) {
+				return false;
+			}
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
+			if (pos != here) {
+				const auto dir = getDirectionTo(here, pos, false);
+				if (player->getDirection() != dir) {
+					g_game().internalCreatureTurn(player, dir);
+				}
+			}
+			return g_actions().useItem(player, pos, static_cast<uint8_t>(std::clamp(tile->getThingIndex(item), 0, 255)), item, false);
+		};
+		// Use a carried item on a map thing (the hammer on a head, an ingredient on the cauldron, the fork on the wagon).
+		auto useWith = [&](const std::shared_ptr<Item> &tool, const Position &toPos, const std::shared_ptr<Item> &onItem, const std::shared_ptr<Creature> &onCreature) -> bool {
+			if (!tool) {
+				return false;
+			}
+			Position fromPos;
+			uint8_t fromStack = 0;
+			g_game().internalGetPosition(tool, fromPos, fromStack);
+			const auto tile = g_game().map.getTile(toPos);
+			int32_t sp = 0;
+			if (tile) {
+				sp = onCreature ? tile->getThingIndex(onCreature) : (onItem ? tile->getThingIndex(onItem) : 0);
+			}
+			if (toPos != here) {
+				const auto dir = getDirectionTo(here, toPos, false);
+				if (player->getDirection() != dir) {
+					g_game().internalCreatureTurn(player, dir);
+				}
+			}
+			return g_actions().useItemEx(player, fromPos, toPos, static_cast<uint8_t>(std::clamp(sp, 0, 255)), tool, false, onCreature);
+		};
+		auto nextTo = [&](const Position &p) {
+			return p.z == here.z && evCheb(p, here) <= 1;
+		};
+		auto stepIn = [&](const Position &tile, const char* what) -> int32_t {
+			const int32_t r = stepOnto(tile, what);
+			if (r > 0) {
+				run.odStepFails = 0;
+			}
+			return r;
+		};
+		auto creaturesIn = [&](const botevent::Box &b, auto keep) {
+			std::vector<std::shared_ptr<Creature>> out;
+			const Position cpos(static_cast<uint16_t>((b.x0 + b.x1) / 2), static_cast<uint16_t>((b.y0 + b.y1) / 2), static_cast<uint8_t>(b.z0));
+			const int32_t rx = (b.x1 - b.x0) / 2 + 1, ry = (b.y1 - b.y0) / 2 + 1;
+			for (const auto &cr : Spectators().find<Creature>(cpos, false, rx, rx, ry, ry)) {
+				if (cr && !cr->isRemoved() && cr->getHealth() > 0 && b.contains(toPt(cr->getPosition())) && keep(cr)) {
+					out.push_back(cr);
+				}
+			}
+			return out;
+		};
+		auto named = [](const char* n) {
+			return [n](const std::shared_ptr<Creature> &cr) { return lower(cr->getName()) == n; };
+		};
+		auto nearestOf = [&](const std::vector<std::shared_ptr<Creature>> &v) -> std::shared_ptr<Creature> {
+			std::shared_ptr<Creature> best;
+			int32_t bestD = INT32_MAX;
+			for (const auto &cr : v) {
+				const int32_t d = evCheb(cr->getPosition(), here);
+				if (cr->getPosition().z == here.z && d < bestD) {
+					bestD = d;
+					best = cr;
+				}
+			}
+			return best;
+		};
+		// Event bots (this run's kind) standing in `b`, with their guids (the team / the queue).
+		auto teamIn = [&](const botevent::Box &b, auto runOk) {
+			std::vector<uint32_t> team;
+			for (const auto &cr : creaturesIn(b, [](const std::shared_ptr<Creature> &x) { return x->getPlayer() != nullptr; })) {
+				const auto p = cr->getPlayer();
+				if (!p->isBotPlayer()) {
+					continue;
+				}
+				const auto it = eventRuns_.find(p->getGUID());
+				if (it != eventRuns_.end() && it->second.ev == ev && runOk(it->second)) {
+					team.push_back(p->getGUID());
+				}
+			}
+			return team;
+		};
+		auto actLog = [&](Act a, const char* why, const std::string &extra) {
+			if (run.lastAct != botevent::actName(a)) {
+				run.lastAct = botevent::actName(a);
+				castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, why));
+				g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% {} at=({},{},{})", bot.name, bot.guid, evn, run.lastAct, why, hpPct, extra, here.x,
+				                here.y, here.z);
+			}
+		};
+		auto release = [&]() {
+			if (run.odLanePos.x != 0) {
+				s_od.claims.erase(odTileKey(run.odLanePos));
+				run.odLanePos = {};
+			}
+		};
+		auto claim = [&](const Position &p) {
+			if (run.odLanePos != p) {
+				release();
+				run.odLanePos = p;
+				s_od.claims[odTileKey(p)] = bot.guid;
+			}
+		};
+
+		// ======================================== the minigames ========================================
+		if (ev == EventId::ORCS_GAMES) {
+			const bool onPlat = kWhPlat.contains(pos3), inField = kWhField.contains(pos3);
+			const bool inRoom = kSaRoom.contains(pos3), atBooth = kSaBooths.contains(pos3) && here.y == 31073;
+			const bool inLobby = kRcLobby.contains(pos3), onTrack = kRcTrack.contains(pos3);
+			const Game g = run.odGame < botevent::orcsgames::GAMES ? static_cast<Game>(run.odGame) : Game::COUNT;
+			const size_t gi = static_cast<size_t>(g);
+			const char* gn = botevent::orcsgames::gameName(g);
+			auto gameDone = [&](const char* how) {
+				const int64_t delta = odFestive(player) - run.odGameFestive;
+				if (delta > 0) {
+					s_od.gWin[gi]++;
+					s_od.gamePoints += static_cast<uint64_t>(delta);
+				}
+				g_logger().info("[EVENT] game end bot='{}' guid={} game={} how={} points=+{} hits={} eats={} nails={} casts={} sec={}", bot.name, bot.guid, gn, how, delta,
+				                run.odHits, run.odEats, run.odNails, run.odCasts, (now - run.odGameMs) / 1000);
+				release();
+				run.odGameTries[gi]++;
+				run.odGame = 255;
+				run.odGameStep = 0;
+				run.odGames++;
+				run.talkStep = 0;
+				run.nextActMs = now + uniform_random(1500, 4000);
+				return true;
+			};
+			auto gameFail = [&](const char* why) {
+				s_od.gFail[gi]++;
+				s_od.gameFails[fmt::format("{}_{}", gn, why)]++;
+				g_logger().info("[EVENT] game fail bot='{}' guid={} game={} reason={} step={} at=({},{},{})", bot.name, bot.guid, gn, why, run.odGameStep, here.x, here.y,
+				                here.z);
+				return gameDone(why);
+			};
+			// The lane's real players: its queue room, its round, its entry teleport (the owner's lane rule).
+			std::string who;
+			int32_t real = 0;
+			if (g == Game::WHACK) {
+				real = odRealIn(kWhPlat, &who) + odRealIn(kWhField, &who) + odRealIn(odAround(kWhEntry, 2), &who);
+			} else if (g == Game::SAUSAGE) {
+				real = odRealIn(kSaRoom, &who) + odRealIn(kSaBooths, &who) + odRealIn(odAround(kSaEntry, 2), &who);
+			} else if (g == Game::RACE) {
+				real = odRealIn(kRcLobby, &who) + odRealIn(kRcTrack, &who) + odRealIn(odAround(kRcEntry, 2), &who);
+			} else if (g != Game::COUNT && run.odLanePos.x != 0) {
+				real = odRealIn(odAround(run.odLanePos, g == Game::FISHING ? 3 : 2), &who);
+			}
+			const bool inRound = (g == Game::WHACK && inField) || (g == Game::SAUSAGE && atBooth) || (g == Game::RACE && onTrack);
+			botevent::Ctx gc;
+			gc.active = eventRunActive(run);
+			gc.hpPct = hpPct;
+			gc.retreatHpPct = retreat;
+			gc.performLeftMs = run.performUntilMs - now;
+			gc.gameOn = inRound || (g == Game::HAMMER && run.odGameStep == 1); // a Superdrunk bot nails before it goes
+			gc.gamePicked = g != Game::COUNT;
+			gc.gamesDone = run.odGamesDone;
+			gc.laneYield = g != Game::COUNT && botevent::orcsgames::mustYield(real > 0, inRound, true);
+			const auto d = botevent::decide(botevent::strategyFor(ev, 1), gc);
+			// Out of a closed area first (the whack platform, the contest room, the race lobby: teleport-only rooms) when
+			// the bot has no game there any more, whatever comes next.
+			const bool closedHere = onPlat || inRoom || inLobby;
+			const bool gameHere = (g == Game::WHACK && (onPlat || inField)) || (g == Game::SAUSAGE && (inRoom || atBooth)) || (g == Game::RACE && (inLobby || onTrack));
+			if (d.act != Act::RETREAT && d.act != Act::LEAVE && closedHere && !gameHere) {
+				actLog(Act::LEAVE, "exit_room", fmt::format("game={}", gn));
+				if (onPlat) {
+					stepIn(kWhExit, "whack_exit");
+				} else if (inRoom) {
+					stepIn(kSaExit, "sausage_exit");
+				} else {
+					stepIn(kRcExit, "race_exit");
+				}
+				if (run.odStepFails >= 6) {
+					return fail("room_exit_stuck");
+				}
+				return true;
+			}
+			actLog(d.act, d.why, fmt::format("game={} step={} real={} games={}", gn, run.odGameStep, real, run.odGames));
+			switch (d.act) {
+				case Act::RETREAT:
+					s_od.fails["low_hp"]++;
+					release();
+					return leave(d.why);
+				case Act::LEAVE:
+					release();
+					if (std::strcmp(d.why, "games_done") == 0) {
+						s_od.gamesDone++;
+					}
+					return leave(d.why);
+				case Act::YIELD: {
+					// Hand the lane back: drop the game (not again this run); a queue room is left on the next ticks.
+					s_od.laneYields++;
+					run.odYields++;
+					const char* where = (onPlat || inRoom || inLobby) ? "queue_room" : (run.odLanePos.x != 0 ? "lane_item" : "heading");
+					g_logger().info("[EVENT] lane yield bot='{}' guid={} ev=orcs_games game={} real='{}' where={} step={} total={}", bot.name, bot.guid, gn, who, where,
+					                run.odGameStep, s_od.laneYields);
+					s_od.gSkipReal[gi]++;
+					release();
+					run.odGameTries[gi] = 9;
+					run.odGame = 255;
+					run.odGameStep = 0;
+					return true;
+				}
+				case Act::SEARCH: {
+					// The next game (orcsgames::pickGame): the core's cooldowns, the lanes' real players, the queues.
+					std::array<botevent::orcsgames::GameIn, botevent::orcsgames::GAMES> in {};
+					std::string realWho;
+					const auto botsOn = [&](Game gg, const botevent::Box &b) {
+						return static_cast<int32_t>(teamIn(b, [gg](const EventRun &r) { return r.odGame == static_cast<uint8_t>(gg); }).size());
+					};
+					for (size_t i = 0; i < botevent::orcsgames::GAMES; ++i) {
+						in[i].cooldownSec = odGameCooldown(player, static_cast<Game>(i));
+						in[i].tries = run.odGameTries[i];
+					}
+					auto &hm = in[static_cast<size_t>(Game::HAMMER)];
+					hm.open = !s_od.casks.empty() && !s_od.beams.empty();
+					hm.realWants = hm.open && odNearestFree(s_od.casks, here, bot.guid, 2, odCaskFull).x == 0 && odNearestFree(s_od.beams, here, bot.guid, 2, odBeamUp).x == 0;
+					auto &wh = in[static_cast<size_t>(Game::WHACK)];
+					wh.realWants = odRealIn(kWhPlat, &realWho) + odRealIn(kWhField, &realWho) + odRealIn(odAround(kWhEntry, 2), &realWho) > 0;
+					wh.running = !creaturesIn(kWhField, [](const std::shared_ptr<Creature> &x) { return x->getPlayer() != nullptr; }).empty();
+					auto &sa = in[static_cast<size_t>(Game::SAUSAGE)];
+					sa.realWants = odRealIn(kSaRoom, &realWho) + odRealIn(kSaBooths, &realWho) + odRealIn(odAround(kSaEntry, 2), &realWho) > 0;
+					sa.running = !creaturesIn(kSaBooths, [](const std::shared_ptr<Creature> &x) { return x->getPlayer() != nullptr; }).empty();
+					sa.botsWaiting = botsOn(Game::SAUSAGE, kSaRoom);
+					auto &rc = in[static_cast<size_t>(Game::RACE)];
+					rc.realWants = odRealIn(kRcLobby, &realWho) + odRealIn(kRcTrack, &realWho) + odRealIn(odAround(kRcEntry, 2), &realWho) > 0;
+					rc.running = !creaturesIn(kRcTrack, [](const std::shared_ptr<Creature> &x) { const auto n = lower(x->getName()); return n == "food wagon" || n == "used food wagon"; }).empty();
+					auto &fi = in[static_cast<size_t>(Game::FISHING)];
+					fi.open = !s_od.rods.empty();
+					fi.needBait = player->getItemTypeCount(kFiWorm) + player->getItemTypeCount(kFiTiny) + player->getItemTypeCount(kFiSmall) == 0 && player->getMoney() < 10;
+					for (size_t i = 0; i < botevent::orcsgames::GAMES; ++i) {
+						if (in[i].realWants && in[i].cooldownSec <= 0 && in[i].tries < 1) {
+							s_od.gSkipReal[i]++; // a lane a real player has is never picked
+							if (s_od.gSkipReal[i] <= 200 || s_od.gSkipReal[i] % 100 == 0) {
+								g_logger().info("[EVENT] lane skip bot='{}' guid={} ev=orcs_games game={} real='{}' total={}", bot.name, bot.guid,
+								                botevent::orcsgames::gameName(static_cast<Game>(i)), realWho, s_od.gSkipReal[i]);
+							}
+						}
+					}
+					const Game pick = botevent::orcsgames::pickGame(in, static_cast<uint32_t>(uniform_random(0, INT32_MAX - 1)));
+					if (pick == Game::COUNT) {
+						run.odGamesDone = true;
+						g_logger().info("[EVENT] game none bot='{}' guid={} cool={},{},{},{} real={}{}{}{} games={}", bot.name, bot.guid, in[0].cooldownSec, in[1].cooldownSec,
+						                in[2].cooldownSec, in[3].cooldownSec, in[0].realWants ? 1 : 0, in[1].realWants ? 1 : 0, in[2].realWants ? 1 : 0,
+						                in[3].realWants ? 1 : 0, run.odGames);
+						return true;
+					}
+					run.odGame = static_cast<uint8_t>(pick);
+					run.odGameStep = 0;
+					run.odGameMs = now;
+					run.odWaitMs = now;
+					run.odGameFestive = odFestive(player);
+					run.odHits = run.odEats = run.odNails = run.odCasts = 0;
+					run.odSipMs.clear();
+					run.odHammerRound = -1;
+					run.talkStep = 0;
+					s_od.gPick[static_cast<size_t>(pick)]++;
+					g_logger().info("[EVENT] game pick bot='{}' guid={} game={} sausageWaiting={} running={}{}{} festive={}", bot.name, bot.guid,
+					                botevent::orcsgames::gameName(pick), sa.botsWaiting, wh.running ? 1 : 0, sa.running ? 1 : 0, rc.running ? 1 : 0, run.odGameFestive);
+					return true;
+				}
+				case Act::PLAY:
+					break;
+				default:
+					return true;
+			}
+			if (now - run.odGameMs > 300000) {
+				return gameFail("timeout"); // no game takes 5 minutes (the queue waits are 2 at most)
+			}
+			// ---------- Whack the Orc (orcsoberfest_whack.lua)
+			if (g == Game::WHACK) {
+				if (run.odGameStep == 0) {
+					if (onPlat) {
+						run.odGameStep = 1;
+						run.odWaitMs = now;
+					} else if (stepIn(kWhEntry, "whack_entry") < 0 && run.odStepFails >= 6) {
+						return gameFail("entry_stuck");
+					}
+					return true;
+				}
+				if (run.odGameStep == 1) {
+					if (inField) {
+						run.odGameStep = 2;
+						return true;
+					}
+					if (!creaturesIn(kWhField, [](const std::shared_ptr<Creature> &x) { return x->getPlayer() != nullptr; }).empty()) {
+						return now - run.odWaitMs > 45000 ? gameFail("busy") : true; // someone else's round
+					}
+					if (!nextTo(kWhLever) || !kWhPlat.contains(pos3)) {
+						approach(kWhLever, 1);
+						return now - run.odWaitMs > 40000 ? gameFail("lever_unreachable") : true;
+					}
+					if (odRealIn(kWhPlat) + odRealIn(kWhField) + odRealIn(odAround(kWhEntry, 2)) > 0) {
+						s_od.laneViolations++; // never reached: the YIELD above runs first (kept as the closed-loop guard)
+						return true;
+					}
+					useOn(kWhLever, odItemOf(kWhLever, { 8911, 8912 }));
+					run.nextActMs = now + uniform_random(700, 1200);
+					if (kWhField.contains(toPt(player->getPosition()))) {
+						bot.currentPos = player->getPosition();
+						bot.lastPos = bot.currentPos;
+						run.odGameStep = 2;
+						run.odRoundMs = now;
+						s_od.gStart[gi]++;
+						s_od.laneTakes++;
+						g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=whack realNear=0 total={}", bot.name, bot.guid, s_od.laneTakes);
+						return true;
+					}
+					return gameFail(odGameCooldown(player, g) > 0 ? "cooldown" : "lever_refused");
+				}
+				if (run.odGameStep == 2) {
+					if (!inField) {
+						run.odGameStep = 3; // the round is over: the core put the bot back on the platform
+						return gameDone("round_over");
+					}
+					auto hammer = g_game().findItemOfType(player, kWhHammerId, true, -1);
+					if (!hammer) {
+						Position hp {};
+						for (int32_t x = kWhField.x0; x <= kWhField.x1 && hp.x == 0; ++x) {
+							for (int32_t y = kWhField.y0; y <= kWhField.y1 && hp.x == 0; ++y) {
+								const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 7);
+								if (tileHasItemId(p, kWhHammerId)) {
+									hp = p;
+								}
+							}
+						}
+						if (hp.x == 0) {
+							return true;
+						}
+						if (!nextTo(hp)) {
+							approach(hp, 1);
+							return true;
+						}
+						const auto tile = g_game().map.getTile(hp);
+						const auto item = odItemOf(hp, { kWhHammerId });
+						if (tile && item) {
+							g_game().internalMoveItem(tile, player, INDEX_WHEREEVER, item, 1, nullptr, 0, player);
+						}
+						run.nextActMs = now + uniform_random(300, 600);
+						return true;
+					}
+					std::vector<botevent::orcsgames::Head> heads;
+					for (int32_t x = kWhField.x0; x <= kWhField.x1; ++x) {
+						for (int32_t y = kWhField.y0; y <= kWhField.y1; ++y) {
+							const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 7);
+							if (tileHasItemId(p, kWhOrc)) {
+								heads.push_back({ toPt(p), false });
+							} else if (tileHasItemId(p, kWhCat)) {
+								heads.push_back({ toPt(p), true });
+							}
+						}
+					}
+					const int32_t hi = botevent::orcsgames::whackPick(heads, pos3);
+					if (hi < 0) {
+						return true;
+					}
+					const Position hp = toPos(heads[static_cast<size_t>(hi)].p);
+					if (!nextTo(hp)) {
+						if (player->listWalkDir.empty()) {
+							goTo(bot, hp, 1);
+						}
+						return true;
+					}
+					const auto head = odItemOf(hp, { kWhOrc }); // checked again right before the swing: never a cat
+					if (head && now >= run.odUseMs) {
+						useWith(hammer, hp, head, nullptr);
+						run.odHits++;
+						s_od.whackHits++;
+						run.odUseMs = now + uniform_random(250, 600);
+						run.nextActMs = run.odUseMs;
+					}
+					return true;
+				}
+				return gameDone("round_over");
+			}
+			// ---------- the Sausage Eating Contest (orcsoberfest_sausage.lua)
+			if (g == Game::SAUSAGE) {
+				if (run.odGameStep == 0) {
+					if (inRoom || atBooth) {
+						run.odGameStep = atBooth ? 2 : 1;
+						run.odWaitMs = now;
+					} else if (stepIn(kSaEntry, "sausage_entry") < 0 && run.odStepFails >= 6) {
+						return gameFail("entry_stuck");
+					}
+					return true;
+				}
+				if (run.odGameStep == 1) {
+					if (atBooth) {
+						run.odGameStep = 2;
+						run.odRoundMs = now;
+						return true;
+					}
+					if (!creaturesIn(kSaBooths, [](const std::shared_ptr<Creature> &x) { return x->getPlayer() != nullptr; }).empty()) {
+						return now - run.odWaitMs > 90000 ? gameFail("busy") : true; // a contest without us is on
+					}
+					const auto team = teamIn(kSaRoom, [](const EventRun &r) { return r.odGame == static_cast<uint8_t>(Game::SAUSAGE); });
+					const bool lowest = botevent::feast::fetcher(bot.guid, team);
+					if (botevent::orcsgames::sausagePull(static_cast<int32_t>(team.size()), odRealIn(kSaRoom), lowest)) {
+						if (!nextTo(kSaLever) || !kSaRoom.contains(pos3)) {
+							approach(kSaLever, 1);
+							return true;
+						}
+						useOn(kSaLever, odItemOf(kSaLever, { 8911, 8912 }));
+						run.nextActMs = now + uniform_random(700, 1200);
+						if (kSaBooths.contains(toPt(player->getPosition()))) {
+							s_od.laneTakes++;
+							g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=sausage team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
+							                s_od.laneTakes);
+						} else {
+							return gameFail("lever_refused");
+						}
+						return true;
+					}
+					if (now - run.odWaitMs > botevent::orcsgames::SAUSAGE_WAIT_MS) {
+						return gameFail("no_team");
+					}
+					return true;
+				}
+				if (run.odGameStep == 2) {
+					if (!atBooth) {
+						return gameDone("contest_over"); // out, or the contest is over (the core moves everyone back)
+					}
+					if (run.odRoundMs == 0 || run.odEats == 0) {
+						if (run.odRoundMs == 0) {
+							run.odRoundMs = now;
+						}
+						if (run.odEats == 0 && run.odHits == 0) {
+							s_od.gStart[gi]++;
+							run.odHits = 1; // seated: counted once
+						}
+					}
+					const Position plate(here.x, 31072, 7);
+					const auto sausage = odItemOf(plate, { 32015, 32016, 32017, 32018, 32019 });
+					if (!sausage) {
+						run.odUseMs = 0;
+						return true;
+					}
+					if (run.odUseMs == 0) {
+						run.odUseMs = now + uniform_random(700, 2500); // the reaction to a new sausage
+						return true;
+					}
+					if (now < run.odUseMs) {
+						return true;
+					}
+					useOn(plate, sausage);
+					if (odItemOf(plate, { 32014 })) {
+						run.odEats++;
+						s_od.sausageEats++;
+					} else {
+						s_od.sausageFull++; // "You are full." (the core's 1200 s regeneration cap)
+					}
+					run.odUseMs = now + 3000;
+					return true;
+				}
+				return gameDone("contest_over");
+			}
+			// ---------- the Great Food Race (orcsoberfest_race.lua)
+			if (g == Game::RACE) {
+				if (run.odGameStep == 0) {
+					if (inLobby || onTrack) {
+						run.odGameStep = onTrack ? 2 : 1;
+						run.odWaitMs = now;
+					} else if (stepIn(kRcEntry, "race_entry") < 0 && run.odStepFails >= 6) {
+						return gameFail("entry_stuck");
+					}
+					return true;
+				}
+				const auto wagons = [&]() {
+					return creaturesIn(kRcTrack, [](const std::shared_ptr<Creature> &x) {
+						const auto n = lower(x->getName());
+						return n == "food wagon" || n == "used food wagon";
+					});
+				};
+				if (run.odGameStep == 1) {
+					if (onTrack) {
+						run.odGameStep = 2;
+						run.odRoundMs = now;
+						s_od.gStart[gi]++;
+						return true;
+					}
+					if (!wagons().empty()) {
+						return now - run.odWaitMs > 100000 ? gameFail("busy") : true;
+					}
+					const auto team = teamIn(kRcLobby, [](const EventRun &r) { return r.odGame == static_cast<uint8_t>(Game::RACE); });
+					const bool lowest = botevent::feast::fetcher(bot.guid, team);
+					// the lowest-guid bot pulls once the others had a moment to come in (up to 3 race at once)
+					if (lowest && (team.size() >= 3 || now - run.odWaitMs > 12000)) {
+						if (!nextTo(kRcLever) || !kRcLobby.contains(pos3)) {
+							approach(kRcLever, 1);
+							return now - run.odWaitMs > 60000 ? gameFail("lever_unreachable") : true;
+						}
+						if (odRealIn(kRcLobby) + odRealIn(kRcTrack) > 0) {
+							s_od.laneViolations++;
+							return true;
+						}
+						useOn(kRcLever, odItemOf(kRcLever, { 8911, 8912 }));
+						run.nextActMs = now + uniform_random(700, 1200);
+						if (kRcTrack.contains(toPt(player->getPosition()))) {
+							s_od.laneTakes++;
+							g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=race team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
+							                s_od.laneTakes);
+							return true;
+						}
+						return gameFail(odGameCooldown(player, g) > 0 ? "cooldown" : "lever_refused");
+					}
+					return now - run.odWaitMs > 120000 ? gameFail("no_pull") : true;
+				}
+				if (run.odGameStep == 2) {
+					if (!onTrack) {
+						return gameDone("race_over");
+					}
+					std::shared_ptr<Creature> wagon;
+					for (const auto &sm : player->getSummons()) {
+						const auto n = sm ? lower(sm->getName()) : std::string();
+						if (n == "food wagon" || n == "used food wagon") {
+							wagon = sm;
+						}
+					}
+					auto fork = g_game().findItemOfType(player, kRcFork, true, -1);
+					if (!fork && run.odCasts == 0) {
+						// the Orger Fork lies between the racer and its wagon at the start
+						for (int32_t dx = -2; dx <= 2 && !fork; ++dx) {
+							for (int32_t dy = -2; dy <= 2 && !fork; ++dy) {
+								const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+								if (const auto f = odItemOf(p, { kRcFork }); f && s_od.claims.find(odTileKey(p)) == s_od.claims.end()) {
+									if (!nextTo(p)) {
+										approach(p, 1);
+										return true;
+									}
+									const auto tile = g_game().map.getTile(p);
+									if (tile) {
+										g_game().internalMoveItem(tile, player, INDEX_WHEREEVER, f, 1, nullptr, 0, player);
+									}
+									run.odCasts = 1; // one look for the fork per race
+									return true;
+								}
+							}
+						}
+						run.odCasts = 1;
+					}
+					if (wagon) {
+						const Position wp = wagon->getPosition();
+						if (wp.x >= RC_FINISH_X && run.odNails == 0) {
+							run.odNails = 1;
+							s_od.raceFinish++;
+						}
+						const bool used = lower(wagon->getName()) == "used food wagon";
+						const bool slowed = wagon->getSpeed() < wagon->getBaseSpeed();
+						if (fork && botevent::orcsgames::raceFork(true, used, slowed) && evCheb(wp, here) <= 1 && now >= run.odUseMs) {
+							useWith(fork, wp, nullptr, wagon);
+							s_od.raceForks++;
+							run.odUseMs = now + 10000;
+							return true;
+						}
+						if (evCheb(wp, here) > 4 || wp.z != here.z) {
+							return true; // let the wagon catch up (it follows its racer)
+						}
+					}
+					bool walked = false;
+					if (here.x < RC_FINISH_X + 4 && player->listWalkDir.empty()) {
+						const Position goal(static_cast<uint16_t>(std::min<int32_t>(here.x + 5, kRcTrack.x1 - 1)), static_cast<uint16_t>(std::clamp<int32_t>(here.y, 31061, 31067)), 10);
+						walked = goTo(bot, goal, 1);
+					}
+					if (now - run.odWaitMs >= 8000) {
+						run.odWaitMs = now;
+						const Position wp = wagon ? wagon->getPosition() : Position();
+						g_logger().info("[EVENT] race tick bot='{}' guid={} at=({},{},{}) wagon=({},{},{}) name='{}' speed={}/{} fork={} walked={} sec={}", bot.name, bot.guid,
+						                here.x, here.y, here.z, wp.x, wp.y, wp.z, wagon ? wagon->getName() : std::string("-"), wagon ? wagon->getSpeed() : 0,
+						                wagon ? wagon->getBaseSpeed() : 0, fork ? 1 : 0, walked ? 1 : 0, (now - run.odRoundMs) / 1000);
+					}
+					return true;
+				}
+				return gameDone("race_over");
+			}
+			// ---------- Hammerschlagen (orcsoberfest_hammer.lua): 3 sips within 20 s = Superdrunk, then a nailing beam
+			if (g == Game::HAMMER) {
+				std::erase_if(run.odSipMs, [now](int64_t t) { return now - t > 20000; });
+				if (run.odHammerRound < 0) {
+					run.odHammerRound = static_cast<int32_t>(std::llround(odKv(player, "orcsoberfest", "hammer", "round")));
+				}
+				if (run.odGameStep == 0) {
+					if (run.odSipMs.size() >= 3) {
+						run.odGameStep = 1;
+						release();
+						return true;
+					}
+					if (run.odLanePos.x == 0 || !odCaskFull(run.odLanePos)) {
+						const Position c2 = odNearestFree(s_od.casks, here, bot.guid, 2, odCaskFull);
+						if (c2.x == 0) {
+							return now - run.odGameMs > 60000 ? gameFail("no_cask") : true;
+						}
+						claim(c2);
+					}
+					if (!nextTo(run.odLanePos)) {
+						approach(run.odLanePos, 1);
+						return true;
+					}
+					if (now < run.odUseMs) {
+						return true;
+					}
+					useOn(run.odLanePos, odItemOf(run.odLanePos, { kHmCaskFull[0], kHmCaskFull[1] }));
+					run.odSipMs.push_back(now);
+					s_od.hammerSips++;
+					if (run.odSipMs.size() == 1 && run.odNails == 0) {
+						s_od.gStart[gi]++;
+					}
+					run.odUseMs = now + uniform_random(1200, 2200);
+					return true;
+				}
+				if (run.odGameStep == 1) {
+					if (run.odSipMs.empty()) {
+						run.odGameStep = 0; // Superdrunk wore off before a beam: drink again
+						return true;
+					}
+					if (run.odLanePos.x == 0 || !odBeamUp(run.odLanePos)) {
+						const Position b2 = odNearestFree(s_od.beams, here, bot.guid, 2, odBeamUp);
+						if (b2.x == 0) {
+							return true;
+						}
+						claim(b2);
+					}
+					if (!nextTo(run.odLanePos)) {
+						approach(run.odLanePos, 1);
+						return true;
+					}
+					if (now < run.odUseMs) {
+						return true;
+					}
+					useOn(run.odLanePos, odItemOf(run.odLanePos, { kHmBeam }));
+					run.odUseMs = now + uniform_random(900, 1600);
+					const int32_t roundNow = static_cast<int32_t>(std::llround(odKv(player, "orcsoberfest", "hammer", "round")));
+					const bool cool = odGameCooldown(player, g) > 0;
+					if (roundNow != run.odHammerRound || cool) {
+						run.odHammerRound = roundNow;
+						run.odNails++;
+						s_od.hammerNails++;
+						release();
+						if (cool) {
+							return gameDone("three_beams");
+						}
+						return true;
+					}
+					run.odSipMs.clear(); // "not drunk enough": three more sips
+					run.odGameStep = 0;
+					s_od.gameFails["hammer_not_drunk"]++;
+					return true;
+				}
+				return gameDone("three_beams");
+			}
+			// ---------- bass fishing (orcsoberfest_prizes.lua): Xaver's worms, then the rods by bait
+			if (g == Game::FISHING) {
+				const int32_t worms = static_cast<int32_t>(player->getItemTypeCount(kFiWorm)), tiny = static_cast<int32_t>(player->getItemTypeCount(kFiTiny)),
+							  small = static_cast<int32_t>(player->getItemTypeCount(kFiSmall));
+				if (worms + tiny + small == 0) {
+					if (run.odNails >= 1 && run.talkStep == 0) {
+						return gameDone("no_bait"); // bought once this game already (odNails = Xaver purchases here)
+					}
+					// buy 10 worms (1 gp each, Xaver's shop window, the stock purchase)
+					// Xaver where he stands now (an NPC walks a little), else his spawn
+					Position xaver = kXaver;
+					for (const auto &cr : Spectators().find<Npc>(kXaver, false, 6, 6, 6, 6)) {
+						if (cr && strcasecmp(cr->getName().c_str(), "Xaver") == 0) {
+							xaver = cr->getPosition();
+							break;
+						}
+					}
+					if (here.z != xaver.z || evCheb(here, xaver) > 4) { // the npc handler's talkRange is 4
+						// same floor: goToClosest, as close as a path goes, at most 4. He stands on a raised stall behind a
+						// counter: the nearest walkable tile is 4 off (a3 screenshot); a walk to 3 never arrived (a1-a3).
+						if (here.z == xaver.z && evCheb(here, xaver) <= 48) {
+							if (player->listWalkDir.empty() && now >= run.nextWalkMs) {
+								run.nextWalkMs = now + 2500;
+								goToClosest(bot, xaver, 4);
+							}
+						} else {
+							approach(xaver, 4);
+						}
+						return now - run.odGameMs > 90000 ? gameFail("xaver_unreachable") : true;
+					}
+					if (now < run.talkAtMs) {
+						return true;
+					}
+					if (run.talkStep == 0) {
+						botSayLocal(player, "hi");
+						run.talkStep = 1;
+						run.talkAtMs = now + uniform_random(2000, 3500);
+					} else if (run.talkStep == 1) {
+						botSayToNpc(player, "worms");
+						run.talkStep = 2;
+						run.talkAtMs = now + uniform_random(1500, 2500);
+					} else {
+						g_game().playerBuyItem(player->getID(), kFiWorm, 1, 10, false, false);
+						const int32_t got = static_cast<int32_t>(player->getItemTypeCount(kFiWorm));
+						botSayToNpc(player, "bye");
+						run.talkStep = 0;
+						s_od.wormsBought += static_cast<uint64_t>(std::max(0, got));
+						g_logger().info("[EVENT] game worms bot='{}' guid={} bought={} money={}", bot.name, bot.guid, got, player->getMoney());
+						run.odNails++;
+						if (got == 0) {
+							return gameFail("no_worms");
+						}
+					}
+					return true;
+				}
+				if (run.odCasts >= 5) {
+					return gameDone("five_casts");
+				}
+				const uint8_t kind = small > 0 ? 3 : (tiny > 0 ? 2 : 1);
+				if (run.odLanePos.x == 0 || !odRodHandle(run.odLanePos, kind)) {
+					Position best {};
+					int32_t bestD = INT32_MAX;
+					for (const auto &p : s_od.rods) {
+						if (p.z != here.z || evCheb(p, here) >= bestD || !odRodHandle(p, kind)) {
+							continue;
+						}
+						const auto cl = s_od.claims.find(odTileKey(p));
+						if ((cl != s_od.claims.end() && cl->second != bot.guid) || odRealIn(odAround(p, 3)) > 0) {
+							continue;
+						}
+						best = p;
+						bestD = evCheb(p, here);
+					}
+					if (best.x == 0) {
+						return now - run.odGameMs > 120000 ? gameFail("no_rod") : true;
+					}
+					claim(best);
+				}
+				if (!nextTo(run.odLanePos)) {
+					approach(run.odLanePos, 1);
+					return true;
+				}
+				if (now < run.odUseMs) {
+					return true;
+				}
+				const int32_t before = tiny + small + static_cast<int32_t>(player->getItemTypeCount(kFiBass));
+				if (run.odCasts == 0) {
+					s_od.gStart[gi]++;
+				}
+				useOn(run.odLanePos, odRodHandle(run.odLanePos, kind));
+				run.odCasts++;
+				s_od.fishCasts++;
+				const int32_t after = static_cast<int32_t>(player->getItemTypeCount(kFiTiny) + player->getItemTypeCount(kFiSmall) + player->getItemTypeCount(kFiBass));
+				if (after > before - (kind > 1 ? 1 : 0)) {
+					s_od.fishCatches++;
+				}
+				release(); // the rod has its cloth for 15 s now: the next cast takes another, or this one later
+				run.odUseMs = now + uniform_random(2500, 5000);
+				return true;
+			}
+			return true;
+		}
+
+		// ======================================== King Chuck's feast ========================================
+		if (ev == EventId::ORCS_FEAST) {
+			const auto &fv = odFeast(now);
+			const bool inLobby = kFtLobbyBox.contains(pos3), inArena = kFtArena.contains(pos3);
+			std::string who;
+			const int32_t real = odRealIn(kFtLobbyBox, &who) + odRealIn(kFtArena, &who) + odRealIn(odAround(kOrFeast, 2), &who);
+			const bool inRound = inArena && fv.on;
+			if (run.odFeasts > 0 && inLobby && fv.on && run.odGameStep != 9) {
+				run.odGameStep = 9; // thrown out by the angry king (3 hits) while the others feast on
+				s_od.thrownOut++;
+			}
+			if (run.odFeasts > 0 && !inArena && run.odGameFestive != -1) {
+				const int64_t delta = odFestive(player) - run.odGameFestive;
+				s_od.feastPoints += static_cast<uint64_t>(std::max<int64_t>(0, delta));
+				(delta >= 100 ? s_od.feastWon : s_od.feastOther)++;
+				g_logger().info("[EVENT] feast end bot='{}' guid={} result={} points=+{} lastStage={} sec={}", bot.name, bot.guid, delta >= 100 ? "won" : "other", delta,
+				                run.odHammerRound, (now - run.odRoundMs) / 1000);
+				run.odGameFestive = -1;
+			}
+			botevent::Ctx fc;
+			fc.active = eventRunActive(run);
+			fc.hpPct = hpPct;
+			fc.retreatHpPct = retreat;
+			fc.performLeftMs = run.performUntilMs - now;
+			fc.atWork = inLobby || inArena;
+			fc.gameOn = inRound;
+			fc.workDone = run.odFeasts > 0 && !inArena; // the core puts everyone in the lever room at the end
+			fc.laneYield = (inLobby || inArena) && botevent::orcsgames::mustYield(real > 0, inRound, false);
+			const auto d = botevent::decide(botevent::strategyFor(ev, 1), fc);
+			actLog(d.act, d.why, fmt::format("feast={} kind={} stage={} real={}", fv.on ? 1 : 0, botevent::feast::kindName(fv.kind), fv.stage, real));
+			if (d.act != Act::ATTACK && run.targetId != 0) {
+				eventStopAttack(bot, player);
+				run.targetId = 0;
+			}
+			switch (d.act) {
+				case Act::RETREAT:
+					s_od.fails["low_hp"]++;
+					return leave(d.why);
+				case Act::LEAVE:
+					return leave(d.why);
+				case Act::YIELD:
+					s_od.laneYields++;
+					g_logger().info("[EVENT] lane yield bot='{}' guid={} ev=orcs_feast real='{}' where={} feast={} total={}", bot.name, bot.guid, who, inArena ? "arena" : "lobby",
+					                fv.on ? 1 : 0, s_od.laneYields);
+					return leave("lane_yield"); // the LEAVE phase walks out of the arena / the lever room
+				case Act::ENTER: {
+					if (here.z == 7) {
+						const int32_t r = stepIn(kOrFeedEntry, "cave_entry");
+						if (r > 0 && !kOrCave.contains(toPt(bot.currentPos))) {
+							return fail("cave_refused");
+						}
+						if (r < 0 && run.odStepFails >= 6) {
+							return fail("cave_entry_stuck");
+						}
+						return true;
+					}
+					if (kOrCave.contains(pos3) && here.z == 11) {
+						if (run.odStepFails >= 6) {
+							return fail("floor_stuck");
+						}
+						return changeFloor("feast");
+					}
+					if (kOrCave.contains(pos3) && here.z == 12) {
+						const int32_t r = stepIn(kOrFeast, "feast_tp");
+						if (r > 0) {
+							run.odWaitMs = now;
+							run.odGameStep = 0;
+						} else if (r < 0 && run.odStepFails >= 6) {
+							return fail("feast_tp_stuck");
+						}
+						return true;
+					}
+					approach(kOrFeedOutside, 1);
+					return true;
+				}
+				case Act::ATTACK:
+				case Act::PLAY:
+					break;
+				default:
+					return true;
+			}
+			if (!inArena) {
+				// The lever room: the team gathers; the lowest guid pulls once mayPull says so.
+				if (run.odWaitMs == 0) {
+					run.odWaitMs = now;
+				}
+				if (fv.on) {
+					// someone else's feast (bots: a real one would have made this bot yield): wait it out a little
+					if (now - run.odWaitMs > 150000) {
+						s_od.feastBusy++;
+						return leave("feast_busy");
+					}
+					return true;
+				}
+				const auto team = teamIn(kFtLobbyBox, [](const EventRun &r) { return r.odFeasts == 0; });
+				const bool lowest = botevent::feast::fetcher(bot.guid, team);
+				if (!botevent::feast::mayPull(fv.on, real, static_cast<int32_t>(team.size()), now - run.odWaitMs, lowest)) {
+					if (here.z == kFtLever.z && evCheb(here, kFtLever) > 3) {
+						approach(kFtLever, 2);
+					}
+					return now - run.odWaitMs > 240000 ? fail("no_pull") : true;
+				}
+				if (!nextTo(kFtLever)) {
+					approach(kFtLever, 1);
+					return true;
+				}
+				const int64_t festive = odFestive(player);
+				useOn(kFtLever, odItemOf(kFtLever, { 8911, 8912 }));
+				s_od.feastPulls++;
+				run.nextActMs = now + uniform_random(800, 1400);
+				if (!kFtArena.contains(toPt(player->getPosition()))) {
+					return fail(odFeastCooldown(player) > 0 ? "feast_cooldown" : "lever_refused");
+				}
+				// the lever took the whole team: count the start once (the puller), each bot its own feast below
+				s_od.feastStarts++;
+				s_od.laneTakes++;
+				g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_feast team={} realNear=0 festive={} total={}", bot.name, bot.guid, team.size(), festive,
+				                s_od.laneTakes);
+				return true;
+			}
+			// In the arena with a feast on: the stage's work (orcsoberfest_feast.lua STAGES).
+			if (run.odFeasts == 0) {
+				run.odFeasts = 1;
+				run.odRoundMs = now;
+				run.odGameFestive = odFestive(player);
+			}
+			run.odHammerRound = fv.stage; // the last stage this bot saw (the feast end line)
+			const auto team = teamIn(kFtArena, [](const EventRun &r) { return r.odFeasts > 0; });
+			const bool lead = botevent::feast::fetcher(bot.guid, team);
+			if (fv.kind == botevent::feast::Kind::STEW) {
+				std::shared_ptr<Item> held;
+				for (uint16_t id = 31964; id <= 32002 && !held; id += 2) {
+					held = g_game().findItemOfType(player, id, true, -1);
+				}
+				if (held && held->getID() != fv.wish) {
+					// a wish that changed while the bot carried its ingredient: put it down (the cauldron would cost 30 s)
+					const auto tile = g_game().map.getTile(here);
+					if (tile && held->getParent()) {
+						g_game().internalMoveItem(held->getParent(), tile, INDEX_WHEREEVER, held, 1, nullptr, 0, player);
+					}
+					s_od.stewWrong++;
+					return true;
+				}
+				if (held) {
+					// next to the 2x2 cauldron (any of its four tiles), then the ingredient into it
+					Position cp = kFtCauldron;
+					for (int32_t i = 0; i < 4; ++i) {
+						const Position q(static_cast<uint16_t>(kFtCauldron.x + i % 2), static_cast<uint16_t>(kFtCauldron.y + i / 2), kFtCauldron.z);
+						if (evCheb(q, here) < evCheb(cp, here)) {
+							cp = q;
+						}
+					}
+					if (!nextTo(cp)) {
+						approach(cp, 1);
+						return true;
+					}
+					useWith(held, cp, nullptr, nullptr); // the core checks the cauldron by position (isCauldronPos)
+					s_od.stewRight++;
+					run.nextActMs = now + uniform_random(600, 1200);
+					return true;
+				}
+				if (lead && fv.wish != 0 && fv.pile.x != 0) {
+					if (!nextTo(fv.pile)) {
+						approach(fv.pile, 1);
+						return true;
+					}
+					useOn(fv.pile, odItemOf(fv.pile, { static_cast<uint16_t>(fv.wish - 1) }));
+					s_od.stewFetch++;
+					run.nextActMs = now + uniform_random(500, 1000);
+					return true;
+				}
+				if (evCheb(here, kFtWait) > 2) {
+					approach(kFtWait, 2); // the others keep clear of the heaps
+				}
+				return true;
+			}
+			if (fv.kind == botevent::feast::Kind::BEER) {
+				const auto captured = creaturesIn(kFtArena, named("captured beer"));
+				const auto cb = nearestOf(captured);
+				// herd: stand on the far side of the fleeing captured beer from the north-west casks
+				const Position herdGoal = cb ? toPos(botevent::feast::behind(toPt(cb->getPosition()), toPt(kFtCasksMid), 2)) : Position {};
+				auto herd = [&]() {
+					if (here != herdGoal && player->listWalkDir.empty()) {
+						goTo(bot, herdGoal, 0);
+						s_od.herdSteps++;
+					}
+					return true;
+				};
+				const auto els = creaturesIn(kFtArena, named("rampaging beer elemental"));
+				const auto el = nearestOf(els);
+				if (!el) {
+					return cb ? herd() : true;
+				}
+				const Position ep = el->getPosition();
+				// The elementals (speed 190, slower than a level-80 bot) follow the participants and hit one next to
+				// them every 2 s; every 3rd hit costs the feast 60 s (arm a1: one bot lost 9 minutes in 30 s, dodging
+				// only the nearest one). Kite: any elemental within 2 = move to the tile within 3 that is farthest
+				// from all of them, towards the herding spot / the lure tile beyond the trap.
+				auto elDist = [&](const Position &p) {
+					int32_t d = INT32_MAX;
+					for (const auto &c : els) {
+						const Position cp = c->getPosition();
+						d = std::min(d, cp.z == p.z ? evCheb(cp, p) : 99);
+					}
+					return d;
+				};
+				// the trap nearest the elemental (1-4 tiles off it): arm it, then stand beyond it so the elemental walks over
+				Position trap {};
+				int32_t bestD = INT32_MAX;
+				for (int32_t x = kFtArena.x0; x <= kFtArena.x1; ++x) {
+					for (int32_t y = kFtArena.y0; y <= kFtArena.y1; ++y) {
+						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 10);
+						const int32_t dd = evCheb(p, ep);
+						if (dd >= 1 && dd <= 4 && dd < bestD && (tileHasItemId(p, kFtTrap) || tileHasItemId(p, kFtTrapArmed))) {
+							bestD = dd;
+							trap = p;
+						}
+					}
+				}
+				const int32_t hereD = elDist(here);
+				if (hereD <= 2) { // kite: one more step and it is next to us (a1/a2: reacting at 1 was too late)
+					const Position prefer = cb ? herdGoal : (trap.x != 0 ? toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3)) : here);
+					Position best = here;
+					int64_t bestScore = INT64_MIN;
+					for (int32_t dx = -3; dx <= 3; ++dx) {
+						for (int32_t dy = -3; dy <= 3; ++dy) {
+							const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+							if ((dx == 0 && dy == 0) || !kFtArena.contains(toPt(p)) || !isFreeWalkableTile(p)) {
+								continue;
+							}
+							const int64_t score = static_cast<int64_t>(std::min(elDist(p), 5)) * 100 - evCheb(p, prefer) * 3 - evCheb(p, here);
+							if (score > bestScore) {
+								bestScore = score;
+								best = p;
+							}
+						}
+					}
+					// a dodge already under way is left to finish its steps: re-planning it every tick restarted the
+					// walk before the first step landed (a3: 1412 dodges and still 160 hits)
+					if (best != here && (player->listWalkDir.empty() || now >= run.nextWalkMs)) {
+						if (!player->listWalkDir.empty()) {
+							player->listWalkDir.clear();
+							player->stopEventWalk();
+						}
+						goTo(bot, best, 0);
+						run.nextWalkMs = now + 900;
+						s_od.beerDodges++;
+					}
+					return true;
+				}
+				if (cb) {
+					return herd(); // herding comes after keeping out of reach (arm a2: herding bots took most hits)
+				}
+				if (trap.x == 0) {
+					return true;
+				}
+				if (tileHasItemId(trap, kFtTrap)) {
+					if (!nextTo(trap)) {
+						approach(trap, 1);
+						return true;
+					}
+					useOn(trap, odItemOf(trap, { kFtTrap }));
+					s_od.trapsArmed++;
+					run.nextActMs = now + uniform_random(400, 800);
+					return true;
+				}
+				const Position lure = toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3));
+				if (here != lure && player->listWalkDir.empty()) {
+					goTo(bot, lure, 0);
+				}
+				return true;
+			}
+			if (fv.kind == botevent::feast::Kind::CHUCK) {
+				const auto king = nearestOf(creaturesIn(kFtArena, named("angry king chuck")));
+				const auto beer = nearestOf(creaturesIn(kFtArena, named("strong orger beer")));
+				if (!beer && lead) {
+					if (!nextTo(kFtBarrel)) {
+						approach(kFtBarrel, 1);
+						return true;
+					}
+					useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
+					s_od.barrelUses++;
+					run.nextActMs = now + uniform_random(800, 1500);
+					return true;
+				}
+				if (king && evCheb(king->getPosition(), here) <= 1) {
+					// the angry king's third hit throws you out: away from him first
+					const Position away = toPos(botevent::feast::behind(pos3, toPt(king->getPosition()), 3));
+					if (player->listWalkDir.empty()) {
+						goTo(bot, away, 0);
+					}
+					return true;
+				}
+				if (king && beer) {
+					const Position lure = toPos(botevent::feast::beyond(toPt(king->getPosition()), toPt(beer->getPosition()), 2));
+					if (here != lure && player->listWalkDir.empty()) {
+						goTo(bot, lure, 0);
+					}
+				}
+				return true;
+			}
+			if (fv.kind == botevent::feast::Kind::TREASURE) {
+				const auto chest = nearestOf(creaturesIn(kFtArena, named("orger treasure")));
+				if (chest) {
+					if (run.targetId != chest->getID()) {
+						s_od.treasureHits++;
+					}
+					s_ev.mwcTarget[bot.guid] = chest->getName();
+					eventAttack(bot, run, player, chest);
+				}
+				return true;
+			}
+			return true;
+		}
+
+		// ======================================== Rise of Devovorga: the girl, the lair ========================================
+		const bool inChamber = kDvChamberBox.contains(pos3);
+		const bool onAbove = here.z == kDvAbove.z && evCheb(here, kDvAbove) <= 14;
+		botevent::Ctx dc;
+		dc.active = eventRunActive(run);
+		dc.hpPct = hpPct;
+		dc.retreatHpPct = retreat;
+		dc.performLeftMs = run.performUntilMs - now;
+		dc.atWork = inChamber;
+		std::shared_ptr<Creature> girl, foe;
+		botevent::devo::LairFoe foeKind = botevent::devo::LairFoe::NONE;
+		botevent::devo::LairRule foeRule;
+		std::vector<Position> blooms;
+		const bool ranged = (static_cast<uint8_t>(huntVocBit(getBaseVocation(bot.vocationId))) & (1 | 2 | 4)) != 0;
+		auto nextToBloom = [&](const Position &p) {
+			for (const auto &b : blooms) {
+				if (b.z == p.z && evCheb(b, p) <= 1) {
+					return true;
+				}
+			}
+			return false;
+		};
+		if (ev == EventId::DEVO_GIRL) {
+			for (const auto &n : Spectators().find<Npc>(kDvGirl, false, 10, 10, 10, 10)) {
+				if (n && lower(n->getName()) == "a beautiful girl") {
+					girl = n;
+				}
+			}
+			dc.npcNear = girl && girl->getPosition().z == here.z && evCheb(girl->getPosition(), here) <= 3;
+			dc.talking = run.talkStep != 0;
+			dc.workDone = run.odGreeted;
+		} else if (inChamber) {
+			// the lair's foes and the blooms' tiles (nobody stands next to a bloom: its melee hits 9600-9900)
+			const auto all = creaturesIn(kDvChamberBox, [](const std::shared_ptr<Creature> &x) { return x->getMonster() != nullptr; });
+			for (const auto &m : all) {
+				if (botevent::devo::lairFoe(lower(m->getName())) == botevent::devo::LairFoe::BLOOM) {
+					blooms.push_back(m->getPosition());
+				}
+			}
+			int32_t bestRank = 0, bestD = INT32_MAX;
+			for (const auto &m : all) {
+				const auto kind = botevent::devo::lairFoe(lower(m->getName()));
+				bool nearBloom = false;
+				for (const auto &b : blooms) {
+					nearBloom = nearBloom || (b != m->getPosition() && evCheb(b, m->getPosition()) <= 2);
+				}
+				const auto rule = botevent::devo::lairRule(kind, ranged, static_cast<int32_t>(player->getMaxHealth()), nearBloom);
+				if (!rule.may) {
+					continue;
+				}
+				const int32_t rank = botevent::devo::lairFoeRank(kind), dd = evCheb(m->getPosition(), here);
+				if (rank > bestRank || (rank == bestRank && dd < bestD)) {
+					bestRank = rank;
+					bestD = dd;
+					foe = m;
+					foeKind = kind;
+					foeRule = rule;
+				}
+			}
+			// the one being fought keeps priority while it is still a fair target
+			if (target && targetAlive && foe && target != foe && kDvChamberBox.contains(toPt(target->getPosition()))) {
+				const auto tk = botevent::devo::lairFoe(lower(target->getName()));
+				if (botevent::devo::lairFoeRank(tk) >= bestRank) {
+					foe = target;
+					foeKind = tk;
+					foeRule = botevent::devo::lairRule(tk, ranged, static_cast<int32_t>(player->getMaxHealth()), false);
+				}
+			}
+			dc.targetInView = foe != nullptr;
+		}
+		const auto d = botevent::decide(botevent::strategyFor(ev, 1), dc);
+		actLog(d.act, d.why, fmt::format("stage={} sub='{}' wakes={} foe={} chamber={}", s_od.dvStage, s_od.dvSub, s_od.dvWakes, botevent::devo::lairFoeName(foeKind), inChamber ? 1 : 0));
+		if (d.act != Act::ATTACK && run.targetId != 0) {
+			eventStopAttack(bot, player);
+			run.targetId = 0;
+		}
+		// Next to a Bloom of Doom (speed 0, melee only): one step out of its reach first, whatever comes next.
+		if (inChamber && d.act != Act::RETREAT && d.act != Act::LEAVE && nextToBloom(here)) {
+			for (const auto &b : blooms) {
+				if (b.z == here.z && evCheb(b, here) <= 1) {
+					const Position away = toPos(botevent::devo::standOff(toPt(b), pos3, 3));
+					if (!player->listWalkDir.empty()) {
+						player->listWalkDir.clear();
+						player->stopEventWalk();
+					}
+					goTo(bot, away, 0);
+					s_od.lairDodges++;
+					if (s_od.lairDodges <= 100 || s_od.lairDodges % 50 == 0) {
+						g_logger().info("[EVENT] lair dodge bot='{}' guid={} bloom=({},{},{}) at=({},{},{}) to=({},{},{}) total={}", bot.name, bot.guid, b.x, b.y, b.z, here.x, here.y,
+						                here.z, away.x, away.y, away.z, s_od.lairDodges);
+					}
+					break;
+				}
+			}
+		}
+		switch (d.act) {
+			case Act::RETREAT:
+				s_od.fails["low_hp"]++;
+				if (ev == EventId::DEVO_LAIR) {
+					s_od.lairRetreats++;
+				}
+				return leave(d.why);
+			case Act::LEAVE:
+				return leave(d.why);
+			case Act::ENTER: {
+				if (onAbove) {
+					// thrown up to the z9 cave (the blooms are done): back down the hole beside the landing
+					Position hole = odHoleNear(kDvHoleGuess, 4);
+					if (hole.x == 0) {
+						hole = odHoleNear(here, 8);
+					}
+					if (hole.x == 0) {
+						return fail("no_hole");
+					}
+					const int32_t r = stepIn(hole, "lair_hole");
+					if (r > 0 && kDvChamberBox.contains(toPt(bot.currentPos))) {
+						s_od.lairHoles++;
+					} else if (r < 0 && run.odStepFails >= 6) {
+						return fail("hole_stuck");
+					}
+					return true;
+				}
+				if (here.z == kDvGate.z && evCheb(here, kDvGate) <= 12) {
+					const int32_t r = stepIn(kDvGate, "vengoth_gate");
+					if (r > 0 && kDvChamberBox.contains(toPt(bot.currentPos))) {
+						s_od.gateSteps++;
+						if (ev == EventId::DEVO_LAIR) {
+							s_od.lairEnters++;
+						}
+					} else if (r != 0) {
+						s_od.gateFails++;
+						if (run.odStepFails >= 4) {
+							return fail("gate_refused");
+						}
+					}
+					return true;
+				}
+				approach(kDvLanding, 1);
+				return true;
+			}
+			case Act::GREET: {
+				if (now < run.talkAtMs) {
+					return true;
+				}
+				const auto wakesNow = [&]() -> int32_t {
+					const auto w = g_kv().scoped("devovorga")->get("world");
+					if (!w || !std::holds_alternative<MapType>(w->getVariant())) {
+						return -1;
+					}
+					const auto &m = std::get<MapType>(w->getVariant());
+					const auto it = m.find("wakes");
+					return it != m.end() && it->second ? static_cast<int32_t>(std::llround(it->second->getNumber())) : -1;
+				};
+				if (run.talkStep == 0) {
+					if (girl) {
+						const auto dir = getDirectionTo(here, girl->getPosition(), false);
+						if (player->getDirection() != dir) {
+							g_game().internalCreatureTurn(player, dir);
+						}
+					}
+					run.odWakesSeen = wakesNow();
+					botSayLocal(player, "hi"); // the greeting: devovorga.lua D.onGirlGreet counts it (60 s apart)
+					run.talkStep = 1;
+					run.talkAtMs = now + uniform_random(2500, 5000);
+					s_od.girlGreets++;
+					return true;
+				}
+				botSayToNpc(player, "bye");
+				run.talkStep = 0;
+				run.odGreeted = true;
+				const int32_t after = wakesNow();
+				const bool counted = run.odWakesSeen >= 0 && after > run.odWakesSeen;
+				s_od.girlCounted += counted ? 1 : 0;
+				g_logger().info("[EVENT] devo girl greet bot='{}' guid={} counted={} wakes={}->{} stage={} total={}/{}", bot.name, bot.guid, counted ? 1 : 0,
+				                run.odWakesSeen, after, s_od.dvStage, s_od.girlCounted, s_od.girlGreets);
+				return true;
+			}
+			case Act::SEARCH:
+				approach(girl ? girl->getPosition() : kDvGirl, 2);
+				return true;
+			case Act::ATTACK: {
+				if (!foe) {
+					return true;
+				}
+				s_ev.mwcTarget[bot.guid] = foe->getName();
+				const int32_t dd = evCheb(foe->getPosition(), here);
+				if (ranged) {
+					// ranged: no chase in the lair (a chase walked a sorcerer next to a bloom: dead in 22 s); spells from where it
+					// stands, Devovorga from just outside her radius-6 hit, a walk closer only to a tile no bloom reaches
+					if (run.targetId != foe->getID()) {
+						run.targetId = foe->getID();
+						run.engaged = true;
+						g_logger().info("[EVENT] attack bot='{}' guid={} ev={} target='{}' id={} dist={} standoff={}", bot.name, bot.guid, evn, foe->getName(), run.targetId, dd,
+						                foeRule.minDist);
+					}
+					bot.huntTargetId = run.targetId;
+					if (player->getAttackedCreature() != foe) {
+						player->setAttackedCreature(foe);
+					}
+					if (player->getFollowCreature()) {
+						player->setFollowCreature(nullptr);
+					}
+					castSpell(bot, foe);
+				} else {
+					eventAttack(bot, run, player, foe);
+				}
+				if (ranged && player->listWalkDir.empty()) {
+					const int32_t want = std::max<int32_t>(foeRule.minDist, foeKind == botevent::devo::LairFoe::DEVOVORGA ? foeRule.minDist : 4);
+					if (dd < foeRule.minDist || dd > want + 2) {
+						const Position stand = toPos(botevent::devo::standOff(toPt(foe->getPosition()), pos3, want));
+						if (!nextToBloom(stand)) {
+							goTo(bot, stand, 0);
+						}
+					}
+				}
+				return true;
+			}
+			case Act::PATROL:
+				if (inChamber && (here.z != kDvChamber.z || evCheb(here, kDvChamber) > 2)) {
+					approach(kDvChamber, 2);
+				}
+				return true;
+			default:
+				return true;
+		}
+	}
 
 	botevent::Ctx c;
 	c.active = eventRunActive(run);
@@ -6998,7 +8648,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 	}
 	auto &t = run.leaveTries;
 	const Position here = bot.currentPos;
-	auto stepOut = [&](const Position &tile, const Position &nearPos, const char* what) {
+	auto stepOut = [&](const Position &tile, const Position &nearPos, const char* what, bool local = false) {
 		// The planner walk to nearPos stops up to 3 tiles short (debug run: (33783,31091,11), 4 from the cave exit,
 		// walked out four times and ended exit_stuck), so near the front tile is near enough: the STEP leg walks
 		// the last tiles next to the exit itself.
@@ -7008,6 +8658,22 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 			s.gate = toPt(tile);
 			eventStartLeg(bot, run, Leg::STEP, s, true);
 			return true;
+		}
+		if (!at && local && here.z == tile.z && evCheb(here, tile) <= 14) {
+			// a room built at run time (the feast arena / lever room, the games' rooms): a live walk, as PERFORM walks there;
+			// the planner walk queued nothing there (debug run: 4 walk-outs in 4 s from (33800,31119,10), exit_stuck)
+			const auto pl = bot.getPlayer();
+			const int64_t nowMs = OTSYS_TIME();
+			if (pl && t.walk < botevent::MAX_WALK_TRIES * 3) {
+				if (nowMs >= run.nextWalkMs && pl->listWalkDir.empty()) {
+					run.nextWalkMs = nowMs + 2500;
+					t.walk++;
+					goTo(bot, tile, 1);
+					g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out-local exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what,
+					                tile.x, tile.y, tile.z, t.walk);
+				}
+				return true;
+			}
 		}
 		if (!at && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
@@ -7050,7 +8716,83 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 		endEventRun(bot, "exit_stuck", true);
 		return false;
 	};
+	// A round the core ends by itself (the whack field, the contest booths, the race track): wait for it, 2 min at most.
+	auto waitRound = [&](uint8_t area, const char* what) {
+		newArea(area);
+		const int64_t nowMs = OTSYS_TIME();
+		if (t.walk == 0) {
+			t.walk = 1;
+			run.odWaitMs = nowMs;
+		}
+		if (nowMs - run.odWaitMs < 120000) {
+			return true;
+		}
+		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=wait-round what={} -> stuck", bot.name, bot.guid, botevent::eventName(run.ev), what);
+		s_od.exitStuck++;
+		endEventRun(bot, "exit_stuck", true);
+		return false;
+	};
 	switch (run.ev) {
+		case EventId::DEVO_GIRL:
+		case EventId::DEVO_LAIR:
+			if (kDvChamberBox.contains(toPt(here))) {
+				newArea(11);
+				return stepOut(kDvExit, kDvExitFront, "chamber_exit", true);
+			}
+			if (here.z == kDvAbove.z && evCheb(here, kDvAbove) <= 14) {
+				// thrown up to the z9 cave: its only way is the hole back down, then the chamber's exit
+				newArea(12);
+				Position hole = odHoleNear(kDvHoleGuess, 4);
+				if (hole.x == 0) {
+					hole = odHoleNear(here, 8);
+				}
+				if (hole.x != 0) {
+					return stepOut(hole, hole, "lair_hole");
+				}
+			}
+			if (kDevoVengoth.contains(toPt(here)) || run.odLeaveArea >= 11) {
+				newArea(13);
+				return rideHome(DEVO_BACK_LEG, kDevoHarlowDock);
+			}
+			break;
+		case EventId::ORCS_FEAST: {
+			const auto bp = toPt(here);
+			if (kFtArena.contains(bp)) {
+				newArea(14);
+				return stepOut(kFtArenaExit, kFtWait, "arena_exit", true);
+			}
+			if (kFtLobbyBox.contains(bp)) {
+				newArea(15);
+				return stepOut(kFtLobbyExit, Position(33768, 31115, 10), "lobby_exit", true);
+			}
+		}
+			[[fallthrough]];
+		case EventId::ORCS_GAMES:
+			if (run.ev == EventId::ORCS_GAMES) {
+				const auto bp = toPt(here);
+				if (kWhField.contains(bp)) {
+					return waitRound(16, "whack");
+				}
+				if (kSaBooths.contains(bp) && here.y == 31073) {
+					return waitRound(17, "sausage");
+				}
+				if (kRcTrack.contains(bp)) {
+					return waitRound(18, "race");
+				}
+				if (kWhPlat.contains(bp)) {
+					newArea(19);
+					return stepOut(kWhExit, Position(33858, 31114, 7), "whack_exit", true);
+				}
+				if (kSaRoom.contains(bp)) {
+					newArea(20);
+					return stepOut(kSaExit, Position(33884, 31077, 7), "sausage_exit", true);
+				}
+				if (kRcLobby.contains(bp)) {
+					newArea(21);
+					return stepOut(kRcExit, Position(33767, 31082, 10), "race_exit", true);
+				}
+			}
+			[[fallthrough]];
 		case EventId::ORCS_ISLAND:
 		case EventId::ORCS_FEEDING:
 			if (kOrCave.contains(toPt(here)) && here.z == 12) {
@@ -7195,6 +8937,27 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 		home = kDevoInc[std::min<size_t>(run.site, 4)].landing;
 	} else if (kDevoRewardRoom.contains(bp)) {
 		home = Position(32949, 31520, 7); // the reward room's exits put you on Vengoth (devovorga.lua POS.vengothLanding)
+	} else if (kDvChamberBox.contains(bp) || (bot.currentPos.z == kDvAbove.z && evCheb(bot.currentPos, kDvAbove) <= 14)) {
+		home = Position(32949, 31520, 7); // the chamber's exit: the Vengoth gate's landing
+	} else if (kFtArena.contains(bp) || kFtLobbyBox.contains(bp) || kRcLobby.contains(bp) || kRcTrack.contains(bp) || kWhPlat.contains(bp) || kWhField.contains(bp)
+	           || kSaRoom.contains(bp) || kSaBooths.contains(bp)) {
+		home = kOrThaisLanding; // the festival's rooms: out to Thais as the island's way out would
+	}
+	if (run.ev == EventId::DEVO_LAIR) {
+		if (why == "death") {
+			s_od.lairDeaths++;
+		}
+	}
+	if (run.odLanePos.x != 0) {
+		s_od.claims.erase(odTileKey(run.odLanePos));
+		run.odLanePos = {};
+	}
+	if (run.ev == EventId::ORCS_GAMES || run.ev == EventId::ORCS_FEAST) {
+		g_logger().info("[EVENT] od games-end bot='{}' guid={} ev={} reason={} games={} yields={} feasts={} festive=+{}", bot.name, bot.guid, botevent::eventName(run.ev),
+		                why, run.odGames, run.odYields, run.odFeasts, player ? odFestive(player) - run.odFestive0 : -1);
+	} else if (run.ev == EventId::DEVO_GIRL || run.ev == EventId::DEVO_LAIR) {
+		g_logger().info("[EVENT] od devo-end bot='{}' guid={} ev={} reason={} greeted={} kills={} stage={} sub='{}'", bot.name, bot.guid, botevent::eventName(run.ev), why,
+		                run.odGreeted ? 1 : 0, run.kills, s_od.dvStage, s_od.dvSub);
 	}
 	if (home.x == 0 || why == "death") {
 		return;
@@ -7228,13 +8991,14 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 std::string BotEngine::eventOdStatus() const {
 	return fmt::format("  orcsoberfest world: kv={} active={} tent={} cauldron={} '{}' at=({},{},{}) knownSec={} islandLive={} orgersLive={}\n"
 	                   "  devovorga world: kv={} active={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} portals={} reward={} alive={}{}{}{}{}\n"
-	                   "  od loops: island[{}]\n    schnitzel[{}]\n    feeding[{}]\n    incarnation[{}]\n    reward[{}]\n",
+	                   "  od loops: island[{}]\n    schnitzel[{}]\n    feeding[{}]\n    incarnation[{}]\n    reward[{}]\n    games[{}]\n    feast[{}]\n    girl[{}]\n    lair[{}]\n",
 	                   s_od.orKvFound ? 1 : 0, s_od.orKvActive ? 1 : 0, s_od.tent ? 1 : 0, s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-",
 	                   s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, s_od.cauldronSinceMs ? (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000 : -1,
 	                   s_od.islandLive, s_od.orgersLive, s_od.dvKvFound ? 1 : 0, s_od.dvKvActive ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0,
 	                   s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult, odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0, s_od.incAlive[0] ? 1 : 0,
 	                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0, odLoopStr(EventId::ORCS_ISLAND),
-	                   odLoopStr(EventId::ORCS_SCHNITZEL), odLoopStr(EventId::ORCS_FEEDING), odLoopStr(EventId::DEVO_INCARNATION), odLoopStr(EventId::DEVO_REWARD));
+	                   odLoopStr(EventId::ORCS_SCHNITZEL), odLoopStr(EventId::ORCS_FEEDING), odLoopStr(EventId::DEVO_INCARNATION), odLoopStr(EventId::DEVO_REWARD),
+	                   odLoopStr(EventId::ORCS_GAMES), odLoopStr(EventId::ORCS_FEAST), odLoopStr(EventId::DEVO_GIRL), odLoopStr(EventId::DEVO_LAIR));
 }
 
 // =============================================================================================

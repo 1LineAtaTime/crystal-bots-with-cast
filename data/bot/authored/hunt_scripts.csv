@@ -350,3 +350,4 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2184,Event leg: Carlin to the Dark Knowledge portal,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
 2185,Event leg: the Dark Knowledge portal to Carlin,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
 2186,Event leg: Vengoth to Yalahar,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Yalahar,,0
+2187,Event leg: Yalahar to Vengoth,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Yalahar,,0

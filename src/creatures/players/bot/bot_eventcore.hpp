@@ -74,7 +74,11 @@ namespace botevent {
 		                           LCS_ROUND = 16, // Last Creep Standing (#68): Casper's wand, Kurik's round on the stage
 		                           PD_SCUM = 17, // A Pirate's Death (#68): Smaralda's soul mark and scum bag, scum caught in the raid
 		                           PD_CREW = 18, // A Pirate's Death (#68): a crew of four on the switches, the journey's deck jobs
-		                           COUNT = 19 };
+		                           ORCS_GAMES = 19, // Orcsoberfest (#89 #87 #92 #95 #96): the island's minigames, one lane at a time
+		                           ORCS_FEAST = 20, // Orcsoberfest (#104): King Chuck's feast, a bot team of 1-5 when no real player wants it
+		                           DEVO_GIRL = 21, // Rise of Devovorga (#68) stage 1: greet A Beautiful Girl in the Vengoth lair
+		                           DEVO_LAIR = 22, // Rise of Devovorga (#68) stage 3: blooms, spawns, the cocoon and Devovorga in the lair
+		                           COUNT = 23 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -113,6 +117,14 @@ namespace botevent {
 				return "pd_scum";
 			case EventId::PD_CREW:
 				return "pd_crew";
+			case EventId::ORCS_GAMES:
+				return "orcs_games";
+			case EventId::ORCS_FEAST:
+				return "orcs_feast";
+			case EventId::DEVO_GIRL:
+				return "devo_girl";
+			case EventId::DEVO_LAIR:
+				return "devo_lair";
 			default:
 				return "none";
 		}
@@ -171,6 +183,18 @@ namespace botevent {
 		}
 		if (s == "pd_crew" || s == "crew" || s == "journey" || s == "ghost_ship") {
 			return EventId::PD_CREW;
+		}
+		if (s == "orcs_games" || s == "games" || s == "minigames" || s == "whack" || s == "hammer" || s == "sausage" || s == "race" || s == "fishing") {
+			return EventId::ORCS_GAMES;
+		}
+		if (s == "orcs_feast" || s == "feast" || s == "king_chuck" || s == "chuck") {
+			return EventId::ORCS_FEAST;
+		}
+		if (s == "devo_girl" || s == "girl" || s == "devo_wake") {
+			return EventId::DEVO_GIRL;
+		}
+		if (s == "devo_lair" || s == "devo_stage3" || s == "cocoon" || s == "blooms") {
+			return EventId::DEVO_LAIR;
 		}
 		return EventId::NONE;
 	}
@@ -476,6 +500,14 @@ namespace botevent {
 		bool journeyOver = false; // was on the ship and is back in the cave
 		bool crewReady = false; // four of one mark on the switches, all on a crew run, no real player in the cave
 		bool puller = false; // the crew's first (switch 0): it pulls the lever
+		// orcsoberfest minigames + King Chuck's feast (#89 #87 #92 #95 #96 #104): lanes shared with real players
+		bool laneYield = false; // a real player waits for / uses the lane this bot holds or heads to: hand it back
+		bool gameOn = false; // a round with this bot in it runs (the whack field, a booth, the race track, the feast)
+		bool gamePicked = false; // a game is chosen and the bot heads there / waits in its queue room
+		bool gamesDone = false; // every game is on this bot's cooldown or held by real players: nothing left to play
+		// rise of devovorga stage 1 (#68): the girl
+		bool npcNear = false; // the NPC to talk to is within talk reach
+		bool talking = false; // a dialog this run started is in progress
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -510,11 +542,14 @@ namespace botevent {
 		                       GATE, // #68 last creep standing: into the teleporter of the bot's form
 		                       CATCH, // #68 a pirate's death: the scum bag used on a Spectral Scum
 		                       PULL, // #68 a pirate's death: the cave lever (the crew on the switches)
-		                       DECK_JOB }; // #68 a pirate's death: the crew member's deck job on the ship
+		                       DECK_JOB, // #68 a pirate's death: the crew member's deck job on the ship
+		                       PLAY, // #89..#104: the next move of the game / feast stage the bot is in (or heading to)
+		                       YIELD, // #89..#104: hand a single lane back to a real player (leave its room / the round)
+		                       GREET }; // #68 stage 1: greet the NPC (A Beautiful Girl: hi .. bye)
 	inline const char* actName(Act a) {
 		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
 			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk", "pickup", "grind", "feed", "enter", "open_chest",
-			                       "talk", "fetch", "carry", "throw", "use_wand", "gate", "catch", "pull", "deck_job" };
+			                       "talk", "fetch", "carry", "throw", "use_wand", "gate", "catch", "pull", "deck_job", "play", "yield", "greet" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -806,6 +841,31 @@ namespace botevent {
 		}
 		inline bool crewEnter(const Ctx &c) {
 			return !c.atWork && !c.onShip;
+		}
+		// orcsoberfest minigames / feast (#89 #87 #92 #95 #96 #104)
+		inline bool laneYield(const Ctx &c) {
+			return c.laneYield;
+		}
+		inline bool gameOn(const Ctx &c) {
+			return c.gameOn;
+		}
+		inline bool gamePicked(const Ctx &c) {
+			return c.gamePicked && !c.gameOn;
+		}
+		inline bool gamesDone(const Ctx &c) {
+			return c.gamesDone && !c.gameOn;
+		}
+		// A round in progress is played out before the run's time ends it (a whack round is 30 s, a contest ~45 s,
+		// a race 90 s, the feast 10 min): leaving mid-round throws the bot out with nothing.
+		inline bool gameTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.gameOn;
+		}
+		// rise of devovorga stage 1 (#68)
+		inline bool talking(const Ctx &c) {
+			return c.talking;
+		}
+		inline bool npcNear(const Ctx &c) {
+			return c.npcNear && c.atWork;
 		}
 	} // namespace pred
 
@@ -1158,6 +1218,47 @@ namespace botevent {
 			                      { true, true, true } };
 		return s;
 	}
+	// Orcsoberfest, the island's minigames (#89 Hammerschlagen, #87 bass fishing, #92 Whack the Orc, #95 the Sausage
+	// Eating Contest, #96 the Great Food Race; the official Orcsoberfest quest details): one game after another while the run
+	// lasts, each as a player plays it (the core's levers, casks, beams, rods, hammer, plates and fork). Single lanes
+	// (one whack game, one contest, one race at a time) are taken only when no real player waits for or uses them,
+	// and handed back at once when one turns up (`yield`, owner rule). A round in progress is played out.
+	inline const Strategy &orcsGames() {
+		static const Strategy s { "orcs:games",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "yield", pred::laneYield, Act::YIELD, 98 },
+									  { "in_round", pred::gameOn, Act::PLAY, 95 },
+									  { "perform_time", pred::gameTimeUp, Act::LEAVE, 90 },
+									  { "games_done", pred::gamesDone, Act::LEAVE, 85 },
+									  { "to_game", pred::gamePicked, Act::PLAY, 50 },
+									  { "pick_game", pred::always, Act::SEARCH, 20 },
+								  },
+			                      { false, true, true } };
+		return s;
+	}
+
+	// Orcsoberfest, King Chuck's feast (#104; the official Orcsoberfest quest details "The Feast"): 1-5 players pull the lever
+	// in the lever room (reached by the Feeding Grounds' west teleport on the second floor), then 10 minutes of stew
+	// (the cook's wish from the heaps into the cauldron), beer elementals (armed traps, captured beers herded to the
+	// north-west casks) and the angry king (the barrel's beer in his way), twice, then the Orger Treasure. Bots feast
+	// only when no real player is in the lever room or the arena; one turning up there ends the bots' feast (`yield`).
+	inline const Strategy &orcsFeast() {
+		static const Strategy s { "orcs:feast",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "yield", pred::laneYield, Act::YIELD, 98 },
+									  { "feast_done", pred::workDone, Act::LEAVE, 96 },
+									  { "feasting", pred::gameOn, Act::PLAY, 95 },
+									  { "perform_time", pred::gameTimeUp, Act::LEAVE, 90 },
+									  { "to_lobby", pred::notAtWork, Act::ENTER, 40 },
+									  { "lobby", pred::always, Act::PLAY, 20 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
 
 	// DISABLED (owner, 2026-12-16: the event's map): no eventTable row, no engine half (pdScum, pdCrew, pd::).
 	// A Pirate's Death to Me, the scum (#68; the official A Pirate's Death to Me quest details, the official Smaralda dialogue; the
@@ -1285,6 +1386,42 @@ namespace botevent {
 			return best;
 		}
 	} // namespace pd
+	// Rise of Devovorga, stage 1 (#68; the official Rise of Devovorga quest details: talk to A Beautiful Girl "an uncertain
+	// amount of times with uncertain intervals" to wake Devovorga): through the Vengoth energy gate into the lair, greet
+	// her (hi .. bye) once, and leave. The core counts a greeting only 60 s after the last one (devovorga.lua).
+	inline const Strategy &devoGirl() {
+		static const Strategy s { "devo:girl",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::talking, Act::GREET, 97 },
+									  { "greeted", pred::workDone, Act::LEAVE, 96 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "greet", pred::npcNear, Act::GREET, 85 },
+									  { "to_lair", pred::notAtWork, Act::ENTER, 40 },
+									  { "find_girl", pred::always, Act::SEARCH, 20 },
+								  },
+			                      { false, true, true } };
+		return s;
+	}
+
+	// Rise of Devovorga, stage 3 in the lair (#68; the official Rise of Devovorga quest details, "Bloom of Doom", "Spawn of
+	// Devovorga", "Vulnerable Cocoon", "Devovorga"): the Blooms of Doom (immobile, 9600-9900 melee), the Spawns they
+	// leave, the Vulnerable Cocoon, then Devovorga (a radius-6 earth hit to 4000). Each foe has its own rule for who may
+	// fight it and from how far (botevent::devo::lairRule); the incarnation phase in between is devo_incarnation's.
+	inline const Strategy &devoLair() {
+		static const Strategy s { "devo:lair",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "foe_in_view", pred::targetAtWork, Act::ATTACK, 70 },
+									  { "to_lair", pred::notAtWork, Act::ENTER, 40 },
+									  { "wait", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
 
 	namespace orcs {
 		// Island prey (lower-case, island-monster.xml): never a Celebrating Orger (immune, the crowd) or a sheep.
@@ -1363,7 +1500,258 @@ namespace botevent {
 			}
 			return best;
 		}
+
+		// ---- stage 1: the girl (devovorga.lua D.onGirlGreet: WAKE_TALKS greetings at least WAKE_GAP_S apart) ----
+		inline bool girlAwake(int32_t stage, int32_t result) {
+			return stage == 1 && result == 0;
+		}
+
+		// ---- stage 3 in the lair (devovorga.lua w.sub): the chamber holds a fight in these phases; "incarn" is the
+		// portals' (devo_incarnation), "won" / "" none.
+		inline bool lairOpen(int32_t stage, const std::string &sub, int32_t result) {
+			return stage == 3 && result == 0 && (sub == "blooms" || sub == "spawns" || sub == "cocoonWait" || sub == "cocoon" || sub == "devovorga");
+		}
+		enum class LairFoe : uint8_t { NONE, BLOOM, SPAWN, VCOCOON, DEVOVORGA };
+		inline LairFoe lairFoe(const std::string &lowerName) {
+			if (lowerName == "bloom of doom") {
+				return LairFoe::BLOOM;
+			}
+			if (lowerName == "spawn of devovorga") {
+				return LairFoe::SPAWN;
+			}
+			if (lowerName == "vulnerable cocoon") {
+				return LairFoe::VCOCOON;
+			}
+			if (lowerName == "devovorga") {
+				return LairFoe::DEVOVORGA;
+			}
+			return LairFoe::NONE; // the immune Cocoon, Devovorga (Invincible), the incarnations (their lairs' run)
+		}
+		inline const char* lairFoeName(LairFoe f) {
+			static const char* n[] = { "none", "bloom", "spawn", "vcocoon", "devovorga" };
+			return n[static_cast<uint8_t>(f)];
+		}
+		// Devovorga's melee (3000) and her radius-6 earth hit (4000) can land in the same second (devovorga.lua
+		// monster file, Devovorga): a melee fighter needs this much health to stand next to her.
+		inline constexpr int32_t MELEE_DEVO_MIN_HP = 7000;
+		inline constexpr int32_t DEVO_AREA_RADIUS = 6;
+		struct LairRule {
+			bool may = false;
+			int32_t minDist = 0; // the closest the bot stands (0 = the vocation's own chase / kite)
+		};
+		// Who fights what (own defaults from the monster files; the official data gives no tactic):
+		// - a Bloom of Doom hits 9600-9900 from next to it and never moves: ranged vocations only, never closer than 2;
+		// - a Spawn of Devovorga (melee 400): anyone, but a melee fighter not one standing within 2 of a bloom;
+		// - the Vulnerable Cocoon (melee 500, radius-4 stones 350): anyone;
+		// - Devovorga: ranged from just outside her radius-6 hit (7); melee only with MELEE_DEVO_MIN_HP.
+		inline LairRule lairRule(LairFoe f, bool ranged, int32_t maxHp, bool nearBloom) {
+			switch (f) {
+				case LairFoe::BLOOM:
+					return { ranged, 2 };
+				case LairFoe::SPAWN:
+					return { ranged || !nearBloom, 0 };
+				case LairFoe::VCOCOON:
+					return { ranged || !nearBloom, 0 };
+				case LairFoe::DEVOVORGA:
+					return ranged ? LairRule { true, DEVO_AREA_RADIUS + 1 } : LairRule { maxHp >= MELEE_DEVO_MIN_HP, 0 };
+				default:
+					return {};
+			}
+		}
+		// Which foe first: the cocoon (it ends the phase), then the spawns (they hunt the crowd), then blooms, then her.
+		inline int32_t lairFoeRank(LairFoe f) {
+			switch (f) {
+				case LairFoe::VCOCOON:
+					return 4;
+				case LairFoe::SPAWN:
+					return 3;
+				case LairFoe::BLOOM:
+					return 2;
+				case LairFoe::DEVOVORGA:
+					return 1;
+				default:
+					return 0;
+			}
+		}
+		// Where a ranged bot stands off a foe: `dist` tiles from it on the bot's side (Chebyshev, the straight-line
+		// direction from the foe through the bot; the bot's own tile when it stands right on the foe's tile).
+		inline Pt standOff(Pt foe, Pt bot, int32_t dist) {
+			int32_t dx = bot.x - foe.x, dy = bot.y - foe.y;
+			if (dx == 0 && dy == 0) {
+				dx = 1;
+			}
+			const int32_t m = std::max(std::abs(dx), std::abs(dy));
+			return { foe.x + (dx * dist + (dx >= 0 ? m / 2 : -m / 2)) / m, foe.y + (dy * dist + (dy >= 0 ? m / 2 : -m / 2)) / m, foe.z };
+		}
 	} // namespace devo
+
+	// ---- Orcsoberfest: the island's minigames (#89 #87 #92 #95 #96) ------------------------------
+	namespace orcsgames {
+		enum class Game : uint8_t { HAMMER = 0, WHACK, SAUSAGE, RACE, FISHING, COUNT };
+		inline constexpr size_t GAMES = static_cast<size_t>(Game::COUNT);
+		inline const char* gameName(Game g) {
+			static const char* n[] = { "hammer", "whack", "sausage", "race", "fishing", "none" };
+			return n[std::min<size_t>(static_cast<size_t>(g), GAMES)];
+		}
+		// One game's state for this bot (the core's own cooldowns in the player KV; the lane's people by scan).
+		struct GameIn {
+			bool open = true; // the game's things are on the map (casks + beams, the lever, the rods ...)
+			int64_t cooldownSec = 0; // this bot's own cooldown there (hammer 30 min, whack 15, sausage 15, race 30)
+			bool realWants = false; // a real player is in the lane's room / round, or by its entry teleport
+			bool running = false; // a round of someone else's is on (whack / contest / race): the queue would wait
+			int32_t botsWaiting = 0; // other event bots already waiting in its queue room (the contest needs 3)
+			bool needBait = false; // fishing: no worm in the backpack and none to be bought
+			int32_t tries = 0; // games of this kind this run (each kind is played once per run, fishing up to 2 rounds)
+		};
+		// Base weights, own default (the official data ranks none): the point games first, the contest when others wait for it,
+		// fishing as the filler a player does between games.
+		inline int32_t gameWeight(Game g, const GameIn &in) {
+			switch (g) {
+				case Game::HAMMER:
+					return 30;
+				case Game::WHACK:
+					return 30;
+				case Game::RACE:
+					return 25;
+				case Game::SAUSAGE:
+					return in.botsWaiting > 0 ? 60 : 15;
+				case Game::FISHING:
+					return 10;
+				default:
+					return 0;
+			}
+		}
+		inline bool playable(Game g, const GameIn &in) {
+			if (!in.open || in.cooldownSec > 0 || in.realWants || in.needBait) {
+				return false;
+			}
+			if (g == Game::FISHING) {
+				return in.tries < 2;
+			}
+			return in.tries < 1 && !(in.running && g != Game::SAUSAGE);
+		}
+		// The next game: a weighted pick among the playable ones; COUNT = nothing left (the run leaves `games_done`).
+		inline Game pickGame(const std::array<GameIn, GAMES> &in, uint32_t rnd) {
+			int32_t total = 0;
+			for (size_t i = 0; i < GAMES; ++i) {
+				if (playable(static_cast<Game>(i), in[i])) {
+					total += gameWeight(static_cast<Game>(i), in[i]);
+				}
+			}
+			if (total <= 0) {
+				return Game::COUNT;
+			}
+			int32_t r = static_cast<int32_t>(rnd % static_cast<uint32_t>(total));
+			for (size_t i = 0; i < GAMES; ++i) {
+				if (!playable(static_cast<Game>(i), in[i])) {
+					continue;
+				}
+				r -= gameWeight(static_cast<Game>(i), in[i]);
+				if (r < 0) {
+					return static_cast<Game>(i);
+				}
+			}
+			return Game::COUNT;
+		}
+		// The owner's lane rule: a bot never takes a single lane a real player waits for or uses, and hands it back
+		// when one turns up, unless the round with the bot in it is already running and the real player is not in it
+		// (it ends within the round's own time: whack 30 s, contest ~45 s, race 90 s). The feast is longer (10 min),
+		// so for it `roundShort` is false and the bots leave the round too.
+		inline bool mustYield(bool realWants, bool inRound, bool roundShort) {
+			return realWants && !(inRound && roundShort);
+		}
+		// The contest needs 3 players in the room (orcsoberfest_sausage.lua SC.minPlayers): the bot with the lowest
+		// guid among the ready bots pulls, never with a real player in the room (that player's contest, not ours).
+		inline bool sausagePull(int32_t readyBots, int32_t realInRoom, bool lowestReady, int32_t minPlayers = 3) {
+			return realInRoom == 0 && readyBots >= minPlayers && lowestReady;
+		}
+		inline constexpr int64_t SAUSAGE_WAIT_MS = 120000; // a bot waits this long in the room for two more (own default)
+		// Whack the Orc: the next head to hit: the nearest orc (32041), never a cat (32040: disqualified).
+		struct Head {
+			Pt p;
+			bool cat = false;
+		};
+		inline int32_t whackPick(const std::vector<Head> &heads, Pt bot) {
+			int32_t best = -1, bestD = INT32_MAX;
+			for (size_t i = 0; i < heads.size(); ++i) {
+				if (heads[i].cat || heads[i].p.z != bot.z) {
+					continue;
+				}
+				const int32_t d = cheb(heads[i].p, bot);
+				if (d < bestD) {
+					bestD = d;
+					best = static_cast<int32_t>(i);
+				}
+			}
+			return best;
+		}
+		// Hammerschlagen: 3 sips within 20 s make you Superdrunk for 20 s (orcsoberfest_hammer.lua H); then a beam.
+		enum class HammerStep : uint8_t { SIP, NAIL, DONE };
+		inline HammerStep hammerNext(bool superdrunk, int32_t nailed, int32_t rounds = 3) {
+			if (nailed >= rounds) {
+				return HammerStep::DONE;
+			}
+			return superdrunk ? HammerStep::NAIL : HammerStep::SIP;
+		}
+		// The Great Food Race: the fork on the wagon when it is slowed (a slime or a dog: the fork's meat ends it) and
+		// not used already (10 s); the finish line is x >= 33851 (orcsoberfest_race.lua RC.finishX).
+		inline bool raceFork(bool forkHeld, bool wagonUsed, bool wagonSlowed) {
+			return forkHeld && !wagonUsed && wagonSlowed;
+		}
+	} // namespace orcsgames
+
+	// ---- Orcsoberfest: King Chuck's feast (#104) -------------------------------------------------
+	namespace feast {
+		enum class Kind : uint8_t { NONE, STEW, BEER, CHUCK, TREASURE };
+		inline Kind kindFrom(const std::string &s) {
+			if (s == "stew") {
+				return Kind::STEW;
+			}
+			if (s == "beer") {
+				return Kind::BEER;
+			}
+			if (s == "chuck") {
+				return Kind::CHUCK;
+			}
+			if (s == "treasure") {
+				return Kind::TREASURE;
+			}
+			return Kind::NONE;
+		}
+		inline const char* kindName(Kind k) {
+			static const char* n[] = { "none", "stew", "beer", "chuck", "treasure" };
+			return n[static_cast<uint8_t>(k)];
+		}
+		inline constexpr int32_t MAX_PLAYERS = 5; // orcsoberfest_feast.lua FT.maxPlayers
+		inline constexpr int64_t TEAM_WAIT_MS = 60000; // the first bot in the lever room waits this long for more (own default)
+		// The lever: never while a feast runs or a real player is in the lever room / the arena; the bots in the room
+		// that may feast (no cooldown) pull as a team once TEAM_WAIT_MS passed or the team is full; the lowest guid pulls.
+		inline bool mayPull(bool running, int32_t realThere, int32_t readyBots, int64_t waitedMs, bool lowestReady) {
+			return !running && realThere == 0 && readyBots >= 1 && lowestReady && (readyBots >= MAX_PLAYERS || waitedMs >= TEAM_WAIT_MS);
+		}
+		// Stew: one bot fetches each wish (the lowest guid of the team), the others keep clear of the heaps.
+		inline bool fetcher(uint32_t me, const std::vector<uint32_t> &team) {
+			uint32_t lo = me;
+			for (const auto g : team) {
+				lo = std::min(lo, g);
+			}
+			return lo == me;
+		}
+		// Where to stand so a creature at `c` moves onto `goal`: `dist` tiles from `c`, on the far side from `goal`
+		// (a captured beer flees from players: from behind it drives it toward the casks); `toward` = the reverse (a
+		// chaser comes at you: stand beyond the trap / the beer so its walk passes over it).
+		inline Pt behind(Pt c, Pt goal, int32_t dist) {
+			int32_t dx = c.x - goal.x, dy = c.y - goal.y;
+			if (dx == 0 && dy == 0) {
+				dx = 1;
+			}
+			const int32_t m = std::max(std::abs(dx), std::abs(dy));
+			return { c.x + (dx * dist + (dx >= 0 ? m / 2 : -m / 2)) / m, c.y + (dy * dist + (dy >= 0 ? m / 2 : -m / 2)) / m, c.z };
+		}
+		inline Pt beyond(Pt chaser, Pt over, int32_t dist) {
+			return behind(over, chaser, dist);
+		}
+	} // namespace feast
 
 	namespace winterlight {
 		// What a bot hunts on Percht Island (lower-case creature names, data-global/.../island-monster.xml):
@@ -1485,6 +1873,18 @@ namespace botevent {
 		}
 		if (e == EventId::PD_CREW) {
 			return pdCrew();
+		}
+		if (e == EventId::ORCS_GAMES) {
+			return orcsGames();
+		}
+		if (e == EventId::ORCS_FEAST) {
+			return orcsFeast();
+		}
+		if (e == EventId::DEVO_GIRL) {
+			return devoGirl();
+		}
+		if (e == EventId::DEVO_LAIR) {
+			return devoLair();
 		}
 		if (e == EventId::LIGHTBEARER) {
 			return lightbearerBasins();
@@ -2235,8 +2635,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 15> &eventTable() {
-		static const std::array<EventSpec, 15> t { {
+	inline const std::array<EventSpec, 19> &eventTable() {
+		static const std::array<EventSpec, 19> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -2284,6 +2684,18 @@ namespace botevent {
 			// NIM_HEIST / PD_SCUM / PD_CREW have no row: Nimmersatt's Lair and A Pirate's Death are DISABLED (owner,
 			// 2026-12-16: their maps); their strategies below stay unused until the events come back.
 			{ EventId::LCS_ROUND, "Last Creep Standing (Kurik's round)", { 8, 0, true, 0 }, lcs::ROUND_BOT_CAP, 100 },
+			// The island's minigames: premium (the tent), nothing hits back; level 8 keeps Rookgaard out. Five games, each
+			// a single lane or a handful of casks / rods: a cap of 10 (own default; the contest needs 3 at once).
+			{ EventId::ORCS_GAMES, "Orcsoberfest minigames", { 8, 0, true, 0 }, 10, 100 },
+			// King Chuck's feast: the way in is the Feeding Grounds (premium, Orgers to 170: level 80 like orcs_feeding),
+			// 1-5 players per feast (orcsoberfest_feast.lua FT.maxPlayers): a cap of 5, one bot team at a time.
+			{ EventId::ORCS_FEAST, "King Chuck's feast (Orcsoberfest)", { 80, 0, true, 0 }, 5, 100 },
+			// The girl: no level rule, the Vengoth surface has vampires and gloom wolves: level 50 (own
+			// default). A greeting is short and the core counts one a minute: a cap of 4.
+			{ EventId::DEVO_GIRL, "Rise of Devovorga (A Beautiful Girl)", { 50, 0, false, 0 }, 4, 100 },
+			// Stage 3 in the lair: the official data gives no level; the same 160 as the power and hatred portals (own default).
+			// Who may fight which foe is devo::lairRule. The chamber is 26 x 22: a cap of 20.
+			{ EventId::DEVO_LAIR, "Rise of Devovorga (stage 3 lair)", { 160, 0, false, 0 }, 20, 100 },
 		} };
 		return t;
 	}

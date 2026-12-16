@@ -9045,6 +9045,15 @@ private:
 		Position lcsSpot {};
 		int64_t lcsReactMs = 0; // a cycle's wand waits for this (a player's reaction after the teleport onto the white floor)
 		int64_t lcsRoundTs = 0; // the round (unix s) the run waits for: the earliest nextTs seen before the stage
+		// The stages #121 skipped (bot_event.cpp eventOdPerform): the island's minigames, King Chuck's feast, the
+		// Devovorga girl and stage-3 lair. odGame = botevent::orcsgames::Game played or headed to (255 = none picked).
+		uint8_t odGame = 255, odGameStep = 0;
+		std::array<uint8_t, 5> odGameTries {};
+		bool odGamesDone = false, odGreeted = false;
+		int64_t odGameMs = 0, odWaitMs = 0, odUseMs = 0, odFestive0 = 0, odGameFestive = 0, odRoundMs = 0;
+		int32_t odNails = 0, odHits = 0, odCasts = 0, odEats = 0, odFeasts = 0, odYields = 0, odGames = 0, odHammerRound = -1, odWakesSeen = -1;
+		std::vector<int64_t> odSipMs; // Hammerschlagen: this bot's sips (3 within 20 s = Superdrunk, orcsoberfest_hammer.lua)
+		Position odLanePos {}; // the cask / beam / rod in use (claimed in s_od.claims)
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
