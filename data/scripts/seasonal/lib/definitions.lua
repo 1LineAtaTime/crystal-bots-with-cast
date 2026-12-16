@@ -371,6 +371,8 @@ return function(Calendar)
 			id = "pirates_death",
 			name = "A Pirate's Death to Me",
 			kind = "bar",
+			-- Disabled by the owner 2026-12-16: the maps do not match Global well enough. Calendar only until fixed.
+			planned = true,
 			official = true,
 			rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3, except = { 3, 9, 10 }, toDayIn = { [2] = 20, [6] = 20 } }),
 			rewardDays = 5,
@@ -383,6 +385,8 @@ return function(Calendar)
 			id = "nimmersatt",
 			name = "Nimmersatt's Lair",
 			kind = "raid",
+			-- Disabled by the owner 2026-12-16: the maps do not match Global well enough. Calendar only until fixed.
+			planned = true,
 			rule = R.interval({ days = 180, duration = 1, randomTime = true }),
 		},
 	}
