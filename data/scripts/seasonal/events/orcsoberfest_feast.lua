@@ -343,6 +343,24 @@ local function throwOut(player, why)
 	end
 end
 
+-- The feast as bots read it (the engine's odFeast, bot_event.cpp): world KV `orcsoberfest`/`feastbot` =
+-- { on, seq, stage, kind, wish (the item the cook wants, 0 none), pileX/Y/Z (its heap) }. Written on every
+-- change (start, stage, wish, a use, the end); never read by this script.
+local function mirrorForBots()
+	local f = F.feast
+	local v = { on = false, seq = F.seq or 0, stage = 0, kind = "", wish = 0, pileX = 0, pileY = 0, pileZ = 0 }
+	if f then
+		v.on = true
+		v.stage = f.stage or 0
+		v.kind = STAGES[f.stage] or ""
+		local g = f.wish and INGREDIENTS[f.wish.idx]
+		if g then
+			v.wish, v.pileX, v.pileY, v.pileZ = g.item, g.at.x, g.at.y, g.at.z
+		end
+	end
+	_G.kv.scoped(ID):set("feastbot", v)
+end
+
 local function finish(result)
 	local f = F.feast
 	if not f then
@@ -356,6 +374,7 @@ local function finish(result)
 	removeMobs()
 	clearArenaFloor()
 	F.feast = nil
+	mirrorForBots()
 	placeChuck()
 	log("feast: over (%s), stage %d/%d, players %s", result, f.stage, #STAGES, #names > 0 and table.concat(names, ",") or "-")
 end
@@ -393,6 +412,7 @@ local function newWish(f)
 	f.wish = { idx = idx, untilTs = os.time() + FT.wishSeconds }
 	f.lastWish = idx
 	cookSay(string.format("The King wants %s in his stew!", INGREDIENTS[idx].label))
+	mirrorForBots()
 	log("feast: the cook wants %s (%d), %d/%d", INGREDIENTS[idx].label, INGREDIENTS[idx].item, f.made, FT.stewNeed)
 end
 
@@ -400,6 +420,7 @@ local function stewTick(f, now)
 	if f.wish then
 		if now >= f.wish.untilTs then
 			f.wish = nil
+			mirrorForBots()
 			penalty(FT.wishPenalty, "Too slow! The King's stew is missing an ingredient.")
 			f.nextWish = now + FT.wishGap
 		end
@@ -527,6 +548,7 @@ enterStage = function(n)
 	local kind = STAGES[n]
 	f.made, f.wish, f.nextWish = 0, nil, os.time() + FT.wishGap
 	log("feast: stage %d %s", n, kind or "?")
+	mirrorForBots()
 	if kind == "stew" then
 		tell("Stew time! Listen to the Orc Cook and bring what the King wants to the cauldron.")
 	elseif kind == "beer" then
@@ -757,11 +779,13 @@ function ingredient.onUse(player, item, fromPosition, target, toPosition, isHotk
 		log("feast: %s added %d, the cook wanted %d", player:getName(), g.item, INGREDIENTS[f.wish.idx].item)
 		f.wish = nil
 		f.nextWish = os.time() + FT.wishGap
+		mirrorForBots()
 		penalty(FT.wishPenalty, "Wrong ingredient! The King is not pleased.")
 		return true
 	end
 	f.wish = nil
 	f.made = f.made + 1
+	mirrorForBots()
 	f.nextWish = os.time() + FT.wishGap
 	cookSay("Good! Good!")
 	log("feast: %s added %d, right (%d/%d)", player:getName(), g.item, f.made, FT.stewNeed)
