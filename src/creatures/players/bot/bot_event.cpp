@@ -8167,6 +8167,11 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					kiteLog("herd", threats, goal);
 					return true;
 				}
+				// a captured beer runs from the player nearest it: the others keep farther off than the herder, or they
+				// drive it away from the casks
+				for (const auto &c : captured) {
+					threats.push_back(toPt(c->getPosition()));
+				}
 				if (els.empty()) {
 					if (here != station) {
 						arenaStep(station, threats, 2);
