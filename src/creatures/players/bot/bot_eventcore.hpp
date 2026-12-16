@@ -1724,10 +1724,17 @@ namespace botevent {
 		}
 		inline constexpr int32_t MAX_PLAYERS = 5; // orcsoberfest_feast.lua FT.maxPlayers
 		inline constexpr int64_t TEAM_WAIT_MS = 60000; // the first bot in the lever room waits this long for more (own default)
+		// the official Orcsoberfest quest details: "a minimum of 3 is recommended to complete the Feast successfully": a team
+		// of 3 goes after TEAM_WAIT_MS, a smaller one only after TEAM_SMALL_WAIT_MS (own default; arms a1-a4 pulled
+		// alone or in pairs after 60 s and four elementals chased one or two bots)
+		inline constexpr int32_t TEAM_MIN = 3;
+		inline constexpr int64_t TEAM_SMALL_WAIT_MS = 180000;
 		// The lever: never while a feast runs or a real player is in the lever room / the arena; the bots in the room
-		// that may feast (no cooldown) pull as a team once TEAM_WAIT_MS passed or the team is full; the lowest guid pulls.
+		// that may feast (no cooldown) pull as a team once it is full, or 3+ after TEAM_WAIT_MS, or any after
+		// TEAM_SMALL_WAIT_MS; the lowest guid pulls.
 		inline bool mayPull(bool running, int32_t realThere, int32_t readyBots, int64_t waitedMs, bool lowestReady) {
-			return !running && realThere == 0 && readyBots >= 1 && lowestReady && (readyBots >= MAX_PLAYERS || waitedMs >= TEAM_WAIT_MS);
+			return !running && realThere == 0 && readyBots >= 1 && lowestReady
+				&& (readyBots >= MAX_PLAYERS || (readyBots >= TEAM_MIN && waitedMs >= TEAM_WAIT_MS) || waitedMs >= TEAM_SMALL_WAIT_MS);
 		}
 		// Stew: one bot fetches each wish (the lowest guid of the team), the others keep clear of the heaps.
 		inline bool fetcher(uint32_t me, const std::vector<uint32_t> &team) {
