@@ -16,11 +16,11 @@
 --
 -- Deviations: the official data gives no rate for "semi-rare"; the egg drop is 2.5 %, inside the official
 -- semi-rare band (1-5 %). The hidden nests are created at their tiles during the window and
--- removed after it; a GM `/seasonal start` places them live (no boot needed).
+-- removed after it; a GM `/event start` places them live (no boot needed).
 --
 -- State: the player's KV `spring_into_life`/`nests` = { occ, found } (found: a 70-character
 -- string, "1" = that nest used in this occurrence).
--- GM: /springlife status | nests [reset]
+-- GM: /event info|start|stop spring_into_life; test action `/event nestsreset spring_into_life`
 local ID = "spring_into_life"
 
 local HIDDEN_NEST = 14750
@@ -304,17 +304,11 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/springlife")
-
-function gm.onSay(player, words, param)
-	local cmd = (param or ""):lower()
-	local out
-	if cmd == "nests reset" then
-		player:kv():scoped(ID):remove("nests")
-		out = "your hidden-nest record was cleared"
-	else
+Seasonal.gm(ID, {
+	aliases = { "springlife" },
+	info = function(player)
 		local up = 0
 		for _, n in ipairs(NESTS) do
 			local tile = Tile(posOf(n))
@@ -323,15 +317,37 @@ function gm.onSay(player, words, param)
 				up = up + 1
 			end
 		end
-		local o, found = foundOf(player)
-		local _, mine = found:gsub("1", "")
-		out = string.format("active=%s occ=%s nestsOnMap=%d/%d yourNests=%d nestsUsed=%d eggsDropped=%d (this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(o), up, #NESTS, mine, S.stats.nests, S.stats.eggs)
-	end
-	player:showTextDialog(SURPRISE_NEST, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
-end
-
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+		local o, mine = occ(), 0
+		if player then
+			local found
+			o, found = foundOf(player)
+			_, mine = found:gsub("1", "")
+		end
+		return string.format("active=%s occ=%s nestsOnMap=%d/%d yourNests=%d nestsUsed=%d eggsDropped=%d (this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(o), up, #NESTS, mine, S.stats.nests, S.stats.eggs)
+	end,
+	areas = function()
+		-- one area per town (the nest name's prefix before the colon)
+		local byTown, order = {}, {}
+		for _, n in ipairs(NESTS) do
+			local town = tostring(n[4] or "?"):match("^([^:]+)") or "?"
+			if not byTown[town] then
+				byTown[town] = {}
+				order[#order + 1] = town
+			end
+			table.insert(byTown[town], { n[1], n[2], n[3] })
+		end
+		local list = {}
+		for _, town in ipairs(order) do
+			list[#list + 1] = { name = "hidden nests " .. town, positions = byTown[town] }
+		end
+		return list
+	end,
+	actions = {
+		nestsreset = {
+			run = function(player)
+				player:kv():scoped(ID):remove("nests")
+				return "your hidden-nest record was cleared"
+			end,
+		},
+	},
+})

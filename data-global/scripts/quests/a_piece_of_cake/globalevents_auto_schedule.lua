@@ -6,7 +6,7 @@
 	Try to covers the scenario where you change the date to "today" and restart the server.
 	
 	
-	To test it outside the official window, use `/cakequest start`.
+	To test it outside the official window, use `/event start piece_of_cake` (data/scripts/seasonal).
 ]]
 local function checkSchedule()
 	local withinWindow = CakeQuest.isWithinEventWindow()

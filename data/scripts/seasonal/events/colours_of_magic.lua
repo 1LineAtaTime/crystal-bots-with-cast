@@ -47,8 +47,8 @@
 	Hooks in stock scripts (one guarded line each): data/scripts/actions/items/potions.lua (potion
 	amount + condition), data-global and data-crystal skinning.lua (sculpting chance).
 
-	GM: /colours status | mark <red|yellow|blue|none> | botmark <name> <colour|none> | botnear <colour|none>
-	    | votes <c> <n> | win <c|none> | points <n> | reset | settle
+	GM: /event info|start|stop colours_of_magic; test actions `/event <action> colours_of_magic [args]`:
+	    botnear <colour|none> | votes <c> <n> | win <c|none> | points <n> | reset
 ]]
 
 local ID = "colours_of_magic"
@@ -805,102 +805,96 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas (the NPCs), test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/colours")
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local r = meOf(player)
-	local out
-	if cmd == "mark" and args[2] then
-		r.mark = FULL[args[2]] and args[2] or nil
-		r.markOcc = currentOcc()
-		saveMe(player, r)
-		out = "your mark: " .. tostring(r.mark)
-	elseif cmd == "botmark" and args[2] and args[3] then
-		local bot = Player(args[2])
-		if bot and bot:isBotPlayer() then
-			bot:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = FULL[args[3]] and args[3] or "" })
-			out = string.format("bot %s marked %s", bot:getName(), args[3])
-		else
-			out = "no such bot online"
-		end
-	elseif cmd == "botnear" and args[2] then
-		-- test aid: every playerbot within 3 tiles of the GM gets the mark (or "none"); if there is
-		-- none, one online bot is pulled next to the GM first
-		local mark = FULL[args[2]] and args[2] or ""
-		local here, names = player:getPosition(), {}
-		local function near(p)
-			local pp = p:getPosition()
-			return pp.z == here.z and pp:getDistance(here) <= 3
-		end
-		local spare
-		for _, p in ipairs(Game.getPlayers()) do
-			if p:isBotPlayer() and p:getTile() then
-				if near(p) then
-					names[#names + 1] = p:getName()
-					p:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
-				else
-					spare = spare or p
-				end
-			end
-		end
-		if #names == 0 and spare then
-			local pos = spare:getClosestFreePosition(here, false)
-			if pos and pos.x ~= 0 and spare:teleportTo(pos) then
-				names[1] = spare:getName()
-				spare:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
-			end
-		end
-		out = #names > 0 and string.format("bots near you marked %s: %s", args[2], table.concat(names, ", ")) or "no bot could be pulled"
-	elseif cmd == "votes" and WIZARDS[args[2] or ""] and tonumber(args[3]) then
-		local w = runningWorld()
-		w[args[2]] = tonumber(args[3])
-		setWorld(w)
-		out = string.format("votes %s = %d", args[2], w[args[2]])
-	elseif cmd == "win" and args[2] then
-		-- test aid: a finished contest won by <colour|none>, rewards for 7 days from now
-		local w = getWorld()
-		w.winner = WIZARDS[args[2]] and args[2] or ""
-		w.endTs, w.rewardUntil = os.time(), os.time() + 7 * 86400
-		setWorld(w)
-		out = "winner set to " .. (w.winner ~= "" and w.winner or "none")
-	elseif cmd == "points" and tonumber(args[2]) then
-		r.points = tonumber(args[2])
-		saveMe(player, r)
-		out = "points " .. r.points
-	elseif cmd == "reset" then
-		player:kv():scoped(ID):remove("me")
-		local removed = 0
-		for _, id in ipairs({ ENVELOPE, LETTER, FULL.red, FULL.yellow, FULL.blue, USED.red, USED.yellow, USED.blue, CHESS_BOX }) do
-			local n = player:getItemCount(id)
-			if n > 0 and player:removeItem(id, n) then
-				removed = removed + n
-			end
-		end
-		for _, p in ipairs(PIECES) do
-			local n = player:getItemCount(p[1])
-			if n > 0 and player:removeItem(p[1], n) then
-				removed = removed + n
-			end
-		end
-		out = string.format("your Colours of Magic record was cleared (%d event items removed)", removed)
-	elseif cmd == "settle" then
-		local w = settle(nil)
-		out = "settled: winner=" .. (w.winner ~= "" and w.winner or "none")
-	else
+local function act(usage, run)
+	return { usage = usage, run = run }
+end
+
+Seasonal.gm(ID, {
+	aliases = { "colours" },
+	info = function(player)
 		local w = getWorld()
 		local wiz = rewardWizard()
-		out = string.format("active=%s occ=%s mark=%s joined=%s wizard=%s points=%d exchanged=%d box=%s events=%d votes orange=%d green=%d violet=%d winner=%s reward=%s until=%s (envelopes=%d marks=%d joins=%d festive=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), tostring(r.mark), tostring(joinedNow(r)), tostring(r.wizard), r.points, r.exchanged, tostring(r.box == true), r.events, tonumber(w.orange) or 0, tonumber(w.green) or 0, tonumber(w.violet) or 0, w.winner ~= "" and w.winner or "-", tostring(wiz), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), STATS.envelopes, STATS.marks, STATS.joins, STATS.festive)
-	end
-	player:showTextDialog(ENVELOPE, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
-end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+		local r = player and meOf(player) or { points = 0, exchanged = 0, events = 0 }
+		return string.format("active=%s occ=%s mark=%s joined=%s wizard=%s points=%d exchanged=%d box=%s events=%d votes orange=%d green=%d violet=%d winner=%s reward=%s until=%s (envelopes=%d marks=%d joins=%d festive=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), tostring(r.mark), tostring(player and joinedNow(r) or false), tostring(r.wizard), r.points, r.exchanged, tostring(r.box == true), r.events, tonumber(w.orange) or 0, tonumber(w.green) or 0, tonumber(w.violet) or 0, w.winner ~= "" and w.winner or "-", tostring(wiz), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), STATS.envelopes, STATS.marks, STATS.joins, STATS.festive)
+	end,
+	actions = {
+		botnear = act("<red|yellow|blue|none>", function(player, args)
+			-- test aid: every playerbot within 3 tiles of the GM gets the mark (or "none"); if there is
+			-- none, one online bot is pulled next to the GM first
+			if not args[1] then
+				return "usage: /event botnear colours_of_magic <red|yellow|blue|none>"
+			end
+			local mark = FULL[args[1]] and args[1] or ""
+			local here, names = player:getPosition(), {}
+			local function near(p)
+				local pp = p:getPosition()
+				return pp.z == here.z and pp:getDistance(here) <= 3
+			end
+			local spare
+			for _, p in ipairs(Game.getPlayers()) do
+				if p:isBotPlayer() and p:getTile() then
+					if near(p) then
+						names[#names + 1] = p:getName()
+						p:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
+					else
+						spare = spare or p
+					end
+				end
+			end
+			if #names == 0 and spare then
+				local pos = spare:getClosestFreePosition(here, false)
+				if pos and pos.x ~= 0 and spare:teleportTo(pos) then
+					names[1] = spare:getName()
+					spare:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
+				end
+			end
+			return #names > 0 and string.format("bots near you marked %s: %s", args[1], table.concat(names, ", ")) or "no bot could be pulled"
+		end),
+		votes = act("<orange|green|violet> <n>", function(player, args)
+			if not (WIZARDS[args[1] or ""] and tonumber(args[2])) then
+				return "usage: /event votes colours_of_magic <orange|green|violet> <n>"
+			end
+			local w = runningWorld()
+			w[args[1]] = tonumber(args[2])
+			setWorld(w)
+			return string.format("votes %s = %d", args[1], w[args[1]])
+		end),
+		win = act("<orange|green|violet|none>", function(player, args)
+			-- test aid: a finished contest won by <colour|none>, rewards for 7 days from now
+			local w = getWorld()
+			w.winner = WIZARDS[args[1] or ""] and args[1] or ""
+			w.endTs, w.rewardUntil = os.time(), os.time() + 7 * 86400
+			setWorld(w)
+			return "winner set to " .. (w.winner ~= "" and w.winner or "none")
+		end),
+		points = act("<n>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event points colours_of_magic <n>"
+			end
+			local r = meOf(player)
+			r.points = n
+			saveMe(player, r)
+			return "points " .. r.points
+		end),
+		reset = act("", function(player)
+			player:kv():scoped(ID):remove("me")
+			local removed = 0
+			for _, id in ipairs({ ENVELOPE, LETTER, FULL.red, FULL.yellow, FULL.blue, USED.red, USED.yellow, USED.blue, CHESS_BOX }) do
+				local n = player:getItemCount(id)
+				if n > 0 and player:removeItem(id, n) then
+					removed = removed + n
+				end
+			end
+			for _, p in ipairs(PIECES) do
+				local n = player:getItemCount(p[1])
+				if n > 0 and player:removeItem(p[1], n) then
+					removed = removed + n
+				end
+			end
+			return string.format("your Colours of Magic record was cleared (%d event items removed)", removed)
+		end),
+	},
+})

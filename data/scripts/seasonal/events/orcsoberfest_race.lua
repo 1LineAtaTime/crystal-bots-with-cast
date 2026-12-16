@@ -603,11 +603,10 @@ function O.onIslandLoaded()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest racereset | racelen <s> | racedog | racewagon <x> [y] |
--- racestatus (registered on the main command)
+-- GM test actions (god), /event <action> orcsoberfest [args]: racereset | racelen <s> | racedog |
+-- racewagon <x> [y] | racestatus
 -- -----------------------------------------------------------------------------------------
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.racereset = function(player)
+O.gmAction("racereset", "", function(player)
 	if R.race then
 		finish("reset")
 	end
@@ -619,16 +618,16 @@ O.gmExtra.racereset = function(player)
 	end
 	kv(player):set("cooldown", 0)
 	return "race reset (cooldowns of the players in the lobby cleared)"
-end
-O.gmExtra.racelen = function(player, args)
+end)
+O.gmAction("racelen", "<s>", function(player, args)
 	local n = tonumber(args and args[2])
 	if n and n >= 5 and n <= 300 then
 		RC.seconds = n
 	end
 	return "racelen " .. RC.seconds .. " s"
-end
+end)
 -- a dog next to the GM's wagon (or the first running wagon)
-O.gmExtra.racedog = function(player)
+O.gmAction("racedog", "", function(player)
 	local r = R.race
 	if not r then
 		return "racedog: no race"
@@ -655,9 +654,9 @@ O.gmExtra.racedog = function(player)
 		end
 	end
 	return "racedog: no room"
-end
+end)
 -- move the GM's wagon to x[,y] (the GM one tile east of it): slime, font, dog and finish-line tests
-O.gmExtra.racewagon = function(player, args)
+O.gmAction("racewagon", "<x> [y]", function(player, args)
 	local _, s = seatOf(player)
 	local wagon = s and wagonOf(s)
 	local x = tonumber(args and args[2])
@@ -673,8 +672,8 @@ O.gmExtra.racewagon = function(player, args)
 		player:teleportTo(Position(cx + 1, y, TRACK.z))
 	until cx == x
 	return string.format("racewagon: wagon at %d,%d", x, y)
-end
-O.gmExtra.racestatus = function(player)
+end)
+O.gmAction("racestatus", "", function(player)
 	local r = R.race
 	local seats = {}
 	if r then
@@ -692,4 +691,4 @@ O.gmExtra.racestatus = function(player)
 		end
 	end
 	return string.format("race: race=%s t=%ds seats=%s dogs=%s meat=%d cooldown=%ds wins=%d", r and "on" or "off", r and math.floor(r.tick * RC.tickMs / 1000) or 0, #seats > 0 and table.concat(seats, " ") or "-", #dogs > 0 and table.concat(dogs, ",") or "-", r and #r.meat or 0, math.max(0, (tonumber(kv(player):get("cooldown")) or 0) - os.time()), tonumber(kv(player):get("wins")) or 0)
-end
+end)

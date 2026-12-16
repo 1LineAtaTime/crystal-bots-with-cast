@@ -382,23 +382,22 @@ function O.onIslandLoaded()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest whackreset | whackspawn off|auto | whackhead x,y,z orc|cat | whacklen <s> |
--- whackpoints | whackend | whackstatus (registered on the main command)
+-- GM test actions (god), /event <action> orcsoberfest [args]: whackreset | whackspawn off|auto |
+-- whackhead x,y,z orc|cat | whacklen <s> | whackpoints | whackend | whackstatus
 -- -----------------------------------------------------------------------------------------
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.whackreset = function(player)
+O.gmAction("whackreset", "", function(player)
 	if S.game then
 		finish("gm")
 	end
 	kv(player):set("cooldown", 0)
 	return "whack the orc cooldown reset"
-end
-O.gmExtra.whackspawn = function(player, args)
+end)
+O.gmAction("whackspawn", "on|off|auto", function(player, args)
 	local v = ((args and args[2]) or "auto"):lower()
 	O.whackSpawn = v == "off" and function() return false end or nil
 	return "whackspawn " .. v
-end
-O.gmExtra.whackhead = function(player, args)
+end)
+O.gmAction("whackhead", "<x,y,z> [orc|cat]", function(player, args)
 	local g = S.game
 	local x, y, z = ((args and args[2]) or ""):match("(%d+),(%d+),(%d+)")
 	if not g or not x then
@@ -407,29 +406,29 @@ O.gmExtra.whackhead = function(player, args)
 	local kind = ((args and args[3]) or "orc"):lower() == "cat" and CAT or ORC
 	local ok = raiseHead(g, Position(tonumber(x), tonumber(y), tonumber(z)), kind, 60)
 	return string.format("whackhead %s,%s,%s %s %s", x, y, z, kind == CAT and "cat" or "orc", ok and "up" or "no trap")
-end
-O.gmExtra.whacklen = function(player, args)
+end)
+O.gmAction("whacklen", "<s>", function(player, args)
 	local n = tonumber(args and args[2])
 	if n and n >= 5 and n <= 600 then
 		WH.roundSeconds = n
 	end
 	return "whacklen " .. WH.roundSeconds .. " s"
-end
-O.gmExtra.whackpoints = function()
+end)
+O.gmAction("whackpoints", "", function()
 	local out = {}
 	for _, n in ipairs({ 0, 7, 8, 10, 11, 14, 15, 30 }) do
 		out[#out + 1] = string.format("%d->%d", n, pointsFor(n))
 	end
 	return "whackpoints " .. table.concat(out, " ")
-end
-O.gmExtra.whackend = function()
+end)
+O.gmAction("whackend", "", function()
 	if not S.game then
 		return "whackend: no game"
 	end
 	S.game.endTs = 0
 	return "whackend: the round ends at the next tick"
-end
-O.gmExtra.whackstatus = function(player)
+end)
+O.gmAction("whackstatus", "", function(player)
 	local g = S.game
 	local up = 0
 	if g then
@@ -439,4 +438,4 @@ O.gmExtra.whackstatus = function(player)
 	end
 	local untilTs = tonumber(kv(player):get("cooldown")) or 0
 	return string.format("whack: traps=%d game=%s hits=%d heads=%d left=%ds cooldown=%ds wins=%d", #TRAPS, g and g.name or "-", g and g.hits or 0, up, g and math.max(0, g.endTs - os.time()) or 0, math.max(0, untilTs - os.time()), tonumber(kv(player):get("wins")) or 0)
-end
+end)

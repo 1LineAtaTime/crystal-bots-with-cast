@@ -57,8 +57,8 @@
 	State: world KV `nimmersatt`/`world` = { occ, result (0 heist, 1 breached), wallHp, breachedAt, announcedAt }.
 	Live creatures and NPCs are tracked in memory.
 
-	GM: /nimmersatt status | hp <n> | breach | reset | go <carlin|island|hole|cave|heap|wall|lair> | snowball |
-	    brides | bride <green|red|blue> | tile x,y,z
+	GM: /event info|start|stop nimmersatt; test actions `/event <action> nimmersatt [args]`: hp <n> | reset |
+	    snowball | bride <green|red|blue> | tile x,y,z.
 ]]
 
 local ID = "nimmersatt"
@@ -926,107 +926,116 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local GO = {
-	carlin = function()
-		return POS.carlinArrival
-	end,
-	island = function()
-		return POS.islandArrival
-	end,
-	hole = function()
-		return P(POS.hole.x - 1, POS.hole.y, POS.hole.z)
-	end,
-	cave = function()
-		return POS.caveArrival
-	end,
-	heap = function()
-		return POS.heap
-	end,
-	wall = function()
-		return P(POS.wall.x - 3, POS.wall.y, POS.wall.z)
-	end,
-	lair = function()
-		return POS.lair
-	end,
-}
-
-local gm = TalkAction("/nimmersatt")
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local out
+local function infoLine(player)
 	local w = runningWorld()
-	if cmd == "hp" and tonumber(args[2]) then
-		local m = wallMonster()
-		if m then
-			local hp = math.max(1, math.min(m:getMaxHealth(), tonumber(args[2])))
-			LIVE.allowHit = true
-			m:addHealth(hp - m:getHealth())
-			LIVE.allowHit = false
-			w.wallHp = m:getHealth()
-			setWorld(w)
-			out = string.format("wall %d/%d", m:getHealth(), m:getMaxHealth())
-		else
-			out = "no wall"
-		end
-	elseif cmd == "breach" then
-		removeWall()
-		out = breach(w, "GM") and "breached" or "already breached"
-	elseif cmd == "reset" then
-		w = freshWorld(currentOcc())
-		setWorld(w)
-		if Seasonal.isActive(ID) then
-			removeWall()
-			materialise(w)
-		end
-		out = "reset to the heist"
-	elseif cmd == "go" and args[2] and GO[args[2]:lower()] then
-		player:teleportTo(GO[args[2]:lower()]())
-		out = "at " .. args[2]:lower()
-	elseif cmd == "snowball" then
-		out = (not findSnowball(player) and giveSnowball(player)) and "snowball given" or "no snowball given (already carrying one?)"
-	elseif cmd == "brides" then
-		out = string.format("brides cast on %d player(s)", bridesThink(true))
-	elseif cmd == "bride" and args[2] then
-		-- one bride of a colour (green|red|blue) next to the GM, casting at once
-		local kind, e = args[2]:lower(), nil
-		for _, b in ipairs(aliveList(LIVE.brides)) do
-			if b.kind == kind then
-				e = b
-				break
-			end
-		end
-		local m = e and Monster(e.cid)
-		if m then
-			local pp = player:getPosition()
-			m:teleportTo(P(pp.x + 1, pp.y, pp.z), true)
-			e.next = systemTime() + BRIDE_EVERY_MS
-			out = string.format("%s bride cast on %d player(s)", kind, brideCast(e, m))
-		else
-			out = "no " .. kind .. " bride"
-		end
-	elseif cmd == "tile" and args[2] then
-		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
-		local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
-		local ids = {}
-		for _, it in ipairs(tile and tile:getItems() or {}) do
-			ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
-		end
-		local ground = tile and tile:getGround()
-		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-	else
-		local m = wallMonster()
-		out = string.format("active=%s occ=%s result=%d wall=%s brides=%d rabbits=%d rascalio=%s/%s hole=%s built=%s lair=%s snowball=%s casts=%d pos=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.result, m and string.format("%d/%d", m:getHealth(), m:getMaxHealth()) or "none", #aliveList(LIVE.brides), #aliveList(LIVE.rabbits), npcUp("carlin") and "carlin" or "-", npcUp("island") and "island" or "-", holeOpen() and "open" or "shut", tostring(LIVE.built), lairOpen() and "open" or "closed", tostring(findSnowball(player) ~= nil), LIVE.casts or 0, fmtPos(player:getPosition()))
+	local m = wallMonster()
+	local mine = "-"
+	if player then
+		mine = string.format("snowball=%s casts=%d pos=%s", tostring(findSnowball(player) ~= nil), LIVE.casts or 0, fmtPos(player:getPosition()))
 	end
-	player:sendTextMessage(MESSAGE_ADMINISTRATOR, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
+	return string.format("active=%s occ=%s result=%d wall=%s brides=%d rabbits=%d rascalio=%s/%s hole=%s built=%s lair=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.result, m and string.format("%d/%d", m:getHealth(), m:getMaxHealth()) or "none", #aliveList(LIVE.brides), #aliveList(LIVE.rabbits), npcUp("carlin") and "carlin" or "-", npcUp("island") and "island" or "-", holeOpen() and "open" or "shut", tostring(LIVE.built), lairOpen() and "open" or "closed", mine)
 end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+
+Seasonal.gm(ID, {
+	info = function(player)
+		return infoLine(player)
+	end,
+	areas = function()
+		local list = {
+			{ name = "Rascalio's pier north of Carlin", pos = POS.carlinArrival },
+			{ name = "Mifuno's island (Rascalio)", pos = POS.islandArrival },
+			{ name = "the ice hole", pos = POS.hole },
+			{ name = "cave arrival", pos = POS.caveArrival },
+			{ name = "the heap", pos = POS.heap },
+			{ name = "the lava wall", pos = POS.wall },
+			{ name = "the lair (chest)", pos = POS.lair },
+			{ name = "island box", box = ISLAND_BOX },
+		}
+		if #CAVE_WALK > 0 then
+			list[#list + 1] = { name = "cave floor", positions = CAVE_WALK }
+		end
+		return list
+	end,
+	actions = {
+		hp = {
+			usage = "<n>",
+			run = function(_, args)
+				if not tonumber(args[1]) then
+					return "usage: hp <n>"
+				end
+				local w = runningWorld()
+				local m = wallMonster()
+				if not m then
+					return "no wall"
+				end
+				local hp = math.max(1, math.min(m:getMaxHealth(), tonumber(args[1])))
+				LIVE.allowHit = true
+				m:addHealth(hp - m:getHealth())
+				LIVE.allowHit = false
+				w.wallHp = m:getHealth()
+				setWorld(w)
+				return string.format("wall %d/%d", m:getHealth(), m:getMaxHealth())
+			end,
+		},
+		reset = {
+			run = function()
+				local w = freshWorld(currentOcc())
+				setWorld(w)
+				if Seasonal.isActive(ID) then
+					removeWall()
+					materialise(w)
+				end
+				return "reset to the heist"
+			end,
+		},
+		snowball = {
+			run = function(player)
+				if not player then
+					return "needs a player"
+				end
+				return (not findSnowball(player) and giveSnowball(player)) and "snowball given" or "no snowball given (already carrying one?)"
+			end,
+		},
+		bride = {
+			usage = "<green|red|blue>",
+			-- one bride of a colour next to the GM, casting at once
+			run = function(player, args)
+				local kind = (args[1] or ""):lower()
+				if not player or kind == "" then
+					return "usage: bride <green|red|blue>"
+				end
+				local e
+				for _, b in ipairs(aliveList(LIVE.brides)) do
+					if b.kind == kind then
+						e = b
+						break
+					end
+				end
+				local m = e and Monster(e.cid)
+				if not m then
+					return "no " .. kind .. " bride"
+				end
+				local pp = player:getPosition()
+				m:teleportTo(P(pp.x + 1, pp.y, pp.z), true)
+				e.next = systemTime() + BRIDE_EVERY_MS
+				return string.format("%s bride cast on %d player(s)", kind, brideCast(e, m))
+			end,
+		},
+		tile = {
+			usage = "<x,y,z>",
+			run = function(_, args)
+				local spec = args[1] or ""
+				local x, y, z = spec:match("(%d+),(%d+),(%d+)")
+				local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
+				local ids = {}
+				for _, it in ipairs(tile and tile:getItems() or {}) do
+					ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
+				end
+				local ground = tile and tile:getGround()
+				return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+			end,
+		},
+	},
+})

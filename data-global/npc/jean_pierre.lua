@@ -109,7 +109,7 @@ end
 
 -- A dish cooked before the running Hot Cuisine period may be cooked again. With the seasonal
 -- calendar loaded (data/scripts/seasonal) the period is its running `cooking_month` occurrence
--- (Aug 1 -> Sep 1, server save to server save, or a GM /seasonal start); without it, the calendar
+-- (Aug 1 -> Sep 1, server save to server save, or a GM /event start); without it, the calendar
 -- month August as before.
 local function isNewCookingPeriod(currentDateTable, lastInteractionDate)
 	if Seasonal and Seasonal.isActive("cooking_month") then

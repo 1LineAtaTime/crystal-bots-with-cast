@@ -981,84 +981,77 @@ lever:position(POS.lever)
 lever:register()
 
 -- ---------------------------------------------------------------------------------------------
--- /percht GM helper (tests)
---   status [player] | years [player] [n] | items [player] | disguise [player] | cooldown [player]
---   reset | tune <key> <n> (TUNE keys, e.g. branchesPerFire, firesToThaw; resets at restart)
+-- /event (lib/command.lua): the Percht Queen's info, areas and test actions live on the
+-- winterlight event (alias percht). The player is the GM, or the one named after the event:
+--   /event info winterlight [player]           the quest status line
+--   /event perchtitems|perchtcooldown|perchtdisguise winterlight [player]
+--   /event perchttune winterlight <key> <n>     TUNE keys, e.g. branchesPerFire, firesToThaw (resets at restart)
 -- ---------------------------------------------------------------------------------------------
-local cmd = TalkAction("/percht")
-function cmd.onSay(player, words, param)
-	logCommand(player, words, param)
-	local args = {}
-	for w in (param or ""):gmatch("[^,]+") do
-		args[#args + 1] = w:match("^%s*(.-)%s*$")
+local function who(player, rest)
+	rest = (rest or ""):gsub("^[%s,]+", ""):gsub("[%s,]+$", "")
+	if rest ~= "" then
+		return Player(rest)
 	end
-	local sub = (args[1] or "status"):lower()
-	local function out(s)
-		player:sendTextMessage(MESSAGE_ADMINISTRATOR, s)
-		log("/percht %s -> %s", param or "", s)
-	end
-	local function who(i)
-		if args[i] and args[i] ~= "" then
-			return Player(args[i])
-		end
-		return player
-	end
-	if sub == "status" then
-		local t = who(2)
+	return player
+end
+
+local function perchtAction(usage, fn)
+	return {
+		usage = usage,
+		run = function(player, args, rest)
+			local t = who(player, rest)
+			if not t then
+				return "no such player online"
+			end
+			return fn(t)
+		end,
+	}
+end
+
+Seasonal.gm("winterlight", {
+	aliases = { "percht" },
+	logPrefix = "winterlight",
+	info = function(player, args, rest)
+		local t = who(player, rest)
 		if not t then
-			return out("no such player online") or true
+			return "percht: no such player online"
 		end
 		local f = PQ.fight
-		out(string.format("%s: island=%s occ=%d disguise=%s years=%d claimed=%s | fight=%s%s", t:getName(), tostring(PQ.islandLoaded()), occ(), tostring(PQ.hasDisguise(t)), PQ.years(t), tostring(Seasonal.hasClaimed(t, "winterlight", "percht_queen")), tostring(f ~= nil), f and string.format(" branches=%d/%d thaw=%d/%d thawed=%s fires=%d minions=%d", f.branches, TUNE.branchesPerFire, f.thaw, TUNE.firesToThaw, tostring(f.thawed), #f.fires, #f.minions) or ""))
-	elseif sub == "years" then
-		local t = who(2)
-		if not t then
-			return out("no such player online") or true
-		end
-		if args[3] then
-			pkv(t):set("years", tonumber(args[3]) or 0)
-		end
-		out(string.format("%s: years=%d claimedThisOcc=%s", t:getName(), PQ.years(t), tostring(Seasonal.hasClaimed(t, "winterlight", "percht_queen"))))
-	elseif sub == "items" then
-		local t = who(2)
-		if not t then
-			return out("no such player online") or true
-		end
-		for _, id in ipairs({ ITEM.twigArms, ITEM.brokenBell, ITEM.perchtHorns }) do
-			t:addItem(id, 1)
-		end
-		out("added twig arms, broken bell, percht horns to " .. t:getName())
-	elseif sub == "disguise" then
-		local t = who(2)
-		if not t then
-			return out("no such player online") or true
-		end
-		pkv(t):remove("disguise")
-		out("disguise cleared for " .. t:getName())
-	elseif sub == "cooldown" then
-		local t = who(2)
-		if not t then
-			return out("no such player online") or true
-		end
-		t:setBossCooldown("The Percht Queen", 0)
-		pkv(t):remove("snowman")
-		out("boss and snowman cooldowns cleared for " .. t:getName())
-	elseif sub == "tune" then
-		local key, n = args[2], tonumber(args[3] or "")
-		if not key or TUNE[key] == nil or not n then
-			return out("tune keys: branchesPerFire, firesToThaw, carrotChance, snowmanChance, snowmanCooldown, coldAfter, beamEvery, maxMinions, minionHit") or true
-		end
-		TUNE[key] = n
-		out(string.format("TUNE.%s = %s", key, tostring(n)))
-	elseif sub == "reset" then
-		bossZone():removeMonsters()
-		PQ.resetArena()
-		out("arena reset")
-	else
-		out("usage: /percht status|years|items|disguise|cooldown [,player] | tune,<key>,<n> | reset")
-	end
-	return true
-end
-cmd:separator(" ")
-cmd:groupType("god")
-cmd:register()
+		return string.format("percht %s: island=%s occ=%d disguise=%s years=%d claimed=%s | fight=%s%s", t:getName(), tostring(PQ.islandLoaded()), occ(), tostring(PQ.hasDisguise(t)), PQ.years(t), tostring(Seasonal.hasClaimed(t, "winterlight", "percht_queen")), tostring(f ~= nil), f and string.format(" branches=%d/%d thaw=%d/%d thawed=%s fires=%d minions=%d", f.branches, TUNE.branchesPerFire, f.thaw, TUNE.firesToThaw, tostring(f.thawed), #f.fires, #f.minions) or "")
+	end,
+	areas = {
+		{ name = "Percht Island", box = { from = ISLAND.from, to = { x = ISLAND.to.x, y = ISLAND.to.y, z = ISLAND.from.z } } },
+		{ name = "disguise teleport", pos = POS.disguiseTeleport },
+		{ name = "lever room", pos = POS.leverRoomEntry },
+		{ name = "bonfire room", box = BONFIRE_ROOM },
+		{ name = "Percht Queen arena", box = ARENA },
+	},
+	actions = {
+		perchtitems = perchtAction("[player]", function(t)
+			for _, id in ipairs({ ITEM.twigArms, ITEM.brokenBell, ITEM.perchtHorns }) do
+				t:addItem(id, 1)
+			end
+			return "added twig arms, broken bell, percht horns to " .. t:getName()
+		end),
+		perchtdisguise = perchtAction("[player]", function(t)
+			pkv(t):remove("disguise")
+			return "disguise cleared for " .. t:getName()
+		end),
+		perchtcooldown = perchtAction("[player]", function(t)
+			t:setBossCooldown("The Percht Queen", 0)
+			pkv(t):remove("snowman")
+			return "boss and snowman cooldowns cleared for " .. t:getName()
+		end),
+		perchttune = {
+			usage = "<key> <n>",
+			run = function(player, args)
+				local key, n = args[1], tonumber(args[2] or "")
+				if not key or TUNE[key] == nil or not n then
+					return "tune keys: branchesPerFire, firesToThaw, carrotChance, snowmanChance, snowmanCooldown, coldAfter, beamEvery, maxMinions, minionHit"
+				end
+				TUNE[key] = n
+				return string.format("TUNE.%s = %s", key, tostring(n))
+			end,
+		},
+	},
+})
