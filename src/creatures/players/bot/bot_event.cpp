@@ -103,7 +103,8 @@ namespace {
 	// basins are left to players: no planner way in (Dwacatra, Tarpit Tomb), synthetic bridges in the
 	// only authored way (Forbidden Lands, hunt 1500), 700+ tile trips from any town (Hero Cave,
 	// Hellgate, Plains of Havoc, Ramoa), or a levitate step bots fail (Formorgar: hunt 1234's
-	// `exani hur up` at (32146,31081,5) returned 0 in the debug arm). Every leg below is botnavsim-checked.
+	// `exani hur up` at (32146,31081,5) returned 0 in the debug arm; the cause, the unquoted
+	// parameter, is fixed in castLevitateSpell since #85 routes, Formorgar not re-added yet). Every leg below is botnavsim-checked.
 	constexpr uint32_t TOWN_YALAHAR = 17;
 	constexpr uint16_t kLbBasinId = 9043, kLbTorchId = 9042;
 	constexpr int32_t LB_BASINS = botevent::lightbearer::BASINS;
