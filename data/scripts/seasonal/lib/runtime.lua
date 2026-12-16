@@ -630,12 +630,14 @@ return function(Calendar, defs, config)
 	end
 
 	-- -----------------------------------------------------------------------------------------
-	-- GM controls
+	-- GM controls (/event start|stop|clear|roll). An external event can be forced too: its
+	-- datapack script reads Seasonal.isActive(id), so the forced window is what it sees at its
+	-- next check (Cake's /event start also runs the quest's own start: events/piece_of_cake.lua).
 	-- -----------------------------------------------------------------------------------------
 	function S.forceStart(id, days, now)
 		local def = S.byId[id]
-		if not def or def.planned or def.external then
-			return false, def and (def.planned and "planned (calendar only)" or "external (its own script decides)") or "unknown event"
+		if not def or def.planned then
+			return false, def and "planned (calendar only)" or "unknown event"
 		end
 		now = now or os.time()
 		days = math.max(1, tonumber(days) or 1)
@@ -648,8 +650,8 @@ return function(Calendar, defs, config)
 
 	function S.forceStop(id, now)
 		local def = S.byId[id]
-		if not def or def.planned or def.external then
-			return false, def and (def.planned and "planned (calendar only)" or "external (its own script decides)") or "unknown event"
+		if not def or def.planned then
+			return false, def and "planned (calendar only)" or "unknown event"
 		end
 		now = now or os.time()
 		local st = S.getState(id)

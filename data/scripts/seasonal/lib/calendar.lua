@@ -35,7 +35,7 @@
 	      second of its day (the offset is a persisted roll too).
 	- manual{}                                          never on its own; GM start only.
 	- external{ rule = <rule> }                         a working datapack script does the
-	      work; the rule only mirrors its window (display, bots, /seasonal list).
+	      work; the rule only mirrors its window (display, bots, /event list).
 ]]
 
 local Calendar = {}

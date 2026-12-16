@@ -327,34 +327,33 @@ function O.onIslandLoaded()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest porkerstatus | porkerreset | porkerfeed <n> [other] | porkerfood [id] [x,y,z] |
+-- GM test actions (god), /event <action> orcsoberfest [args]: porkerstatus | porkerreset | porkerfeed <n> [other] | porkerfood [id] [x,y,z] |
 -- porkerpoints | porkerfat <s> | porkerhit <dmg> [other] (a physical hit on the Fat Porker from the subject)
 -- -----------------------------------------------------------------------------------------
 local function subject(player, args)
 	return O.subjectOf and O.subjectOf(player, args) or player
 end
 
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.porkerstatus = function(player, args)
+O.gmAction("porkerstatus", "[other]", function(player, args)
 	local p = subject(player, args)
 	local it = porkerItem()
 	local untilTs = tonumber(kv(p):get("cooldown")) or 0
 	return string.format("porker: count=%d/%d item=%s fat=%s fed(%s)=%d cooldown=%ds wins=%d", S.count, PK.need, it and tostring(it:getId()) or "-", S.fatId and "yes" or "no", p:getName(), S.fed[p:getGuid()] or 0, math.max(0, untilTs - os.time()), tonumber(kv(p):get("wins")) or 0)
-end
-O.gmExtra.porkerreset = function(player, args)
+end)
+O.gmAction("porkerreset", "[other]", function(player, args)
 	local p = subject(player, args)
 	kv(p):set("cooldown", 0)
 	resetSty("gm")
 	return "porker reset, cooldown cleared for " .. p:getName()
-end
-O.gmExtra.porkerfeed = function(player, args)
+end)
+O.gmAction("porkerfeed", "<n> [other]", function(player, args)
 	local p = subject(player, args)
 	local n = tonumber(args and args[2]) or 1
 	n = math.max(1, math.min(PK.need, n))
 	local ok = O.porkerFeed(p, n)
 	return string.format("porkerfeed %s +%d %s: count=%d/%d", p:getName(), n, ok and "eaten" or "refused", S.count, PK.need)
-end
-O.gmExtra.porkerfood = function(player, args)
+end)
+O.gmAction("porkerfood", "[id] [x,y,z]", function(player, args)
 	local id = tonumber(args and args[2])
 	local where = id and args[3] or (args and args[2]) or ""
 	if not id or not FOOD_SET[id] then
@@ -367,22 +366,22 @@ O.gmExtra.porkerfood = function(player, args)
 		it:decay()
 	end
 	return string.format("porkerfood %s at %d,%d,%d", it and ItemType(it:getId()):getName() or "none", pos.x, pos.y, pos.z)
-end
-O.gmExtra.porkerpoints = function()
+end)
+O.gmAction("porkerpoints", "", function()
 	local out = {}
 	for _, n in ipairs({ 0, 1, 2, 10, 25, 49, 50, 300 }) do
 		out[#out + 1] = string.format("%d->%d", n, pointsFor(n))
 	end
 	return "porkerpoints " .. table.concat(out, " ")
-end
-O.gmExtra.porkerfat = function(player, args)
+end)
+O.gmAction("porkerfat", "<s>", function(player, args)
 	local n = tonumber(args and args[2])
 	if n and n >= 10 and n <= 3600 then
 		PK.fatSeconds = n
 	end
 	return "porkerfat " .. PK.fatSeconds .. " s"
-end
-O.gmExtra.porkerhit = function(player, args)
+end)
+O.gmAction("porkerhit", "<dmg> [other]", function(player, args)
 	local p = subject(player, args)
 	local n = tonumber(args and args[2]) or 1000
 	local fat = S.fatId and Creature(S.fatId)
@@ -391,4 +390,4 @@ O.gmExtra.porkerhit = function(player, args)
 	end
 	doTargetCombatHealth(p, fat, COMBAT_PHYSICALDAMAGE, -n, -n, CONST_ME_DRAWBLOOD)
 	return string.format("porkerhit %s -%d", p:getName(), n)
-end
+end)

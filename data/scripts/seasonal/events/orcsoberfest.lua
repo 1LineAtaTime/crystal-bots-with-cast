@@ -38,12 +38,10 @@
 -- OWN DEFAULTS (the official data gives none): the creature spawn spots and counts (island-monster.xml), the
 -- refusal and broadcast wording, the arrival tile.
 --
--- GM: /orcsoberfest status | points [n] | island | thais | tile x,y,z | xptest | fishroll on|off|auto |
---     lotsroll <1..10000>|auto (the last two: test hooks for events/orcsoberfest_prizes.lua) | the stages'
---     O.gmExtra hooks (superdrunk, hammerreset: events/orcsoberfest_hammer.lua; whackreset, whackspawn,
---     whackhead, whacklen, whackpoints, whackend, whackstatus: events/orcsoberfest_whack.lua; sausagereset,
---     sausagemin, sausagekind, sausagelen, sausagehungry, sausagestatus: events/orcsoberfest_sausage.lua;
---     racereset, racelen, racedog, racewagon, racestatus: events/orcsoberfest_race.lua)
+-- GM: /event info|start|stop orcsoberfest; test actions /event <action> orcsoberfest [args]: points [n] |
+--     tile x,y,z | xptest | fishroll on|off|auto | lotsroll <1..10000>|auto (the last two: test hooks for
+--     events/orcsoberfest_prizes.lua) | every stage file's O.gmAction (hammer, whack, sausage, race, rewards,
+--     porker, schnitzel, feast, feeding).
 local ID = "orcsoberfest"
 local BONUS_ID = "orcsoberfest_bonus"
 local DIR = DATA_DIRECTORY .. "/world/annual_events/orcsoberfest/"
@@ -407,61 +405,84 @@ end
 bonusLogin:register()
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/orcsoberfest")
-
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local out
-	if cmd == "points" then
-		if tonumber(args[2]) then
-			O.addPoints(player, tonumber(args[2]) - O.points(player), "GM")
+-- O.gmAction(name, usage, fn): a test action of a stage file, `/event <name> orcsoberfest [args]`.
+-- fn keeps the old hook shape: args[1] is the action name, args[2..] what follows the event.
+function O.gmAction(name, usage, fn)
+	Seasonal.gmAction(ID, name, usage, function(player, args)
+		local old = { name }
+		for i = 1, #args do
+			old[#old + 1] = args[i]
 		end
-		out = string.format("festive points: %d", O.points(player))
-	elseif cmd == "island" then
-		player:teleportTo(POS.arrival)
-		setOnIsland(player, true)
-		out = "to the island's entrance"
-	elseif cmd == "thais" then
-		player:teleportTo(POS.thaisLanding)
-		out = "to the Thais tent"
-	elseif cmd == "tile" and args[2] then
-		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
-		local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
-		local ground = tile and tile:getGround()
-		local ids = {}
-		for _, it in ipairs(tile and tile:getItems() or {}) do
-			ids[#ids + 1] = tostring(it:getId())
-		end
-		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-	elseif cmd == "fishroll" then
-		-- test hook (stage 2): force every fishing try to catch (on), to fail (off), or roll (auto)
-		local v = (args[2] or "auto"):lower()
-		O.fishRoll = v == "on" and function() return true end or v == "off" and function() return false end or nil
-		out = "fishroll " .. v
-	elseif cmd == "lotsroll" then
-		-- test hook (stage 2): the next lots openings roll this number (1..10000), or "auto"
-		local n = tonumber(args[2])
-		O.lotsRoll = n and function() return n end or nil
-		out = "lotsroll " .. (n and tostring(n) or "auto")
-	elseif O.gmExtra and O.gmExtra[cmd] then
-		-- test hooks of the later stages (events/orcsoberfest_*.lua)
-		out = O.gmExtra[cmd](player, args)
-	elseif cmd == "xptest" then
-		out = string.format("xp demon 1000 -> %d, dragon 1000 -> %d", O.demonExpFor("Demon", 1000), O.demonExpFor("Dragon", 1000))
-	else
-		out = string.format("active=%s mapLoaded=%s open=%s tent=%s cleared=%d runs=%d bonus=%s points=%d onIsland=%s", tostring(Seasonal.isActive(ID)), tostring(O.mapLoaded()), tostring(O.open()), tostring(findTentTeleport() ~= nil), ST.cleared, ST.clearedRuns, tostring(Seasonal.isActive(BONUS_ID)), O.points(player), tostring(player:kv():scoped(ID):get("onIsland") == true))
-	end
-	player:sendTextMessage(MESSAGE_ADMINISTRATOR, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
+		return fn(player, old)
+	end)
 end
 
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+-- O.gmAreas[#O.gmAreas + 1] = function() return { area, ... } end: a stage file's map areas
+O.gmAreas = O.gmAreas or {}
+
+local function areas()
+	local list = {
+		{ name = "tent teleport (Thais)", pos = POS.tentTeleport },
+		{ name = "island arrival", pos = POS.arrival },
+		{ name = "pier teleport (back to Thais)", pos = POS.pierTeleport },
+		{ name = "Xaver", pos = POS.xaver },
+		{ name = "island (Percht Island box, z1-z10)", box = BOX },
+	}
+	for _, at in ipairs(ATTRACTIONS) do
+		list[#list + 1] = { name = at.name .. " teleport", pos = at.pos }
+	end
+	for _, fn in ipairs(O.gmAreas) do
+		local ok, more = pcall(fn)
+		if ok and type(more) == "table" then
+			for _, a in ipairs(more) do
+				list[#list + 1] = a
+			end
+		end
+	end
+	return list
+end
+
+Seasonal.gm(ID, {
+	info = function(player)
+		return string.format("active=%s mapLoaded=%s open=%s tent=%s cleared=%d runs=%d bonus=%s points=%d onIsland=%s", tostring(Seasonal.isActive(ID)), tostring(O.mapLoaded()), tostring(O.open()), tostring(findTentTeleport() ~= nil), ST.cleared, ST.clearedRuns, tostring(Seasonal.isActive(BONUS_ID)), player and O.points(player) or 0, tostring(player ~= nil and player:kv():scoped(ID):get("onIsland") == true))
+	end,
+	areas = areas,
+})
+
+O.gmAction("points", "[n]", function(player, args)
+	if tonumber(args[2]) then
+		O.addPoints(player, tonumber(args[2]) - O.points(player), "GM")
+	end
+	return string.format("festive points: %d", O.points(player))
+end)
+
+O.gmAction("tile", "<x,y,z>", function(player, args)
+	local x, y, z = (args[2] or ""):match("(%d+),(%d+),(%d+)")
+	local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
+	local ground = tile and tile:getGround()
+	local ids = {}
+	for _, it in ipairs(tile and tile:getItems() or {}) do
+		ids[#ids + 1] = tostring(it:getId())
+	end
+	return string.format("tile %s: %s items %s", tostring(args[2]), ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+end)
+
+-- test hook (stage 2): force every fishing try to catch (on), to fail (off), or roll (auto)
+O.gmAction("fishroll", "on|off|auto", function(player, args)
+	local v = (args[2] or "auto"):lower()
+	O.fishRoll = v == "on" and function() return true end or v == "off" and function() return false end or nil
+	return "fishroll " .. v
+end)
+
+-- test hook (stage 2): the next lots openings roll this number (1..10000), or "auto"
+O.gmAction("lotsroll", "<1..10000>|auto", function(player, args)
+	local n = tonumber(args[2])
+	O.lotsRoll = n and function() return n end or nil
+	return "lotsroll " .. (n and tostring(n) or "auto")
+end)
+
+O.gmAction("xptest", "", function()
+	return string.format("xp demon 1000 -> %d, dragon 1000 -> %d", O.demonExpFor("Demon", 1000), O.demonExpFor("Dragon", 1000))
+end)

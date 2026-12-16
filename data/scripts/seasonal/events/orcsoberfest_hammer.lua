@@ -220,15 +220,14 @@ end
 beam:id(BEAM, BEAM_DOWN)
 beam:register()
 
--- GM test hooks (god): /orcsoberfest superdrunk | hammerreset (registered on the main command)
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.superdrunk = function(player)
+-- GM test actions (god), /event <action> orcsoberfest: superdrunk | hammerreset
+O.gmAction("superdrunk", "", function(player)
 	O.makeSuperdrunk(player)
 	return "superdrunk for " .. H.superSeconds .. " s"
-end
-O.gmExtra.hammerreset = function(player)
+end)
+O.gmAction("hammerreset", "", function(player)
 	local k = kv(player)
 	k:set("round", 0)
 	k:set("cooldown", 0)
 	return "hammerschlagen round and cooldown reset"
-end
+end)

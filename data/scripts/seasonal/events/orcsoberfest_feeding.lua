@@ -470,16 +470,16 @@ function O.onIslandClosed()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest feedingstatus [other] | feedingaccess <s> [other] | feedingvomit (a puddle
--- next to the GM) | feedingvomitcool <s> [other] | feedingcheck (the 2-hour check now) | feedinggo [other] (the
--- subject next to the entry teleport) | feedingto <exit|feast|ladder|hole> [other] | feedingwhere [other] | feedingclear [r]
+-- GM test actions (god), /event <action> orcsoberfest [args]: feedingstatus [other] | feedingaccess <s> [other] |
+-- feedingvomit (a puddle next to the subject) | feedingvomitcool <s> [other] | feedingcheck (the 2-hour check now) |
+-- feedingto <outside|exit|feast|ladder|hole> other (outside = next to the entry teleport) | feedingwhere [other] |
+-- feedingclear [r]
 -- -----------------------------------------------------------------------------------------
 local function subject(player, args)
 	return O.subjectOf and O.subjectOf(player, args) or player
 end
 
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.feedingstatus = function(player, args)
+O.gmAction("feedingstatus", "[other]", function(player, args)
 	local p = subject(player, args)
 	local count = {}
 	for cid, name in pairs(S.mobs) do
@@ -488,14 +488,14 @@ O.gmExtra.feedingstatus = function(player, args)
 		end
 	end
 	return string.format("feeding: built=%s walk=%d orger=%d loricate=%d bellicose=%d vomit=%d access(%s)=%ds schnitzel=%d vomitcool=%ds", tostring(S.built == true), S.walk and #S.walk or 0, count["Orger"] or 0, count["Loricate Orger"] or 0, count["Bellicose Orger"] or 0, vomitCount(), p:getName(), accessLeft(p), O.schnitzelPoints and O.schnitzelPoints(p) or 0, math.max(0, (tonumber(kv(p):get("vomit")) or 0) - os.time()))
-end
-O.gmExtra.feedingaccess = function(player, args)
+end)
+O.gmAction("feedingaccess", "<s> [other]", function(player, args)
 	local p = subject(player, args)
 	local n = tonumber(args and args[2]) or 0
 	kv(p):set("until", os.time() + n)
 	return string.format("feedingaccess %s %d s", p:getName(), accessLeft(p))
-end
-O.gmExtra.feedingvomit = function(player, args)
+end)
+O.gmAction("feedingvomit", "[other]", function(player, args)
 	local pos = subject(player, args):getPosition()
 	for _, off in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
 		local p = Position(pos.x + off[1], pos.y + off[2], pos.z)
@@ -505,13 +505,13 @@ O.gmExtra.feedingvomit = function(player, args)
 		end
 	end
 	return "feedingvomit: no room"
-end
-O.gmExtra.feedingvomitcool = function(player, args)
+end)
+O.gmAction("feedingvomitcool", "<s> [other]", function(player, args)
 	local p = subject(player, args)
 	kv(p):set("vomit", os.time() + (tonumber(args and args[2]) or 0))
 	return "feedingvomitcool " .. p:getName()
-end
-O.gmExtra.feedingclear = function(player, args)
+end)
+O.gmAction("feedingclear", "[radius] [other]", function(player, args)
 	local pos = subject(player, args):getPosition()
 	local r = tonumber(args and args[2]) or FG.entrySafe
 	local n = 0
@@ -527,22 +527,24 @@ O.gmExtra.feedingclear = function(player, args)
 		end
 	end
 	return string.format("feedingclear %d orgers within %d", n, r)
-end
-O.gmExtra.feedingcheck = function()
+end)
+O.gmAction("feedingcheck", "", function()
 	S.loop = S.loop + 1
 	checkLoop(S.loop)
 	return "feedingcheck done"
-end
-O.gmExtra.feedinggo = function(player, args)
-	local p = subject(player, args)
-	p:teleportTo(P.outside)
-	return string.format("feedinggo %s to %d,%d,%d", p:getName(), P.outside.x, P.outside.y, P.outside.z)
-end
-O.gmExtra.feedingto = function(player, args)
+end)
+-- feedingto <spot> other: puts the OTHER test player (a normal player) on a cave spot whose tile is only known
+-- once the cave is built; the GM itself goes with /pos (/event info orcsoberfest lists the areas)
+O.gmAction("feedingto", "<outside|exit|ladder|hole|feast> other", function(player, args)
+	if args[#args] ~= "other" then
+		return "feedingto: test hook for the other test player only (feedingto <spot> other); the GM uses /pos"
+	end
 	local p = subject(player, args)
 	local what = args and args[2] or "exit"
 	local to = S.arrive
-	if what == "feast" then
+	if what == "outside" then
+		to = P.outside
+	elseif what == "feast" then
 		to = S.feastBack
 	elseif what == "ladder" and S.ladders and S.ladders[1] then
 		to = walkableNear(S.ladders[1])
@@ -555,9 +557,9 @@ O.gmExtra.feedingto = function(player, args)
 	end
 	p:teleportTo(to)
 	return string.format("feedingto %s %s %d,%d,%d", p:getName(), what, to.x, to.y, to.z)
-end
-O.gmExtra.feedingwhere = function(player, args)
+end)
+O.gmAction("feedingwhere", "[other]", function(player, args)
 	local p = subject(player, args)
 	local pos = p:getPosition()
 	return string.format("feedingwhere %s %d,%d,%d", p:getName(), pos.x, pos.y, pos.z)
-end
+end)

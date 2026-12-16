@@ -222,10 +222,9 @@ function O.feastReward(player)
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest welcome [<key>|reset] | feastreward | feastreset |
--- rewardstatus (registered on the main command)
+-- GM test actions (god), /event <action> orcsoberfest [args]: welcome [<key>|reset] | feastreward |
+-- rewardstatus | rewardreset | rewardgive <id> (each [other])
 -- -----------------------------------------------------------------------------------------
-O.gmExtra = O.gmExtra or {}
 -- "other" as the last argument: the hook works on the nearest other player in view (a gamemaster owns every
 -- mount and outfit, so the mount and garb tests need a normal player)
 local function subject(player, args)
@@ -247,7 +246,7 @@ local function subject(player, args)
 	return player
 end
 O.subjectOf = subject
-O.gmExtra.welcome = function(player, args)
+O.gmAction("welcome", "[<key>|reset] [other]", function(player, args)
 	player = subject(player, args)
 	local key = args and args[2]
 	if key == "reset" then
@@ -261,22 +260,14 @@ O.gmExtra.welcome = function(player, args)
 	end
 	local missing = welcomeMissing(player)
 	return string.format("welcome: missing=%s achievement=%s", #missing > 0 and table.concat(missing, ",") or "-", player:hasAchievement("Orcsoberfest Welcome") and "yes" or "no")
-end
-O.gmExtra.feastreward = function(player, args)
+end)
+O.gmAction("feastreward", "[other]", function(player, args)
 	player = subject(player, args)
 	local ok = O.feastReward(player)
 	return "feastreward " .. (ok and "given" or "refused") .. ", editions=" .. tostring(kv(player):get("editions") or 0)
-end
+end)
 -- forget this edition's claim (to simulate the next edition)
-O.gmExtra.feastreset = function(player, args)
-	player = subject(player, args)
-	player:kv():scoped("seasonal"):remove(ID .. "-feast")
-	if args and args[2] == "all" then
-		kv(player):set("editions", 0)
-	end
-	return "feastreset: editions=" .. tostring(kv(player):get("editions") or 0)
-end
-O.gmExtra.rewardstatus = function(player, args)
+O.gmAction("rewardstatus", "[other]", function(player, args)
 	player = subject(player, args)
 	local mounts = {}
 	for id, m in pairs(SHEETS) do
@@ -293,9 +284,9 @@ O.gmExtra.rewardstatus = function(player, args)
 		end
 	end
 	return string.format("rewards: %s mounts=%s barrelroll=%s editions=%d garb=%s addons=%d traditionalist=%s welcome=%s", player:getName(), #mounts > 0 and table.concat(mounts, ",") or "-", player:hasAchievement("Do a Barrel Roll!") and "yes" or "no", tonumber(kv(player):get("editions")) or 0, garb and "yes" or "no", addons, player:hasAchievement("Traditionalist") and "yes" or "no", player:hasAchievement("Orcsoberfest Welcome") and "yes" or "no")
-end
+end)
 -- take every stage-7 reward away again (test hook): mounts, outfit, achievements, editions, welcome marks
-O.gmExtra.rewardreset = function(player, args)
+O.gmAction("rewardreset", "[other]", function(player, args)
 	player = subject(player, args)
 	for _, m in pairs(SHEETS) do
 		player:removeMount(m[1])
@@ -313,9 +304,9 @@ O.gmExtra.rewardreset = function(player, args)
 		kv(player):scoped("welcome"):remove(w[1])
 	end
 	return "rewardreset: done for " .. player:getName()
-end
--- an item into the subject's bag (test hook): /orcsoberfest rewardgive <id> [other]
-O.gmExtra.rewardgive = function(player, args)
+end)
+-- an item into the subject's bag (test hook): /event rewardgive orcsoberfest <id> [other]
+O.gmAction("rewardgive", "<item id> [other]", function(player, args)
 	player = subject(player, args)
 	local id = tonumber(args and args[2])
 	if not id then
@@ -323,4 +314,4 @@ O.gmExtra.rewardgive = function(player, args)
 	end
 	player:addItem(id, 1)
 	return string.format("rewardgive: %d to %s", id, player:getName())
-end
+end)

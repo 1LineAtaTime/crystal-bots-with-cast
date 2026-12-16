@@ -42,7 +42,8 @@
 	multiuse tools used on the infant: hooks (one guarded line each) in data-global and data-crystal
 	fishing.lua and data-global hammer.lua; the wooden hammer gets its own action here.
 
-	GM: /lullaby status | reset | wish <key|n> | left <n> | wake | points <n> | returned <n> | settle
+	GM: /event info|start|stop demons_lullaby; test actions `/event <action> demons_lullaby [args]`: reset |
+	    wish <key|n> | left <n> | wake | returned <n>
 ]]
 
 local ID = "demons_lullaby"
@@ -616,69 +617,72 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/lullaby")
-
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local rec = babyOf(player)
-	local out
-	if cmd == "wish" and args[2] then
-		local w = WISH_BY_KEY[args[2]] or WISHES[tonumber(args[2]) or 0]
-		if w then
-			rec.wish, rec.left, rec.attentiveUntil = w.index, 0, 0
-			saveBaby(player, rec)
-			out = "wish set to " .. w.key .. " (use the infant to hear it)"
-		else
-			out = "unknown wish"
-		end
-	elseif cmd == "reset" then
-		player:kv():scoped(ID):remove("baby")
-		local removed = 0
-		for id in pairs(INFANTS) do
-			local it = player:getItemById(id, true)
-			while it do
-				it:remove()
-				removed = removed + 1
-				it = player:getItemById(id, true)
-			end
-		end
-		out = string.format("your Demon's Lullaby record was cleared (%d carried infant(s) removed)", removed)
-	elseif cmd == "left" and tonumber(args[2]) then
-		rec.left = tonumber(args[2])
-		saveBaby(player, rec)
-		out = "left set to " .. rec.left
-	elseif cmd == "wake" then
-		rec.sleepUntil = 0
-		saveBaby(player, rec)
-		out = "your infant can be woken now"
-	elseif cmd == "points" and tonumber(args[2]) then
-		rec.points = tonumber(args[2])
-		saveBaby(player, rec)
-		out = "points set to " .. rec.points
-	elseif cmd == "returned" and tonumber(args[2]) then
-		local w = runningWorld()
-		w.returned = tonumber(args[2])
-		setWorld(w)
-		out = "world returned set to " .. w.returned
-	elseif cmd == "settle" then
-		local w = settle(nil)
-		out = "settled: result=" .. tostring(w.result)
-	else
-		local w = getWorld()
-		local wish = WISHES[rec.wish]
-		out = string.format("active=%s occ=%s got=%s returned=%s points=%d/%d wish=%s left=%d attentive=%s sleepLeft=%ds world=%d/%d result=%s reward=%s exp=%s (given=%d wishes=%d returned=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(rec.occ), tostring(rec.got), tostring(rec.returned), tonumber(rec.points) or 0, WISHES_NEEDED, wish and wish.key or "-", tonumber(rec.left) or 0, tostring(attentive(rec)), math.max(0, (tonumber(rec.sleepUntil) or 0) - os.time()), tonumber(w.returned) or 0, WORLD_GOAL, tostring(w.result), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), tostring((rewardActive())), STATS.given, STATS.wishes, STATS.returned)
-	end
-	player:showTextDialog(AWAKE, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
+local function act(usage, run)
+	return { usage = usage, run = run }
 end
 
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+Seasonal.gm(ID, {
+	aliases = { "lullaby" },
+	info = function(player)
+		local w = getWorld()
+		local rec = player and babyOf(player) or {}
+		local wish = WISHES[rec.wish]
+		return string.format("active=%s occ=%s got=%s returned=%s points=%d/%d wish=%s left=%d attentive=%s sleepLeft=%ds world=%d/%d result=%s reward=%s exp=%s (given=%d wishes=%d returned=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(tonumber(rec.occ) or 0), tostring(rec.got), tostring(rec.returned), tonumber(rec.points) or 0, WISHES_NEEDED, wish and wish.key or "-", tonumber(rec.left) or 0, tostring(player and attentive(rec) or false), math.max(0, (tonumber(rec.sleepUntil) or 0) - os.time()), tonumber(w.returned) or 0, WORLD_GOAL, tostring(w.result), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), tostring((rewardActive())), STATS.given, STATS.wishes, STATS.returned)
+	end,
+	areas = {
+		{ name = "the Demon Mother", pos = MOTHER_POS },
+	},
+	actions = {
+		wish = act("<key|n>", function(player, args)
+			local w = WISH_BY_KEY[args[1] or ""] or WISHES[tonumber(args[1]) or 0]
+			if not w then
+				return "unknown wish"
+			end
+			local rec = babyOf(player)
+			rec.wish, rec.left, rec.attentiveUntil = w.index, 0, 0
+			saveBaby(player, rec)
+			return "wish set to " .. w.key .. " (use the infant to hear it)"
+		end),
+		left = act("<n>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event left demons_lullaby <n>"
+			end
+			local rec = babyOf(player)
+			rec.left = n
+			saveBaby(player, rec)
+			return "left set to " .. rec.left
+		end),
+		wake = act("", function(player)
+			local rec = babyOf(player)
+			rec.sleepUntil = 0
+			saveBaby(player, rec)
+			return "your infant can be woken now"
+		end),
+		returned = act("<n>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event returned demons_lullaby <n>"
+			end
+			local w = runningWorld()
+			w.returned = n
+			setWorld(w)
+			return "world returned set to " .. w.returned
+		end),
+		reset = act("", function(player)
+			player:kv():scoped(ID):remove("baby")
+			local removed = 0
+			for id in pairs(INFANTS) do
+				local it = player:getItemById(id, true)
+				while it do
+					it:remove()
+					removed = removed + 1
+					it = player:getItemById(id, true)
+				end
+			end
+			return string.format("your Demon's Lullaby record was cleared (%d carried infant(s) removed)", removed)
+		end),
+	},
+})

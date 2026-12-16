@@ -59,8 +59,8 @@
 	State: world KV `last_creep_standing`/`world` = { occ, held, wins, lastK, result (0 running, 1 won), wonAt }.
 	Players: KV `seasonal` `lcs-forms` (bit mask of the forms done, for the achievement), `lcs-boxes` { occ, n }.
 
-	GM: /lcs status | round [delayS] | cycle | ring | form <N|NE|E|SE|S|SW|W|NW> | wins <n> | win | reset |
-	    go <casper|carpet|stage|gate [dir]|room <dir>|reward> | tile x,y,z
+	GM: /event info|start|stop last_creep_standing (alias lcs); test actions `/event <action> last_creep_standing [args]`:
+	    round [delayS] | ring | form <N|NE|E|SE|S|SW|W|NW> | wins <n> | reset | tile x,y,z.
 ]]
 
 local ID = "last_creep_standing"
@@ -1060,116 +1060,138 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/lcs")
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local out
+local function infoLine(player)
 	local w = runningWorld()
 	local r = LIVE.round
-	local e = r and r.active[player:getId()]
-	if cmd == "round" then
-		if not Seasonal.isActive(ID) then
-			out = "the event is not running"
-		else
-			local delay = math.max(0, tonumber(args[2]) or 15)
-			Game.broadcastMessage(MSG.announce, MESSAGE_EVENT_ADVANCE)
-			addEvent(function()
-				local ok, why = startRound("gm", true)
-				log("GM round: %s", tostring(why))
-			end, delay * 1000)
-			out = string.format("round in %d s", delay)
-		end
-	elseif cmd == "cycle" then
-		if r then
-			r.deadline = 0
-			out = string.format("cycle %d %s ends now", r.cycle, r.phase)
-		else
-			out = "no round"
-		end
-	elseif cmd == "form" and args[2] and FORM[args[2]:upper()] then
-		local d = args[2]:upper()
-		if e and r.phase == "run" and not e.safe then
-			e.form, e.wand = d, true
-			setForm(player, d, (CYCLE_S[r.cycle] + WAIT_S + 5) * 1000)
-			out = "form " .. d .. " (" .. FORM[d].name .. ")"
-		else
-			out = "not in a running cycle"
-		end
-	elseif cmd == "ring" then
-		local d = ringShift(player, "gm")
-		out = d and ("ring form " .. FORM[d].name) or "ring dead"
-	elseif cmd == "wins" and tonumber(args[2]) then
-		w.wins = tonumber(args[2])
-		w.held = math.max(w.held, w.wins)
-		setWorld(w)
-		out = string.format("wins %d/%d", w.wins, w.held)
-	elseif cmd == "win" then
-		out = blessWorld(w, "GM") and "the world won" or "already won"
-	elseif cmd == "reset" then
-		abortRound("reset")
-		w = freshWorld(currentOcc())
-		setWorld(w)
-		LIVE.announced = -1
-		local pkv = player:kv():scoped("seasonal")
-		pkv:remove("lcs-wand")
-		pkv:remove("lcs-forms")
-		pkv:remove("lcs-boxes")
-		pkv:remove(ID .. "-ring")
-		player:removeAchievement("Master Shapeshifter")
-		out = "reset (world, your own lcs keys and Master Shapeshifter)"
-	elseif cmd == "go" and args[2] then
-		local where = args[2]:lower()
-		local to
-		if where == "casper" then
-			to = P(POS.casper.x + 1, POS.casper.y - 1, 9)
-		elseif where == "carpet" then
-			to = POS.carpetCenter
-		elseif where == "stage" then
-			to = randomWhite()
-		elseif where == "gate" and ((args[3] and GATES[args[3]:upper()]) or (e and e.form)) then
-			local tp = GATES[args[3] and args[3]:upper() or e.form].tp
-			to = P(tp.x + (tp.x < CENTER.x and 1 or (tp.x > CENTER.x and -1 or 0)), tp.y + (tp.y < CENTER.y and 1 or (tp.y > CENTER.y and -1 or 0)), Z)
-		elseif where == "room" and args[3] and GATES[args[3]:upper()] then
-			to = GATES[args[3]:upper()].room
-		elseif where == "reward" then
-			to = POS.reward
-		end
-		if to then
-			player:teleportTo(to)
-			out = "at " .. where .. " " .. fmtPos(to)
-		else
-			out = "nowhere"
-		end
-	elseif cmd == "tile" and args[2] then
-		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
-		local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
-		local ids = {}
-		for _, it in ipairs(tile and tile:getItems() or {}) do
-			ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
-		end
-		local ground = tile and tile:getGround()
-		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-	else
-		local win = currentWindow()
-		local pkv = player:kv():scoped("seasonal")
-		out = string.format("active=%s occ=%s rounds=%d won=%d/%d need=%d result=%d bonus=%s casper=%s built=%s round=%s cycle=%d phase=%s players=%d form=%s safe=%s forms=%d boxes=%d puddles=%d pos=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), win and win.active and roundCount(win) or 0, w.wins, w.held, ROUNDS_TO_WIN, w.result, tostring(Seasonal.isActive(BONUS_ID)), tostring(casperUp()), tostring(LIVE.built), r and tostring(r.k) or "-", r and r.cycle or 0, r and r.phase or "-", r and (function()
-			local c = 0
-			for _ in pairs(r.active) do
-				c = c + 1
-			end
-			return c
-		end)() or 0, e and tostring(e.form) or "-", e and tostring(e.safe) or "-", tonumber(pkv:get("lcs-forms")) or 0, boxes(player).n, #LIVE.puddles, fmtPos(player:getPosition()))
+	local e = r and player and r.active[player:getId()]
+	local win = currentWindow()
+	local players = 0
+	for _ in pairs(r and r.active or {}) do
+		players = players + 1
 	end
-	player:sendTextMessage(MESSAGE_ADMINISTRATOR, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
+	local mine = "-"
+	if player then
+		mine = string.format("forms=%d boxes=%d puddles=%d pos=%s", tonumber(player:kv():scoped("seasonal"):get("lcs-forms")) or 0, boxes(player).n, #LIVE.puddles, fmtPos(player:getPosition()))
+	end
+	return string.format("active=%s occ=%s rounds=%d won=%d/%d need=%d result=%d bonus=%s casper=%s built=%s round=%s cycle=%d phase=%s players=%d form=%s safe=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), win and win.active and roundCount(win) or 0, w.wins, w.held, ROUNDS_TO_WIN, w.result, tostring(Seasonal.isActive(BONUS_ID)), tostring(casperUp()), tostring(LIVE.built), r and tostring(r.k) or "-", r and r.cycle or 0, r and r.phase or "-", players, e and tostring(e.form) or "-", e and tostring(e.safe) or "-", mine)
 end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+
+Seasonal.gm(ID, {
+	aliases = { "lcs" },
+	info = function(player)
+		return infoLine(player)
+	end,
+	areas = function()
+		local list = {
+			{ name = "Casper's room (carpet)", box = CARPET },
+			{ name = "reward room", box = REWARD_ROOM },
+			{ name = "Casper's room dummies", positions = (function()
+				local t = {}
+				for _, d in ipairs(ROOM_DUMMIES) do
+					t[#t + 1] = d[1]
+				end
+				return t
+			end)() },
+			{ name = "stage centre", pos = CENTER },
+		}
+		if #WHITE > 0 then
+			list[#list + 1] = { name = "stage white floor", positions = WHITE }
+		end
+		for _, d in ipairs({ "N", "NE", "E", "SE", "S", "SW", "W", "NW" }) do
+			local g = GATES[d]
+			if g then
+				list[#list + 1] = { name = "teleporter " .. d, pos = g.tp }
+				list[#list + 1] = { name = "side room " .. d, pos = g.room }
+			end
+		end
+		return list
+	end,
+	actions = {
+		round = {
+			usage = "[delayS]",
+			run = function(_, args)
+				if not Seasonal.isActive(ID) then
+					return "the event is not running"
+				end
+				local delay = math.max(0, tonumber(args[1]) or 15)
+				Game.broadcastMessage(MSG.announce, MESSAGE_EVENT_ADVANCE)
+				addEvent(function()
+					local ok, why = startRound("gm", true)
+					log("GM round: %s", tostring(why))
+				end, delay * 1000)
+				return string.format("round in %d s", delay)
+			end,
+		},
+		form = {
+			usage = "<N|NE|E|SE|S|SW|W|NW>",
+			run = function(player, args)
+				local d = (args[1] or ""):upper()
+				if not FORM[d] then
+					return "usage: form <N|NE|E|SE|S|SW|W|NW>"
+				end
+				local r = LIVE.round
+				local e = r and player and r.active[player:getId()]
+				if e and r.phase == "run" and not e.safe then
+					e.form, e.wand = d, true
+					setForm(player, d, (CYCLE_S[r.cycle] + WAIT_S + 5) * 1000)
+					return "form " .. d .. " (" .. FORM[d].name .. ")"
+				end
+				return "not in a running cycle"
+			end,
+		},
+		ring = {
+			run = function(player)
+				if not player then
+					return "needs a player"
+				end
+				local d = ringShift(player, "gm")
+				return d and ("ring form " .. FORM[d].name) or "ring dead"
+			end,
+		},
+		wins = {
+			usage = "<n>",
+			run = function(_, args)
+				if not tonumber(args[1]) then
+					return "usage: wins <n>"
+				end
+				local w = runningWorld()
+				w.wins = tonumber(args[1])
+				w.held = math.max(w.held, w.wins)
+				setWorld(w)
+				return string.format("wins %d/%d", w.wins, w.held)
+			end,
+		},
+		reset = {
+			run = function(player)
+				abortRound("reset")
+				setWorld(freshWorld(currentOcc()))
+				LIVE.announced = -1
+				if player then
+					local pkv = player:kv():scoped("seasonal")
+					pkv:remove("lcs-wand")
+					pkv:remove("lcs-forms")
+					pkv:remove("lcs-boxes")
+					pkv:remove(ID .. "-ring")
+					player:removeAchievement("Master Shapeshifter")
+				end
+				return "reset (world, your own lcs keys and Master Shapeshifter)"
+			end,
+		},
+		tile = {
+			usage = "<x,y,z>",
+			run = function(_, args)
+				local spec = args[1] or ""
+				local x, y, z = spec:match("(%d+),(%d+),(%d+)")
+				local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
+				local ids = {}
+				for _, it in ipairs(tile and tile:getItems() or {}) do
+					ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
+				end
+				local ground = tile and tile:getGround()
+				return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+			end,
+		},
+	},
+})

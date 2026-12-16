@@ -454,11 +454,10 @@ function O.onIslandLoaded()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest sausagereset | sausagemin <n>|auto | sausagekind <id>|auto |
--- sausagelen <s> | sausagehungry | sausagestatus (registered on the main command)
+-- GM test actions (god), /event <action> orcsoberfest [args]: sausagereset | sausagekind <id>|auto |
+-- sausagelen <s> | sausagehungry | sausagestatus
 -- -----------------------------------------------------------------------------------------
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.sausagereset = function(player)
+O.gmAction("sausagereset", "", function(player)
 	if S.contest then
 		for i, s in pairs(S.contest.seats) do
 			throwOut(i, s, nil)
@@ -473,25 +472,20 @@ O.gmExtra.sausagereset = function(player)
 	end
 	kv(player):set("cooldown", 0)
 	return "sausage contest reset (cooldowns of the players around cleared)"
-end
-O.gmExtra.sausagemin = function(player, args)
-	local n = tonumber(args and args[2])
-	O.sausageMin = n and math.max(1, math.min(5, n)) or nil
-	return "sausagemin " .. tostring(O.sausageMin or SC.minPlayers)
-end
-O.gmExtra.sausagekind = function(player, args)
+end)
+O.gmAction("sausagekind", "<id>|auto", function(player, args)
 	local n = tonumber(args and args[2])
 	O.sausageKind = (n and SAUSAGES[n]) and function() return n end or nil
 	return "sausagekind " .. (O.sausageKind and tostring(n) or "auto")
-end
-O.gmExtra.sausagelen = function(player, args)
+end)
+O.gmAction("sausagelen", "<s>", function(player, args)
 	local n = tonumber(args and args[2])
 	if n and n >= 3 and n <= 120 then
 		SC.roundSeconds = n
 	end
 	return "sausagelen " .. SC.roundSeconds .. " s"
-end
-O.gmExtra.sausagehungry = function(player)
+end)
+O.gmAction("sausagehungry", "", function(player)
 	local n = 0
 	for _, c in ipairs(Game.getSpectators(Position(33882, 31076, 7), false, true, 7, 7, 5, 5)) do
 		local p = c:getPlayer()
@@ -501,8 +495,8 @@ O.gmExtra.sausagehungry = function(player)
 		end
 	end
 	return string.format("sausagehungry: %d players hungry", n)
-end
-O.gmExtra.sausagestatus = function(player)
+end)
+O.gmAction("sausagestatus", "", function(player)
 	local c = S.contest
 	local seats = {}
 	if c then
@@ -517,4 +511,4 @@ O.gmExtra.sausagestatus = function(player)
 	end
 	local cond = player:getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)
 	return string.format("sausage: contest=%s round=%d seats=%s plates=%s food=%ds cooldown=%ds wins=%d", c and "on" or "off", c and c.round or 0, #seats > 0 and table.concat(seats, " ") or "-", table.concat(plates, ","), cond and math.floor(cond:getTicks() / 1000) or 0, math.max(0, (tonumber(kv(player):get("cooldown")) or 0) - os.time()), tonumber(kv(player):get("wins")) or 0)
-end
+end)

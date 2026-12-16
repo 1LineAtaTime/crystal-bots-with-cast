@@ -55,10 +55,10 @@
 	State: world KV `pirates_death`/`world` = { occ, journeys, raidK, raidAt, blessed, rewardUntil }.
 	Players: KV `seasonal` `pd-mark` { occ, mark }, `pd-scum` { occ, n }, `pd-joined` occ, `pd-journeys` (lifetime).
 
-	GM: /pirates status | raid | scumhere | scum <n> | mark <arrow|rock|rope|rune|torch> | prep <mark> | crew <n> | lever |
-	    go <tent|smaralda|cave|switch N|captain|ship|upper|middle|lower|cabin|kit|charge|core|lane <1-4>|shrine <elem>|
-	    vortex|grate|exit> | hp <n> | journeys <n> | win | fail | run | bat [lane] | flame | charge <fire|energy|earth> |
-	    rat | hole | core <dmg> | reset | tile x,y,z; a trailing "@Name" acts on that player (the harness crew)
+	GM: /event info|start|stop pirates_death (alias pirates); test actions `/event <action> pirates_death [args]`:
+	    raid | scumhere | mark <arrow|rock|rope|rune|torch> | prep <mark> | crew <n> | hp <n> | journeys <n> | win |
+	    fail | run | bat [lane] | charge <fire|energy|earth> | rat | hole | reset | tile x,y,z; a trailing "@Name"
+	    acts on that player (the harness crew).
 ]]
 
 local ID = "pirates_death"
@@ -1683,242 +1683,262 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/pirates")
-function gm.onSay(gmPlayer, words, param)
-	-- "... @Name" acts on another online player (the harness drives a crew of four)
-	local player = gmPlayer
-	local main, who = (param or ""):match("^(.-)%s*@(.+)$")
-	if who then
-		player = Player(who)
-		if not player then
-			gmPlayer:sendTextMessage(MESSAGE_ADMINISTRATOR, "no player " .. who)
-			return true
-		end
-		param = main
-	end
+-- "... @Name" acts on another online player (the harness drives a crew of four)
+local function target(gmPlayer, rest)
+	local who = (rest or ""):match("@%s*(.-)%s*$")
+	local main = (rest or ""):gsub("%s*@.*$", "")
 	local args = {}
-	for a in (param or ""):gmatch("%S+") do
+	for a in main:gmatch("%S+") do
 		args[#args + 1] = a
 	end
-	local cmd = (args[1] or "status"):lower()
-	local out
+	if who and who ~= "" then
+		local p = Player(who)
+		if not p then
+			return nil, args, "no player " .. who
+		end
+		return p, args
+	end
+	if not gmPlayer then
+		return nil, args, "needs a player"
+	end
+	return gmPlayer, args
+end
+
+-- run(player, args, j, w) with the target player; nil player -> the error text
+local function act(usage, needJourney, fn)
+	return {
+		usage = usage,
+		run = function(gmPlayer, _, rest)
+			local player, args, err = target(gmPlayer, rest)
+			if not player then
+				return err
+			end
+			local j = LIVE.journey
+			if needJourney and not j then
+				return "no journey"
+			end
+			return fn(player, args, j, runningWorld())
+		end,
+	}
+end
+
+local function infoLine(player)
 	local w = runningWorld()
 	local j = LIVE.journey
-	if cmd == "raid" then
-		if Seasonal.isActive(ID) then
-			raid("gm")
-			out = string.format("raid: %d scum", scumAlive())
-		else
-			out = "the event is not running"
+	local core = j and j.core and Monster(j.core)
+	local bats = 0
+	for _ in pairs(j and j.bats or {}) do
+		bats = bats + 1
+	end
+	local holes = 0
+	for _ in pairs(j and j.holes or {}) do
+		holes = holes + 1
+	end
+	local mine = "-"
+	if player then
+		mine = string.format("charge=%s mark=%s myscum=%d joined=%s myjourneys=%d pos=%s", j and j.charges[player:getId()] and j.charges[player:getId()].elem or "-", tostring(getMark(player)), getScum(player), tostring(joined(player)), lifetimeJourneys(player), fmtPos(player:getPosition()))
+	end
+	return string.format("active=%s occ=%s journeys=%d/%d blessed=%s bonus=%s raidK=%d scum=%d smaralda=%s captain=%s built=%s house=%s crew=%d journey=%s phase=%s hp=%s core=%s spark=%s flame=%s bats=%d holes=%d rats=%d wraiths=%d %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed), tostring(PD.bonusActive()), w.raidK, scumAlive(), tostring(npcUp("smaralda")), tostring(npcUp("captain")), tostring(LIVE.built), tostring(LIVE.tentUp), LIVE.crew or CREW_OFFICIAL, j and tostring(j.n) or "-", j and j.phase or "-", j and tostring(j.hp) or "-", core and string.format("%d/%d", core:getHealth(), core:getMaxHealth()) or "-", tostring(j and j.spark and Monster(j.spark) ~= nil or false), j and (j.flameOutUntil and "out" or (j.phase == "run" and "lit" or "-")) or "-", bats, holes, j and #aliveList(j.rats) or 0, j and #aliveList(j.wraiths) or 0, mine)
+end
+
+local function shrineSpot(elem)
+	for _, s in ipairs(SHRINES) do
+		if s.elem == elem then
+			return P(s.pos.x, s.pos.y - 1, s.pos.z)
 		end
-	elseif cmd == "scumhere" then
-		local p = player:getPosition()
-		local m = Game.createMonster("Spectral Scum", P(p.x + 1, p.y, p.z), false, true)
-		if m then
-			LIVE.scums[#LIVE.scums + 1] = m:getId()
+	end
+end
+
+Seasonal.gm(ID, {
+	aliases = { "pirates" },
+	info = function(player)
+		return infoLine(player)
+	end,
+	areas = function()
+		local list = {
+			{ name = "Smaralda's tent (crystal ball)", box = { x1 = TENT.x1, y1 = TENT.y1, z1 = TENT.z, x2 = TENT.x2, y2 = TENT.y2, z2 = TENT.z } },
+			{ name = "cave arrival (Ghost Captain's cave)", pos = POS.caveArrive },
+			{ name = "Ghost Captain (cave)", pos = POS.captain },
+			{ name = "cabin (Ghost Captain on board)", pos = POS.cabin },
+			{ name = "upper deck (core, telescopes)", pos = POS.upper },
+			{ name = "middle deck (flame, shrines)", pos = POS.middle },
+			{ name = "lowest deck (cracks, rats)", pos = POS.lower },
+			{ name = "fire shrine (stand)", pos = shrineSpot("fire") },
+		}
+		if CAVE_SWITCHES[1] then
+			list[#list + 1] = { name = "cave switches", positions = CAVE_SWITCHES }
 		end
-		out = m and ("scum at " .. fmtPos(m:getPosition())) or "no scum"
-	elseif cmd == "scum" and tonumber(args[2]) then
-		setScum(player, tonumber(args[2]))
-		out = "scum " .. getScum(player)
-	elseif cmd == "mark" and args[2] and MARK_TEXT[args[2]:lower()] then
-		setMark(player, args[2]:lower())
-		out = "mark " .. args[2]:lower()
-	elseif cmd == "prep" and args[2] and MARK_TEXT[args[2]:lower()] then
-		setMark(player, args[2]:lower())
-		setScum(player, SCUM_NEEDED)
-		pkv(player):set("pd-bag", currentOcc())
-		pkv(player):set("pd-joined", currentOcc())
-		out = string.format("%s prepared: mark %s, scum %d, joined", player:getName(), args[2]:lower(), SCUM_NEEDED)
-	elseif cmd == "crew" and tonumber(args[2]) then
-		LIVE.crew = math.max(1, math.min(#CAVE_SWITCHES, tonumber(args[2])))
-		out = "crew " .. LIVE.crew
-	elseif cmd == "lever" then
-		local players, why = PD.crewOnSwitches(player)
-		if players then
-			for _, pl in ipairs(players) do
-				setScum(pl, math.max(0, getScum(pl) - SCUM_NEEDED))
+		if EXIT_POS then
+			list[#list + 1] = { name = "cave exit teleport", pos = EXIT_POS }
+		end
+		for z = 11, 14 do
+			if DECK_TILES[z] and #DECK_TILES[z] > 0 then
+				list[#list + 1] = { name = "ship deck tiles z" .. z, positions = DECK_TILES[z] }
 			end
-			local ok, err = PD.startJourney(players, "gm mark " .. why)
-			out = ok and ("journey " .. LIVE.journey.n) or err
-		else
-			out = "refused: " .. why
 		end
-	elseif cmd == "run" then
-		if j and j.phase == "prep" then
+		return list
+	end,
+	actions = {
+		raid = {
+			run = function()
+				if not Seasonal.isActive(ID) then
+					return "the event is not running"
+				end
+				raid("gm")
+				return string.format("raid: %d scum", scumAlive())
+			end,
+		},
+		scumhere = act("[@Name]", false, function(player)
+			local p = player:getPosition()
+			local m = Game.createMonster("Spectral Scum", P(p.x + 1, p.y, p.z), false, true)
+			if m then
+				LIVE.scums[#LIVE.scums + 1] = m:getId()
+			end
+			return m and ("scum at " .. fmtPos(m:getPosition())) or "no scum"
+		end),
+		mark = act("<arrow|rock|rope|rune|torch> [@Name]", false, function(player, args)
+			local m = args[1] and args[1]:lower()
+			if not (m and MARK_TEXT[m]) then
+				return "usage: mark <arrow|rock|rope|rune|torch>"
+			end
+			setMark(player, m)
+			return "mark " .. m
+		end),
+		prep = act("<mark> [@Name]", false, function(player, args)
+			local m = args[1] and args[1]:lower()
+			if not (m and MARK_TEXT[m]) then
+				return "usage: prep <arrow|rock|rope|rune|torch>"
+			end
+			setMark(player, m)
+			setScum(player, SCUM_NEEDED)
+			pkv(player):set("pd-bag", currentOcc())
+			pkv(player):set("pd-joined", currentOcc())
+			return string.format("%s prepared: mark %s, scum %d, joined", player:getName(), m, SCUM_NEEDED)
+		end),
+		crew = {
+			usage = "<n>",
+			run = function(_, args)
+				local n = tonumber(args[1])
+				if not n then
+					return "usage: crew <n>"
+				end
+				LIVE.crew = math.max(1, math.min(#CAVE_SWITCHES, n))
+				return "crew " .. LIVE.crew
+			end,
+		},
+		run = {
+			run = function()
+				local j = LIVE.journey
+				if j and j.phase == "prep" then
+					j.deadline = 0
+					return "the ship sails"
+				end
+				return "no journey in prep"
+			end,
+		},
+		hp = act("<n>", true, function(_, args, j)
+			if not tonumber(args[1]) then
+				return "usage: hp <n>"
+			end
+			j.hp = tonumber(args[1])
+			return "ship health " .. j.hp
+		end),
+		win = act("", true, function(_, _, j)
 			j.deadline = 0
-			out = "the ship sails"
-		else
-			out = "no journey in prep"
-		end
-	elseif cmd == "hp" and tonumber(args[2]) and j then
-		j.hp = tonumber(args[2])
-		out = "ship health " .. j.hp
-	elseif cmd == "win" and j then
-		j.deadline = 0
-		if j.phase == "prep" then
-			startRun(j)
-			j.deadline = 0
-		end
-		out = "the journey ends now"
-	elseif cmd == "fail" and j then
-		j.hp = 0
-		if j.phase == "prep" then
-			startRun(j)
-		end
-		out = "the ship sinks"
-	elseif cmd == "journeys" and tonumber(args[2]) then
-		w.journeys = tonumber(args[2])
-		setWorld(w)
-		if w.journeys >= JOURNEYS_TO_BLESS then
-			bless(w, "GM")
-		end
-		out = string.format("journeys %d/%d blessed=%s", w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed))
-	elseif cmd == "bat" and j then
-		local lane = tonumber(args[2]) or math.random(#LANES)
-		j.bats[lane] = { y = SKY.y1, at = nowMs() }
-		placeItem(P(LANES[lane], SKY.y1, SKY.z), BAT)
-		out = "bat in lane " .. lane
-	elseif cmd == "flame" and j and j.phase == "run" then
-		j.flameUntil = 0
-		out = "the flame burns down"
-	elseif cmd == "charge" and args[2] and ELEM[args[2]:lower()] and j then
-		setCharge(player, args[2]:lower())
-		out = "charged " .. args[2]:lower()
-	elseif cmd == "rat" and j then
-		local m = Game.createMonster("Ghost Rat", P(player:getPosition().x + 1, player:getPosition().y, player:getPosition().z), false, true)
-		if m then
-			j.rats[#j.rats + 1] = m:getId()
-		end
-		out = m and "rat" or "no rat"
-	elseif cmd == "hole" and j then
-		local p = player:getPosition()
-		local tp = P(p.x + 1, p.y, p.z)
-		local tile = Tile(tp)
-		if tile and not tile:getItemById(CRACK1) and not tile:getItemById(CRACK2) then
-			Game.createItem(CRACK1, 1, tp)
-			j.holes[key(tp)] = 1
-		end
-		out = "crack at " .. fmtPos(tp)
-	elseif cmd == "core" and tonumber(args[2]) and j then
-		local core = j.core and Monster(j.core)
-		if core then
-			local h = core:getHealth() - tonumber(args[2])
-			if h <= 0 then
-				core:setHealth(core:getMaxHealth())
-				local n = math.random(CORE_DMG_MIN, CORE_DMG_MAX)
-				damageShip(j, n, "core", string.format("The ship took %d damage because its core was destroyed!", n))
-			else
-				core:setHealth(h)
+			if j.phase == "prep" then
+				startRun(j)
+				j.deadline = 0
 			end
-			out = string.format("core %d/%d", core:getHealth(), core:getMaxHealth())
-		else
-			out = "no core"
-		end
-	elseif cmd == "reset" then
-		if j then
-			endJourney("failure", "reset")
-		end
-		w = freshWorld(currentOcc())
-		setWorld(w)
-		local k = pkv(player)
-		for _, name in ipairs({ "pd-mark", "pd-scum", "pd-bag", "pd-joined", "pd-journeys" }) do
-			k:remove(name)
-		end
-		for _, a in ipairs({ "Ghost Sailor", "Spectral Traveller", "Nether Pirate", "Scourge of Death" }) do
-			player:removeAchievement(a)
-		end
-		-- the event's items from earlier test runs (a full backpack hides new ones from the harness)
-		local gone = 0
-		for _, id in ipairs({ SCUM_BAG, DUSTER, KIT, PIRATE_BAG, SURPRISE }) do
-			local c = player:getItemCount(id)
-			if c > 0 and player:removeItem(id, c) then
-				gone = gone + c
+			return "the journey ends now"
+		end),
+		fail = act("", true, function(_, _, j)
+			j.hp = 0
+			if j.phase == "prep" then
+				startRun(j)
 			end
-		end
-		LIVE.crew = CREW_OFFICIAL
-		out = string.format("reset (world, your own pd keys, the four achievements and %d event items)", gone)
-	elseif cmd == "go" and args[2] then
-		local where = args[2]:lower()
-		local to
-		if where == "tent" then
-			to = P(POS.ball.x + 1, POS.ball.y + 1, 7)
-		elseif where == "smaralda" then
-			to = P(POS.smaralda.x + 1, POS.smaralda.y, 7)
-		elseif where == "cave" then
-			to = POS.caveArrive
-		elseif where == "switch" and CAVE_SWITCHES[tonumber(args[3]) or 1] then
-			to = CAVE_SWITCHES[tonumber(args[3]) or 1]
-		elseif where == "captain" then
-			to = P(POS.captain.x, POS.captain.y + 1, 8)
-		elseif where == "ship" or where == "upper" then
-			to = POS.upper
-		elseif where == "middle" then
-			to = POS.middle
-		elseif where == "lower" then
-			to = POS.lower
-		elseif where == "cabin" then
-			to = POS.cabin
-		elseif where == "kit" then
-			to = P(POS.kit.x - 1, POS.kit.y + 1, 14)
-		elseif where == "charge" then
-			to = POS.charge -- onto the plank (a teleport steps in)
-		elseif where == "core" then
-			to = P(POS.core.x, POS.core.y + 1, 12)
-		elseif where == "lane" and LANES[tonumber(args[3]) or 0] then
-			to = P(LANES[tonumber(args[3])], 32308, 12)
-		elseif where == "shrine" and args[3] then
-			for _, s in ipairs(SHRINES) do
-				if s.elem == args[3]:lower() then
-					for _, d in ipairs({ { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } }) do
-						local np = P(s.pos.x + d[1], s.pos.y + d[2], s.pos.z)
-						local nt = Tile(np)
-						if not to and nt and nt:isWalkable(false, false, false, false, true) then
-							to = np
-						end
-					end
+			return "the ship sinks"
+		end),
+		journeys = act("<n>", false, function(_, args, _, w)
+			if not tonumber(args[1]) then
+				return "usage: journeys <n>"
+			end
+			w.journeys = tonumber(args[1])
+			setWorld(w)
+			if w.journeys >= JOURNEYS_TO_BLESS then
+				bless(w, "GM")
+			end
+			return string.format("journeys %d/%d blessed=%s", w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed))
+		end),
+		bat = act("[lane]", true, function(_, args, j)
+			local lane = tonumber(args[1]) or math.random(#LANES)
+			j.bats[lane] = { y = SKY.y1, at = nowMs() }
+			placeItem(P(LANES[lane], SKY.y1, SKY.z), BAT)
+			return "bat in lane " .. lane
+		end),
+		charge = act("<fire|energy|earth> [@Name]", true, function(player, args)
+			local e = args[1] and args[1]:lower()
+			if not (e and ELEM[e]) then
+				return "usage: charge <fire|energy|earth>"
+			end
+			setCharge(player, e)
+			return "charged " .. e
+		end),
+		rat = act("[@Name]", true, function(player, _, j)
+			local p = player:getPosition()
+			local m = Game.createMonster("Ghost Rat", P(p.x + 1, p.y, p.z), false, true)
+			if m then
+				j.rats[#j.rats + 1] = m:getId()
+			end
+			return m and "rat" or "no rat"
+		end),
+		hole = act("[@Name]", true, function(player, _, j)
+			local p = player:getPosition()
+			local tp = P(p.x + 1, p.y, p.z)
+			local tile = Tile(tp)
+			if tile and not tile:getItemById(CRACK1) and not tile:getItemById(CRACK2) then
+				Game.createItem(CRACK1, 1, tp)
+				j.holes[key(tp)] = 1
+			end
+			return "crack at " .. fmtPos(tp)
+		end),
+		reset = act("[@Name]", false, function(player)
+			if LIVE.journey then
+				endJourney("failure", "reset")
+			end
+			setWorld(freshWorld(currentOcc()))
+			local k = pkv(player)
+			for _, name in ipairs({ "pd-mark", "pd-scum", "pd-bag", "pd-joined", "pd-journeys" }) do
+				k:remove(name)
+			end
+			for _, a in ipairs({ "Ghost Sailor", "Spectral Traveller", "Nether Pirate", "Scourge of Death" }) do
+				player:removeAchievement(a)
+			end
+			-- the event's items from earlier test runs (a full backpack hides new ones from the harness)
+			local gone = 0
+			for _, id in ipairs({ SCUM_BAG, DUSTER, KIT, PIRATE_BAG, SURPRISE }) do
+				local c = player:getItemCount(id)
+				if c > 0 and player:removeItem(id, c) then
+					gone = gone + c
 				end
 			end
-		elseif where == "vortex" and VORTICES[1] then
-			to = VORTICES[1]
-		elseif where == "grate" and GRATES[1] then
-			to = GRATES[1]
-		elseif where == "exit" and EXIT_POS then
-			to = EXIT_POS
-		end
-		if to then
-			player:teleportTo(to)
-			out = "at " .. where .. " " .. fmtPos(to)
-		else
-			out = "nowhere"
-		end
-	elseif cmd == "tile" and args[2] then
-		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
-		local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
-		local ids = {}
-		for _, it in ipairs(tile and tile:getItems() or {}) do
-			ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
-		end
-		local ground = tile and tile:getGround()
-		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId() .. (ground:getActionId() > 0 and ("/aid" .. ground:getActionId()) or "")) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-	else
-		local core = j and j.core and Monster(j.core)
-		local bats = 0
-		for _ in pairs(j and j.bats or {}) do
-			bats = bats + 1
-		end
-		local holes = 0
-		for _ in pairs(j and j.holes or {}) do
-			holes = holes + 1
-		end
-		out = string.format("active=%s occ=%s journeys=%d/%d blessed=%s bonus=%s raidK=%d scum=%d smaralda=%s captain=%s built=%s house=%s crew=%d journey=%s phase=%s hp=%s core=%s spark=%s flame=%s bats=%d holes=%d rats=%d wraiths=%d charge=%s mark=%s myscum=%d joined=%s myjourneys=%d pos=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed), tostring(PD.bonusActive()), w.raidK, scumAlive(), tostring(npcUp("smaralda")), tostring(npcUp("captain")), tostring(LIVE.built), tostring(LIVE.tentUp), LIVE.crew or CREW_OFFICIAL, j and tostring(j.n) or "-", j and j.phase or "-", j and tostring(j.hp) or "-", core and string.format("%d/%d", core:getHealth(), core:getMaxHealth()) or "-", tostring(j and j.spark and Monster(j.spark) ~= nil or false), j and (j.flameOutUntil and "out" or (j.phase == "run" and "lit" or "-")) or "-", bats, holes, j and #aliveList(j.rats) or 0, j and #aliveList(j.wraiths) or 0, j and j.charges[player:getId()] and j.charges[player:getId()].elem or "-", tostring(getMark(player)), getScum(player), tostring(joined(player)), lifetimeJourneys(player), fmtPos(player:getPosition()))
-	end
-	gmPlayer:sendTextMessage(MESSAGE_ADMINISTRATOR, out)
-	log("GM %s: %s%s -> %s", gmPlayer:getName(), param or "", who and (" @" .. who) or "", out)
-	return true
-end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+			LIVE.crew = CREW_OFFICIAL
+			return string.format("reset (world, your own pd keys, the four achievements and %d event items)", gone)
+		end),
+		tile = {
+			usage = "<x,y,z>",
+			run = function(_, args)
+				local spec = args[1] or ""
+				local x, y, z = spec:match("(%d+),(%d+),(%d+)")
+				local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
+				local ids = {}
+				for _, it in ipairs(tile and tile:getItems() or {}) do
+					ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
+				end
+				local ground = tile and tile:getGround()
+				return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId() .. (ground:getActionId() > 0 and ("/aid" .. ground:getActionId()) or "")) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+			end,
+		},
+	},
+})

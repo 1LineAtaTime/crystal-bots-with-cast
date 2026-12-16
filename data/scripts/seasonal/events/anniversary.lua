@@ -31,7 +31,7 @@
 -- State: KV `anniversary` (world): occ (the occurrence the rag count belongs to), rags,
 -- partyUntil (unix s), parties. Party time survives a restart (the piñatas come back at boot
 -- for the time left).
--- GM: /anniversary status | rags <n> | party [minutes] | stop
+-- GM: /event info|start|stop anniversary; test actions `/event <action> anniversary`: rags <n> | party [minutes] | partystop
 local ID = "anniversary"
 
 local OLD_RAG = 24415
@@ -359,47 +359,56 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/anniversary")
-
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local out
-	if cmd == "rags" and tonumber(args[2]) then
-		local w = state()
-		w.rags = math.max(0, math.min(RAGS_NEEDED - 1, tonumber(args[2])))
-		saveState(w)
-		out = string.format("rags set to %d/%d", w.rags, RAGS_NEEDED)
-	elseif cmd == "party" then
-		if not Seasonal.isActive(ID) then
-			out = "anniversary is not active (/seasonal start anniversary first)"
-		else
-			startParty(math.floor((tonumber(args[2]) or 60) * 60), "GM " .. player:getName())
-			out = "party time started"
+local function infoLine()
+	local w = state()
+	local up = 0
+	for _, p in ipairs(A.pinatas) do
+		if p.cid and Creature(p.cid) then
+			up = up + 1
 		end
-	elseif cmd == "stop" then
-		stopParty()
-		out = "party time stopped"
-	else
-		local w = state()
-		local up = 0
-		for _, p in ipairs(A.pinatas) do
-			if p.cid and Creature(p.cid) then
-				up = up + 1
-			end
-		end
-		out = string.format("active=%s occ=%s rags=%d/%d party=%s until=%s parties=%d pinatasUp=%d/%d killsThisParty=%d table=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(tonumber(w.occ) or 0), tonumber(w.rags) or 0, RAGS_NEEDED, tostring(partyActive()), Seasonal.fmtTs(tonumber(w.partyUntil) or 0), tonumber(w.parties) or 0, up, #A.pinatas, A.stats.kills, tostring(findTable() ~= nil))
 	end
-	player:showTextDialog(OLD_RAG, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
+	return string.format("active=%s occ=%s rags=%d/%d party=%s until=%s parties=%d pinatasUp=%d/%d killsThisParty=%d table=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(tonumber(w.occ) or 0), tonumber(w.rags) or 0, RAGS_NEEDED, tostring(partyActive()), Seasonal.fmtTs(tonumber(w.partyUntil) or 0), tonumber(w.parties) or 0, up, #A.pinatas, A.stats.kills, tostring(findTable() ~= nil))
 end
 
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+Seasonal.gm(ID, {
+	info = infoLine,
+	areas = {
+		{ name = "sewing table (Thais)", pos = TABLE_POS },
+		{ name = "Kendra's Thais pier", pos = THAIS_PIER },
+		{ name = "pinata spots", positions = SPOTS },
+		{ name = "Vigintia + Nostalgia", box = ISLANDS },
+	},
+	actions = {
+		rags = {
+			usage = "<n>",
+			run = function(player, args)
+				local n = tonumber(args[1])
+				if not n then
+					return "usage: /event rags anniversary <n>"
+				end
+				local w = state()
+				w.rags = math.max(0, math.min(RAGS_NEEDED - 1, n))
+				saveState(w)
+				return string.format("rags set to %d/%d", w.rags, RAGS_NEEDED)
+			end,
+		},
+		party = {
+			usage = "[minutes]",
+			run = function(player, args)
+				if not Seasonal.isActive(ID) then
+					return "anniversary is not active (/event start anniversary first)"
+				end
+				startParty(math.floor((tonumber(args[1]) or 60) * 60), "GM " .. (player and player:getName() or "selftest"))
+				return "party time started"
+			end,
+		},
+		partystop = {
+			run = function()
+				stopParty()
+				return "party time stopped"
+			end,
+		},
+	},
+})

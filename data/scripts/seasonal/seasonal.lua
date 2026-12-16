@@ -13,7 +13,7 @@
 	  lib/runtime.lua       KV state, evaluation, hooks, rates, query API (Seasonal.*)
 	  lib/helpers.lua       npcs / cityWaves / overlay
 	  lib/schedule_xml.lua  data/XML/events.xml generator (client Event Schedule)
-	  lib/command.lua       /seasonal text
+	  lib/command.lua       the /event GM command (every event: info/start/stop + registered actions)
 	  events/*.lua          per-event content (what), via Seasonal.content(id, {...})
 ]]
 
@@ -75,13 +75,13 @@ function seasonalStartup.onStartup()
 		end)() })
 	end, 0)
 
-	-- headless test hook: SEASONAL_SELFTEST="list;date 2027-02-22;..." runs /seasonal commands
-	-- at boot and logs their output (no game client needed)
+	-- headless test hook: SEASONAL_SELFTEST="list;date 2027-02-22;info winterlight;..." runs
+	-- /event commands at boot and logs their output (no game client needed)
 	local selftest = os.getenv and os.getenv("SEASONAL_SELFTEST")
 	if selftest and selftest ~= "" then
 		addEvent(function()
 			for cmd in selftest:gmatch("[^;]+") do
-				Seasonal.log("selftest /seasonal %s\n%s", cmd, Seasonal.commandText(cmd))
+				Seasonal.log("selftest /event %s\n%s", cmd, Seasonal.commandText(cmd))
 			end
 		end, 2000)
 	end
@@ -100,11 +100,17 @@ end
 seasonalServerSave:time(configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME))
 seasonalServerSave:register()
 
-local seasonalCommand = TalkAction("/seasonal")
-function seasonalCommand.onSay(player, words, param)
+-- /event: the one GM command for every event (lib/command.lua)
+local eventCommand = TalkAction("/event")
+function eventCommand.onSay(player, words, param)
 	logCommand(player, words, param)
-	local text = Seasonal.commandText(param)
-	Seasonal.log("%s: /seasonal %s\n%s", player:getName(), param or "", text)
+	local text, logId, logParam = Seasonal.eventCommand(player, param)
+	text = tostring(text or "")
+	if logId then
+		Seasonal.log("%s: GM %s: %s -> %s", logId, player:getName(), logParam or "", text)
+	else
+		Seasonal.log("%s: /event %s\n%s", player:getName(), param or "", text)
+	end
 	if #text > 240 or text:find("\n") then
 		player:showTextDialog(639, text)
 	else
@@ -112,6 +118,6 @@ function seasonalCommand.onSay(player, words, param)
 	end
 	return true
 end
-seasonalCommand:separator(" ")
-seasonalCommand:groupType("god")
-seasonalCommand:register()
+eventCommand:separator(" ")
+eventCommand:groupType("god")
+eventCommand:register()

@@ -27,7 +27,8 @@
 	  player KV `bewitched`/`me` = { favour, ingredients, wood, ravenYear }
 	  world  KV `bewitched`/`world` = { occ, phase, ing, got, result (0 running, 1 WON, 2 LOST), rewardUntil }
 
-	GM: /bewitched status | next | got <n> | ing <itemId> | raid [lord] | clearraid | favour <n> | reset
+	GM: /event info|start|stop bewitched; test actions `/event <action> bewitched [args]`: next | got <n> |
+	    ing <itemId> | raid [lord] | clearraid | favour <n> | reset | result <n> | xptest
 	    | result <0|1|2> | xptest | fail | settle
 ]]
 
@@ -719,77 +720,96 @@ Seasonal.content(ID, {
 })
 
 -- -----------------------------------------------------------------------------------------
--- GM
+-- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-local gm = TalkAction("/bewitched")
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local cmd = (args[1] or "status"):lower()
-	local out
-	if cmd == "next" and Seasonal.isActive(ID) then
-		local w = runningWorld()
-		if w.result ~= 0 then
-			out = "the event is over (result " .. w.result .. ")"
-		else
+local function act(usage, run)
+	return { usage = usage, run = run }
+end
+
+Seasonal.gm(ID, {
+	info = function(player)
+		local w = getWorld()
+		local r = player and meOf(player) or { favour = 0, ingredients = 0, wood = 0, ravenYear = 0 }
+		return string.format("active=%s occ=%s phase=%d ing=%s got=%d/%d result=%d xp=%s until=%s raiders=%d nextRaid=%s favour=%d ingredients=%d wood=%d ravenYear=%d (ingredients=%d wood=%d raids=%d lords=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), w.phase, plural(w.ing), w.got, NEED, w.result, tostring(rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), aliveRaid(), raid.nextTick > 0 and Seasonal.fmtTs(raid.nextTick) or "-", r.favour, r.ingredients, r.wood, r.ravenYear, STATS.ingredients, STATS.wood, STATS.raids, STATS.lords)
+	end,
+	areas = {
+		{ name = "the cauldron", pos = CAULDRON_POS },
+		{ name = "the altars", positions = ALTARS },
+		{ name = "raid area (floor below)", box = { x1 = RAID_BOX.x1, y1 = RAID_BOX.y1, z1 = RAID_BOX.z, x2 = RAID_BOX.x2, y2 = RAID_BOX.y2, z2 = RAID_BOX.z } },
+	},
+	actions = {
+		next = act("", function()
+			if not Seasonal.isActive(ID) then
+				return "bewitched is not active"
+			end
+			local w = runningWorld()
+			if w.result ~= 0 then
+				return "the event is over (result " .. w.result .. ")"
+			end
 			local ok = nextPhase(w, w.phase + 1, "GM")
 			w = getWorld()
-			out = ok and string.format("phase %d: %s", w.phase, plural(w.ing)) or "phase short -> FAILED"
-		end
-	elseif cmd == "got" and tonumber(args[2]) then
-		local w = runningWorld()
-		w.got = tonumber(args[2])
-		setWorld(w)
-		out = string.format("cauldron %d/%d %s", w.got, NEED, plural(w.ing))
-	elseif cmd == "ing" and INGREDIENTS[tonumber(args[2]) or 0] then
-		local w = runningWorld()
-		w.ing = tonumber(args[2])
-		setWorld(w)
-		showAltars(w.ing)
-		out = "ingredient " .. plural(w.ing)
-	elseif cmd == "raid" then
-		local made, lord = spawnRaid(args[2] == "lord", "GM")
-		out = string.format("raid: %d bane bringers%s", made, lord and " + the Bane Lord" or "")
-	elseif cmd == "clearraid" then
-		local n = aliveRaid()
-		clearRaid()
-		out = n .. " raiders removed"
-	elseif cmd == "favour" and tonumber(args[2]) then
-		local r = meOf(player)
-		r.favour = tonumber(args[2])
-		saveMe(player, r)
-		out = "your favour is " .. r.favour
-	elseif cmd == "reset" then
-		player:kv():scoped(ID):remove("me")
-		out = "your Bewitched record was cleared"
-	elseif cmd == "result" and tonumber(args[2]) then
-		local w = runningWorld()
-		w.result = tonumber(args[2])
-		setWorld(w)
-		if w.result == 0 and Seasonal.isActive(ID) then
+			return ok and string.format("phase %d: %s", w.phase, plural(w.ing)) or "phase short -> FAILED"
+		end),
+		got = act("<n>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event got bewitched <n>"
+			end
+			local w = runningWorld()
+			w.got = n
+			setWorld(w)
+			return string.format("cauldron %d/%d %s", w.got, NEED, plural(w.ing))
+		end),
+		ing = act("<itemId>", function(player, args)
+			local n = tonumber(args[1]) or 0
+			if not INGREDIENTS[n] then
+				return "usage: /event ing bewitched <ingredient item id>"
+			end
+			local w = runningWorld()
+			w.ing = n
+			setWorld(w)
 			showAltars(w.ing)
-		end
-		out = "result set to " .. w.result
-	elseif cmd == "xptest" then
-		-- the experience hook's arithmetic (a god character gains no experience)
-		out = string.format("xp 1000 -> %d", withBonus(1000))
-	elseif cmd == "fail" then
-		fail(runningWorld(), "GM")
-		out = "failed"
-	elseif cmd == "settle" then
-		local w = settle(nil)
-		out = "settled: result=" .. w.result
-	else
-		local w = getWorld()
-		local r = meOf(player)
-		out = string.format("active=%s occ=%s phase=%d ing=%s got=%d/%d result=%d xp=%s until=%s raiders=%d nextRaid=%s favour=%d ingredients=%d wood=%d ravenYear=%d (ingredients=%d wood=%d raids=%d lords=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), w.phase, plural(w.ing), w.got, NEED, w.result, tostring(rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), aliveRaid(), raid.nextTick > 0 and Seasonal.fmtTs(raid.nextTick) or "-", r.favour, r.ingredients, r.wood, r.ravenYear, STATS.ingredients, STATS.wood, STATS.raids, STATS.lords)
-	end
-	player:showTextDialog(WOOD, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
-end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+			return "ingredient " .. plural(w.ing)
+		end),
+		raid = act("[lord]", function(player, args)
+			local made, lord = spawnRaid(args[1] == "lord", "GM")
+			return string.format("raid: %d bane bringers%s", made, lord and " + the Bane Lord" or "")
+		end),
+		clearraid = act("", function()
+			local n = aliveRaid()
+			clearRaid()
+			return n .. " raiders removed"
+		end),
+		favour = act("<n>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event favour bewitched <n>"
+			end
+			local r = meOf(player)
+			r.favour = n
+			saveMe(player, r)
+			return "your favour is " .. r.favour
+		end),
+		reset = act("", function(player)
+			player:kv():scoped(ID):remove("me")
+			return "your Bewitched record was cleared"
+		end),
+		result = act("<0|1|2>", function(player, args)
+			local n = tonumber(args[1])
+			if not n then
+				return "usage: /event result bewitched <n>"
+			end
+			local w = runningWorld()
+			w.result = n
+			setWorld(w)
+			if w.result == 0 and Seasonal.isActive(ID) then
+				showAltars(w.ing)
+			end
+			return "result set to " .. w.result
+		end),
+		xptest = act("", function()
+			-- the experience hook's arithmetic (a god character gains no experience)
+			return string.format("xp 1000 -> %d", withBonus(1000))
+		end),
+	},
+})

@@ -978,18 +978,17 @@ function O.onIslandClosed()
 end
 
 -- -----------------------------------------------------------------------------------------
--- GM test hooks (god): /orcsoberfest feaststatus [other] | feastreset [other] (abort + clear the cooldown) |
--- feastcool <count> <secondsAgo> [other] | feastwant <item id> (the next wish) | feaststage <n> | feastlen <s> |
--- feastpush (the nearest elemental onto the nearest armed trap) | feastherd (the captured beers to the casks) |
--- feastchuck (the angry king next to the strong orger beer) | feasttreasurehp <hp> | feastfurnish |
--- feastat <x> <y> [other] | feastnohit on|off | feasthit <elemental|chuck> <n> [other]
+-- GM test actions (god), /event <action> orcsoberfest [args]: feaststatus [other] | feastreset [other] (abort +
+-- clear the cooldown) | feastcool <count> <secondsAgo> [other] | feastwant <item id> (the next wish) | feaststage <n> |
+-- feastlen <s> | feastpush (the nearest elemental onto the nearest armed trap) | feastherd (the captured beers to the
+-- casks) | feastchuck (the angry king next to the strong orger beer) | feasttreasurehp <hp> | feastfurnish |
+-- feastat <x> <y> other | feastnohit on|off | feasthit <elemental|chuck> <n> [other]
 -- -----------------------------------------------------------------------------------------
 local function subject(player, args)
 	return O.subjectOf and O.subjectOf(player, args) or player
 end
 
-O.gmExtra = O.gmExtra or {}
-O.gmExtra.feaststatus = function(player, args)
+O.gmAction("feaststatus", "[other]", function(player, args)
 	local p = subject(player, args)
 	local f = F.feast
 	local wait = cooldownOf(p)
@@ -1001,8 +1000,8 @@ O.gmExtra.feaststatus = function(player, args)
 	end
 	local t = f and creature(f.treasure)
 	return string.format("feast: on=%s stage=%s(%s) left=%ds players=%s wish=%s made=%d elementals=%d captured=%d delivered=%d drinks=%d beer=%s treasure=%s count(%s)=%s cooldown=%ds", f and "yes" or "no", f and f.stage or 0, f and STAGES[f.stage] or "-", f and math.max(0, f.endsAt - os.time()) or 0, #list > 0 and table.concat(list, ",") or "-", f and f.wish and tostring(INGREDIENTS[f.wish.idx].item) or "-", f and f.made or 0, f and countMobs(f, "elemental") or 0, f and countMobs(f, "captured") or 0, f and f.delivered or 0, f and f.drinks or 0, f and creature(f.beer) and "yes" or "no", t and string.format("%d/%d", t:getHealth(), t:getMaxHealth()) or "-", p:getName(), tostring(kv(p):get("count") or 0), wait)
-end
-O.gmExtra.feastreset = function(player, args)
+end)
+O.gmAction("feastreset", "[other]", function(player, args)
 	local p = subject(player, args)
 	if F.feast then
 		finish("reset")
@@ -1010,15 +1009,15 @@ O.gmExtra.feastreset = function(player, args)
 	kv(p):set("count", 0)
 	kv(p):set("last", 0)
 	return "feastreset: " .. p:getName()
-end
-O.gmExtra.feastcool = function(player, args)
+end)
+O.gmAction("feastcool", "<count> <secondsAgo> [other]", function(player, args)
 	local p = subject(player, args)
 	local n, ago = tonumber(args and args[2]) or 0, tonumber(args and args[3]) or 0
 	kv(p):set("count", n)
 	kv(p):set("last", os.time() - ago)
 	return string.format("feastcool %s count=%d last=-%ds cooldown=%ds", p:getName(), n, ago, cooldownOf(p))
-end
-O.gmExtra.feastwant = function(player, args)
+end)
+O.gmAction("feastwant", "<item id>", function(player, args)
 	local f = F.feast
 	local id = tonumber(args and args[2])
 	local g = id and BY_ITEM[id]
@@ -1031,8 +1030,8 @@ O.gmExtra.feastwant = function(player, args)
 		f.nextWish = os.time()
 	end
 	return "feastwant " .. id
-end
-O.gmExtra.feaststage = function(player, args)
+end)
+O.gmAction("feaststage", "<n>", function(player, args)
 	local n = tonumber(args and args[2])
 	local f = F.feast
 	if not f or not n or not STAGES[n] then
@@ -1042,8 +1041,8 @@ O.gmExtra.feaststage = function(player, args)
 	placeChuck()
 	enterStage(n)
 	return "feaststage " .. n .. " " .. STAGES[n]
-end
-O.gmExtra.feastlen = function(player, args)
+end)
+O.gmAction("feastlen", "<s>", function(player, args)
 	local n = tonumber(args and args[2])
 	local f = F.feast
 	if n and n >= 5 then
@@ -1054,9 +1053,9 @@ O.gmExtra.feastlen = function(player, args)
 		end
 	end
 	return string.format("feastlen %d s", f and (f.endsAt - os.time()) or FT.seconds)
-end
+end)
 -- the nearest elemental onto the nearest armed trap (a teleport onto it runs the trap's step-in)
-O.gmExtra.feastpush = function(player)
+O.gmAction("feastpush", "", function(player)
 	local f = F.feast
 	if not f then
 		return "feastpush: no feast"
@@ -1090,8 +1089,8 @@ O.gmExtra.feastpush = function(player)
 	end
 	el:teleportTo(trapPos)
 	return string.format("feastpush: elemental to %d,%d", trapPos.x, trapPos.y)
-end
-O.gmExtra.feastherd = function(player)
+end)
+O.gmAction("feastherd", "", function(player)
 	local f = F.feast
 	if not f then
 		return "feastherd: no feast"
@@ -1105,8 +1104,8 @@ O.gmExtra.feastherd = function(player)
 		end
 	end
 	return "feastherd " .. n
-end
-O.gmExtra.feastchuck = function(player)
+end)
+O.gmAction("feastchuck", "", function(player)
 	local f = F.feast
 	local a, b = f and creature(f.angry), f and creature(f.beer)
 	if not a or not b then
@@ -1122,8 +1121,8 @@ O.gmExtra.feastchuck = function(player)
 		end
 	end
 	return "feastchuck: no room"
-end
-O.gmExtra.feasttreasurehp = function(player, args)
+end)
+O.gmAction("feasttreasurehp", "<hp>", function(player, args)
 	local f = F.feast
 	local t = f and creature(f.treasure)
 	local n = tonumber(args and args[2])
@@ -1134,9 +1133,14 @@ O.gmExtra.feasttreasurehp = function(player, args)
 		t:addHealth(math.floor(n) - t:getHealth())
 	end
 	return string.format("feasttreasurehp %d/%d", t:getHealth(), t:getMaxHealth())
-end
+end)
 -- feastat <x> <y> [other]: the subject to x,y on z10 (the arena and the lever room)
-O.gmExtra.feastat = function(player, args)
+-- feastat <x> <y> other: puts the OTHER test player (a normal player) on x,y of the feast floor (z10); the GM
+-- itself goes with /pos
+O.gmAction("feastat", "<x> <y> other", function(player, args)
+	if args[#args] ~= "other" then
+		return "feastat: test hook for the other test player only (feastat <x> <y> other); the GM uses /pos"
+	end
 	local p = subject(player, args)
 	local x, y = tonumber(args and args[2]), tonumber(args and args[3])
 	if not x or not y then
@@ -1144,18 +1148,18 @@ O.gmExtra.feastat = function(player, args)
 	end
 	p:teleportTo(Position(x, y, 10))
 	return string.format("feastat %s %d,%d", p:getName(), x, y)
-end
+end)
 -- feastnohit on|off: the elementals' and the angry king's hits off (scenario steps stay deterministic)
-O.gmExtra.feastnohit = function(player, args)
+O.gmAction("feastnohit", "on|off", function(player, args)
 	local f = F.feast
 	if not f then
 		return "feastnohit: no feast"
 	end
 	f.noHits = (args and args[2]) ~= "off"
 	return "feastnohit " .. tostring(f.noHits)
-end
+end)
 -- feasthit <elemental|chuck> <n> [other]: n hits on the subject
-O.gmExtra.feasthit = function(player, args)
+O.gmAction("feasthit", "<elemental|chuck> <n> [other]", function(player, args)
 	local p = subject(player, args)
 	local f = F.feast
 	local kind = args and args[2] == "chuck" and "chuck" or "elemental"
@@ -1167,8 +1171,8 @@ O.gmExtra.feasthit = function(player, args)
 		hitPlayer(f, p, kind)
 	end
 	return string.format("feasthit %s %s x%d", p:getName(), kind, n)
-end
-O.gmExtra.feastfurnish = function()
+end)
+O.gmAction("feastfurnish", "", function()
 	furnish()
 	return "feastfurnish done"
-end
+end)

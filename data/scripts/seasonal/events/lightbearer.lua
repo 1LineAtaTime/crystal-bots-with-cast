@@ -43,7 +43,7 @@
 	    `moonBackpack` = true once given (once per character). Reward claims: Seasonal.claim.
 
 	Telemetry: `[Seasonal] lightbearer: ...` per action, a 60 s summary line while running.
-	GM: /lightbearer status | age <basin> <minutesLeft> | fail | reward | spawn <basin>.
+	GM: /event info|start|stop lightbearer; test actions `/event <action> lightbearer`: fail [basin] | reward | mine.
 ]]
 
 local ID = "lightbearer"
@@ -746,49 +746,51 @@ LIGHTBEARER.basinIndexAt = basinIndexAt
 LIGHTBEARER.playerLit = playerLit
 
 -- -----------------------------------------------------------------------------------------------
--- GM test hooks
+-- /event (lib/command.lua): info, areas (the ten basins), test actions
 -- -----------------------------------------------------------------------------------------------
-local gm = TalkAction("/lightbearer")
-function gm.onSay(player, words, param)
-	logCommand(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	local w = getWorld()
-	local now = os.time()
-	local out
-	if args[1] == "age" and w and tonumber(args[2]) and tonumber(args[3]) then
-		local i, left = tonumber(args[2]), tonumber(args[3])
-		w["l" .. i] = now - BURN + left * 60
-		setWorld(w)
-		placeBasins(w)
-		out = string.format("basin %d now has %d minutes left", i, left)
-	elseif args[1] == "fail" and w and tonumber(w.result) == RUNNING then
-		fail(w, tonumber(args[2]) or 1, now)
-		out = "the world failed"
-	elseif args[1] == "spawn" and tonumber(args[2]) then
-		spawnWave(tonumber(args[2]), 3)
-		out = "one wave spawned"
-	elseif args[1] == "reward" then
-		out = "reward phase: " .. tostring(enterRewardPhase("gm"))
-	elseif args[1] == "mine" then
-		out = string.format("you lit %d basins (mask %d)", bitCount(playerLit(player, tonumber(w and w.occ) or 0)), playerLit(player, tonumber(w and w.occ) or 0))
-	else
+Seasonal.gm(ID, {
+	info = function()
+		local w = getWorld()
 		if not w then
-			out = "no Lightbearer state"
-		else
-			local parts = {}
-			for i, b in ipairs(BASINS) do
-				parts[#parts + 1] = string.format("%d %s: %d min left, lit %d times", i, b.name, math.max(0, math.ceil(remaining(w, i, now) / 60)), tonumber(w["n" .. i]) or 0)
-			end
-			out = string.format("result=%d occ=%s active=%s reward=%s\n%s", tonumber(w.result) or 0, Seasonal.fmtTs(tonumber(w.occ) or 0), tostring(Seasonal.isActive(ID)), tostring(rewardActive() and true or false), table.concat(parts, "\n"))
+			return "no Lightbearer state"
 		end
-	end
-	log("gm %s: /lightbearer %s -> %s", player:getName(), param or "", out:gsub("\n", " | "))
-	player:showTextDialog(TORCH_ID, out)
-	return true
-end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+		local now = os.time()
+		local lines = { string.format("result=%d occ=%s active=%s reward=%s", tonumber(w.result) or 0, Seasonal.fmtTs(tonumber(w.occ) or 0), tostring(Seasonal.isActive(ID)), tostring(rewardActive() and true or false)) }
+		for i, b in ipairs(BASINS) do
+			lines[#lines + 1] = string.format("%d %s: %d min left, lit %d times", i, b.name, math.max(0, math.ceil(remaining(w, i, now) / 60)), tonumber(w["n" .. i]) or 0)
+		end
+		return lines
+	end,
+	areas = function()
+		local list = {}
+		for i, b in ipairs(BASINS) do
+			list[#list + 1] = { name = string.format("basin %d %s", i, b.name), pos = b.pos }
+		end
+		return list
+	end,
+	actions = {
+		fail = {
+			usage = "[basin]",
+			run = function(player, args)
+				local w = getWorld()
+				if not (w and tonumber(w.result) == RUNNING) then
+					return "the Lightbearer is not running"
+				end
+				fail(w, tonumber(args[1]) or 1, os.time())
+				return "the world failed"
+			end,
+		},
+		reward = {
+			run = function()
+				return "reward phase: " .. tostring(enterRewardPhase("gm"))
+			end,
+		},
+		mine = {
+			run = function(player)
+				local w = getWorld()
+				local mask = playerLit(player, tonumber(w and w.occ) or 0)
+				return string.format("you lit %d basins (mask %d)", bitCount(mask), mask)
+			end,
+		},
+	},
+})

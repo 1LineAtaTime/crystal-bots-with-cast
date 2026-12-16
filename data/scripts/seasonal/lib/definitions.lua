@@ -7,13 +7,14 @@
 
 	Fields
 	  id          stable key; also the KV key in scope `seasonal` (C++ bots read it, never rename)
-	  name        display name (client calendar, /seasonal list)
+	  name        display name (client calendar, /event list)
 	  kind        "bar" (world quest / task), "season" (month-long holiday), "bonus" (rates),
 	              "mwc" (mini world change, daily roll), "raid"
 	  rule        a Calendar.rules.* rule
 	  rewardDays  days after the end during which rewards/aftermath stay valid (rewardUntil)
 	  external    true = an existing datapack script does the work; the window is metadata
-	              only (display, bots, /seasonal list). No hooks ever run for it.
+	              only (display, bots, /event list). No hooks ever run for it; `/event start|stop`
+	              forces the window, which the script reads through Seasonal.isActive.
 	  planned     true = calendar only, nothing drives it yet: never active, not in the client
 	              calendar. Kept so the golden test covers the whole official schedule and a
 	              later phase only has to flip the flag.

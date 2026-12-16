@@ -63,8 +63,10 @@
 	  day, rumbled, s2done, s2day, s3At, sub, cocoonAt, raged, result (0 running, 1 WON, 2 LOST), rewardUntil,
 	  killedAt }. Player KV `devovorga`/`eligible` = occ. Live creatures are tracked in memory.
 
-	GM: /devovorga status | wake | rumble | kill <name|all> | stage3 | cocoon | reset | result <0|1|2> |
-	    eligible [0|1] (0 also empties the chest claims) | go <vengoth|lair|above|reward|soul|fury|knowledge|power|hatred> | tile x,y,z | xptest
+	GM: /event info|start|stop devovorga, and the test actions /event <action> devovorga [args]:
+	    wake | rumble | kill <name|all> | stage3 | cocoon | reset | result <0|1|2> |
+	    eligible [0|1] (0 also empties the chest claims) | tile x,y,z | xptest
+	    (/event info devovorga lists the map areas with their median x,y,z for /pos)
 ]]
 
 local ID = "devovorga"
@@ -1194,115 +1196,144 @@ local function gmKill(player, what)
 	return n
 end
 
-local GO = {
-	vengoth = function()
-		return Position(POS.vengothLanding.x - 1, POS.vengothLanding.y, 7)
-	end,
-	lair = function()
-		return POS.chamber
-	end,
-	above = function()
-		return POS.above
-	end,
-	reward = function()
-		return POS.rewardA
-	end,
-}
-for _, inc in ipairs(INC) do
-	GO[inc.key] = function()
-		return Position(inc.landing.x + (inc.landing.x > inc.portal.x and 1 or -1), inc.landing.y, 7)
+-- -----------------------------------------------------------------------------------------
+-- /event (lib/command.lua): info, areas, test actions
+-- -----------------------------------------------------------------------------------------
+local function tileText(spec)
+	local x, y, z = (spec or ""):match("(%d+),(%d+),(%d+)")
+	local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
+	local ids = {}
+	for _, it in ipairs(tile and tile:getItems() or {}) do
+		ids[#ids + 1] = tostring(it:getId())
 	end
+	local ground = tile and tile:getGround()
+	return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
 end
 
-local gm = TalkAction("/devovorga")
-function gm.onSay(player, words, param)
-	local args = {}
-	for a in (param or ""):gmatch("%S+") do
-		args[#args + 1] = a
+local function areas()
+	local list = {
+		{ name = "Vengoth gate", pos = POS.vengothGate },
+		{ name = "Devovorga's chamber", box = CHAMBER },
+		{ name = "Vengoth lair + reward rooms", box = LAIR_BOX },
+		{ name = "reward room", pos = POS.rewardA },
+	}
+	for _, inc in ipairs(INC) do
+		list[#list + 1] = { name = inc.boss .. " portal (" .. inc.key .. ")", pos = inc.portal }
+		list[#list + 1] = { name = inc.boss .. " lair", box = { x1 = inc.box[1], y1 = inc.box[2], x2 = inc.box[3], y2 = inc.box[4], z = inc.box[5] } }
 	end
-	local cmd = (args[1] or "status"):lower()
-	local out
-	local w = runningWorld()
-	if cmd == "wake" then
-		out = D.wake(w, "GM") and "awake" or ("not in stage 1: " .. stageText(w))
-	elseif cmd == "rumble" then
-		out = D.rumble(w, "GM") and "rumbled" or ("no rumble: " .. stageText(w))
-	elseif cmd == "kill" then
-		local target = table.concat(args, " ", 2)
-		out = string.format("killed %d (%s)", gmKill(player, target ~= "" and target or "all"), target)
-	elseif cmd == "stage3" then
-		w.stage, w.s2done, w.s3At = 2, true, os.time()
-		setWorld(w)
-		startStage3(w, "GM")
-		out = "stage 3: " .. stageText(getWorld())
-	elseif cmd == "cocoon" then
-		if w.stage == 3 and w.sub == "cocoonWait" then
-			cocoonPhase(w, "GM")
-			out = "cocoon"
-		else
-			out = "not waiting for the cocoon: " .. stageText(w)
-		end
-	elseif cmd == "reset" then
-		w = freshWorld(currentOcc())
-		setWorld(w)
-		if Seasonal.isActive(ID) then
-			materialise(w)
-		end
-		out = "reset to stage 1"
-	elseif cmd == "result" and tonumber(args[2]) then
-		w.result = tonumber(args[2])
-		if w.result == 1 then
-			local win_ = Seasonal.window(ID)
-			w.rewardUntil = (win_ and (tonumber(win_.rewardUntil) or 0) > os.time()) and win_.rewardUntil or (os.time() + 23 * 86400)
-		end
-		setWorld(w)
-		out = "result " .. w.result
-	elseif cmd == "eligible" then
-		if args[2] == "0" then
-			player:kv():scoped(ID):remove("eligible")
-			for _, r in ipairs(REWARD_CHESTS) do
-				player:kv():scoped(ID):remove("chest-" .. r.key)
-			end
-		elseif args[2] == "1" then
-			player:kv():scoped(ID):set("eligible", getWorld().occ)
-		end
-		out = "eligible=" .. tostring(D.isEligible(player))
-	elseif cmd == "go" and args[2] and GO[args[2]:lower()] then
-		player:teleportTo(GO[args[2]:lower()]())
-		out = "at " .. args[2]:lower()
-	elseif cmd == "tile" and args[2] then
-		local x, y, z = args[2]:match("(%d+),(%d+),(%d+)")
-		local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
-		local ids = {}
-		for _, it in ipairs(tile and tile:getItems() or {}) do
-			ids[#ids + 1] = tostring(it:getId())
-		end
-		local ground = tile and tile:getGround()
-		out = string.format("tile %s: %s items %s", args[2], ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-	elseif cmd == "xptest" then
-		local function fake(race)
-			return {
-				getMonster = function(self)
-					return { getType = function()
-						return { Bestiaryrace = function()
-							return race
-						end }
-					end }
-				end,
-			}
-		end
-		out = string.format("xp extra-dimensional 1000 -> %d, demon 1000 -> %d", D.expFor(fake(BESTY_RACE_EXTRA_DIMENSIONAL), 1000), D.expFor(fake(BESTY_RACE_DEMON), 1000))
-	else
+	return list
+end
+
+Seasonal.gm(ID, {
+	info = function(player)
+		local w = runningWorld()
 		local counts = {}
 		for _, r in ipairs(ROLES) do
 			counts[#counts + 1] = r .. "=" .. alive(r)
 		end
-		out = string.format("active=%s occ=%s stage=%s result=%d reward=%s until=%s eligible=%s girl=%s overlay=%s exit=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), stageText(w), w.result, tostring(D.rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), tostring(D.isEligible(player)), tostring(LIVE.girl ~= nil and Npc(LIVE.girl) ~= nil), tostring(D.mapLoaded()), tostring(Tile(POS.exit) ~= nil and Tile(POS.exit):getItemById(EXIT_ITEM) ~= nil), table.concat(counts, " "))
-	end
-	player:sendTextMessage(MESSAGE_ADMINISTRATOR, out)
-	log("GM %s: %s -> %s", player:getName(), param or "", out)
-	return true
-end
-gm:separator(" ")
-gm:groupType("god")
-gm:register()
+		return string.format("active=%s occ=%s stage=%s result=%d reward=%s until=%s eligible=%s girl=%s overlay=%s exit=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), stageText(w), w.result, tostring(D.rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), player and tostring(D.isEligible(player)) or "-", tostring(LIVE.girl ~= nil and Npc(LIVE.girl) ~= nil), tostring(D.mapLoaded()), tostring(Tile(POS.exit) ~= nil and Tile(POS.exit):getItemById(EXIT_ITEM) ~= nil), table.concat(counts, " "))
+	end,
+	areas = areas,
+	actions = {
+		wake = {
+			run = function()
+				local w = runningWorld()
+				return D.wake(w, "GM") and "awake" or ("not in stage 1: " .. stageText(w))
+			end,
+		},
+		rumble = {
+			run = function()
+				local w = runningWorld()
+				return D.rumble(w, "GM") and "rumbled" or ("no rumble: " .. stageText(w))
+			end,
+		},
+		kill = {
+			usage = "[all|<role>|<name>]",
+			run = function(player, args, rest)
+				return string.format("killed %d (%s)", gmKill(player, rest ~= "" and rest or "all"), rest)
+			end,
+		},
+		stage3 = {
+			run = function()
+				local w = runningWorld()
+				w.stage, w.s2done, w.s3At = 2, true, os.time()
+				setWorld(w)
+				startStage3(w, "GM")
+				return "stage 3: " .. stageText(getWorld())
+			end,
+		},
+		cocoon = {
+			run = function()
+				local w = runningWorld()
+				if w.stage == 3 and w.sub == "cocoonWait" then
+					cocoonPhase(w, "GM")
+					return "cocoon"
+				end
+				return "not waiting for the cocoon: " .. stageText(w)
+			end,
+		},
+		reset = {
+			run = function()
+				local w = freshWorld(currentOcc())
+				setWorld(w)
+				if Seasonal.isActive(ID) then
+					materialise(w)
+				end
+				return "reset to stage 1"
+			end,
+		},
+		result = {
+			usage = "<0|1|2>",
+			run = function(player, args)
+				local w = runningWorld()
+				local n = tonumber(args[1])
+				if not n then
+					return "usage: /event result devovorga <0|1|2>"
+				end
+				w.result = n
+				if w.result == 1 then
+					local win_ = Seasonal.window(ID)
+					w.rewardUntil = (win_ and (tonumber(win_.rewardUntil) or 0) > os.time()) and win_.rewardUntil or (os.time() + 23 * 86400)
+				end
+				setWorld(w)
+				return "result " .. w.result
+			end,
+		},
+		eligible = {
+			usage = "[0|1]",
+			run = function(player, args)
+				if args[1] == "0" then
+					player:kv():scoped(ID):remove("eligible")
+					for _, r in ipairs(REWARD_CHESTS) do
+						player:kv():scoped(ID):remove("chest-" .. r.key)
+					end
+				elseif args[1] == "1" then
+					player:kv():scoped(ID):set("eligible", getWorld().occ)
+				end
+				return "eligible=" .. tostring(D.isEligible(player))
+			end,
+		},
+		tile = {
+			usage = "<x,y,z>",
+			run = function(player, args)
+				return tileText(args[1])
+			end,
+		},
+		xptest = {
+			run = function()
+				local function fake(race)
+					return {
+						getMonster = function(self)
+							return { getType = function()
+								return { Bestiaryrace = function()
+									return race
+								end }
+							end }
+						end,
+					}
+				end
+				return string.format("xp extra-dimensional 1000 -> %d, demon 1000 -> %d", D.expFor(fake(BESTY_RACE_EXTRA_DIMENSIONAL), 1000), D.expFor(fake(BESTY_RACE_DEMON), 1000))
+			end,
+		},
+	},
+})

@@ -24,7 +24,7 @@
 	
 	There are 1116 edible cakes tiles on the map. If you wish to make it easier on your server you can increase the amount of "bites" each player can take during the 30 minutes window. The base config requires ~87 players to eat the whole cake in 30 minutes.
 
-	Check talkactions_gm_cakequest.lua to test the quest via command.
+	Test the quest with /event (quests/a_piece_of_cake/gm_event_piece_of_cake.lua): /event info|start|stop piece_of_cake, stage, raid, brutus.
 	
 	Event model to "data/xml/events.xml"
 	<event name="A Piece of Cake" startdate="02/21/2027" enddate="02/26/2027">

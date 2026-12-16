@@ -44,7 +44,7 @@ end
 
 local function isDateWithinEvent()
 	-- The First Dragon window (Jan 14 -> Feb 12, server save to server save) comes from the
-	-- seasonal calendar when it is loaded (data/scripts/seasonal); /seasonal start|stop works.
+	-- seasonal calendar when it is loaded (data/scripts/seasonal); /event start|stop works.
 	if Seasonal then
 		return Seasonal.isActive("first_dragon")
 	end
