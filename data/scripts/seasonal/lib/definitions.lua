@@ -340,6 +340,14 @@ return function(Calendar)
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
 		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
-		{ id = "nimmersatt", name = "Nimmersatt's Lair", kind = "raid", planned = true, rule = R.interval({ days = 180, randomTime = true }) },
+		{
+			-- events/nimmersatt.lua: the heist on Banor's Eye (Rascalio, the snowballs, the Lava Wall, the Dragon Brides,
+			-- the reward chest). Nimmersatt's Lair: "occurs every 6 months"; the raid lasts until the wall
+			-- falls. Own default: a 1-day window starting at a random time of its day, 180 days after the previous one.
+			id = "nimmersatt",
+			name = "Nimmersatt's Lair",
+			kind = "raid",
+			rule = R.interval({ days = 180, duration = 1, randomTime = true }),
+		},
 	}
 end

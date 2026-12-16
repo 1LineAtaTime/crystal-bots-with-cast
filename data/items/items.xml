@@ -77293,6 +77293,11 @@
 		<attribute key="wrapableto" value="23398" />
 	</item>
 	<item id="44158" article="a" name="dragon trophy" />
+	<item id="44179" name="bottled dragon breath">
+		<attribute key="primarytype" value="creature products" />
+		<attribute key="weight" value="60" />
+		<attribute key="description" value="Bring it to the sweaty cyclops Big Ben in Ab'dendriel and talk to him about the &quot;dragon slayer attire&quot;." />
+	</item>
 	<item id="44438" article="a" name="broken Mitmah necklace">
 		<attribute key="loottype" value="creature products" />
 		<attribute key="primarytype" value="creature products" />
