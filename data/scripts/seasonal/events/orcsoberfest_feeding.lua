@@ -472,7 +472,7 @@ end
 -- -----------------------------------------------------------------------------------------
 -- GM test actions (god), /event <action> orcsoberfest [args]: feedingstatus [other] | feedingaccess <s> [other] |
 -- feedingvomit (a puddle next to the subject) | feedingvomitcool <s> [other] | feedingcheck (the 2-hour check now) |
--- feedingto <outside|exit|feast|ladder|hole> other (outside = next to the entry teleport) | feedingwhere [other] |
+-- feedingto <outside|exit|feast|ladder|hole> [other] (outside = next to the entry teleport) | feedingwhere [other] |
 -- feedingclear [r]
 -- -----------------------------------------------------------------------------------------
 local function subject(player, args)
@@ -533,12 +533,9 @@ O.gmAction("feedingcheck", "", function()
 	checkLoop(S.loop)
 	return "feedingcheck done"
 end)
--- feedingto <spot> other: puts the OTHER test player (a normal player) on a cave spot whose tile is only known
--- once the cave is built; the GM itself goes with /pos (/event info orcsoberfest lists the areas)
-O.gmAction("feedingto", "<outside|exit|ladder|hole|feast> other", function(player, args)
-	if args[#args] ~= "other" then
-		return "feedingto: test hook for the other test player only (feedingto <spot> other); the GM uses /pos"
-	end
+-- feedingto <spot> [other]: the subject on a cave spot whose tile is only known once the cave is built (a
+-- test hook; /event info orcsoberfest lists the fixed areas for /pos)
+O.gmAction("feedingto", "<outside|exit|ladder|hole|feast> [other]", function(player, args)
 	local p = subject(player, args)
 	local what = args and args[2] or "exit"
 	local to = S.arrive

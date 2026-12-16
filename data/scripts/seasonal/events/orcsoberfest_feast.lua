@@ -982,7 +982,7 @@ end
 -- clear the cooldown) | feastcool <count> <secondsAgo> [other] | feastwant <item id> (the next wish) | feaststage <n> |
 -- feastlen <s> | feastpush (the nearest elemental onto the nearest armed trap) | feastherd (the captured beers to the
 -- casks) | feastchuck (the angry king next to the strong orger beer) | feasttreasurehp <hp> | feastfurnish |
--- feastat <x> <y> other | feastnohit on|off | feasthit <elemental|chuck> <n> [other]
+-- feastat <x> <y> [other] | feastnohit on|off | feasthit <elemental|chuck> <n> [other]
 -- -----------------------------------------------------------------------------------------
 local function subject(player, args)
 	return O.subjectOf and O.subjectOf(player, args) or player
@@ -1135,12 +1135,7 @@ O.gmAction("feasttreasurehp", "<hp>", function(player, args)
 	return string.format("feasttreasurehp %d/%d", t:getHealth(), t:getMaxHealth())
 end)
 -- feastat <x> <y> [other]: the subject to x,y on z10 (the arena and the lever room)
--- feastat <x> <y> other: puts the OTHER test player (a normal player) on x,y of the feast floor (z10); the GM
--- itself goes with /pos
-O.gmAction("feastat", "<x> <y> other", function(player, args)
-	if args[#args] ~= "other" then
-		return "feastat: test hook for the other test player only (feastat <x> <y> other); the GM uses /pos"
-	end
+O.gmAction("feastat", "<x> <y> [other]", function(player, args)
 	local p = subject(player, args)
 	local x, y = tonumber(args and args[2]), tonumber(args and args[3])
 	if not x or not y then

@@ -668,12 +668,9 @@ O.gmAction("schnitzelspend", "<n> [other]", function(player, args)
 	local ok = O.schnitzelSpend(p, n)
 	return string.format("schnitzelspend %s %d: %s, %d left", p:getName(), n, ok and "spent" or "refused", O.schnitzelPoints(p))
 end)
--- schnitzelgo other: the OTHER test player stands just south of the cauldron, which moves town to town (the
--- scenario walks north into it); the GM itself goes with /pos
-O.gmAction("schnitzelgo", "other", function(player, args)
-	if args[#args] ~= "other" then
-		return "schnitzelgo: test hook for the other test player only (schnitzelgo other); the GM uses /pos"
-	end
+-- schnitzelgo [other]: the subject stands just south of the cauldron, which moves town to town (the scenario
+-- walks north into it)
+O.gmAction("schnitzelgo", "[other]", function(player, args)
 	local p = subject(player, args)
 	local c = S.cauldronPos
 	if not c then

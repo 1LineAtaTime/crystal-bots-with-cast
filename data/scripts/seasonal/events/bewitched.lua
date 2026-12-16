@@ -28,8 +28,7 @@
 	  world  KV `bewitched`/`world` = { occ, phase, ing, got, result (0 running, 1 WON, 2 LOST), rewardUntil }
 
 	GM: /event info|start|stop bewitched; test actions `/event <action> bewitched [args]`: next | got <n> |
-	    ing <itemId> | raid [lord] | clearraid | favour <n> | reset | result <n> | xptest
-	    | result <0|1|2> | xptest | fail | settle
+	    ing <itemId> | raid [lord] | clearraid | favour <n> | reset | result <0|1|2> | xptest
 ]]
 
 local ID = "bewitched"
