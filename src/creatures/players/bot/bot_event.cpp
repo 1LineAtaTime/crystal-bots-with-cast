@@ -1356,16 +1356,20 @@ namespace {
 		const char* name;
 		const char* townName; // the Crystal town the trip goes through
 		Position spot;
+		// botnavsim zroute temple -> spot (navsim/zroute_results.txt): Farmine (the temple is on z11, the
+		// elevator to the surface is a lever ride the planner cannot plan) and Venore (no walk across the swamp
+		// at (32793,32169,7)) have none, so no bot is sent while the cauldron stands there (joinNoRoute=).
+		bool walk = true;
 	};
 	const OrTown kOrTowns[OR_TOWNS] = {
 		{ "Ab'Dendriel", "Ab'Dendriel", Position(32605, 31721, 7) }, { "Ankrahmun", "Ankrahmun", Position(33220, 32753, 7) },
 		{ "Carlin", "Carlin", Position(32269, 31659, 7) },           { "Cormaya", "Edron", Position(33331, 32034, 7) },
 		{ "Darashia", "Darashia", Position(33246, 32345, 7) },       { "Edron", "Edron", Position(33275, 31711, 7) },
-		{ "Farmine", "Farmine", Position(33098, 31501, 7) },         { "Fibula", "Thais", Position(32197, 32376, 7) },
+		{ "Farmine", "Farmine", Position(33098, 31501, 7), false },         { "Fibula", "Thais", Position(32197, 32376, 7) },
 		{ "Issavi", "Issavi", Position(33901, 31592, 7) },           { "Kazordoon", "Kazordoon", Position(32683, 31907, 7) },
 		{ "Liberty Bay", "Liberty Bay", Position(32255, 32725, 7) }, { "Port Hope", "Port Hope", Position(32593, 32830, 7) },
 		{ "Rathleton", "Rathleton", Position(33567, 31951, 7) },     { "Svargrond", "Svargrond", Position(32090, 31247, 7) },
-		{ "Thais", "Thais", Position(32241, 32292, 7) },             { "Venore", "Venore", Position(32745, 32182, 7) },
+		{ "Thais", "Thais", Position(32241, 32292, 7) },             { "Venore", "Venore", Position(32745, 32182, 7), false },
 		{ "Yalahar", "Yalahar", Position(32833, 31164, 7) },
 	};
 	// Each town's run site; gate / gateFront / home follow the cauldron the scan found there (mutable: the
@@ -1452,7 +1456,7 @@ namespace {
 		std::array<uint64_t, 5> incJoin {}, incArrive {}, incKills {}, incEligible {};
 		std::array<uint64_t, OR_TOWNS> schnJoin {}, schnArrive {}, schnStuck {};
 		uint64_t islandKills = 0, orgerKills = 0, spawnKills = 0;
-		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0;
+		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0;
 		std::map<std::string, uint64_t> fails;
 		std::unordered_map<uint64_t, uint32_t> claims; // item tile -> guid of the bot fetching it
 	};
@@ -1550,10 +1554,10 @@ namespace {
 				}
 			}
 			return fmt::format("cauldron={} '{}' knownSec={} grinds={} grindFails={} grindOk={}% grinderPicks={} spawnKills={} pickFails={} joinUnknown={} "
-			                   "joinAsleep={} towns(join/arrive/stuck)=({})",
+			                   "joinAsleep={} joinNoRoute={} towns(join/arrive/stuck)=({})",
 			                   s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-",
 			                   s_od.cauldronSinceMs ? (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000 : -1, s_od.grinds, s_od.grindFails,
-			                   pct(s_od.grinds, s_od.grindFails), s_od.grinderPicks, s_od.spawnKills, s_od.pickFails, s_od.joinUnknown, s_od.joinAsleep,
+			                   pct(s_od.grinds, s_od.grindFails), s_od.grinderPicks, s_od.spawnKills, s_od.pickFails, s_od.joinUnknown, s_od.joinAsleep, s_od.joinNoRoute,
 			                   towns.empty() ? std::string() : towns.substr(1));
 		}
 		if (e == EventId::ORCS_FEEDING) {
@@ -6042,7 +6046,10 @@ bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr
 	if (in.roll > in.chancePct) {
 		return true; // the KV is read only when the roll lets the bot go
 	}
-	if (ev == EventId::ORCS_SCHNITZEL && odPoints(player) >= botevent::orcs::MAX_POINTS) {
+	if (ev == EventId::ORCS_SCHNITZEL && s_od.cauldron >= 0 && !kOrTowns[s_od.cauldron].walk) {
+		s_od.joinNoRoute++;
+		in.limitReached = true;
+	} else if (ev == EventId::ORCS_SCHNITZEL && odPoints(player) >= botevent::orcs::MAX_POINTS) {
 		in.limitReached = true;
 	} else if (ev == EventId::ORCS_FEEDING && !botevent::orcs::feedingAffordable(odPoints(player), odFeedAccessLeft(player))) {
 		s_od.joinPoor++;
@@ -6299,6 +6306,10 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			approach(p, 1);
 			if (now - run.odItemMs > 15000) {
 				s_od.pickFails++;
+				if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
+					g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_timeout item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn, p.x, p.y,
+					                p.z, here.x, here.y, here.z, s_od.pickFails);
+				}
 				s_od.claims.erase(odTileKey(p));
 				run.odItemPos = {};
 			}
@@ -6321,6 +6332,10 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			g_logger().info("[EVENT] od pickup bot='{}' guid={} ev={} what={} at=({},{},{}) picks={}", bot.name, bot.guid, evn, what, p.x, p.y, p.z, run.odPicks);
 		} else {
 			s_od.pickFails++;
+			if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
+				g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_rv_{} item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn,
+				                static_cast<int>(rv), p.x, p.y, p.z, here.x, here.y, here.z, s_od.pickFails);
+			}
 		}
 		run.nextActMs = now + uniform_random(600, 1200);
 	};
