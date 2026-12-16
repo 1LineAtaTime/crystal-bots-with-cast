@@ -1459,7 +1459,7 @@ namespace {
 	const Position kFtLever(33766, 31110, 10), kFtLobbyExit(33768, 31118, 10), kFtArenaExit(33807, 31122, 10), kFtCauldron(33799, 31111, 10);
 	const Position kFtBarrel(33792, 31120, 10), kFtWait(33802, 31116, 10), kFtCasksMid(33792, 31103, 10);
 	constexpr botevent::Box kFtLobbyBox { 33759, 31105, 33775, 31119, 10, 10 }, kFtArena { 33788, 31100, 33811, 31125, 10, 10 };
-	constexpr uint16_t kFtTrap = 31924, kFtTrapArmed = 31927;
+	constexpr uint16_t kFtTrap = 31924, kFtTrapArmed = 31927, kFtTrapSprung = 31925;
 	// Rise of Devovorga (devovorga.lua POS): the Vengoth energy gate -> the chamber; its west forcefield -> the gate's
 	// landing; the girl by the cocoon in stage 1; everyone thrown up to the z9 cave above when the blooms are done (the
 	// hole there drops back in). Harlow's boat from Yalahar (leg 2187 there, 2186 back).
@@ -1525,6 +1525,11 @@ namespace {
 		uint64_t fishCasts = 0, fishCatches = 0, wormsBought = 0, joinGamesCool = 0;
 		uint64_t feastPulls = 0, feastStarts = 0, feastWon = 0, feastOther = 0, feastBusy = 0, stewFetch = 0, stewRight = 0, stewWrong = 0, trapsArmed = 0;
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
+		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
+		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0;
+		int64_t feastGridMs = 0;
+		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		uint64_t girlGreets = 0, girlCounted = 0, girlWoke = 0, gateSteps = 0, gateFails = 0;
 		uint64_t lairEnters = 0, lairHoles = 0, lairThrown = 0, lairRetreats = 0, lairDeaths = 0, lairDodges = 0;
 		std::array<uint64_t, 5> lairKills {}; // devo::LairFoe
@@ -1764,6 +1769,7 @@ namespace {
 		int32_t seq = 0, stage = 0;
 		botevent::feast::Kind kind = botevent::feast::Kind::NONE;
 		uint16_t wish = 0;
+		int32_t hits = 0; // the participants' elemental + angry-king hits this feast (the mirror's `hits`)
 		Position pile {};
 		int64_t readMs = 0;
 	};
@@ -1792,6 +1798,20 @@ namespace {
 		const auto k = m.find("kind");
 		s_feast.kind = botevent::feast::kindFrom(k != m.end() && k->second && std::holds_alternative<StringType>(k->second->getVariant()) ? k->second->get<StringType>() : std::string());
 		s_feast.wish = static_cast<uint16_t>(num("wish"));
+		s_feast.hits = static_cast<int32_t>(num("hits"));
+		// one feast's tally once it is over (the mirror resets): the closed-loop hitsPerFeast / bestStage
+		if (s_feast.on) {
+			s_od.feastHitsSeq = s_feast.seq;
+			s_od.feastCurHits = s_feast.hits;
+			s_od.feastCurStage = s_feast.stage;
+		} else if (s_od.feastHitsSeq >= 0) {
+			s_od.feastEnds++;
+			s_od.feastHitsSeen += static_cast<uint64_t>(std::max(0, s_od.feastCurHits));
+			s_od.feastBestStage = std::max<uint64_t>(s_od.feastBestStage, static_cast<uint64_t>(std::max(0, s_od.feastCurStage)));
+			g_logger().info("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
+			                static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds));
+			s_od.feastHitsSeq = -1;
+		}
 		s_feast.pile = Position(static_cast<uint16_t>(num("pileX")), static_cast<uint16_t>(num("pileY")), static_cast<uint8_t>(num("pileZ")));
 		s_feast.readMs = nowMs;
 		return s_feast;
@@ -1946,11 +1966,14 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
+			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
-			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={}",
+			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
+			                   "bestStage={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
-			                   s_od.joinFeastReal, s_od.laneViolations);
+			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -7908,8 +7931,113 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				run.odGameFestive = odFestive(player);
 			}
 			run.odHammerRound = fv.stage; // the last stage this bot saw (the feast end line)
-			const auto team = teamIn(kFtArena, [](const EventRun &r) { return r.odFeasts > 0; });
+			auto team = teamIn(kFtArena, [](const EventRun &r) { return r.odFeasts > 0; });
+			std::sort(team.begin(), team.end());
 			const bool lead = botevent::feast::fetcher(bot.guid, team);
+			const size_t rank = static_cast<size_t>(std::find(team.begin(), team.end(), bot.guid) - team.begin());
+			// Each bot's own table (rank order: north, west, east, south, the wood corner), next to it on the arena side.
+			static const std::array<Position, 5> kStations { Position(33799, 31105, 10), Position(33792, 31112, 10), Position(33807, 31111, 10),
+				                                              Position(33798, 31120, 10), Position(33806, 31119, 10) };
+			const Position station = kStations[std::min<size_t>(rank, kStations.size() - 1)];
+			// The arena's static walkable tiles, the exit teleport and the furniture left out (built once: the feast
+			// script furnishes the room at island load). Every walk in the arena goes through it: the stock goTo's A* is
+			// free to cross the exit teleport (a1-a4 / the first debug run: dodging bots stepped on it and left the feast).
+			static botevent::feast::Grid s_grid;
+			static std::vector<Position> s_traps;
+			if (s_grid.cell.empty() || now - s_od.feastGridMs > 60000) {
+				s_od.feastGridMs = now;
+				s_grid = {};
+				s_grid.x0 = kFtArena.x0;
+				s_grid.y0 = kFtArena.y0;
+				s_grid.w = kFtArena.x1 - kFtArena.x0 + 1;
+				s_grid.h = kFtArena.y1 - kFtArena.y0 + 1;
+				s_grid.z = 10;
+				s_grid.cell.assign(static_cast<size_t>(s_grid.w * s_grid.h), 0);
+				s_traps.clear();
+				for (int32_t x = kFtArena.x0; x <= kFtArena.x1; ++x) {
+					for (int32_t y = kFtArena.y0; y <= kFtArena.y1; ++y) {
+						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 10);
+						const auto tile = g_game().map.getTile(p);
+						if (!tile || !tile->getGround() || tile->hasProperty(CONST_PROP_BLOCKSOLID) || tile->hasFlag(TILESTATE_TELEPORT) || tile->hasFlag(TILESTATE_FLOORCHANGE)
+						    || p == kFtArenaExit) {
+							continue;
+						}
+						s_grid.cell[s_grid.idx(x, y)] = 1;
+						if (tileHasItemId(p, kFtTrap) || tileHasItemId(p, kFtTrapArmed) || tileHasItemId(p, kFtTrapSprung)) {
+							s_traps.push_back(p);
+						}
+					}
+				}
+			}
+			const auto &grid = s_grid;
+			// One step of a walk inside the arena: the kernel's pick among here and the 8 neighbours (never next to a
+			// chaser when another tile is open, orthogonal before diagonal), queued straight to the server. Returns the
+			// tile chosen (here = stays).
+			auto arenaStep = [&](const Position &goal, const std::vector<botevent::Pt> &threats, int32_t want) -> Position {
+				std::vector<botevent::Pt> blocked;
+				for (const auto &cr : creaturesIn(kFtArena, [&](const std::shared_ptr<Creature> &c) { return c != player; })) {
+					blocked.push_back(toPt(cr->getPosition()));
+				}
+				for (const auto &t : s_traps) {
+					if (tileHasItemId(t, kFtTrapArmed)) {
+						blocked.push_back(toPt(t)); // stepping on an armed trap disarms it
+					}
+				}
+				const auto fld = botevent::feast::field(grid, toPt(goal));
+				const botevent::Pt next = botevent::feast::kiteStep(grid, pos3, threats, blocked, fld, want);
+				const Position np(static_cast<uint16_t>(next.x), static_cast<uint16_t>(next.y), here.z);
+				if (np == here) {
+					if (!player->listWalkDir.empty()) {
+						player->listWalkDir.clear();
+						player->stopEventWalk();
+					}
+					return here;
+				}
+				// No chaser in the room (stew): the whole way down the field at once; else one step a decision.
+				std::vector<Direction> dirs { getDirectionTo(here, np, false) };
+				if (threats.empty()) {
+					botevent::Pt cur = next;
+					for (int32_t i = 0; i < 30 && grid.in(cur.x, cur.y) && fld[grid.idx(cur.x, cur.y)] > 0; ++i) {
+						const int32_t fc = fld[grid.idx(cur.x, cur.y)];
+						botevent::Pt nb = cur;
+						for (int32_t dx = -1; dx <= 1; ++dx) {
+							for (int32_t dy = -1; dy <= 1; ++dy) {
+								const int32_t nx = cur.x + dx, ny = cur.y + dy;
+								if ((dx == 0 && dy == 0) || !grid.walk(nx, ny)) {
+									continue;
+								}
+								const int32_t c = fld[grid.idx(nx, ny)] + (dx != 0 && dy != 0 ? botevent::feast::DIAG_COST : 1);
+								if (c == fc && fld[grid.idx(nx, ny)] < fld[grid.idx(nb.x, nb.y)]) {
+									nb = { nx, ny, cur.z };
+								}
+							}
+						}
+						if (nb.x == cur.x && nb.y == cur.y) {
+							break;
+						}
+						dirs.push_back(getDirectionTo(Position(static_cast<uint16_t>(cur.x), static_cast<uint16_t>(cur.y), here.z),
+						                              Position(static_cast<uint16_t>(nb.x), static_cast<uint16_t>(nb.y), here.z), false));
+						cur = nb;
+					}
+					if (!player->listWalkDir.empty()) {
+						return np; // a walk down the field is under way: the next decision after it
+					}
+					std::reverse(dirs.begin(), dirs.end()); // startAutoWalk takes the first step from the back
+					player->startAutoWalk(dirs);
+					run.odKiteSteps += static_cast<int32_t>(dirs.size());
+					return np;
+				}
+				if (player->listWalkDir.size() == 1 && player->listWalkDir.front() == dirs.front()) {
+					return np; // that step is already queued
+				}
+				if (!player->listWalkDir.empty()) {
+					player->listWalkDir.clear();
+					player->stopEventWalk();
+				}
+				player->startAutoWalk(dirs);
+				run.odKiteSteps++;
+				return np;
+			};
 			if (fv.kind == botevent::feast::Kind::STEW) {
 				std::shared_ptr<Item> held;
 				for (uint16_t id = 31964; id <= 32002 && !held; id += 2) {
@@ -7934,7 +8062,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						}
 					}
 					if (!nextTo(cp)) {
-						approach(cp, 1);
+						arenaStep(cp, {}, 0);
 						return true;
 					}
 					useWith(held, cp, nullptr, nullptr); // the core checks the cauldron by position (isCauldronPos)
@@ -7942,9 +8070,18 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.nextActMs = now + uniform_random(600, 1200);
 					return true;
 				}
-				if (lead && fv.wish != 0 && fv.pile.x != 0) {
+				// the bot whose table is nearest the wished heap fetches it (the stations of the team's ranks)
+				const std::vector<botevent::Pt> stations = [&]() {
+					std::vector<botevent::Pt> v;
+					for (size_t i = 0; i < std::max<size_t>(1, std::min(team.size(), kStations.size())); ++i) {
+						v.push_back(toPt(kStations[i]));
+					}
+					return v;
+				}();
+				const bool fetcher = fv.pile.x != 0 && botevent::feast::fetcherRank(stations, toPt(fv.pile)) == std::min(rank, stations.size() - 1);
+				if (fetcher && fv.wish != 0 && fv.pile.x != 0) {
 					if (!nextTo(fv.pile)) {
-						approach(fv.pile, 1);
+						arenaStep(fv.pile, {}, 0);
 						return true;
 					}
 					useOn(fv.pile, odItemOf(fv.pile, { static_cast<uint16_t>(fv.wish - 1) }));
@@ -7952,133 +8089,153 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.nextActMs = now + uniform_random(500, 1000);
 					return true;
 				}
-				if (evCheb(here, kFtWait) > 2) {
-					approach(kFtWait, 2); // the others keep clear of the heaps
+				if (here != station && evCheb(here, station) > 0) {
+					arenaStep(station, {}, 0); // the others wait at their own tables
 				}
 				return true;
 			}
+			// The chasers' stages: every move is a kernel step (feast::kiteStep) that never ends next to an elemental /
+			// the angry king while another tile is open; a haste once a chaser is near (what players do).
+			auto hasteIfNear = [&](const std::vector<botevent::Pt> &threats) {
+				if (botevent::feast::reachOf(threats, pos3) <= 4 && !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
+					s_od.feastHastes++;
+				}
+			};
+			auto kiteLog = [&](const char* mode, const std::vector<botevent::Pt> &threats, const Position &goal) {
+				if (now - run.odKiteLogMs >= 10000) {
+					run.odKiteLogMs = now;
+					g_logger().info("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) steps={} lures={} rank={}/{} at=({},{})", bot.name,
+					                bot.guid, fv.stage, mode, botevent::feast::reachOf(threats, pos3), goal.x, goal.y, run.odTrap.x, run.odTrap.y, run.odKiteSteps, run.odLures,
+					                rank, team.size(), here.x, here.y);
+				}
+			};
 			if (fv.kind == botevent::feast::Kind::BEER) {
-				const auto captured = creaturesIn(kFtArena, named("captured beer"));
-				const auto cb = nearestOf(captured);
-				// herd: stand on the far side of the fleeing captured beer from the north-west casks
-				const Position herdGoal = cb ? toPos(botevent::feast::behind(toPt(cb->getPosition()), toPt(kFtCasksMid), 2)) : Position {};
-				auto herd = [&]() {
-					if (here != herdGoal && player->listWalkDir.empty()) {
-						goTo(bot, herdGoal, 0);
-						s_od.herdSteps++;
-					}
-					return true;
-				};
+				run.nextActMs = now + 100; // a chaser closes a tile every ~0.5 s: decide every 100 ms
 				const auto els = creaturesIn(kFtArena, named("rampaging beer elemental"));
-				const auto el = nearestOf(els);
-				if (!el) {
-					return cb ? herd() : true;
+				const auto captured = creaturesIn(kFtArena, named("captured beer"));
+				std::vector<botevent::Pt> threats;
+				for (const auto &c : els) {
+					threats.push_back(toPt(c->getPosition()));
 				}
-				const Position ep = el->getPosition();
-				// The elementals (speed 190, slower than a level-80 bot) follow the participants and hit one next to
-				// them every 2 s; every 3rd hit costs the feast 60 s (arm a1: one bot lost 9 minutes in 30 s, dodging
-				// only the nearest one). Kite: any elemental within 2 = move to the tile within 3 that is farthest
-				// from all of them, towards the herding spot / the lure tile beyond the trap.
-				auto elDist = [&](const Position &p) {
-					int32_t d = INT32_MAX;
-					for (const auto &c : els) {
-						const Position cp = c->getPosition();
-						d = std::min(d, cp.z == p.z ? evCheb(cp, p) : 99);
-					}
-					return d;
-				};
-				// the trap nearest the elemental (1-4 tiles off it): arm it, then stand beyond it so the elemental walks over
-				Position trap {};
-				int32_t bestD = INT32_MAX;
-				for (int32_t x = kFtArena.x0; x <= kFtArena.x1; ++x) {
-					for (int32_t y = kFtArena.y0; y <= kFtArena.y1; ++y) {
-						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 10);
-						const int32_t dd = evCheb(p, ep);
-						if (dd >= 1 && dd <= 4 && dd < bestD && (tileHasItemId(p, kFtTrap) || tileHasItemId(p, kFtTrapArmed))) {
-							bestD = dd;
-							trap = p;
-						}
-					}
+				hasteIfNear(threats);
+				// herd: the lowest guid drives the captured beers (they run from players) to the north-west casks from
+				// their far side; a lone bot herds once no elemental is left or between lures
+				const auto cb = nearestOf(captured);
+				const bool herder = cb && (rank == 0 || els.empty());
+				if (herder) {
+					const Position hg = toPos(botevent::feast::behind(toPt(cb->getPosition()), toPt(kFtCasksMid), 2));
+					const Position goal = grid.walk(hg.x, hg.y) ? hg : cb->getPosition();
+					arenaStep(goal, threats, 2);
+					s_od.herdSteps++;
+					kiteLog("herd", threats, goal);
+					return true;
 				}
-				const int32_t hereD = elDist(here);
-				if (hereD <= 2) { // kite: one more step and it is next to us (a1/a2: reacting at 1 was too late)
-					const Position prefer = cb ? herdGoal : (trap.x != 0 ? toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3)) : here);
-					Position best = here;
-					int64_t bestScore = INT64_MIN;
-					for (int32_t dx = -3; dx <= 3; ++dx) {
-						for (int32_t dy = -3; dy <= 3; ++dy) {
-							const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
-							if ((dx == 0 && dy == 0) || !kFtArena.contains(toPt(p)) || !isFreeWalkableTile(p)) {
-								continue;
-							}
-							const int64_t score = static_cast<int64_t>(std::min(elDist(p), 5)) * 100 - evCheb(p, prefer) * 3 - evCheb(p, here);
-							if (score > bestScore) {
-								bestScore = score;
-								best = p;
-							}
-						}
-					}
-					// a dodge already under way is left to finish its steps: re-planning it every tick restarted the
-					// walk before the first step landed (a3: 1412 dodges and still 160 hits)
-					if (best != here && (player->listWalkDir.empty() || now >= run.nextWalkMs)) {
-						if (!player->listWalkDir.empty()) {
-							player->listWalkDir.clear();
-							player->stopEventWalk();
-						}
-						goTo(bot, best, 0);
-						run.nextWalkMs = now + 900;
-						s_od.beerDodges++;
+				if (els.empty()) {
+					if (here != station) {
+						arenaStep(station, threats, 2);
 					}
 					return true;
 				}
-				if (cb) {
-					return herd(); // herding comes after keeping out of reach (arm a2: herding bots took most hits)
+				// the trap this bot works with: kept while it is a trap no chaser stands next to, else the cheapest
+				std::vector<botevent::feast::Trap> traps;
+				int32_t mine = -1;
+				for (const auto &t : s_traps) {
+					botevent::feast::Trap tr;
+					tr.at = toPt(t);
+					tr.armed = tileHasItemId(t, kFtTrapArmed);
+					const bool usable = tr.armed || tileHasItemId(t, kFtTrap);
+					for (const auto &[g, r] : eventRuns_) {
+						if (g != bot.guid && r.ev == ev && r.odTrap == t) {
+							tr.taken = true;
+						}
+					}
+					if (!usable) {
+						tr.taken = true; // sprung: back to an empty trap in 2 s
+					}
+					if (t == run.odTrap && usable && !tr.taken) {
+						mine = static_cast<int32_t>(traps.size());
+					}
+					traps.push_back(tr);
 				}
-				if (trap.x == 0) {
+				if (mine < 0 || (!traps[static_cast<size_t>(mine)].armed && botevent::feast::reachOf(threats, traps[static_cast<size_t>(mine)].at) < 2)) {
+					mine = botevent::feast::pickTrap(grid, traps, botevent::feast::field(grid, pos3), threats);
+					run.odTrap = mine >= 0 ? toPos(traps[static_cast<size_t>(mine)].at) : Position {};
+				}
+				if (mine < 0) {
+					// no trap to work with: keep away from them, near the own table
+					arenaStep(station, threats, 2);
+					kiteLog("keep", threats, station);
 					return true;
 				}
-				if (tileHasItemId(trap, kFtTrap)) {
-					if (!nextTo(trap)) {
-						approach(trap, 1);
+				const auto &trap = traps[static_cast<size_t>(mine)];
+				const Position trapPos = toPos(trap.at);
+				if (!trap.armed) {
+					if (nextTo(trapPos) && botevent::feast::reachOf(threats, pos3) >= 1) {
+						useOn(trapPos, odItemOf(trapPos, { kFtTrap }));
+						s_od.trapsArmed++;
+						run.nextActMs = now + uniform_random(250, 450);
 						return true;
 					}
-					useOn(trap, odItemOf(trap, { kFtTrap }));
-					s_od.trapsArmed++;
-					run.nextActMs = now + uniform_random(400, 800);
+					arenaStep(trapPos, threats, 2);
+					kiteLog("arm", threats, trapPos);
 					return true;
 				}
-				const Position lure = toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3));
-				if (here != lure && player->listWalkDir.empty()) {
-					goTo(bot, lure, 0);
+				// armed: stand beyond it on the line of the elemental nearest it, so that one walks over it
+				std::shared_ptr<Creature> chaser;
+				int32_t bestR = INT32_MAX;
+				for (const auto &c : els) {
+					const int32_t r = botevent::feast::reach(toPt(c->getPosition()), pos3);
+					if (r < bestR) {
+						bestR = r;
+						chaser = c;
+					}
 				}
+				const botevent::Pt spot = chaser ? botevent::feast::lureSpot(grid, toPt(chaser->getPosition()), trap.at) : botevent::Pt {};
+				if (spot.x == 0) {
+					run.odTrap = {};
+					arenaStep(station, threats, 2);
+					return true;
+				}
+				const Position lure = toPos(spot);
+				if (here == lure) {
+					run.odLures++;
+					s_od.lureWaits++;
+				}
+				arenaStep(lure, threats, 1);
+				kiteLog("lure", threats, lure);
 				return true;
 			}
 			if (fv.kind == botevent::feast::Kind::CHUCK) {
+				run.nextActMs = now + 100;
 				const auto king = nearestOf(creaturesIn(kFtArena, named("angry king chuck")));
 				const auto beer = nearestOf(creaturesIn(kFtArena, named("strong orger beer")));
+				std::vector<botevent::Pt> threats;
+				if (king) {
+					threats.push_back(toPt(king->getPosition()));
+				}
+				hasteIfNear(threats);
 				if (!beer && lead) {
-					if (!nextTo(kFtBarrel)) {
-						approach(kFtBarrel, 1);
+					// the barrel by the cook rolls out the next strong beer
+					if (nextTo(kFtBarrel) && botevent::feast::reachOf(threats, pos3) >= 1) {
+						useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
+						s_od.barrelUses++;
+						run.nextActMs = now + uniform_random(500, 900);
 						return true;
 					}
-					useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
-					s_od.barrelUses++;
-					run.nextActMs = now + uniform_random(800, 1500);
-					return true;
-				}
-				if (king && evCheb(king->getPosition(), here) <= 1) {
-					// the angry king's third hit throws you out: away from him first
-					const Position away = toPos(botevent::feast::behind(pos3, toPt(king->getPosition()), 3));
-					if (player->listWalkDir.empty()) {
-						goTo(bot, away, 0);
-					}
+					arenaStep(kFtBarrel, threats, 2);
+					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
 				if (king && beer) {
-					const Position lure = toPos(botevent::feast::beyond(toPt(king->getPosition()), toPt(beer->getPosition()), 2));
-					if (here != lure && player->listWalkDir.empty()) {
-						goTo(bot, lure, 0);
-					}
+					// beyond the beer on the king's line: he drinks it from next to it on his way to the bot
+					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
+					const Position lure = spot.x != 0 ? toPos(spot) : station;
+					arenaStep(lure, threats, 1);
+					kiteLog("lure", threats, lure);
+					return true;
+				}
+				if (here != station) {
+					arenaStep(station, threats, 2);
 				}
 				return true;
 			}

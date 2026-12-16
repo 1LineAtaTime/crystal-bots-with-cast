@@ -9054,6 +9054,11 @@ private:
 		int32_t odNails = 0, odHits = 0, odCasts = 0, odEats = 0, odFeasts = 0, odYields = 0, odGames = 0, odHammerRound = -1, odWakesSeen = -1;
 		std::vector<int64_t> odSipMs; // Hammerschlagen: this bot's sips (3 within 20 s = Superdrunk, orcsoberfest_hammer.lua)
 		Position odLanePos {}; // the cask / beam / rod in use (claimed in s_od.claims)
+		// King Chuck's feast, the chasers' stages: the trap this bot works with, the last kite step, the feast's own hit
+		// counter as this bot saw it (journal `feast kite`)
+		Position odTrap {};
+		int64_t odKiteLogMs = 0;
+		int32_t odKiteSteps = 0, odLures = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes

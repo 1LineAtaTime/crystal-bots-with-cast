@@ -344,14 +344,16 @@ local function throwOut(player, why)
 end
 
 -- The feast as bots read it (the engine's odFeast, bot_event.cpp): world KV `orcsoberfest`/`feastbot` =
--- { on, seq, stage, kind, wish (the item the cook wants, 0 none), pileX/Y/Z (its heap) }. Written on every
--- change (start, stage, wish, a use, the end); never read by this script.
+-- { on, seq, stage, kind, wish (the item the cook wants, 0 none), pileX/Y/Z (its heap), hits (the participants'
+-- elemental + angry-king hits so far: the engine's hitsPerFeast telemetry) }. Written on every change (start, stage,
+-- wish, a use, a hit, the end); never read by this script.
 local function mirrorForBots()
 	local f = F.feast
-	local v = { on = false, seq = F.seq or 0, stage = 0, kind = "", wish = 0, pileX = 0, pileY = 0, pileZ = 0 }
+	local v = { on = false, seq = F.seq or 0, stage = 0, kind = "", wish = 0, pileX = 0, pileY = 0, pileZ = 0, hits = 0 }
 	if f then
 		v.on = true
 		v.stage = f.stage or 0
+		v.hits = f.hits or 0
 		v.kind = STAGES[f.stage] or ""
 		local g = f.wish and INGREDIENTS[f.wish.idx]
 		if g then
@@ -460,6 +462,8 @@ local function hitPlayer(f, p, kind)
 		return
 	end
 	p:getPosition():sendMagicEffect(CONST_ME_DRAWBLOOD)
+	f.hits = (f.hits or 0) + 1
+	mirrorForBots()
 	if kind == "elemental" then
 		s.hits = s.hits + 1
 		log("feast: an elemental hit %s (%d)", s.name, s.hits)
