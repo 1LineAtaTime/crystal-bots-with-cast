@@ -1444,6 +1444,9 @@ namespace {
 		Position cauldronPos {};
 		int64_t cauldronSinceMs = 0;
 		int32_t islandLive = 0, orgersLive = 0;
+		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
+		int32_t orgersZ11 = 0, orgersZ12 = 0;
+		uint64_t orgerSeeks = 0;
 		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
@@ -1562,9 +1565,9 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEEDING) {
 			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
-			                   "orgersLive={}",
+			                   "orgersLive={} (z11={} z12={}) orgerSeeks={}",
 			                   s_od.caveEnters, s_od.caveEnterFails, pct(s_od.caveEnters, s_od.caveEnterFails), s_od.orgerKills, s_od.foodPicks, s_od.feeds,
-			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive);
+			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
 			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
@@ -5949,6 +5952,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		}
 		s_od.islandLive = 0;
 		s_od.orgersLive = 0;
+		s_od.orgersZ11 = 0;
+		s_od.orgersZ12 = 0;
+		s_od.orgerPos.clear();
 		const Position c(33830, 31062, 7);
 		for (const auto &m : Spectators().find<Monster>(c, false, 91, 91, 83, 83)) {
 			if (m && !m->isRemoved() && m->getHealth() > 0 && !m->getMaster() && kOrIsland.contains(toPt(m->getPosition()))
@@ -5960,6 +5966,8 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		for (const auto &m : Spectators().find<Monster>(cc, true, 74, 74, 66, 66)) {
 			if (m && !m->isRemoved() && m->getHealth() > 0 && kOrCave.contains(toPt(m->getPosition())) && botevent::orcs::isOrger(lower(m->getName()))) {
 				s_od.orgersLive++;
+				(m->getPosition().z == 11 ? s_od.orgersZ11 : s_od.orgersZ12)++;
+				s_od.orgerPos.push_back(m->getPosition());
 			}
 		}
 	} else {
@@ -6611,7 +6619,36 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				return patrol(kOrPatrol, OR_PATROL_N);
 			}
 			if (ev == EventId::ORCS_FEEDING) {
-				return inCave ? patrol(kOrCavePatrol, OR_PATROL_N) : true;
+				if (!inCave) {
+					return true;
+				}
+				// The Orgers respawn at random cave tiles never within 7 of a player, so after the first minutes
+				// none is left along the patrol (arm 1: 12 bots, orgerKills flat at 10 for 15 min, orgersLive=40):
+				// walk to the nearest live one on this floor (the census, 10 s old at most), as a player roams
+				// the cave looking for them; none on this floor: the patrol.
+				Position best {};
+				int32_t bestD = INT32_MAX;
+				for (const auto &op : s_od.orgerPos) {
+					if (op.z == here.z && evCheb(op, here) < bestD) {
+						bestD = evCheb(op, here);
+						best = op;
+					}
+				}
+				if (best.x != 0 && bestD > 3) {
+					if (now >= run.nextWalkMs) {
+						run.nextWalkMs = now + uniform_random(4000, 7000);
+						s_od.orgerSeeks++;
+						if (bestD <= 10) {
+							if (player->listWalkDir.empty()) {
+								goTo(bot, best, 2);
+							}
+						} else {
+							eventWalkTo(bot, run, best);
+						}
+					}
+					return true;
+				}
+				return patrol(kOrCavePatrol, OR_PATROL_N);
 			}
 			if (ev == EventId::DEVO_INCARNATION) {
 				// Wait by the spawn: the incarnation rises there again (devovorga.lua respawn).
