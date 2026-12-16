@@ -223,7 +223,7 @@ end
 
 -- -----------------------------------------------------------------------------------------
 -- GM test actions (god), /event <action> orcsoberfest [args]: welcome [<key>|reset] | feastreward |
--- rewardstatus | rewardreset | rewardgive <id> (each [other])
+-- feastclaimreset [all] | rewardstatus | rewardreset | rewardgive <id> (each [other])
 -- -----------------------------------------------------------------------------------------
 -- "other" as the last argument: the hook works on the nearest other player in view (a gamemaster owns every
 -- mount and outfit, so the mount and garb tests need a normal player)
@@ -260,6 +260,17 @@ O.gmAction("welcome", "[<key>|reset] [other]", function(player, args)
 	end
 	local missing = welcomeMissing(player)
 	return string.format("welcome: missing=%s achievement=%s", #missing > 0 and table.concat(missing, ",") or "-", player:hasAchievement("Orcsoberfest Welcome") and "yes" or "no")
+end)
+-- feastclaimreset [all] [other]: forget this edition's feast-garb claim (simulates the next edition); `all` also
+-- zeroes the editions count. Was the rewards file's `feastreset`, which the feast stage's own `feastreset` (loaded
+-- later) shadowed.
+O.gmAction("feastclaimreset", "[all] [other]", function(player, args)
+	player = subject(player, args)
+	player:kv():scoped("seasonal"):remove(ID .. "-feast")
+	if args and args[2] == "all" then
+		kv(player):set("editions", 0)
+	end
+	return "feastclaimreset: editions=" .. tostring(kv(player):get("editions") or 0)
 end)
 O.gmAction("feastreward", "[other]", function(player, args)
 	player = subject(player, args)
