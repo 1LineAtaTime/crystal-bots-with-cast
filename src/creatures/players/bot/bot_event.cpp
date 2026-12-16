@@ -3501,6 +3501,12 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		const bool nearSite = p.x + DISPLACED_MARGIN >= r.x0 && p.x <= r.x1 + DISPLACED_MARGIN && p.y + DISPLACED_MARGIN >= r.y0
 			&& p.y <= r.y1 + DISPLACED_MARGIN && p.z >= r.z0 && p.z <= r.z1;
 		if (!nearSite) {
+			// #85: a Schnitzel round ends (the boss died or the cauldron moved) by throwing everyone in the lair
+			// out beside the cauldron: the run's own finish, not a displacement.
+			if (run.ev == EventId::ORCS_SCHNITZEL && p.z == site->home.z && evCheb(p, toPos(site->home)) <= 10) {
+				endEventRun(bot, "round_over", false);
+				return false;
+			}
 			endEventRun(bot, "displaced", true);
 			return false;
 		}
@@ -6642,7 +6648,10 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 	auto &t = run.leaveTries;
 	const Position here = bot.currentPos;
 	auto stepOut = [&](const Position &tile, const Position &nearPos, const char* what) {
-		const bool at = here.z == tile.z && evCheb(here, tile) <= 3;
+		// The planner walk to nearPos stops up to 3 tiles short (debug run: (33783,31091,11), 4 from the cave exit,
+		// walked out four times and ended exit_stuck), so near the front tile is near enough: the STEP leg walks
+		// the last tiles next to the exit itself.
+		const bool at = here.z == tile.z && (evCheb(here, tile) <= 3 || (evCheb(here, nearPos) <= 3 && evCheb(here, tile) <= 6));
 		if (at && t.step < botevent::MAX_STEP_TRIES) {
 			botevent::Site s = *site;
 			s.gate = toPt(tile);
