@@ -1028,13 +1028,17 @@ namespace botevent {
 			int32_t etaSec = 0;
 			int32_t crowd = 0; // event bots already there or on the way
 		};
-		// The portal a bot of `level` goes to: one in its level range with a way there; a live incarnation
-		// first, then the trip plus 30 s per bot already there. -1 = none fits (the LEVEL verdict).
+		// Bots per lair at most: the lairs are small rooms behind one gate; 15 bots in Phrodomo's lair blocked
+		// its only corridor, so a third of them could not walk back to the gate (#68 arm 1: exit_stuck 9 of 50).
+		inline constexpr int32_t LAIR_CAP = 8;
+		// The portal a bot of `level` goes to: one in its level range with a way there and room in the lair;
+		// a live incarnation first, then the trip plus 30 s per bot already there. -1 = none fits (the LEVEL
+		// verdict, or every fitting lair full).
 		inline int32_t pickPortal(const PortalIn* p, int32_t level) {
 			int32_t best = -1;
 			int64_t bestScore = INT64_MAX;
 			for (int32_t i = 0; i < 5; ++i) {
-				if (!p[i].reachable || !fits(i, level)) {
+				if (!p[i].reachable || !fits(i, level) || p[i].crowd >= LAIR_CAP) {
 					continue;
 				}
 				const int64_t sc = static_cast<int64_t>(p[i].etaSec) + 30LL * p[i].crowd + (p[i].alive ? 0 : 300);

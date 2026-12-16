@@ -1386,6 +1386,10 @@ namespace {
 		botevent::Site site; // gate = the portal, gateFront = its landing, region = the lair (+1 for the gate tile)
 		Position spawn, gate, landing; // the incarnation's spawn, the lair's way out, where that way out puts you
 		bool reachable;
+		// Where bots wait for the respawn when that is not by the spawn: Phrodomo rises at the top of a 2-wide
+		// corridor (botnavsim levelrooms chart), so waiting there blocked the only way back to the gate (#68 arm 1:
+		// 13 exit_stuck, all in this lair); the room north of it holds a crowd. {} = by the spawn.
+		Position wait {};
 	};
 	const DevoInc kDevoInc[5] = {
 		{ { "Anmothra's lair (soul)", TOWN_THAIS, { 32630, 32301, 32645, 32314, 8, 8 }, 0, { 32636, 32303, 8 }, 3, 0, { 32629, 32329, 7 }, { 32628, 32329, 7 }, { 32629, 32329, 7 } },
@@ -1397,7 +1401,7 @@ namespace {
 		{ { "Chikhaton's lair (power)", TOWN_EDRON, { 33316, 31727, 33344, 31747, 8, 8 }, 0, { 33339, 31729, 8 }, 3, 0, { 33325, 31741, 7 }, { 33326, 31741, 7 }, { 33325, 31741, 7 } },
 		  Position(33328, 31738, 8), Position(33339, 31728, 8), Position(33325, 31741, 7), true },
 		{ { "Phrodomo's lair (hatred)", TOWN_CARLIN, { 32145, 31819, 32157, 31847, 8, 8 }, 0, { 32149, 31845, 8 }, 3, 0, { 32169, 31829, 7 }, { 32168, 31829, 7 }, { 32169, 31829, 7 } },
-		  Position(32151, 31832, 8), Position(32148, 31845, 8), Position(32169, 31829, 7), true },
+		  Position(32151, 31832, 8), Position(32148, 31845, 8), Position(32169, 31829, 7), true, Position(32150, 31826, 8) },
 	};
 	// The reward room (devovorga.lua): while the world reward runs every portal takes an eligible character into
 	// room A (the statue chest, level 20). Rooms B and C (stone of insight, the three backpacks) have no walkable
@@ -1459,7 +1463,7 @@ namespace {
 		std::array<uint64_t, 5> incJoin {}, incArrive {}, incKills {}, incEligible {};
 		std::array<uint64_t, OR_TOWNS> schnJoin {}, schnArrive {}, schnStuck {};
 		uint64_t islandKills = 0, orgerKills = 0, spawnKills = 0;
-		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0;
+		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0, joinLairsFull = 0;
 		std::map<std::string, uint64_t> fails;
 		std::unordered_map<uint64_t, uint32_t> claims; // item tile -> guid of the bot fetching it
 	};
@@ -1570,10 +1574,10 @@ namespace {
 			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
-			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
+			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
 			                   s_od.incJoin[1], s_od.incJoin[2], s_od.incJoin[3], s_od.incJoin[4], s_od.incArrive[1], s_od.incArrive[2], s_od.incArrive[3],
 			                   s_od.incArrive[4], s_od.incKills[1], s_od.incKills[2], s_od.incKills[3], s_od.incKills[4],
-			                   s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4], s_od.joinNoPortal, s_od.incAlive[0] ? 1 : 0,
+			                   s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4], s_od.joinNoPortal, s_od.joinLairsFull, s_od.incAlive[0] ? 1 : 0,
 			                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0);
 		}
 		if (e == EventId::DEVO_REWARD) {
@@ -6124,6 +6128,7 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 			pick = 1;
 		}
 		if (pick < 0) {
+			s_od.joinLairsFull++; // every lair that fits the level holds LAIR_CAP bots already
 			return false;
 		}
 		run.site = static_cast<uint8_t>(pick);
@@ -6653,8 +6658,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (ev == EventId::DEVO_INCARNATION) {
 				// Wait by the spawn: the incarnation rises there again (devovorga.lua respawn).
 				const auto &inc = kDevoInc[std::min<size_t>(run.site, 4)];
-				if (here.z != inc.spawn.z || evCheb(here, inc.spawn) > 4) {
-					approach(inc.spawn, 3);
+				const Position w = inc.wait.x != 0 ? inc.wait : inc.spawn;
+				if (here.z != w.z || evCheb(here, w) > (inc.wait.x != 0 ? 2 : 4)) {
+					approach(w, inc.wait.x != 0 ? 2 : 3);
 				}
 				return true;
 			}
