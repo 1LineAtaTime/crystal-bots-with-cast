@@ -158,15 +158,16 @@ return function(S)
 	end
 
 	local USAGE = table.concat({
-		"Usage: /event                            this list",
-		"       /event info <event> [args]        state, window, counters, map areas (median x,y,z for /pos), actions",
-		"       /event start <event> [days]       GM start (default 1 day)",
-		"       /event stop <event>               stop the running occurrence",
-		"       /event clear <event>              drop a GM start/stop (back to the calendar)",
-		"       /event roll <event>               re-roll today's chance roll",
-		"       /event date <yyyy-mm-dd> [force]  simulate a day (dry run unless force)",
-		"       /event xml                        regenerate the client Event Schedule",
-		"       /event <action> <event> [args]    an event's own action (listed by /event info)",
+		"Usage:",
+		"/event - this list",
+		"/event info <event> [args] - state, window, counters, map areas (median x,y,z for /pos), actions",
+		"/event start <event> [days] - GM start (default 1 day)",
+		"/event stop <event> - stop the running occurrence",
+		"/event clear <event> - drop a GM start/stop (back to the calendar)",
+		"/event roll <event> - re-roll today's chance roll",
+		"/event date <yyyy-mm-dd> [force] - simulate a day (dry run unless force)",
+		"/event xml - regenerate the client Event Schedule",
+		"/event <action> <event> [args] - an event's own action (listed by /event info)",
 	}, "\n")
 	S.USAGE = USAGE
 
@@ -188,13 +189,13 @@ return function(S)
 
 	function S.eventListText(now)
 		local report = S.evaluate(now or os.time(), { dryRun = true })
-		local L = { string.format("Events - event day %s. id (aliases) / name / state / window or next date", Calendar.formatDn(report.today)) }
+		local L = { string.format("Events, event day %s (id (aliases) - name: state, window or next date):", Calendar.formatDn(report.today)) }
 		local planned = {}
 		for _, r in ipairs(report.rows) do
 			if r.def.planned then
 				planned[#planned + 1] = r.def.id
 			else
-				L[#L + 1] = string.format("%-34s %-26s %-12s %s", r.def.id .. aliasText(r.def.id), r.def.name or r.def.id, stateWord(r), windowText(r))
+				L[#L + 1] = string.format("%s - %s: %s, %s", r.def.id .. aliasText(r.def.id), r.def.name or r.def.id, stateWord(r), windowText(r))
 			end
 		end
 		L[#L + 1] = "planned (calendar only, cannot start): " .. table.concat(planned, ", ")
