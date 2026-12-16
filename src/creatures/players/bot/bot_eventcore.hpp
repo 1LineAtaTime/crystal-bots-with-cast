@@ -1824,6 +1824,27 @@ namespace botevent {
 			}
 			return d;
 		}
+		// The chasers one orthogonal step closer to `p` (a monster's A* prefers the orthogonal step that shortens the
+		// Manhattan distance most; one already next to `p` stays).
+		inline std::vector<Pt> advance(const Grid &g, const std::vector<Pt> &threats, Pt p) {
+			std::vector<Pt> out;
+			for (const auto &t : threats) {
+				Pt b = t;
+				int32_t bd = std::abs(t.x - p.x) + std::abs(t.y - p.y);
+				if (reach(t, p) > 0) {
+					for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 } }) {
+						const int32_t qx = t.x + d.first, qy = t.y + d.second;
+						const int32_t qd = std::abs(qx - p.x) + std::abs(qy - p.y);
+						if (g.walk(qx, qy) && qd < bd) {
+							b = { qx, qy, t.z };
+							bd = qd;
+						}
+					}
+				}
+				out.push_back(b);
+			}
+			return out;
+		}
 		// The next tile for a bot at `me` (me itself = stay): never a tile next to a chaser when any other is open, then
 		// the safest up to `want` (reach >= want counts as safe), then the cheapest walk to the field's goal, orthogonal
 		// before diagonal. `blocked` = tiles taken this moment (creatures, armed traps: a step disarms them).
@@ -1839,26 +1860,8 @@ namespace botevent {
 			auto open = [&](int32_t x, int32_t y) {
 				return g.walk(x, y) && !isBlocked(x, y);
 			};
-			// The chasers one orthogonal step closer to `p` (a monster's A* prefers the orthogonal step that shortens
-			// the Manhattan distance most).
 			auto advanced = [&](Pt p) {
-				std::vector<Pt> out;
-				for (const auto &t : threats) {
-					Pt b = t;
-					int32_t bd = std::abs(t.x - p.x) + std::abs(t.y - p.y);
-					if (reach(t, p) > 0) {
-						for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 } }) {
-							const int32_t qx = t.x + d.first, qy = t.y + d.second;
-							const int32_t qd = std::abs(qx - p.x) + std::abs(qy - p.y);
-							if (g.walk(qx, qy) && qd < bd) {
-								b = { qx, qy, t.z };
-								bd = qd;
-							}
-						}
-					}
-					out.push_back(b);
-				}
-				return out;
+				return advance(g, threats, p);
 			};
 			Pt best = me;
 			int64_t bestScore = INT64_MIN;
@@ -1894,6 +1897,30 @@ namespace botevent {
 				}
 			}
 			return best;
+		}
+		// Several kite steps at once: the engine decides for an awake bot about every 0.5 s (debug trace: 520-560 ms), so
+		// one queued step a decision capped a bot at ~2 steps/s, the elementals' own pace (a level-118 bot boxed in by
+		// three). Each step is kiteStep's, the chasers advanced by the time the steps take: `myStepMs` a step of the bot
+		// (an orthogonal one), `theirStepMs` a chaser's. Stops at a stay.
+		inline std::vector<Pt> kitePath(const Grid &g, Pt me, std::vector<Pt> threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
+		                                 int32_t steps, int32_t myStepMs, int32_t theirStepMs) {
+			std::vector<Pt> out;
+			int64_t mine = 0, theirs = 0;
+			Pt cur = me;
+			for (int32_t i = 0; i < steps; ++i) {
+				const Pt n = kiteStep(g, cur, threats, blocked, fld, want);
+				if (n.x == cur.x && n.y == cur.y) {
+					break;
+				}
+				out.push_back(n);
+				mine += static_cast<int64_t>(std::max(1, myStepMs)) * (n.x != cur.x && n.y != cur.y ? DIAG_COST : 1);
+				cur = n;
+				while (theirStepMs > 0 && theirs + theirStepMs <= mine) {
+					theirs += theirStepMs;
+					threats = advance(g, threats, cur);
+				}
+			}
+			return out;
 		}
 		// Where to stand so a chaser at `c` walks onto `over` (an armed trap; the angry king onto the strong beer's side):
 		// on `over`'s far side from the chaser, `k` tiles on the axis the chaser is farther along (chasers close in

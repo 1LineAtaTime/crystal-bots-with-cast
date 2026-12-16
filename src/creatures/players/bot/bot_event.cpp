@@ -7992,9 +7992,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					for (const auto &t : threats) {
 						th += fmt::format(" {},{}", t.x - kFtArena.x0, t.y - kFtArena.y0);
 					}
-					g_logger().info("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} th=[{}]", bot.name, here.x - kFtArena.x0,
+					g_logger().info("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} myMs={} th=[{}]", bot.name, here.x - kFtArena.x0,
 					                here.y - kFtArena.y0, next.x - kFtArena.x0, next.y - kFtArena.y0, goal.x - kFtArena.x0, goal.y - kFtArena.y0, want,
-					                botevent::feast::reachOf(threats, pos3), player->listWalkDir.size(), th);
+					                botevent::feast::reachOf(threats, pos3), player->listWalkDir.size(), player->getStepDuration(DIRECTION_NORTH), th);
 				}
 				if (np == here) {
 					if (!player->listWalkDir.empty()) {
@@ -8037,15 +8037,33 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.odKiteSteps += static_cast<int32_t>(dirs.size());
 					return np;
 				}
-				if (player->listWalkDir.size() == 1 && player->listWalkDir.front() == dirs.front()) {
-					return np; // that step is already queued
+				// Chasers near: the next ~0.7 s of steps (the engine decides again in ~0.5 s and replaces them), the
+				// chasers moved on by their own step time as the steps go.
+				const int32_t myMs = std::max<int32_t>(50, player->getStepDuration(DIRECTION_NORTH));
+				int32_t theirMs = 0;
+				for (const auto &cr : creaturesIn(kFtArena, [](const std::shared_ptr<Creature> &c) { return c->getMonster() != nullptr && c->getSpeed() > 0; })) {
+					const int32_t d = cr->getStepDuration(DIRECTION_NORTH);
+					theirMs = theirMs == 0 ? d : std::min(theirMs, d);
+				}
+				const int32_t steps = std::clamp(700 / myMs + 1, 2, 6);
+				const auto path = botevent::feast::kitePath(grid, pos3, threats, blocked, fld, want, steps, myMs, theirMs);
+				dirs.clear();
+				botevent::Pt cur = pos3;
+				for (const auto &q : path) {
+					dirs.push_back(getDirectionTo(Position(static_cast<uint16_t>(cur.x), static_cast<uint16_t>(cur.y), here.z),
+					                              Position(static_cast<uint16_t>(q.x), static_cast<uint16_t>(q.y), here.z), false));
+					cur = q;
+				}
+				if (dirs.empty()) {
+					return here;
 				}
 				if (!player->listWalkDir.empty()) {
 					player->listWalkDir.clear();
 					player->stopEventWalk();
 				}
+				std::reverse(dirs.begin(), dirs.end()); // startAutoWalk takes the first step from the back
 				player->startAutoWalk(dirs);
-				run.odKiteSteps++;
+				run.odKiteSteps += static_cast<int32_t>(dirs.size());
 				return np;
 			};
 			if (fv.kind == botevent::feast::Kind::STEW) {
