@@ -338,7 +338,29 @@ return function(Calendar)
 			display = disp("World Quest: Devovorga stirs deep under Vengoth. Wake her, slay her five incarnations behind the portals all over the world, then destroy her cocoon and Devovorga herself.", "#6c3483", "#4a235a", 8),
 		},
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, official = true, rule = R.fixed({ "08-05", "08-12" }), rewardDays = 7 },
-		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", planned = true, official = true, rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }) },
+		{
+			-- events/last_creep_standing.lua: Casper north of Darashia, a round every 4 hours (announced 15 minutes
+			-- before), Kurik's illusionist stage (floor 11, hand-mapped from the tibia-map-data minimap, built at
+			-- activation), eight cycles, the reward room. Last Creep Standing: the 20th to the 25th of every
+			-- month except March, September and October. The world reward is last_creep_standing_bonus.
+			id = "last_creep_standing",
+			name = "Last Creep Standing",
+			kind = "bar",
+			official = true,
+			rule = R.monthly({ from = 20, to = 25, except = { 3, 9, 10 } }),
+			display = disp("World Task: Kurik's challenge north of Darashia. Ask Casper for a shapechanger and stand on his carpet: every four hours the Darashian journey begins. Win enough rounds and Kurik blesses the world with faster respawn.", "#a569bd", "#6c3483", 6),
+		},
+		{
+			-- the Last Creep Standing world reward, started by events/last_creep_standing.lua when the world has won
+			-- enough rounds: 20 % more respawn (Last Creep Standing) for 7 days (own default, video
+			-- a video: "for a week"). The spawn rate reaches the spawns at the next server start.
+			id = "last_creep_standing_bonus",
+			name = "Kurik's Blessing",
+			kind = "bonus",
+			rule = R.manual(),
+			rates = { spawn = 120 },
+			display = disp("Last Creep Standing world reward: Kurik blessed the world with 20 % more respawn.", "#bb8fce", "#76448a", 6),
+		},
 		{ id = "pirates_death", name = "A Pirate's Death to Me", kind = "bar", planned = true, rule = R.candidates({ rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3 }), chance = 50 }) },
 		{
 			-- events/nimmersatt.lua: the heist on Banor's Eye (Rascalio, the snowballs, the Lava Wall, the Dragon Brides,
