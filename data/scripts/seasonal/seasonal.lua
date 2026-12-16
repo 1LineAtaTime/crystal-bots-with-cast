@@ -81,7 +81,12 @@ function seasonalStartup.onStartup()
 	if selftest and selftest ~= "" then
 		addEvent(function()
 			for cmd in selftest:gmatch("[^;]+") do
-				Seasonal.log("selftest /event %s\n%s", cmd, Seasonal.commandText(cmd))
+				Seasonal.log("selftest /event %s", cmd)
+				for line in (Seasonal.commandText(cmd) .. "\n"):gmatch("([^\n]*)\n") do
+					if line ~= "" then
+						Seasonal.log("selftest   %s", line)
+					end
+				end
 			end
 		end, 2000)
 	end
@@ -106,10 +111,17 @@ function eventCommand.onSay(player, words, param)
 	logCommand(player, words, param)
 	local text, logId, logParam = Seasonal.eventCommand(player, param)
 	text = tostring(text or "")
-	if logId then
-		Seasonal.log("%s: GM %s: %s -> %s", logId, player:getName(), logParam or "", text)
-	else
-		Seasonal.log("%s: /event %s\n%s", player:getName(), param or "", text)
+	-- one log line per output line (the journal readers match line by line, and a continuation
+	-- line has no timestamp): "<id>: GM <name>: <action> <args> -> <first line>", then "<id>:   <line>"
+	local prefix = logId or "event"
+	local first = true
+	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+		if first then
+			Seasonal.log("%s: GM %s: %s -> %s", prefix, player:getName(), logId and (logParam or "") or ("/event " .. (param or "")), line)
+			first = false
+		elseif line ~= "" then
+			Seasonal.log("%s:   %s", prefix, line)
+		end
 	end
 	if #text > 240 or text:find("\n") then
 		player:showTextDialog(639, text)
