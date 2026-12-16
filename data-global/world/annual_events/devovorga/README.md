@@ -62,6 +62,10 @@ on (also when the window opens later that day) and stay until the next restart, 
 on a day outside the window has none. The
 script's step-in events work on the position, so a portal tile without its item does nothing.
 
+## Re-check against footage (2026-12-16 follow-up)
+
+
+
 ## Regenerate
 
 ```

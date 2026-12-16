@@ -42,6 +42,8 @@ end
 
 local VOMIT, BROOM, TELEPORT = 32022, 3454, 1949
 local HOLE, LADDER = 385, 1948
+-- the cave floor of feeding_grounds.otbm: rock soil 7880 and mossy floor 39369-39371
+local FLOOR = { [7880] = true, [39369] = true, [39370] = true, [39371] = true }
 
 local FG = {
 	cost = 10,
@@ -78,9 +80,20 @@ local BOXES = {
 ORCSOBERFEST_FEEDING = ORCSOBERFEST_FEEDING or { mobs = {}, vomit = {}, loop = 0 }
 local S = ORCSOBERFEST_FEEDING
 
+-- in a box and on the cave's own ground (rock soil, moss, a hole, the mossy wall), or on no tile at all (a login
+-- with the map not loaded); other maps' tiles inside the boxes are not the cave
 local function inCave(pos)
 	local b = BOXES[pos.z]
-	return b ~= nil and pos.x >= b.x1 and pos.x <= b.x2 and pos.y >= b.y1 and pos.y <= b.y2 and Tile(pos) ~= nil
+	if not (b ~= nil and pos.x >= b.x1 and pos.x <= b.x2 and pos.y >= b.y1 and pos.y <= b.y2) then
+		return false
+	end
+	local tile = Tile(pos)
+	local g = tile and tile:getGround()
+	if not g then
+		return true
+	end
+	local gid = g:getId()
+	return FLOOR[gid] or gid == HOLE or (gid >= 15347 and gid <= 15350)
 end
 O.inFeedingGrounds = inCave
 O.isFeedingTile = inCave
@@ -137,8 +150,9 @@ local function build()
 						else
 							S.feast = pos
 						end
-					elseif tile:getItemCount() == 0 and not tile:hasFlag(TILESTATE_BLOCKSOLID) then
-						-- rock soil / mossy floor with nothing on it (the slope's stones and the mossy wall block)
+					elseif FLOOR[gid] and tile:getItemCount() == 0 then
+						-- rock soil / mossy floor with nothing on it (the slope's stones and the mossy wall block;
+						-- other maps' tiles inside the boxes are not the cave)
 						walk[#walk + 1] = pos
 					end
 				end
