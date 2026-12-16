@@ -1450,7 +1450,7 @@ namespace {
 		int32_t islandLive = 0, orgersLive = 0;
 		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
 		int32_t orgersZ11 = 0, orgersZ12 = 0;
-		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0;
+		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0, pushes = 0;
 		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
@@ -1517,6 +1517,81 @@ namespace {
 	const Position kOrHoles[OR_HOLES_N] = { Position(33827, 31023, 11), Position(33840, 31031, 11), Position(33861, 31070, 11), Position(33836, 31083, 11) };
 	bool isLadderId(uint16_t id) {
 		return id == 1948;
+	}
+	// Orcsoberfest Island's Celebrating Orgers are pushable and immune, and two of their six spawns sit on the
+	// sty's approach (33865,31099 / 33869,31099, radius 3): bot pathing treats them as blockers, so a bot could
+	// stand boxed in there for minutes (arms orcs3 + orcs5: 2 + 2 feeding exit_stuck from (33861-33867,31098-31100),
+	// 96 walk-fastfails on one tile; IMMUNE_SKIP site=blocker). A player pushes them aside: a bot that has not
+	// moved for 3 s pushes each one next to it a tile on (away from itself first), at most once per 2 s.
+	struct OrStill {
+		Position at {};
+		int64_t sinceMs = 0, pushMs = 0;
+	};
+	inline std::unordered_map<uint32_t, OrStill> s_orStill;
+	int32_t orPushCelebrants(uint32_t guid, const std::shared_ptr<Player> &player, int64_t now, uint64_t &pushes) {
+		const Position at = player->getPosition();
+		auto &st = s_orStill[guid];
+		if (st.at != at) {
+			st.at = at;
+			st.sinceMs = now;
+			return 0;
+		}
+		if (now - st.sinceMs < 3000 || now - st.pushMs < 2000) {
+			return 0;
+		}
+		st.pushMs = now;
+		int32_t pushed = 0;
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Position cp(static_cast<uint16_t>(at.x + dx), static_cast<uint16_t>(at.y + dy), at.z);
+				const auto tile = g_game().map.getTile(cp);
+				const auto* creatures = tile ? tile->getCreatures() : nullptr;
+				if (!creatures) {
+					continue;
+				}
+				std::shared_ptr<Monster> orger;
+				for (const auto &c : *creatures) {
+					if (const auto m = c ? c->getMonster() : nullptr; m && m->isPushable() && lower(m->getName()) == "celebrating orger") {
+						orger = m;
+						break;
+					}
+				}
+				if (!orger) {
+					continue;
+				}
+				// away from the bot first, then the other tiles next to it that are not next to the bot
+				std::array<Position, 9> cand {};
+				size_t n = 0;
+				cand[n++] = Position(static_cast<uint16_t>(cp.x + dx), static_cast<uint16_t>(cp.y + dy), cp.z);
+				for (int32_t ex = -1; ex <= 1; ++ex) {
+					for (int32_t ey = -1; ey <= 1; ++ey) {
+						const Position q(static_cast<uint16_t>(cp.x + ex), static_cast<uint16_t>(cp.y + ey), cp.z);
+						if ((ex == 0 && ey == 0) || q == cand[0] || evCheb(q, at) <= 1) {
+							continue;
+						}
+						if (n < cand.size()) {
+							cand[n++] = q;
+						}
+					}
+				}
+				for (size_t i = 0; i < n; ++i) {
+					const auto to = g_game().map.getTile(cand[i]);
+					if (to && g_game().internalMoveCreature(orger, to, 0) == RETURNVALUE_NOERROR) {
+						pushed++;
+						pushes++;
+						break;
+					}
+				}
+			}
+		}
+		if (pushed > 0) {
+			st.sinceMs = now;
+			g_logger().info("[EVENT] od push bot='{}' guid={} pushed={} at=({},{},{}) total={}", player->getName(), guid, pushed, at.x, at.y, at.z, pushes);
+		}
+		return pushed;
 	}
 	// The nearest floor link on the bot's floor: a hole on z11, a ladder on z12 (same x,y).
 	Position orNearestLink(const Position &here) {
@@ -1591,10 +1666,10 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEEDING) {
 			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
-			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={} pickNoRoom={}",
+			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={} pickNoRoom={} pushes={}",
 			                   s_od.caveEnters, s_od.caveEnterFails, pct(s_od.caveEnters, s_od.caveEnterFails), s_od.orgerKills, s_od.foodPicks, s_od.feeds,
 			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks,
-			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails, s_od.pickNoRoom);
+			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails, s_od.pickNoRoom, s_od.pushes);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
 			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
@@ -6203,6 +6278,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 	const Position here = bot.currentPos;
 	const bool inCave = kOrCave.contains(toPt(here));
 	const bool onIsland = kOrIsland.contains(toPt(here));
+	if (onIsland && here.z == 7 && (bot.hasWalkTarget || run.leg == Leg::WALK)) { // standing to feed is not stuck
+		orPushCelebrants(bot.guid, player, now, s_od.pushes);
+	}
 
 	// The creature being fought died (by this bot or another): count it once per run.
 	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
@@ -6891,6 +6969,9 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 				return stepOut(kOrCaveExit, kOrCaveArrive, "cave_exit");
 			}
 			if (kOrIsland.contains(toPt(here))) {
+				if (const auto pl = here.z == 7 ? bot.getPlayer() : nullptr) {
+					orPushCelebrants(bot.guid, pl, OTSYS_TIME(), s_od.pushes);
+				}
 				// From the porker's sty a planner walk to the pier can queue nothing (arm orcs3: 72 NAV_WEDGED at
 				// (33866,31100,7), 2 of 5 leaves from there exit_stuck): a live short walk to the middle of the island
 				// first (botnavsim: sty -> mid 37-43 tiles, mid -> pier 44, PASS), then the pier as before.
