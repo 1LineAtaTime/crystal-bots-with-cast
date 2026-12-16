@@ -51,7 +51,7 @@
 	    Devovorga stays in the lair until stage 3;
 	  * "contributed enough": at least CONTRIB_PCT % of the creature's health in total and a hit in its last 60 s
 	    (the Creature damage map keeps the total and the last hit);
-	  * the portals refuse players outside their level range and bot players; before the rumble they lead nowhere;
+	  * the portals refuse players outside their level range and bot players not on a Devovorga event run (#68); before the rumble they lead nowhere;
 	  * the reward room is Crystal's three treasure-chest rooms west of the lair (z10): the gate sends players to
 	    the first room, its 10840 gate leads level 40+ on into the second; chest -> reward:
 	    32879,31517 statue, 32891,31499 stone of insight, 32900,31511 the level 20 backpack (level 20+),
@@ -795,6 +795,16 @@ local function toRewardRoom(player)
 end
 
 -- the reward room through any gate while the world reward runs; false = not handled
+-- bot players pass the Vengoth gate and the portals only on a Rise of Devovorga event run (the bot engine's
+-- strategy); any other bot walk is turned back as before
+local function botOnDevoRun(player)
+	if not Game.botCommand then
+		return false
+	end
+	local reply = Game.botCommand(player:getName(), "event onrun", "devovorga")
+	return type(reply) == "string" and reply:find("onrun devo_", 1, true) ~= nil
+end
+
 local function rewardGate(player, fromPosition)
 	if not D.rewardActive() then
 		return false
@@ -808,13 +818,24 @@ local function rewardGate(player, fromPosition)
 	return true
 end
 
+-- a way OUT (a lair gate, the chamber exit) while the world reward runs: an eligible character goes on to the
+-- reward room, anyone else leaves as usual. Only the ways IN refuse (rewardGate): refusing here trapped a
+-- non-eligible character in a lair once the event was won (bot arm, Chikhaton's lair)
+local function rewardExitGate(player)
+	if D.rewardActive() and D.isEligible(player) then
+		toRewardRoom(player)
+		return true
+	end
+	return false
+end
+
 local vengothGate = MoveEvent()
 function vengothGate.onStepIn(creature, item, position, fromPosition)
 	local player = creature:getPlayer()
 	if not player then
 		return true
 	end
-	if player:isBotPlayer() then
+	if player:isBotPlayer() and not botOnDevoRun(player) then
 		pushBack(player, fromPosition)
 		return true
 	end
@@ -840,7 +861,7 @@ function lairExit.onStepIn(creature, item, position, fromPosition)
 	if not player then
 		return true
 	end
-	if rewardGate(player, fromPosition) then
+	if rewardExitGate(player) then
 		return true
 	end
 	travel(player, POS.vengothLanding, "left Devovorga's lair")
@@ -880,7 +901,7 @@ function portal.onStepIn(creature, item, position, fromPosition)
 	if not inc then
 		return true
 	end
-	if player:isBotPlayer() then
+	if player:isBotPlayer() and not botOnDevoRun(player) then
 		pushBack(player, fromPosition)
 		return true
 	end
@@ -917,7 +938,7 @@ function lairGate.onStepIn(creature, item, position, fromPosition)
 	end
 	for _, inc in ipairs(INC) do
 		if inc.gate == position then
-			if rewardGate(player, fromPosition) then
+			if rewardExitGate(player) then
 				return true
 			end
 			travel(player, inc.landing, "left the " .. inc.key .. " lair")

@@ -347,3 +347,6 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2181,Event leg: Darashia to Drefia,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Darashia,,0
 2182,Nightmare Isles (Darashia west portal),13,400,9999,15,0,3,3,3,1,0,hunt,manual,Nightmare_Isles.cfg patrol + #67 portal leg,Darashia,,0
 2183,Nightmare Isles (Ankrahmun north portal),10,400,9999,15,0,3,3,3,1,0,hunt,manual,Nightmare_Isles.cfg patrol + #67 portal leg,Ankrahmun,,0
+2184,Event leg: Carlin to the Dark Knowledge portal,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
+2185,Event leg: the Dark Knowledge portal to Carlin,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
+2186,Event leg: Vengoth to Yalahar,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Yalahar,,0

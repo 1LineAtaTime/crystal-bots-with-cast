@@ -1309,6 +1309,383 @@ namespace {
 		return -1;
 	}
 
+	// =========================================================================================
+	// Orcsoberfest and Rise of Devovorga (#68): the strategy table (the core's own
+	// positions: data/scripts/seasonal/events/orcsoberfest*.lua, devovorga.lua), the world adapter's cache and
+	// the closed-loop counters.
+	// =========================================================================================
+	// The island: the tent teleport south of Thais (placed only inside the window with the island loaded) and
+	// the pier teleport back. Bots hunt the western z7 surface (botnavsim: every patrol pair PASS 0 hops).
+	const Position kOrTent(32360, 32296, 7);
+	const Position kOrThaisLanding(32361, 32297, 7);
+	const Position kOrArrival(33805, 31084, 7);
+	const Position kOrPier(33794, 31088, 7);
+	const Position kOrPierNear(33797, 31085, 7);
+	constexpr uint16_t kOrTentItem = 1949;
+	constexpr botevent::Box kOrIsland { 33740, 30980, 33920, 31145, 7, 7 };
+	const botevent::Site kOrIslandSite { "Orcsoberfest Island", TOWN_THAIS, kOrIsland, 0, { 33797, 31085, 7 }, 4, 0, { 32361, 32297, 7 }, { 32360, 32296, 7 },
+		                                 { 32361, 32297, 7 } };
+	constexpr size_t OR_PATROL_N = 6;
+	const Position kOrPatrol[OR_PATROL_N] = { Position(33780, 31086, 7), Position(33790, 31076, 7), Position(33770, 31075, 7),
+		                                      Position(33765, 31066, 7), Position(33770, 31095, 7), Position(33797, 31085, 7) };
+	// The Feeding Grounds (orcsoberfest_feeding.lua): the teleport north of the arrival opens the runtime-built
+	// cave (z11/z12) for 10 Schnitzel Points (2 hours); its exit puts you back in front of it. The porker's sty
+	// (orcsoberfest_porker.lua): the food is used on the porker from outside the fence.
+	const Position kOrFeedEntry(33805, 31081, 7), kOrFeedOutside(33805, 31083, 7);
+	const Position kOrCaveExit(33779, 31089, 11), kOrCaveArrive(33780, 31089, 11), kOrFeast(33822, 31107, 12);
+	const Position kOrPorker(33873, 31103, 7), kOrPorkerFront(33869, 31103, 7), kOrIslandMid(33835, 31092, 7);
+	constexpr uint16_t kOrPorkerItems[3] = { 32023, 32024, 32025 };
+	constexpr botevent::Box kOrCave { 33758, 31005, 33904, 31135, 11, 12 };
+	const botevent::Site kOrFeedSite { "Orcsoberfest Feeding Grounds", TOWN_THAIS, { 33740, 30980, 33920, 31145, 7, 12 }, 0, { 33805, 31083, 7 }, 2, 0,
+		                               { 32361, 32297, 7 }, { 32360, 32296, 7 }, { 32361, 32297, 7 } };
+	const Position kOrCavePatrol[OR_PATROL_N] = { Position(33785, 31086, 11), Position(33795, 31097, 11), Position(33815, 31097, 11),
+		                                          Position(33828, 31090, 11), Position(33845, 31080, 11), Position(33792, 31075, 11) };
+	// The island's game teleports and the cave's: tiles bot pathfinding routes around (Tile::setBotAvoidStepTiles),
+	// so a bot walking past (or patrolling the cave) is never thrown into an attraction or out of the cave.
+	const Position kOrAvoid[] = { kOrFeedEntry, Position(33858, 31084, 7), Position(33858, 31117, 7), Position(33861, 31115, 7), Position(33876, 31076, 7),
+		                          kOrPier, kOrCaveExit, kOrFeast, Position(33830, 31100, 10) };
+	// The Great Schnitzel Hunt (orcsoberfest_schnitzel.lua): the omnious cauldron lands on a free tile within 4
+	// of one of these 17 spots (the official Orcsoberfest quest details); jumping in puts you in the z10 lair, its exit
+	// teleport puts you south of the cauldron. Towns without their own temple go to the nearest one's.
+	constexpr uint16_t kOrCauldron = 32042, kOrGrinder = 32093;
+	constexpr botevent::Box kOrLair { 33830, 31090, 33842, 31100, 10, 10 };
+	const Position kOrLairArrive(33836, 31099, 10), kOrLairExit(33830, 31100, 10);
+	const Position kOrLairExitFront(33831, 31100, 10); // within stepOut's 3 tiles of the exit (botnavsim: 4 from the arrival)
+	constexpr int32_t OR_TOWNS = 17;
+	struct OrTown {
+		const char* name;
+		const char* townName; // the Crystal town the trip goes through
+		Position spot;
+		// botnavsim zroute temple -> spot (navsim/zroute_results.txt): Farmine (the temple is on z11, the
+		// elevator to the surface is a lever ride the planner cannot plan) and Venore (no walk across the swamp
+		// at (32793,32169,7)) have none, so no bot is sent while the cauldron stands there (joinNoRoute=).
+		bool walk = true;
+	};
+	const OrTown kOrTowns[OR_TOWNS] = {
+		{ "Ab'Dendriel", "Ab'Dendriel", Position(32605, 31721, 7) }, { "Ankrahmun", "Ankrahmun", Position(33220, 32753, 7) },
+		{ "Carlin", "Carlin", Position(32269, 31659, 7) },           { "Cormaya", "Edron", Position(33331, 32034, 7) },
+		{ "Darashia", "Darashia", Position(33246, 32345, 7) },       { "Edron", "Edron", Position(33275, 31711, 7) },
+		{ "Farmine", "Farmine", Position(33098, 31501, 7), false },         { "Fibula", "Thais", Position(32197, 32376, 7) },
+		{ "Issavi", "Issavi", Position(33901, 31592, 7) },           { "Kazordoon", "Kazordoon", Position(32683, 31907, 7) },
+		{ "Liberty Bay", "Liberty Bay", Position(32255, 32725, 7) }, { "Port Hope", "Port Hope", Position(32593, 32830, 7) },
+		{ "Rathleton", "Rathleton", Position(33567, 31951, 7) },     { "Svargrond", "Svargrond", Position(32090, 31247, 7) },
+		{ "Thais", "Thais", Position(32241, 32292, 7) },             { "Venore", "Venore", Position(32745, 32182, 7), false },
+		{ "Yalahar", "Yalahar", Position(32833, 31164, 7) },
+	};
+	// Each town's run site; gate / gateFront / home follow the cauldron the scan found there (mutable: the
+	// cauldron lands on the first free tile near the spot, eventOdWorldTick).
+	std::array<botevent::Site, OR_TOWNS> s_orSchnSite {};
+	// How long after the cauldron appears before bots "know" where it is: players learn it from the All Knowing
+	// Sausages (100 festive points) or from each other; a bot has neither, so it waits this long (own default).
+	constexpr int64_t OR_CAULDRON_KNOWN_MS = 10 * 60 * 1000;
+
+	// Rise of Devovorga: the five incarnation portals (devovorga.lua INC). Soul (Plains of Havoc) has no walkable
+	// way from any town in the planner (botnavsim zroute Thais/Venore/Kazordoon -> its portal: FAIL / NO-ROUTE),
+	// so no bot is sent there. Dark Knowledge (Folda) is reached by Nielson's boat from Carlin (legs 2184/2185).
+	struct DevoInc {
+		botevent::Site site; // gate = the portal, gateFront = its landing, region = the lair (+1 for the gate tile)
+		Position spawn, gate, landing; // the incarnation's spawn, the lair's way out, where that way out puts you
+		bool reachable;
+		// Where bots wait for the respawn when that is not by the spawn: Phrodomo rises at the top of a 2-wide
+		// corridor (botnavsim levelrooms chart), so waiting there blocked the only way back to the gate (#68 arm 1:
+		// 13 exit_stuck, all in this lair); the room north of it holds a crowd. {} = by the spawn.
+		Position wait {};
+	};
+	const DevoInc kDevoInc[5] = {
+		{ { "Anmothra's lair (soul)", TOWN_THAIS, { 32630, 32301, 32645, 32314, 8, 8 }, 0, { 32636, 32303, 8 }, 3, 0, { 32629, 32329, 7 }, { 32628, 32329, 7 }, { 32629, 32329, 7 } },
+		  Position(32637, 32307, 8), Position(32636, 32302, 8), Position(32629, 32329, 7), false },
+		{ { "Irahsae's lair (fury)", TOWN_DARASHIA, { 32957, 32395, 32978, 32430, 8, 8 }, 0, { 32975, 32427, 8 }, 3, 0, { 32976, 32429, 7 }, { 32975, 32429, 7 }, { 32976, 32429, 7 } },
+		  Position(32968, 32411, 8), Position(32975, 32428, 8), Position(32976, 32429, 7), true },
+		{ { "Teneshpar's lair (dark knowledge)", TOWN_CARLIN, { 31932, 31528, 31960, 31562, 8, 8 }, 2184, { 31952, 31560, 8 }, 3, 2185, { 32235, 31675, 7 }, { 31964, 31582, 7 }, { 31965, 31582, 7 } },
+		  Position(31947, 31541, 8), Position(31952, 31561, 8), Position(31965, 31582, 7), true },
+		{ { "Chikhaton's lair (power)", TOWN_EDRON, { 33316, 31727, 33344, 31747, 8, 8 }, 0, { 33339, 31729, 8 }, 3, 0, { 33325, 31741, 7 }, { 33326, 31741, 7 }, { 33325, 31741, 7 } },
+		  Position(33328, 31738, 8), Position(33339, 31728, 8), Position(33325, 31741, 7), true },
+		{ { "Phrodomo's lair (hatred)", TOWN_CARLIN, { 32145, 31819, 32157, 31847, 8, 8 }, 0, { 32149, 31845, 8 }, 3, 0, { 32169, 31829, 7 }, { 32168, 31829, 7 }, { 32169, 31829, 7 } },
+		  Position(32151, 31832, 8), Position(32148, 31845, 8), Position(32169, 31829, 7), true, Position(32150, 31826, 8) },
+	};
+	// The reward room (devovorga.lua): while the world reward runs every portal takes an eligible character into
+	// room A (the statue chest, level 20). Rooms B and C (stone of insight, the three backpacks) have no walkable
+	// way in from room A on this map (botnavsim on a live dump; the "~" wall teleports lead nowhere), so bots
+	// open the statue chest only. Room A's exit puts you on Vengoth; Harlow's boat (leg 2186) takes you to Yalahar.
+	constexpr botevent::Box kDevoRewardRoom { 32874, 31505, 32892, 31522, 10, 10 };
+	const Position kDevoRewardA(32880, 31511, 10), kDevoStatue(32879, 31517, 10), kDevoRewardExit(32887, 31516, 10);
+	const Position kDevoRewardExitFront(32886, 31516, 10); // within stepOut's 3 tiles of the exit (botnavsim: 9 from room A's landing)
+	const Position kDevoHarlowDock(32858, 31549, 7);
+	constexpr botevent::Box kDevoVengoth { 32835, 31440, 33010, 31600, 5, 10 };
+	constexpr uint32_t DEVO_BACK_LEG = 2186;
+	const int32_t kDevoRewardVia[3] = { 1, 3, 4 }; // the planner-walkable portals (fury, power, hatred)
+	std::array<botevent::Site, 3> makeDevoRewardSites() {
+		std::array<botevent::Site, 3> a {};
+		for (size_t i = 0; i < 3; ++i) {
+			const auto &inc = kDevoInc[kDevoRewardVia[i]];
+			a[i] = inc.site;
+			a[i].name = "Devovorga reward room";
+			a[i].region = kDevoRewardRoom;
+			a[i].stand = toPt(kDevoRewardA);
+			a[i].arriveRadius = 3;
+			a[i].legScriptId = 0;
+			a[i].backScriptId = DEVO_BACK_LEG;
+			a[i].home = toPt(kDevoHarlowDock);
+		}
+		return a;
+	}
+	const std::array<botevent::Site, 3> kDevoRewardSite = makeDevoRewardSites();
+
+	inline bool isOdEvent(EventId e) {
+		return e == EventId::ORCS_ISLAND || e == EventId::ORCS_SCHNITZEL || e == EventId::ORCS_FEEDING || e == EventId::DEVO_INCARNATION
+			|| e == EventId::DEVO_REWARD;
+	}
+	// Awake-only errands: the points, the food, the chest are the player's own (KV, the core's Actions).
+	inline bool isOdAwakeOnly(EventId e) {
+		return e == EventId::ORCS_SCHNITZEL || e == EventId::ORCS_FEEDING || e == EventId::DEVO_REWARD;
+	}
+
+	struct OdWorld {
+		int64_t nextMs = 0;
+		// Orcsoberfest: the calendar record (KV `seasonal`/`orcsoberfest`), the tent teleport, the cauldron
+		bool orKvFound = false, orKvActive = false, tent = false;
+		int32_t cauldron = -1; // kOrTowns index of the cauldron on the map (-1 = none)
+		Position cauldronPos {};
+		int64_t cauldronSinceMs = 0;
+		int32_t islandLive = 0, orgersLive = 0;
+		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
+		int32_t orgersZ11 = 0, orgersZ12 = 0;
+		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0, pushes = 0;
+		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
+		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
+		int32_t dvStage = 0, dvResult = -1;
+		int64_t dvOcc = 0, dvRewardUntil = 0;
+		std::string dvSub;
+		std::array<bool, 5> incAlive {};
+		// closed-loop counters (totals since load)
+		uint64_t grinds = 0, grindFails = 0, grinderPicks = 0, foodPicks = 0, feeds = 0, feedFails = 0, fatHits = 0;
+		uint64_t caveEnters = 0, caveEnterFails = 0, stepOk = 0, stepFails = 0, pickFails = 0, chests = 0, chestFails = 0;
+		std::array<uint64_t, 5> incJoin {}, incArrive {}, incKills {}, incEligible {};
+		std::array<uint64_t, OR_TOWNS> schnJoin {}, schnArrive {}, schnStuck {};
+		uint64_t islandKills = 0, orgerKills = 0, spawnKills = 0;
+		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0, joinLairsFull = 0;
+		std::map<std::string, uint64_t> fails;
+		std::unordered_map<uint64_t, uint32_t> claims; // item tile -> guid of the bot fetching it
+	};
+	OdWorld s_od;
+	std::vector<Position> s_furyAvoid; // the live Fury gate tile (crystal #88), merged with the Orcsoberfest tiles
+	std::vector<Position> s_odAvoid;
+	inline uint64_t odTileKey(const Position &p) {
+		return (static_cast<uint64_t>(p.x) << 24) | (static_cast<uint64_t>(p.y) << 8) | p.z;
+	}
+	void applyBotAvoidTiles() {
+		std::vector<Position> all = s_furyAvoid;
+		all.insert(all.end(), s_odAvoid.begin(), s_odAvoid.end());
+		Tile::setBotAvoidStepTiles(std::move(all));
+	}
+	bool tileHasItemId(const Position &pos, uint16_t id) {
+		const auto tile = g_game().map.getTile(pos);
+		if (!tile) {
+			return false;
+		}
+		if (const auto* items = tile->getItemList()) {
+			for (const auto &it : *items) {
+				if (it && it->getID() == id) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+	std::shared_ptr<Item> tileItemIf(const Position &pos, bool (*pred)(uint16_t)) {
+		const auto tile = g_game().map.getTile(pos);
+		if (!tile) {
+			return nullptr;
+		}
+		if (const auto* items = tile->getItemList()) {
+			for (const auto &it : *items) {
+				if (it && pred(it->getID())) {
+					return it;
+				}
+			}
+		}
+		return nullptr;
+	}
+	bool isGrinderId(uint16_t id) {
+		return id == kOrGrinder;
+	}
+	// The Feeding Grounds' two floors are joined only by 4 holes (z11) over 4 ladders (z12, item 1948). The cave is
+	// built at run time (orcsoberfest_feeding.lua), so neither the planners nor the nav dump know them: a bot steps
+	// into a hole and uses a ladder, as a player does. Arm both2: 60 min in, orgersLive=40 all on z12 (the Orgers
+	// respawn never within 7 of a player, so the bots crowding z11 pushed them all downstairs).
+	constexpr int OR_HOLES_N = 4;
+	const Position kOrHoles[OR_HOLES_N] = { Position(33827, 31023, 11), Position(33840, 31031, 11), Position(33861, 31070, 11), Position(33836, 31083, 11) };
+	bool isLadderId(uint16_t id) {
+		return id == 1948;
+	}
+	// Orcsoberfest Island's Celebrating Orgers are pushable and immune, and two of their six spawns sit on the
+	// sty's approach (33865,31099 / 33869,31099, radius 3): bot pathing treats them as blockers, so a bot could
+	// stand boxed in there for minutes (arms orcs3 + orcs5: 2 + 2 feeding exit_stuck from (33861-33867,31098-31100),
+	// 96 walk-fastfails on one tile; IMMUNE_SKIP site=blocker). A player pushes them aside: a bot that has not
+	// moved for 3 s pushes each one next to it a tile on (away from itself first), at most once per 2 s.
+	struct OrStill {
+		Position at {};
+		int64_t sinceMs = 0, pushMs = 0;
+	};
+	inline std::unordered_map<uint32_t, OrStill> s_orStill;
+	int32_t orPushCelebrants(uint32_t guid, const std::shared_ptr<Player> &player, int64_t now, uint64_t &pushes) {
+		const Position at = player->getPosition();
+		auto &st = s_orStill[guid];
+		if (st.at != at) {
+			st.at = at;
+			st.sinceMs = now;
+			return 0;
+		}
+		if (now - st.sinceMs < 3000 || now - st.pushMs < 2000) {
+			return 0;
+		}
+		st.pushMs = now;
+		int32_t pushed = 0;
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Position cp(static_cast<uint16_t>(at.x + dx), static_cast<uint16_t>(at.y + dy), at.z);
+				const auto tile = g_game().map.getTile(cp);
+				const auto* creatures = tile ? tile->getCreatures() : nullptr;
+				if (!creatures) {
+					continue;
+				}
+				std::shared_ptr<Monster> orger;
+				for (const auto &c : *creatures) {
+					if (const auto m = c ? c->getMonster() : nullptr; m && m->isPushable() && lower(m->getName()) == "celebrating orger") {
+						orger = m;
+						break;
+					}
+				}
+				if (!orger) {
+					continue;
+				}
+				// away from the bot first, then the other tiles next to it that are not next to the bot
+				std::array<Position, 9> cand {};
+				size_t n = 0;
+				cand[n++] = Position(static_cast<uint16_t>(cp.x + dx), static_cast<uint16_t>(cp.y + dy), cp.z);
+				for (int32_t ex = -1; ex <= 1; ++ex) {
+					for (int32_t ey = -1; ey <= 1; ++ey) {
+						const Position q(static_cast<uint16_t>(cp.x + ex), static_cast<uint16_t>(cp.y + ey), cp.z);
+						if ((ex == 0 && ey == 0) || q == cand[0] || evCheb(q, at) <= 1) {
+							continue;
+						}
+						if (n < cand.size()) {
+							cand[n++] = q;
+						}
+					}
+				}
+				for (size_t i = 0; i < n; ++i) {
+					const auto to = g_game().map.getTile(cand[i]);
+					if (to && g_game().internalMoveCreature(orger, to, 0) == RETURNVALUE_NOERROR) {
+						pushed++;
+						pushes++;
+						break;
+					}
+				}
+			}
+		}
+		if (pushed > 0) {
+			st.sinceMs = now;
+			g_logger().info("[EVENT] od push bot='{}' guid={} pushed={} at=({},{},{}) total={}", player->getName(), guid, pushed, at.x, at.y, at.z, pushes);
+		}
+		return pushed;
+	}
+	// The nearest floor link on the bot's floor: a hole on z11, a ladder on z12 (same x,y).
+	Position orNearestLink(const Position &here) {
+		Position best {};
+		int32_t bestD = INT32_MAX;
+		for (const auto &h : kOrHoles) {
+			const Position p(h.x, h.y, here.z);
+			if (evCheb(p, here) < bestD) {
+				bestD = evCheb(p, here);
+				best = p;
+			}
+		}
+		return best;
+	}
+	bool isFoodId(uint16_t id) {
+		return botevent::orcs::isFood(id);
+	}
+	bool isPorkerId(uint16_t id) {
+		return id == kOrPorkerItems[0] || id == kOrPorkerItems[1] || id == kOrPorkerItems[2];
+	}
+	// A number from the player's KV (`scope` / optional `sub` / key); 0 when missing.
+	double odKv(const std::shared_ptr<Player> &p, const char* scope, const char* sub, const char* key) {
+		if (!p) {
+			return 0.0;
+		}
+		auto kv = p->kv()->scoped(scope);
+		if (sub) {
+			kv = kv->scoped(sub);
+		}
+		const auto v = kv->get(key);
+		return v ? v->getNumber() : 0.0;
+	}
+	inline int32_t odPoints(const std::shared_ptr<Player> &p) {
+		return static_cast<int32_t>(std::llround(odKv(p, "orcsoberfest", "schnitzel", "points")));
+	}
+	inline int64_t odFeedAccessLeft(const std::shared_ptr<Player> &p) {
+		return std::max<int64_t>(0, std::llround(odKv(p, "orcsoberfest", "feeding", "until")) - static_cast<int64_t>(std::time(nullptr)));
+	}
+	inline bool odDevoEligible(const std::shared_ptr<Player> &p) {
+		return s_od.dvOcc != 0 && std::llround(odKv(p, "devovorga", nullptr, "eligible")) == s_od.dvOcc;
+	}
+	inline bool odStatueClaimed(const std::shared_ptr<Player> &p) {
+		return s_od.dvOcc != 0 && std::llround(odKv(p, "devovorga", nullptr, "chest-statue")) == s_od.dvOcc;
+	}
+	inline bool odPortalsOpen() {
+		return s_od.dvKvActive && botevent::devo::portalsOpen(s_od.dvStage, s_od.dvRumbled, s_od.dvS2done, s_od.dvSub, s_od.dvResult);
+	}
+	inline bool odRewardOpen() {
+		return s_od.dvResult == 1 && static_cast<int64_t>(std::time(nullptr)) < s_od.dvRewardUntil;
+	}
+	std::string odLoopStr(EventId e) {
+		std::string fs;
+		for (const auto &[k, n] : s_od.fails) {
+			fs += fmt::format(" {}={}", k, n);
+		}
+		const auto pct = [](uint64_t ok, uint64_t bad) {
+			return (ok + bad) ? ok * 100 / (ok + bad) : 100;
+		};
+		if (e == EventId::ORCS_SCHNITZEL) {
+			std::string towns;
+			for (int32_t i = 0; i < OR_TOWNS; ++i) {
+				if (s_od.schnJoin[i] != 0) {
+					towns += fmt::format(" {}:{}/{}/{}", kOrTowns[i].name, s_od.schnJoin[i], s_od.schnArrive[i], s_od.schnStuck[i]);
+				}
+			}
+			return fmt::format("cauldron={} '{}' knownSec={} grinds={} grindFails={} grindOk={}% grinderPicks={} spawnKills={} pickFails={} joinUnknown={} "
+			                   "joinAsleep={} joinNoRoute={} towns(join/arrive/stuck)=({})",
+			                   s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-",
+			                   s_od.cauldronSinceMs ? (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000 : -1, s_od.grinds, s_od.grindFails,
+			                   pct(s_od.grinds, s_od.grindFails), s_od.grinderPicks, s_od.spawnKills, s_od.pickFails, s_od.joinUnknown, s_od.joinAsleep, s_od.joinNoRoute,
+			                   towns.empty() ? std::string() : towns.substr(1));
+		}
+		if (e == EventId::ORCS_FEEDING) {
+			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
+			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={} pickNoRoom={} pushes={}",
+			                   s_od.caveEnters, s_od.caveEnterFails, pct(s_od.caveEnters, s_od.caveEnterFails), s_od.orgerKills, s_od.foodPicks, s_od.feeds,
+			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks,
+			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails, s_od.pickNoRoom, s_od.pushes);
+		}
+		if (e == EventId::DEVO_INCARNATION) {
+			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
+			                   s_od.incJoin[1], s_od.incJoin[2], s_od.incJoin[3], s_od.incJoin[4], s_od.incArrive[1], s_od.incArrive[2], s_od.incArrive[3],
+			                   s_od.incArrive[4], s_od.incKills[1], s_od.incKills[2], s_od.incKills[3], s_od.incKills[4],
+			                   s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4], s_od.joinNoPortal, s_od.joinLairsFull, s_od.incAlive[0] ? 1 : 0,
+			                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0);
+		}
+		if (e == EventId::DEVO_REWARD) {
+			return fmt::format("chests={} chestFails={} chestOk={}% joinNotEligible={} joinClaimed={} joinAsleep={}", s_od.chests, s_od.chestFails,
+			                   pct(s_od.chests, s_od.chestFails), s_od.joinNotEligible, s_od.joinClaimed, s_od.joinAsleep);
+		}
+		return fmt::format("islandLive={} islandKills={} stepOk={} stepFails={} strandHome={} exitStuck={} fails=({})", s_od.islandLive, s_od.islandKills,
+		                   s_od.stepOk, s_od.stepFails, s_od.strandHome, s_od.exitStuck, fs.empty() ? std::string() : fs.substr(1));
+	}
+
 } // namespace
 
 // =============================================================================================
@@ -1602,9 +1979,13 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 			g_logger().info("[EVENT] fury gate avoid tiles={}{}", avoid.size(),
 			                avoid.empty() ? std::string() : fmt::format(" at=({},{},{})", avoid[0].x, avoid[0].y, avoid[0].z));
-			Tile::setBotAvoidStepTiles(std::move(avoid));
+			s_furyAvoid = std::move(avoid); // #85: one list with the Orcsoberfest teleports (applyBotAvoidTiles)
+			applyBotAvoidTiles();
 		}
 	}
+
+	// --- Orcsoberfest (#85) / Rise of Devovorga (#68): calendar records, the tent, the cauldron, the core's world state.
+	eventOdWorldTick(nowMs);
 
 	// --- Winterlight Solstice (#58): the calendar record + both boats + the island census, every 10 s.
 	// The record is written for every id at boot (runtime.lua), so the key is in the KV cache.
@@ -1823,6 +2204,13 @@ void BotEngine::eventTick(int64_t nowMs) {
 			} else if (spec.id == EventId::WINTERLIGHT) {
 				world = fmt::format("seasonalKv={} calendarActive={} endTs={} boat={} boatBack={} islandLive={}", s_ev.wlKvFound ? 1 : 0,
 				                    s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive);
+			} else if (isOdEvent(spec.id)) {
+				world = spec.id == EventId::DEVO_INCARNATION || spec.id == EventId::DEVO_REWARD
+					? fmt::format("seasonalKv={} calendarActive={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} portals={} reward={}", s_od.dvKvFound ? 1 : 0,
+				                  s_od.dvKvActive ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0, s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult,
+				                  odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0)
+					: fmt::format("seasonalKv={} calendarActive={} tent={} cauldron='{}' islandLive={} orgersLive={}", s_od.orKvFound ? 1 : 0, s_od.orKvActive ? 1 : 0,
+				                  s_od.tent ? 1 : 0, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-", s_od.islandLive, s_od.orgersLive);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -1866,6 +2254,11 @@ void BotEngine::eventTick(int64_t nowMs) {
 				// (target arriveOk >= 90 %), no bot left on the island (exitStuck 0), kills by creature.
 				g_logger().info("[EVENT] 60s winterlight runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt,
 				                wlClosedLoopStr());
+			}
+			if (isOdEvent(spec.id)) {
+				// #85 / #68 closed loop.
+				g_logger().info("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
+				                ph[3], virt, odLoopStr(spec.id));
 			}
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
@@ -2064,6 +2457,26 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// the island is a boot-time overlay, so a live GM start has no island until the next boot.
 		return s_ev.wlBoat;
 	}
+	if (isOdEvent(ev)) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #85: the calendar (or a force) AND the tent teleport on the map (the island is a boot-time overlay;
+		// the tent is placed only with it loaded). The Schnitzel hunt also needs the cauldron on the map.
+		const bool orOpen = s_od.tent && (s_od.orKvActive || forced);
+		if (ev == EventId::ORCS_ISLAND || ev == EventId::ORCS_FEEDING) {
+			return orOpen;
+		}
+		if (ev == EventId::ORCS_SCHNITZEL) {
+			return orOpen && s_od.cauldron >= 0;
+		}
+		// #68: the incarnation portals lead somewhere (stage 2 after the rumble, stage 3's incarnation phase);
+		// the reward room while the world reward runs. A force skips the calendar, never the core's state.
+		if (ev == EventId::DEVO_INCARNATION) {
+			return (s_od.dvKvActive || forced) && botevent::devo::portalsOpen(s_od.dvStage, s_od.dvRumbled, s_od.dvS2done, s_od.dvSub, s_od.dvResult);
+		}
+		return odRewardOpen();
+	}
 	return false;
 }
 
@@ -2077,6 +2490,9 @@ bool BotEngine::eventRunActive(const EventRun &run) const {
 	int32_t stNow = 0;
 	if (!eventActive(run.ev, &stNow)) {
 		return false;
+	}
+	if (run.ev == EventId::ORCS_SCHNITZEL) {
+		return s_od.cauldron == static_cast<int32_t>(run.site); // #85: the cauldron moved on (the round's end)
 	}
 	return run.ev != EventId::CAKE || stNow == run.stage;
 }
@@ -2163,6 +2579,21 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	}
 	if (run.ev == EventId::WINTERLIGHT) {
 		return &kPerchtSite;
+	}
+	if (run.ev == EventId::ORCS_ISLAND) {
+		return &kOrIslandSite;
+	}
+	if (run.ev == EventId::ORCS_FEEDING) {
+		return &kOrFeedSite;
+	}
+	if (run.ev == EventId::ORCS_SCHNITZEL) {
+		return &s_orSchnSite[std::min<size_t>(run.site, OR_TOWNS - 1)];
+	}
+	if (run.ev == EventId::DEVO_INCARNATION) {
+		return &kDevoInc[std::min<size_t>(run.site, 4)].site;
+	}
+	if (run.ev == EventId::DEVO_REWARD) {
+		return &kDevoRewardSite[std::min<size_t>(run.site, 2)];
 	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
@@ -2314,6 +2745,9 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 			s_xmas.joinClaimed++;
 		}
 	}
+	if (isOdEvent(spec->id) && !eventOdJoinGate(bot, spec->id, player, in, forceRoll)) {
+		return false; // #85 / #68: asleep for an awake-only errand, or the cauldron's place not known yet
+	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
 	if (verdict == botevent::Join::FULL && spec->id == EventId::SANTA) {
@@ -2454,6 +2888,9 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
 		g_logger().info("[EVENT] santa start bot='{}' guid={} town={} santa='{}' present={} claimed={} budget={}s occ={}", bot.name, bot.guid, bot.townId,
 		                kSantaCity[run.site].city, s_xmas.santaId[run.site] != 0 ? 1 : 0, run.santaPrev ? 1 : 0, (run.performUntilMs - now) / 1000, s_xmas.occ);
+	}
+	if (isOdEvent(ev) && !eventOdStart(bot, run, force)) {
+		return false; // #85 / #68: no site for this bot (no cauldron, no portal for its level)
 	}
 	// crystal #75: a site this bot gave up `stuck` is not picked again for STUCK_SITE_COOLDOWN_MS (the scale wave
 	// re-joined a Port Hope Santa three times, 16 min each). A forced join (GM / test hook) is not held back.
@@ -2728,8 +3165,10 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		beginHuntPhase(bot, HuntPhase::TRAVEL_TO);
 		// A bot that just landed by boat at the leg's dock starts at the dock row, not back in town.
 		const auto &wps = script->travelToWaypoints;
+		// #85/#68: a retry resumes from the nearest row within 12 tiles (debug run: a bot dragged 7 tiles off the
+		// Folda road's last row by Frost Trolls restarted at row 1 in Carlin, ROUTE_TOOFAR, abort stuck).
 		size_t bestIdx = bot.huntWaypointIdx;
-		int32_t bestD = 5;
+		int32_t bestD = tries.script > 1 ? 13 : 5;
 		for (size_t i = 0; i < wps.size(); ++i) {
 			if (wps[i].pos.z != bot.currentPos.z || wps[i].type == WaypointType::NPC_INTERACT) {
 				continue;
@@ -3101,6 +3540,13 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 	if (!markRepeat) {
 		s_ev.arrives[evIdx(run.ev)]++;
 	}
+	if (!run.virt && !markRepeat) {
+		if (run.ev == EventId::ORCS_SCHNITZEL) {
+			s_od.schnArrive[std::min<size_t>(run.site, OR_TOWNS - 1)]++;
+		} else if (run.ev == EventId::DEVO_INCARNATION) {
+			s_od.incArrive[std::min<size_t>(run.site, 4)]++;
+		}
+	}
 	if (run.ev == EventId::WINTERLIGHT && !run.virt && s_ev.wlTripSec.size() < 4096) {
 		s_ev.wlTripSec.push_back(static_cast<int32_t>((now - run.joinedMs) / 1000));
 	}
@@ -3160,6 +3606,12 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		const bool nearSite = p.x + DISPLACED_MARGIN >= r.x0 && p.x <= r.x1 + DISPLACED_MARGIN && p.y + DISPLACED_MARGIN >= r.y0
 			&& p.y <= r.y1 + DISPLACED_MARGIN && p.z >= r.z0 && p.z <= r.z1;
 		if (!nearSite) {
+			// #85: a Schnitzel round ends (the boss died or the cauldron moved) by throwing everyone in the lair
+			// out beside the cauldron: the run's own finish, not a displacement.
+			if (run.ev == EventId::ORCS_SCHNITZEL && p.z == site->home.z && evCheb(p, toPos(site->home)) <= 10) {
+				endEventRun(bot, "round_over", false);
+				return false;
+			}
 			endEventRun(bot, "displaced", true);
 			return false;
 		}
@@ -3172,6 +3624,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	}
 	if (run.ev == EventId::SANTA) {
 		return eventSantaPerform(bot, run, player);
+	}
+	if (isOdEvent(run.ev)) {
+		return eventOdPerform(bot, run, player); // #85 Orcsoberfest / #68 Rise of Devovorga
 	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
@@ -5545,6 +6000,1113 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 }
 
 // =============================================================================================
+// Orcsoberfest (#85) + Rise of Devovorga (#68)
+// =============================================================================================
+
+// World adapter, every 10 s: the calendar records (KV `seasonal`), the tent teleport, the cauldron (a scan of
+// the 17 spots), the island census, the core's Devovorga world state (KV `devovorga`/`world`), and the tiles
+// bot pathfinding routes around while the island is open.
+void BotEngine::eventOdWorldTick(int64_t nowMs) {
+	if (nowMs < s_od.nextMs) {
+		return;
+	}
+	s_od.nextMs = nowMs + 10000;
+	// --- Orcsoberfest
+	const bool orWas = s_od.orKvActive, tentWas = s_od.tent;
+	const int32_t cauldronWas = s_od.cauldron;
+	const Position cauldronPosWas = s_od.cauldronPos;
+	s_od.orKvActive = botcompat::kvMapBool("seasonal", "orcsoberfest", "active", false, &s_od.orKvFound);
+	s_od.tent = tileHasItemId(kOrTent, kOrTentItem);
+	if (s_od.tent) {
+		// The cauldron: the last place first, else the 17 spots' free-tile rings (freeSpot: radius 4).
+		int32_t found = -1;
+		Position at {};
+		if (s_od.cauldron >= 0 && tileHasItemId(s_od.cauldronPos, kOrCauldron)) {
+			found = s_od.cauldron;
+			at = s_od.cauldronPos;
+		}
+		for (int32_t i = 0; found < 0 && i < OR_TOWNS; ++i) {
+			const auto &sp = kOrTowns[i].spot;
+			for (int32_t dx = -4; dx <= 4 && found < 0; ++dx) {
+				for (int32_t dy = -4; dy <= 4 && found < 0; ++dy) {
+					const Position p(static_cast<uint16_t>(sp.x + dx), static_cast<uint16_t>(sp.y + dy), sp.z);
+					if (tileHasItemId(p, kOrCauldron)) {
+						found = i;
+						at = p;
+					}
+				}
+			}
+		}
+		if (found != s_od.cauldron || at != s_od.cauldronPos) {
+			s_od.cauldronSinceMs = found >= 0 ? nowMs : 0;
+		}
+		s_od.cauldron = found;
+		s_od.cauldronPos = at;
+		if (found >= 0) {
+			auto &site = s_orSchnSite[static_cast<size_t>(found)];
+			const auto town = g_game().map.towns.getTown(std::string(kOrTowns[found].townName));
+			site.name = kOrTowns[found].name;
+			site.townId = town ? town->getID() : 0;
+			site.region = kOrLair;
+			site.stand = toPt(kOrLairArrive);
+			site.arriveRadius = 3;
+			site.legScriptId = 0;
+			site.backScriptId = 0;
+			site.gate = toPt(at);
+			site.gateFront = { at.x, at.y + 1, at.z }; // the exit teleport's landing: outsidePos(), south of it
+			site.home = site.gateFront;
+		}
+		s_od.islandLive = 0;
+		s_od.orgersLive = 0;
+		s_od.orgersZ11 = 0;
+		s_od.orgersZ12 = 0;
+		s_od.orgerPos.clear();
+		const Position c(33830, 31062, 7);
+		for (const auto &m : Spectators().find<Monster>(c, false, 91, 91, 83, 83)) {
+			if (m && !m->isRemoved() && m->getHealth() > 0 && !m->getMaster() && kOrIsland.contains(toPt(m->getPosition()))
+			    && botevent::orcs::isIslandPrey(lower(m->getName()))) {
+				s_od.islandLive++;
+			}
+		}
+		const Position cc(33831, 31070, 11);
+		for (const auto &m : Spectators().find<Monster>(cc, true, 74, 74, 66, 66)) {
+			if (m && !m->isRemoved() && m->getHealth() > 0 && kOrCave.contains(toPt(m->getPosition())) && botevent::orcs::isOrger(lower(m->getName()))) {
+				s_od.orgersLive++;
+				(m->getPosition().z == 11 ? s_od.orgersZ11 : s_od.orgersZ12)++;
+				s_od.orgerPos.push_back(m->getPosition());
+			}
+		}
+	} else {
+		s_od.cauldron = -1;
+		s_od.cauldronPos = {};
+		s_od.cauldronSinceMs = 0;
+	}
+	if (tentWas != s_od.tent || cauldronWas != s_od.cauldron || cauldronPosWas != s_od.cauldronPos) {
+		// The tent, the island's game teleports, the cave's and the lair's, and the cauldron: walk-on teleports
+		// for anyone; a bot walking past routes round them (its own STEP onto one moves with FLAG_NOLIMIT).
+		s_odAvoid.clear();
+		if (s_od.tent) {
+			s_odAvoid.push_back(kOrTent);
+			for (const auto &p : kOrAvoid) {
+				s_odAvoid.push_back(p);
+			}
+		}
+		if (s_od.cauldron >= 0) {
+			s_odAvoid.push_back(s_od.cauldronPos);
+		}
+		applyBotAvoidTiles();
+	}
+	if (orWas != s_od.orKvActive || tentWas != s_od.tent || cauldronWas != s_od.cauldron || cauldronPosWas != s_od.cauldronPos) {
+		g_logger().info("[EVENT] orcsoberfest world kv={} active={} tent={} cauldron={} '{}' at=({},{},{}) islandLive={} orgersLive={} avoid={}", s_od.orKvFound ? 1 : 0,
+		                s_od.orKvActive ? 1 : 0, s_od.tent ? 1 : 0, s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-", s_od.cauldronPos.x,
+		                s_od.cauldronPos.y, s_od.cauldronPos.z, s_od.islandLive, s_od.orgersLive, s_odAvoid.size());
+	}
+	// --- Rise of Devovorga
+	const bool dvWas = s_od.dvKvActive, openWas = odPortalsOpen(), rewardWas = odRewardOpen();
+	const int32_t stageWas = s_od.dvStage;
+	s_od.dvKvActive = botcompat::kvMapBool("seasonal", "devovorga", "active", false, &s_od.dvKvFound);
+	const auto w = g_kv().scoped("devovorga")->get("world");
+	s_od.dvWorld = w && std::holds_alternative<MapType>(w->getVariant());
+	if (s_od.dvWorld) {
+		const auto &m = std::get<MapType>(w->getVariant());
+		const auto num = [&m](const std::string &k) -> int64_t {
+			const auto it = m.find(k);
+			return it != m.end() && it->second ? std::llround(it->second->getNumber()) : 0;
+		};
+		const auto flag = [&m](const std::string &k) -> bool {
+			const auto it = m.find(k);
+			if (it == m.end() || !it->second) {
+				return false;
+			}
+			return std::holds_alternative<BooleanType>(it->second->getVariant()) ? it->second->get<BooleanType>() : it->second->getNumber() != 0.0;
+		};
+		s_od.dvOcc = num("occ");
+		s_od.dvStage = static_cast<int32_t>(num("stage"));
+		s_od.dvResult = static_cast<int32_t>(num("result"));
+		s_od.dvRewardUntil = num("rewardUntil");
+		s_od.dvRumbled = flag("rumbled");
+		s_od.dvS2done = flag("s2done");
+		const auto it = m.find("sub");
+		s_od.dvSub = it != m.end() && it->second ? it->second->get<StringType>() : std::string();
+	} else {
+		s_od.dvOcc = 0;
+		s_od.dvStage = 0;
+		s_od.dvResult = -1;
+	}
+	if (odPortalsOpen() || s_ev.forcedUntil[evIdx(EventId::DEVO_INCARNATION)] > nowMs) {
+		for (int32_t i = 0; i < 5; ++i) {
+			bool alive = false;
+			for (const auto &mo : Spectators().find<Monster>(kDevoInc[i].spawn, false, 14, 14, 18, 18)) {
+				alive = alive || (mo && !mo->isRemoved() && mo->getHealth() > 0 && lower(mo->getName()) == botevent::devo::INC[i].boss);
+			}
+			s_od.incAlive[static_cast<size_t>(i)] = alive;
+		}
+	}
+	if (dvWas != s_od.dvKvActive || openWas != odPortalsOpen() || rewardWas != odRewardOpen() || stageWas != s_od.dvStage) {
+		g_logger().info("[EVENT] devovorga world kv={} active={} world={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} rewardLeft={}s portals={} reward={}",
+		                s_od.dvKvFound ? 1 : 0, s_od.dvKvActive ? 1 : 0, s_od.dvWorld ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0,
+		                s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult, std::max<int64_t>(0, s_od.dvRewardUntil - static_cast<int64_t>(std::time(nullptr))),
+		                odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0);
+	}
+}
+
+// The join's extra gates (tryJoinEvent). False = the bot does not go (asleep / the place unknown); `in` gets
+// limitReached when the bot has nothing left to do there (the core would refuse it).
+bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr<Player> &player, botevent::JoinIn &in, int32_t forceRoll) {
+	const int64_t now = OTSYS_TIME();
+	if (isOdAwakeOnly(ev) && (bot.hibernated || !player)) {
+		s_od.joinAsleep++;
+		return false;
+	}
+	if (ev == EventId::ORCS_SCHNITZEL && forceRoll <= 0 && s_ev.forcedUntil[evIdx(ev)] <= now
+	    && (s_od.cauldronSinceMs == 0 || now - s_od.cauldronSinceMs < OR_CAULDRON_KNOWN_MS)) {
+		s_od.joinUnknown++; // nobody has told the bot where the cauldron is yet
+		return false;
+	}
+	if (in.roll > in.chancePct) {
+		return true; // the KV is read only when the roll lets the bot go
+	}
+	if (ev == EventId::ORCS_SCHNITZEL && s_od.cauldron >= 0 && !kOrTowns[s_od.cauldron].walk) {
+		s_od.joinNoRoute++;
+		in.limitReached = true;
+	} else if (ev == EventId::ORCS_SCHNITZEL && odPoints(player) >= botevent::orcs::MAX_POINTS) {
+		in.limitReached = true;
+	} else if (ev == EventId::ORCS_FEEDING && !botevent::orcs::feedingAffordable(odPoints(player), odFeedAccessLeft(player))) {
+		s_od.joinPoor++;
+		in.limitReached = true;
+	} else if (ev == EventId::DEVO_INCARNATION) {
+		bool any = false;
+		for (int32_t i = 0; i < 5; ++i) {
+			any = any || (kDevoInc[i].reachable && botevent::devo::fits(i, in.level));
+		}
+		if (!any) {
+			s_od.joinNoPortal++;
+			in.limitReached = true;
+		}
+	} else if (ev == EventId::DEVO_REWARD) {
+		if (!odDevoEligible(player)) {
+			s_od.joinNotEligible++;
+			in.limitReached = true;
+		} else if (odStatueClaimed(player)) {
+			s_od.joinClaimed++;
+			in.limitReached = true;
+		}
+	}
+	return true;
+}
+
+// The run's site (startEventRun). False = no site this bot can use.
+bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
+	const auto player = bot.getPlayer();
+	const int32_t level = player ? static_cast<int32_t>(player->getLevel()) : static_cast<int32_t>(bot.cachedLevel);
+	if (run.ev == EventId::ORCS_SCHNITZEL) {
+		if (s_od.cauldron < 0) {
+			return false;
+		}
+		run.site = static_cast<uint8_t>(s_od.cauldron);
+		s_od.schnJoin[run.site]++;
+		run.odPoints = odPoints(player);
+		g_logger().info("[EVENT] schnitzel start bot='{}' guid={} town='{}' cauldron=({},{},{}) points={} knownSec={}", bot.name, bot.guid, kOrTowns[run.site].name,
+		                s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, run.odPoints, (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000);
+		return true;
+	}
+	if (run.ev == EventId::DEVO_INCARNATION) {
+		botevent::devo::PortalIn in[5];
+		for (int32_t i = 0; i < 5; ++i) {
+			const auto &s = kDevoInc[i].site;
+			in[i].reachable = kDevoInc[i].reachable;
+			in[i].alive = s_od.incAlive[static_cast<size_t>(i)];
+			const bool here = bot.townId == s.townId;
+			const int32_t tiles = evCheb(bot.currentPos, toPos(s.gate));
+			in[i].etaSec = static_cast<int32_t>(botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? (s.legScriptId ? 1 : 0) : 1) / 1000);
+		}
+		for (const auto &[g, r] : eventRuns_) {
+			if (g != bot.guid && r.ev == EventId::DEVO_INCARNATION) {
+				in[std::min<size_t>(r.site, 4)].crowd++;
+			}
+		}
+		int32_t pick = botevent::devo::pickPortal(in, level);
+		if (pick < 0 && force) {
+			pick = 1;
+		}
+		if (pick < 0) {
+			s_od.joinLairsFull++; // every lair that fits the level holds LAIR_CAP bots already
+			return false;
+		}
+		run.site = static_cast<uint8_t>(pick);
+		s_od.incJoin[run.site]++;
+		g_logger().info("[EVENT] devo start bot='{}' guid={} lvl={} portal={} lair='{}' alive={} eta={}s crowd={}", bot.name, bot.guid, level,
+		                botevent::devo::INC[pick].key, kDevoInc[pick].site.name, in[pick].alive ? 1 : 0, in[pick].etaSec, in[pick].crowd);
+		return true;
+	}
+	if (run.ev == EventId::DEVO_REWARD) {
+		// The nearest walkable portal (any portal leads an eligible character into the room).
+		int32_t best = 0, bestD = INT32_MAX;
+		for (int32_t i = 0; i < 3; ++i) {
+			const auto &s = kDevoRewardSite[static_cast<size_t>(i)];
+			const int32_t d = (bot.townId == s.townId ? 0 : 1000) + evCheb(bot.currentPos, toPos(s.gate));
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		}
+		run.site = static_cast<uint8_t>(best);
+		run.odEligible = odDevoEligible(player);
+		run.odClaimed = odStatueClaimed(player);
+		g_logger().info("[EVENT] devo reward start bot='{}' guid={} lvl={} via='{}' eligible={} claimed={} occ={}", bot.name, bot.guid, level,
+		                botevent::devo::INC[kDevoRewardVia[best]].key, run.odEligible ? 1 : 0, run.odClaimed ? 1 : 0, s_od.dvOcc);
+		return true;
+	}
+	if (run.ev == EventId::ORCS_FEEDING) {
+		run.odPoints = odPoints(player);
+		g_logger().info("[EVENT] feeding start bot='{}' guid={} points={} accessLeft={}s", bot.name, bot.guid, run.odPoints, odFeedAccessLeft(player));
+	}
+	return true;
+}
+
+bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t maxHp = player->getMaxHealth();
+	const int32_t hpPct = maxHp > 0 ? static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / maxHp) : 100;
+	const int32_t retreat = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
+	if (now < run.nextActMs && hpPct >= retreat) {
+		return true;
+	}
+	run.nextActMs = now + 400;
+	const auto ev = run.ev;
+	const char* evn = botevent::eventName(ev);
+	const Position here = bot.currentPos;
+	const bool inCave = kOrCave.contains(toPt(here));
+	const bool onIsland = kOrIsland.contains(toPt(here));
+	if (onIsland && here.z == 7 && (bot.hasWalkTarget || run.leg == Leg::WALK)) { // standing to feed is not stuck
+		orPushCelebrants(bot.guid, player, now, s_od.pushes);
+	}
+
+	// The creature being fought died (by this bot or another): count it once per run.
+	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
+	const bool targetAlive = target && !target->isRemoved() && target->getHealth() > 0;
+	if (run.targetId != 0 && !targetAlive) {
+		run.kills++;
+		const std::string nm = s_ev.mwcTarget[bot.guid];
+		if (ev == EventId::ORCS_ISLAND) {
+			s_od.islandKills++;
+		} else if (ev == EventId::ORCS_FEEDING) {
+			s_od.orgerKills++;
+		} else if (ev == EventId::ORCS_SCHNITZEL) {
+			s_od.spawnKills++;
+		} else if (ev == EventId::DEVO_INCARNATION) {
+			s_od.incKills[std::min<size_t>(run.site, 4)]++;
+		}
+		g_logger().info("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{})", bot.name, bot.guid, evn, nm, run.targetId, run.kills,
+		                run.corpsePos.x, run.corpsePos.y, run.corpsePos.z);
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+		run.engaged = false;
+		target = nullptr;
+	}
+
+	auto approach = [&](const Position &goal, int32_t dist) {
+		if (goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 10) {
+			if (player->listWalkDir.empty()) {
+				goTo(bot, goal, dist);
+			}
+		} else if (now >= run.nextWalkMs) {
+			run.nextWalkMs = now + 8000;
+			eventWalkTo(bot, run, goal);
+		}
+	};
+	// One step onto a walk-on teleport tile (the cave entry / exit) from next to it; 1 = the core moved the bot,
+	// -1 = it did not (refused or blocked), 0 = still walking there.
+	auto stepOnto = [&](const Position &tile, const char* what) -> int32_t {
+		const int32_t d = evCheb(tile, bot.currentPos);
+		if (tile.z != bot.currentPos.z || d > 1) {
+			approach(tile, 1);
+			return 0;
+		}
+		if (now - run.odStepMs < 2500) {
+			return 0;
+		}
+		if (!player->listWalkDir.empty()) {
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
+		run.odStepMs = now;
+		const Position from = bot.currentPos;
+		g_game().internalMoveCreature(player, getDirectionTo(from, tile, false), FLAG_NOLIMIT);
+		const Position landed = player->getPosition();
+		const bool moved = landed.z != tile.z || evCheb(landed, tile) > 1;
+		if (moved) {
+			if (bot.fcState != FloorChangeState::NONE) {
+				resetFloorChange(bot);
+			} else {
+				zForgetBotPlanHistory(bot.guid, "teleport");
+			}
+			bot.currentPos = landed;
+			bot.lastPos = landed;
+			s_od.stepOk++;
+		} else {
+			s_od.stepFails++;
+			run.odStepFails++;
+		}
+		g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, what, tile.x, tile.y,
+		                tile.z, moved ? "ok" : "fail", landed.x, landed.y, landed.z, run.odStepFails);
+		return moved ? 1 : -1;
+	};
+	// The Feeding Grounds' other floor: down the nearest hole from z11 (a step onto it), up the nearest ladder
+	// from z12 (used from next to it, ladder_up.lua). Always true: the bot acted this tick.
+	auto changeFloor = [&](const char* why) -> bool {
+		const Position link = orNearestLink(here);
+		if (here.z == 11) {
+			const int32_t r = stepOnto(link, "hole_down");
+			if (r > 0) {
+				s_od.holeDowns++;
+				run.odStepFails = 0;
+			} else if (r < 0) {
+				s_od.floorFails++;
+			}
+			return true;
+		}
+		if (evCheb(link, here) > 1) {
+			approach(link, 1);
+			return true;
+		}
+		if (now - run.odStepMs < 2500) {
+			return true;
+		}
+		run.odStepMs = now;
+		if (!player->listWalkDir.empty()) {
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
+		const auto ladder = tileItemIf(link, isLadderId);
+		Position landed = here;
+		if (ladder) {
+			const auto tile = g_game().map.getTile(link);
+			g_actions().useItem(player, link, static_cast<uint8_t>(std::clamp(tile ? tile->getThingIndex(ladder) : 0, 0, 255)), ladder, false);
+			landed = player->getPosition();
+		}
+		const bool up = landed.z < here.z;
+		if (up) {
+			if (bot.fcState != FloorChangeState::NONE) {
+				resetFloorChange(bot);
+			} else {
+				zForgetBotPlanHistory(bot.guid, "teleport");
+			}
+			bot.currentPos = landed;
+			bot.lastPos = landed;
+			s_od.ladderUps++;
+			run.odStepFails = 0;
+		} else {
+			s_od.floorFails++;
+			run.odStepFails++;
+		}
+		g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, why,
+		                link.x, link.y, link.z, up ? "ok" : (ladder ? "fail" : "no_ladder"), landed.x, landed.y, landed.z, run.odStepFails);
+		return true;
+	};
+	auto leave = [&](const char* why) {
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+		run.phase = Phase::LEAVE;
+		run.lastAct = why;
+		run.leaveTries = {};
+		run.virtArriveMs = 0;
+		g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s kills={} grinds={} picks={} feeds={} enters={} hp={}%", bot.name, bot.guid, evn, why,
+		                (now - run.arrivedMs) / 1000, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, hpPct);
+		return true;
+	};
+	auto fail = [&](const char* why) {
+		s_od.fails[why]++;
+		g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason={} at=({},{},{})", bot.name, bot.guid, evn, why, here.x, here.y, here.z);
+		return leave(why);
+	};
+	// The nearest creature in view on the bot's floor that `prey` accepts; the one being fought keeps priority.
+	auto pickTarget = [&](auto prey) -> std::shared_ptr<Creature> {
+		if (target && targetAlive && target->getPosition().z == here.z && evCheb(target->getPosition(), here) <= 7) {
+			return target;
+		}
+		std::shared_ptr<Creature> best;
+		int32_t bestD = INT32_MAX;
+		for (const auto &m : Spectators().find<Monster>(here, false, 7, 7, 5, 5)) {
+			if (!m || m->isRemoved() || m->getHealth() <= 0 || m->getMaster() || m->getPosition().z != here.z || !prey(m)) {
+				continue;
+			}
+			const int32_t dd = evCheb(m->getPosition(), here);
+			if (dd < bestD) {
+				bestD = dd;
+				best = m;
+			}
+		}
+		return best;
+	};
+	// The nearest item of `pred` on a tile in view on the bot's floor that no other bot fetches (claims).
+	auto findItem = [&](bool (*pred)(uint16_t), int32_t radius, const botevent::Box &box) -> Position {
+		if (run.odItemPos.x != 0 && now - run.odItemMs < 20000 && tileItemIf(run.odItemPos, pred)) {
+			return run.odItemPos;
+		}
+		if (run.odItemPos.x != 0) {
+			s_od.claims.erase(odTileKey(run.odItemPos));
+			run.odItemPos = {};
+		}
+		Position best {};
+		int32_t bestD = INT32_MAX;
+		for (int32_t dx = -radius; dx <= radius; ++dx) {
+			for (int32_t dy = -radius; dy <= radius; ++dy) {
+				const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+				if (!box.contains(toPt(p)) || std::max(std::abs(dx), std::abs(dy)) >= bestD) {
+					continue;
+				}
+				const auto cl = s_od.claims.find(odTileKey(p));
+				if (cl != s_od.claims.end() && cl->second != bot.guid) {
+					continue;
+				}
+				if (tileItemIf(p, pred)) {
+					best = p;
+					bestD = std::max(std::abs(dx), std::abs(dy));
+				}
+			}
+		}
+		if (best.x != 0) {
+			run.odItemPos = best;
+			run.odItemMs = now;
+			s_od.claims[odTileKey(best)] = bot.guid;
+		}
+		return best;
+	};
+	auto pickUp = [&](bool (*pred)(uint16_t), const char* what) {
+		const Position p = run.odItemPos;
+		if (p.x == 0) {
+			return;
+		}
+		if (p.z != here.z || evCheb(p, here) > 1) {
+			approach(p, 1);
+			if (now - run.odItemMs > 15000) {
+				s_od.pickFails++;
+				if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
+					g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_timeout item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn, p.x, p.y,
+					                p.z, here.x, here.y, here.z, s_od.pickFails);
+				}
+				s_od.claims.erase(odTileKey(p));
+				run.odItemPos = {};
+			}
+			return;
+		}
+		const auto tile = g_game().map.getTile(p);
+		const auto item = tileItemIf(p, pred);
+		s_od.claims.erase(odTileKey(p));
+		run.odItemPos = {};
+		if (!tile || !item) {
+			return;
+		}
+		const auto rv = g_game().internalMoveItem(tile, player, INDEX_WHEREEVER, item, item->getItemCount(), nullptr, 0, player);
+		if (rv == RETURNVALUE_NOERROR) {
+			run.odPicks++;
+			(ev == EventId::ORCS_SCHNITZEL ? s_od.grinderPicks : s_od.foodPicks)++;
+			if (ev == EventId::ORCS_FEEDING && run.odFoodSinceMs == 0) {
+				run.odFoodSinceMs = now;
+			}
+			g_logger().info("[EVENT] od pickup bot='{}' guid={} ev={} what={} at=({},{},{}) picks={}", bot.name, bot.guid, evn, what, p.x, p.y, p.z, run.odPicks);
+		} else {
+			s_od.pickFails++;
+			if (rv == RETURNVALUE_NOTENOUGHROOM || rv == RETURNVALUE_NOTENOUGHCAPACITY) {
+				// A full backpack or no capacity: a player would stop picking up, so does the bot (it hunts on).
+				run.odNoRoom = true;
+				s_od.pickNoRoom++;
+			}
+			if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
+				g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_rv_{} item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn,
+				                static_cast<int>(rv), p.x, p.y, p.z, here.x, here.y, here.z, s_od.pickFails);
+			}
+		}
+		run.nextActMs = now + uniform_random(600, 1200);
+	};
+	auto patrol = [&](const Position* pts, size_t n) {
+		Position goal = pts[run.patrolIdx % n];
+		if (goal.z == here.z && evCheb(goal, here) <= 2) {
+			run.patrolIdx++;
+			goal = pts[run.patrolIdx % n];
+		}
+		// Not through approach(): its far branch has its own nextWalkMs throttle, which the line above had just
+		// pushed into the future, so a node over 10 tiles away was never walked to (debug run: a feeding bot
+		// stood 2 tiles from the cave landing for minutes).
+		if (now >= run.nextWalkMs) {
+			run.nextWalkMs = now + uniform_random(6000, 12000);
+			if (goal.z == here.z && evCheb(goal, here) <= 10) {
+				if (player->listWalkDir.empty()) {
+					goTo(bot, goal, 2);
+				}
+			} else {
+				eventWalkTo(bot, run, goal);
+			}
+		}
+		return true;
+	};
+
+	botevent::Ctx c;
+	c.active = eventRunActive(run);
+	c.stage = 1;
+	c.hpPct = hpPct;
+	c.retreatHpPct = retreat;
+	c.performLeftMs = run.performUntilMs - now;
+	std::shared_ptr<Creature> prey;
+	std::shared_ptr<Creature> boss;
+	if (ev == EventId::ORCS_ISLAND) {
+		prey = pickTarget([](const std::shared_ptr<Creature> &m) { return kOrIsland.contains(toPt(m->getPosition())) && botevent::orcs::isIslandPrey(lower(m->getName())); });
+	} else if (ev == EventId::DEVO_INCARNATION) {
+		const auto &inc = kDevoInc[std::min<size_t>(run.site, 4)];
+		const std::string bn = botevent::devo::INC[std::min<size_t>(run.site, 4)].boss;
+		prey = pickTarget([&](const std::shared_ptr<Creature> &m) { return inc.site.region.contains(toPt(m->getPosition())) && lower(m->getName()) == bn; });
+	} else if (ev == EventId::ORCS_SCHNITZEL) {
+		// Schnitzel Points as the core has them: every 5 s, at once after a grind.
+		if (run.odPoints < 0 || now - run.odReadMs > 5000) {
+			run.odPoints = odPoints(player);
+			run.odReadMs = now;
+		}
+		c.pointsFull = run.odPoints >= botevent::orcs::MAX_POINTS;
+		c.grinderHeld = player->getItemTypeCount(kOrGrinder) > 0;
+		for (const auto &m : Spectators().find<Monster>(here, false, 7, 7, 5, 5)) {
+			if (m && !m->isRemoved() && m->getPosition().z == here.z && lower(m->getName()) == "the great schnitzel") {
+				boss = m;
+			}
+		}
+		c.bossInView = boss != nullptr;
+		c.grinderKnown = !c.grinderHeld && !run.odNoRoom && findItem(isGrinderId, 7, kOrLair).x != 0;
+		prey = pickTarget([](const std::shared_ptr<Creature> &m) { return kOrLair.contains(toPt(m->getPosition())) && lower(m->getName()) == "spawn of the schnitzel"; });
+	} else if (ev == EventId::ORCS_FEEDING) {
+		c.foodHeld = 0;
+		for (uint16_t id = 32026; id <= 32031; ++id) {
+			c.foodHeld += static_cast<int32_t>(player->getItemTypeCount(id));
+		}
+		if (c.foodHeld == 0) {
+			run.odFoodSinceMs = 0;
+		}
+		const bool porker = tileItemIf(kOrPorker, isPorkerId) != nullptr;
+		const bool cooldown = std::llround(odKv(player, "orcsoberfest", "porker", "cooldown")) > static_cast<int64_t>(std::time(nullptr));
+		c.feedable = porker && !cooldown;
+		c.feedDue = botevent::orcs::feedDue(c.foodHeld, run.odFoodSinceMs ? now - run.odFoodSinceMs : 0, c.performLeftMs);
+		c.atWork = inCave;
+		c.foodKnown = inCave && !run.odNoRoom && findItem(isFoodId, 6, kOrCave).x != 0;
+		if (inCave) {
+			prey = pickTarget([](const std::shared_ptr<Creature> &m) { return kOrCave.contains(toPt(m->getPosition())) && botevent::orcs::isOrger(lower(m->getName())); });
+		} else if (onIsland && run.odFeeds > 0) {
+			// The slaughter: who fed the porker may hit the Fat Porker (it never attacks back).
+			prey = pickTarget([](const std::shared_ptr<Creature> &m) { return lower(m->getName()) == "fat porker"; });
+			if (prey) {
+				s_od.fatHits++;
+			}
+		}
+	} else if (ev == EventId::DEVO_REWARD) {
+		if (now - run.odReadMs > 3000) {
+			run.odEligible = odDevoEligible(player);
+			run.odClaimed = odStatueClaimed(player);
+			run.odReadMs = now;
+		}
+		c.chestDue = run.odEligible && !run.odClaimed && player->getLevel() >= 20 && run.odChestTries < 3;
+		c.workDone = run.odClaimed || !run.odEligible || run.odChestTries >= 3;
+	}
+	// The Fat Porker is hit while the bot is out of the cave (the strategy's `to_the_cave` would send it back in).
+	c.targetInView = prey != nullptr && (ev != EventId::ORCS_FEEDING || inCave);
+
+	const auto d = botevent::decide(botevent::strategyFor(ev, 1), c);
+	Act act = d.act;
+	const char* why = d.why;
+	if (ev == EventId::ORCS_FEEDING && prey && !inCave && (act == Act::ENTER || act == Act::PATROL)) {
+		act = Act::ATTACK;
+		why = "fat_porker";
+	}
+	if (run.lastAct != botevent::actName(act)) {
+		run.lastAct = botevent::actName(act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, why));
+		g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% points={} grinder={} food={} cave={} at=({},{},{})", bot.name, bot.guid, evn,
+		                run.lastAct, why, hpPct, run.odPoints, c.grinderHeld ? 1 : 0, c.foodHeld, inCave ? 1 : 0, here.x, here.y, here.z);
+	}
+	if (act != Act::ATTACK && run.targetId != 0) {
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+	}
+
+	switch (act) {
+		case Act::LEAVE:
+		case Act::RETREAT:
+			if (act == Act::RETREAT) {
+				s_od.fails["low_hp"]++;
+			}
+			return leave(why);
+		case Act::ATTACK:
+			if (prey) {
+				s_ev.mwcTarget[bot.guid] = prey->getName();
+				eventAttack(bot, run, player, prey);
+			}
+			return true;
+		case Act::GRIND: {
+			// The grinder from the backpack used on The Great Schnitzel (the core allows it from any distance in sight).
+			const auto grinder = g_game().findItemOfType(player, kOrGrinder, true, -1);
+			if (!grinder || !boss) {
+				return true;
+			}
+			Position fromPos;
+			uint8_t fromStack = 0;
+			g_game().internalGetPosition(grinder, fromPos, fromStack);
+			const auto bt = g_game().map.getTile(boss->getPosition());
+			const int32_t sp = bt ? bt->getThingIndex(boss) : 0;
+			const int32_t before = odPoints(player);
+			g_actions().useItemEx(player, fromPos, boss->getPosition(), static_cast<uint8_t>(std::clamp(sp, 0, 255)), grinder, false, boss);
+			const int32_t after = odPoints(player);
+			run.odPoints = after;
+			run.odReadMs = now;
+			if (after > before) {
+				run.odGrinds++;
+				s_od.grinds++;
+				run.odUseFails = 0;
+			} else {
+				s_od.grindFails++;
+				if (++run.odUseFails >= 3) {
+					return fail("grind_refused");
+				}
+			}
+			g_logger().info("[EVENT] schnitzel grind bot='{}' guid={} town='{}' points={}->{} grinds={} bossHp={}%", bot.name, bot.guid,
+			                kOrTowns[std::min<size_t>(run.site, OR_TOWNS - 1)].name, before, after, run.odGrinds,
+			                boss->getMaxHealth() > 0 ? static_cast<int64_t>(boss->getHealth()) * 100 / boss->getMaxHealth() : 0);
+			run.nextActMs = now + uniform_random(1200, 2200);
+			return true;
+		}
+		case Act::PICKUP:
+			pickUp(ev == EventId::ORCS_SCHNITZEL ? isGrinderId : isFoodId, ev == EventId::ORCS_SCHNITZEL ? "grinder" : "food");
+			return true;
+		case Act::FEED: {
+			// Out of the cave first (its exit puts you in front of the entry), then to the sty, then each food item
+			// used on the porker from outside the fence.
+			if (inCave && here.z == 12) {
+				if (run.odStepFails >= 6) {
+					return fail("ladder_stuck");
+				}
+				return changeFloor("feed");
+			}
+			if (inCave) {
+				if (stepOnto(kOrCaveExit, "cave_exit") < 0 && run.odStepFails >= 6) {
+					return fail("cave_exit_stuck");
+				}
+				return true;
+			}
+			if (here.z != kOrPorkerFront.z || evCheb(here, kOrPorkerFront) > 3) {
+				approach(kOrPorkerFront, 2);
+				return true;
+			}
+			const auto porker = tileItemIf(kOrPorker, isPorkerId);
+			std::shared_ptr<Item> food;
+			for (uint16_t id = 32026; id <= 32031 && !food; ++id) {
+				food = g_game().findItemOfType(player, id, true, -1);
+			}
+			if (!porker || !food) {
+				return true;
+			}
+			Position fromPos;
+			uint8_t fromStack = 0;
+			g_game().internalGetPosition(food, fromPos, fromStack);
+			const auto pt = g_game().map.getTile(kOrPorker);
+			const int32_t sp = pt ? pt->getThingIndex(porker) : 0;
+			const int32_t before = c.foodHeld;
+			g_actions().useItemEx(player, fromPos, kOrPorker, static_cast<uint8_t>(std::clamp(sp, 0, 255)), food, false);
+			int32_t after = 0;
+			for (uint16_t id = 32026; id <= 32031; ++id) {
+				after += static_cast<int32_t>(player->getItemTypeCount(id));
+			}
+			if (after < before) {
+				run.odFeeds++;
+				s_od.feeds++;
+				run.odUseFails = 0;
+			} else {
+				s_od.feedFails++;
+				if (++run.odUseFails >= 3) {
+					return fail("feed_refused");
+				}
+			}
+			g_logger().info("[EVENT] porker feed bot='{}' guid={} ok={} food={}->{} feeds={}", bot.name, bot.guid, after < before ? 1 : 0, before, after, run.odFeeds);
+			run.nextActMs = now + uniform_random(900, 1600);
+			return true;
+		}
+		case Act::ENTER: {
+			// Into the Feeding Grounds: the teleport north of the arrival; the core charges the 10 points (or lets a
+			// bot with access time left in).
+			const int32_t r = stepOnto(kOrFeedEntry, "cave_entry");
+			if (r > 0) {
+				const bool in = kOrCave.contains(toPt(bot.currentPos));
+				(in ? s_od.caveEnters : s_od.caveEnterFails)++;
+				run.odEnters += in ? 1 : 0;
+				if (!in) {
+					return fail("cave_refused");
+				}
+			} else if (r < 0 && run.odStepFails >= 6) {
+				s_od.caveEnterFails++;
+				return fail("cave_entry_stuck");
+			}
+			return true;
+		}
+		case Act::OPEN_CHEST: {
+			if (here.z != kDevoStatue.z || evCheb(here, kDevoStatue) > 1) {
+				approach(kDevoStatue, 1);
+				if (now - run.arrivedMs > 60000) {
+					run.odChestTries = 3;
+					s_od.chestFails++;
+					return fail("chest_unreachable");
+				}
+				return true;
+			}
+			const auto tile = g_game().map.getTile(kDevoStatue);
+			std::shared_ptr<Item> chest;
+			if (tile) {
+				if (const auto* items = tile->getItemList()) {
+					for (const auto &it : *items) {
+						if (it) {
+							chest = it;
+							break;
+						}
+					}
+				}
+			}
+			if (!chest) {
+				run.odChestTries = 3;
+				s_od.chestFails++;
+				return fail("no_chest");
+			}
+			const auto dir = getDirectionTo(here, kDevoStatue, false);
+			if (player->getDirection() != dir) {
+				g_game().internalCreatureTurn(player, dir);
+			}
+			g_actions().useItem(player, kDevoStatue, static_cast<uint8_t>(std::clamp(tile->getThingIndex(chest), 0, 255)), chest, false);
+			run.odChestTries++;
+			run.odClaimed = odStatueClaimed(player);
+			run.odReadMs = now;
+			if (run.odClaimed) {
+				s_od.chests++;
+			} else if (run.odChestTries >= 3) {
+				s_od.chestFails++;
+			}
+			g_logger().info("[EVENT] devo chest bot='{}' guid={} chest=statue claimed={} try={} lvl={} occ={}", bot.name, bot.guid, run.odClaimed ? 1 : 0,
+			                run.odChestTries, player->getLevel(), s_od.dvOcc);
+			run.nextActMs = now + uniform_random(1200, 2000);
+			return true;
+		}
+		case Act::PATROL:
+			if (ev == EventId::ORCS_ISLAND) {
+				return patrol(kOrPatrol, OR_PATROL_N);
+			}
+			if (ev == EventId::ORCS_FEEDING) {
+				if (!inCave) {
+					return true;
+				}
+				// The Orgers respawn at random cave tiles never within 7 of a player, so after the first minutes
+				// none is left along the patrol (arm 1: 12 bots, orgerKills flat at 10 for 15 min, orgersLive=40):
+				// walk to the nearest live one on this floor (the census, 10 s old at most), as a player roams
+				// the cave looking for them; none on this floor: the patrol.
+				Position best {};
+				int32_t bestD = INT32_MAX;
+				for (const auto &op : s_od.orgerPos) {
+					if (op.z == here.z && evCheb(op, here) < bestD) {
+						bestD = evCheb(op, here);
+						best = op;
+					}
+				}
+				// None on this floor: the other floor's (holes down, ladders up); none anywhere on z12: back up to
+				// the patrol (all on z11).
+				const bool otherFloor = std::ranges::any_of(s_od.orgerPos, [&](const Position &op) { return op.z != here.z; });
+				if (best.x == 0 && (otherFloor || here.z == 12)) {
+					if (run.odStepFails >= 6) {
+						return fail("floor_stuck");
+					}
+					return changeFloor(otherFloor ? "orgers" : "patrol");
+				}
+				if (best.x != 0 && bestD > 3) {
+					if (now >= run.nextWalkMs) {
+						run.nextWalkMs = now + uniform_random(4000, 7000);
+						s_od.orgerSeeks++;
+						if (bestD <= 10) {
+							if (player->listWalkDir.empty()) {
+								goTo(bot, best, 2);
+							}
+						} else {
+							eventWalkTo(bot, run, best);
+						}
+					}
+					return true;
+				}
+				return patrol(kOrCavePatrol, OR_PATROL_N);
+			}
+			if (ev == EventId::DEVO_INCARNATION) {
+				// Wait by the spawn: the incarnation rises there again (devovorga.lua respawn).
+				const auto &inc = kDevoInc[std::min<size_t>(run.site, 4)];
+				const Position w = inc.wait.x != 0 ? inc.wait : inc.spawn;
+				if (here.z != w.z || evCheb(here, w) > (inc.wait.x != 0 ? 2 : 4)) {
+					approach(w, inc.wait.x != 0 ? 2 : 3);
+				}
+				return true;
+			}
+			if (ev == EventId::ORCS_SCHNITZEL) {
+				// Among the spawns, a few tiles off the boss (they respawn on random lair tiles).
+				const Position spot(static_cast<uint16_t>(kOrLair.x0 + 2 + (run.patrolIdx % 3) * 4), static_cast<uint16_t>(kOrLair.y0 + 2 + (run.patrolIdx / 3 % 3) * 3), 10);
+				if (evCheb(spot, here) <= 1 || now >= run.nextWalkMs) {
+					run.patrolIdx++;
+					run.nextWalkMs = now + uniform_random(5000, 9000);
+					approach(spot, 1);
+				}
+				return true;
+			}
+			return true;
+		default:
+			return true;
+	}
+}
+
+// The way out (LEAVE): every site's way out is a walk-on teleport tile (the pier, the cave exit, the lair exit
+// teleport, an incarnation lair's gate, the reward room's exit), then the authored ride home where there is one.
+bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
+	const auto* site = eventSite(run);
+	if (!site) {
+		endEventRun(bot, "left", false);
+		return false;
+	}
+	auto &t = run.leaveTries;
+	const Position here = bot.currentPos;
+	auto stepOut = [&](const Position &tile, const Position &nearPos, const char* what) {
+		// The planner walk to nearPos stops up to 3 tiles short (debug run: (33783,31091,11), 4 from the cave exit,
+		// walked out four times and ended exit_stuck), so near the front tile is near enough: the STEP leg walks
+		// the last tiles next to the exit itself.
+		const bool at = here.z == tile.z && (evCheb(here, tile) <= 3 || (evCheb(here, nearPos) <= 3 && evCheb(here, tile) <= 6));
+		if (at && t.step < botevent::MAX_STEP_TRIES) {
+			botevent::Site s = *site;
+			s.gate = toPt(tile);
+			eventStartLeg(bot, run, Leg::STEP, s, true);
+			return true;
+		}
+		if (!at && t.walk < botevent::MAX_WALK_TRIES) {
+			t.walk++;
+			eventWalkTo(bot, run, nearPos);
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what, nearPos.x,
+			                nearPos.y, nearPos.z, t.walk);
+			return true;
+		}
+		s_od.exitStuck++;
+		endEventRun(bot, "exit_stuck", true);
+		return false;
+	};
+	// A new area on the way out (lair -> reward room -> Vengoth) gets its own exit tries.
+	auto newArea = [&](uint8_t area) {
+		if (run.odLeaveArea != area) {
+			run.odLeaveArea = area;
+			t = {};
+		}
+	};
+	auto rideHome = [&](uint32_t legId, const Position &dock) {
+		if (t.script > 0 && (here.z != dock.z || evCheb(here, dock) > 4)) {
+			endEventRun(bot, run.lastAct.empty() ? "left" : run.lastAct.c_str(), false); // the ride took the bot home
+			return false;
+		}
+		if (here.z == dock.z && evCheb(here, dock) <= 4 && t.script < botevent::MAX_SCRIPT_TRIES) {
+			botevent::Site s = *site;
+			s.backScriptId = legId;
+			if (eventStartLeg(bot, run, Leg::SCRIPT, s, true)) {
+				return true;
+			}
+		}
+		if (t.walk < botevent::MAX_WALK_TRIES && t.script == 0) {
+			t.walk++;
+			eventWalkTo(bot, run, dock);
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) dock try={}", bot.name, bot.guid, botevent::eventName(run.ev), dock.x, dock.y,
+			                dock.z, t.walk);
+			return true;
+		}
+		s_od.exitStuck++;
+		endEventRun(bot, "exit_stuck", true);
+		return false;
+	};
+	switch (run.ev) {
+		case EventId::ORCS_ISLAND:
+		case EventId::ORCS_FEEDING:
+			if (kOrCave.contains(toPt(here)) && here.z == 12) {
+				// The second floor first: up the nearest ladder (a planner walk cannot, the cave is built at run time).
+				newArea(4);
+				const Position link = orNearestLink(here);
+				const auto player = bot.getPlayer();
+				if (evCheb(link, here) > 1) {
+					if (t.walk < botevent::MAX_WALK_TRIES && player && player->listWalkDir.empty()) {
+						t.walk++;
+						if (evCheb(link, here) <= 10) {
+							goTo(bot, link, 1);
+						} else {
+							eventWalkTo(bot, run, link);
+						}
+						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=ladder to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev),
+						                link.x, link.y, link.z, t.walk);
+						return true;
+					}
+					if (t.walk < botevent::MAX_WALK_TRIES) {
+						return true;
+					}
+				} else if (const auto ladder = tileItemIf(link, isLadderId); player && ladder && t.step < botevent::MAX_STEP_TRIES) {
+					t.step++;
+					const auto tile = g_game().map.getTile(link);
+					g_actions().useItem(player, link, static_cast<uint8_t>(std::clamp(tile ? tile->getThingIndex(ladder) : 0, 0, 255)), ladder, false);
+					const Position landed = player->getPosition();
+					const bool up = landed.z < here.z;
+					if (up) {
+						zForgetBotPlanHistory(bot.guid, "teleport");
+						bot.currentPos = landed;
+						bot.lastPos = landed;
+						s_od.ladderUps++;
+					} else {
+						s_od.floorFails++;
+					}
+					g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why=leave tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid,
+					                botevent::eventName(run.ev), link.x, link.y, link.z, up ? "ok" : "fail", landed.x, landed.y, landed.z, t.step);
+					return true;
+				}
+				s_od.exitStuck++;
+				endEventRun(bot, "exit_stuck", true);
+				return false;
+			}
+			if (kOrCave.contains(toPt(here))) {
+				newArea(5);
+				return stepOut(kOrCaveExit, kOrCaveArrive, "cave_exit");
+			}
+			if (kOrIsland.contains(toPt(here))) {
+				if (const auto pl = here.z == 7 ? bot.getPlayer() : nullptr) {
+					orPushCelebrants(bot.guid, pl, OTSYS_TIME(), s_od.pushes);
+				}
+				// From the porker's sty a planner walk to the pier can queue nothing (arm orcs3: 72 NAV_WEDGED at
+				// (33866,31100,7), 2 of 5 leaves from there exit_stuck): a live short walk to the middle of the island
+				// first (botnavsim: sty -> mid 37-43 tiles, mid -> pier 44, PASS), then the pier as before.
+				if (run.odLeaveArea != 7 && here.z == kOrPorkerFront.z && evCheb(here, kOrPorkerFront) <= 8) {
+					newArea(6);
+					const int64_t nowMs = OTSYS_TIME();
+					if (t.walk < botevent::MAX_WALK_TRIES) {
+						if (nowMs >= run.nextWalkMs) {
+							run.nextWalkMs = nowMs + 4000;
+							t.walk++;
+							goTo(bot, kOrIslandMid, 2);
+							g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=island_mid to=({},{},{}) try={}", bot.name, bot.guid,
+							                botevent::eventName(run.ev), kOrIslandMid.x, kOrIslandMid.y, kOrIslandMid.z, t.walk);
+						}
+						return true;
+					}
+				}
+				newArea(7);
+				return stepOut(kOrPier, kOrPierNear, "pier");
+			}
+			break;
+		case EventId::ORCS_SCHNITZEL:
+			if (kOrLair.contains(toPt(here))) {
+				return stepOut(kOrLairExit, kOrLairExitFront, "lair_exit");
+			}
+			break;
+		case EventId::DEVO_INCARNATION: {
+			const auto &inc = kDevoInc[std::min<size_t>(run.site, 4)];
+			if (inc.site.region.contains(toPt(here))) {
+				return stepOut(inc.gate, toPos(inc.site.stand), "lair_gate");
+			}
+			// Won while the bot stood in the lair: an eligible character's lair gate leads into the reward room
+			// (devovorga.lua rewardExitGate), whose exit puts it on Vengoth: the reward run's way home.
+			if (kDevoRewardRoom.contains(toPt(here))) {
+				newArea(2);
+				return stepOut(kDevoRewardExit, kDevoRewardExitFront, "reward_exit");
+			}
+			if (kDevoVengoth.contains(toPt(here)) || run.odLeaveArea >= 2) {
+				newArea(3);
+				return rideHome(DEVO_BACK_LEG, kDevoHarlowDock);
+			}
+			if (inc.site.backScriptId != 0 && evCheb(here, inc.landing) < 80) {
+				return rideHome(inc.site.backScriptId, inc.landing);
+			}
+			break;
+		}
+		case EventId::DEVO_REWARD:
+			if (kDevoRewardRoom.contains(toPt(here))) {
+				return stepOut(kDevoRewardExit, kDevoRewardExitFront, "reward_exit");
+			}
+			if (kDevoVengoth.contains(toPt(here)) || t.walk > 0) {
+				return rideHome(DEVO_BACK_LEG, kDevoHarlowDock);
+			}
+			break;
+		default:
+			break;
+	}
+	endEventRun(bot, run.lastAct.empty() ? "left" : run.lastAct.c_str(), false);
+	return false;
+}
+
+// endEventRun: per-site counters, the claims, and a bot whose run ends inside (a GM drop, exit_stuck): out where
+// the site's way out would have put it (awake: counted strandHome=, should stay 0; hibernated: the position only).
+void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
+	if (run.odItemPos.x != 0) {
+		s_od.claims.erase(odTileKey(run.odItemPos));
+		run.odItemPos = {};
+	}
+	const auto player = bot.hibernated ? nullptr : bot.getPlayer();
+	if (run.ev == EventId::ORCS_SCHNITZEL && abort && (why == "stuck" || why == "exit_stuck")) {
+		s_od.schnStuck[std::min<size_t>(run.site, OR_TOWNS - 1)]++;
+	}
+	if (run.ev == EventId::DEVO_INCARNATION && player && odDevoEligible(player)) {
+		s_od.incEligible[std::min<size_t>(run.site, 4)]++;
+	}
+	g_logger().info("[EVENT] od end bot='{}' guid={} ev={} reason={} site={} kills={} grinds={} picks={} feeds={} enters={} chest={} points={}", bot.name, bot.guid,
+	                botevent::eventName(run.ev), why, run.site, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, run.odClaimed ? 1 : 0,
+	                player && (run.ev == EventId::ORCS_SCHNITZEL || run.ev == EventId::ORCS_FEEDING) ? odPoints(player) : -1);
+	const auto bp = toPt(bot.currentPos);
+	Position home {};
+	if (kOrIsland.contains(bp) || kOrCave.contains(bp)) {
+		home = kOrThaisLanding;
+	} else if (kOrLair.contains(bp)) {
+		if (s_od.cauldron >= 0) {
+			home = toPos(s_orSchnSite[static_cast<size_t>(s_od.cauldron)].home);
+		} else if (const auto town = g_game().map.towns.getTown(bot.townId)) {
+			home = town->getTemplePosition();
+		}
+	} else if (run.ev == EventId::DEVO_INCARNATION && kDevoInc[std::min<size_t>(run.site, 4)].site.region.contains(bp)) {
+		home = kDevoInc[std::min<size_t>(run.site, 4)].landing;
+	} else if (kDevoRewardRoom.contains(bp)) {
+		home = Position(32949, 31520, 7); // the reward room's exits put you on Vengoth (devovorga.lua POS.vengothLanding)
+	}
+	if (home.x == 0 || why == "death") {
+		return;
+	}
+	const Position from = bot.currentPos;
+	if (!player) {
+		bot.currentPos = home;
+		bot.lastPos = home;
+		syncTownIdToPos(bot);
+		g_logger().info("[EVENT] od virtual-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
+		                from.x, from.y, from.z, home.x, home.y, home.z);
+		return;
+	}
+	const bool moved = botEngineTeleport("od_home", player, home, false) == RETURNVALUE_NOERROR;
+	s_od.strandHome++;
+	g_logger().warn("[EVENT] od strand-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid,
+	                botevent::eventName(run.ev), why, from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_od.strandHome);
+	if (moved) {
+		g_game().addMagicEffect(home, CONST_ME_TELEPORT);
+		bot.currentPos = player->getPosition();
+		bot.lastPos = bot.currentPos;
+		bot.hasWalkTarget = false;
+		clearPlannerWalk(bot.guid);
+		if (bot.fcState != FloorChangeState::NONE) {
+			resetFloorChange(bot);
+		}
+		syncTownIdToPos(bot);
+	}
+}
+
+std::string BotEngine::eventOdStatus() const {
+	return fmt::format("  orcsoberfest world: kv={} active={} tent={} cauldron={} '{}' at=({},{},{}) knownSec={} islandLive={} orgersLive={}\n"
+	                   "  devovorga world: kv={} active={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} portals={} reward={} alive={}{}{}{}{}\n"
+	                   "  od loops: island[{}]\n    schnitzel[{}]\n    feeding[{}]\n    incarnation[{}]\n    reward[{}]\n",
+	                   s_od.orKvFound ? 1 : 0, s_od.orKvActive ? 1 : 0, s_od.tent ? 1 : 0, s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-",
+	                   s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, s_od.cauldronSinceMs ? (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000 : -1,
+	                   s_od.islandLive, s_od.orgersLive, s_od.dvKvFound ? 1 : 0, s_od.dvKvActive ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0,
+	                   s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult, odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0, s_od.incAlive[0] ? 1 : 0,
+	                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0, odLoopStr(EventId::ORCS_ISLAND),
+	                   odLoopStr(EventId::ORCS_SCHNITZEL), odLoopStr(EventId::ORCS_FEEDING), odLoopStr(EventId::DEVO_INCARNATION), odLoopStr(EventId::DEVO_REWARD));
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -5631,6 +7193,9 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	if (!site) {
 		endEventRun(bot, "left", false);
 		return false;
+	}
+	if (isOdEvent(run.ev)) {
+		return eventOdLeave(bot, run);
 	}
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
@@ -5774,6 +7339,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 				syncTownIdToPos(bot);
 			}
 		}
+	}
+	if (isOdEvent(run.ev)) {
+		eventOdEnd(bot, run, why, abort);
 	}
 	if (abort && (why == "stuck" || why == "exit_stuck")) {
 		// crystal #75: this site is not picked again for this bot for a while (startEventRun).
@@ -6042,6 +7610,11 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
+	if (isOdAwakeOnly(run.ev)) {
+		// #85 / #68: the grinders, the food and the chest are the player's own (KV, the core's Actions).
+		endEventRun(bot, "hibernate", false);
+		return;
+	}
 	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA) {
 		// #52: the torch use is the player's own (the core's Action): a hibernated bot lights nothing.
 		// #59: the same for Santa's present (his dialog, the core's claim): no virtual presents.
@@ -6088,8 +7661,8 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
 		return false;
 	}
-	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA) {
-		endEventRun(bot, "hibernate", false); // #52 / #59: never carried by the twin (hibernateEventRun)
+	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA || isOdAwakeOnly(run.ev)) {
+		endEventRun(bot, "hibernate", false); // #52 / #59 / #85 / #68: never carried by the twin (hibernateEventRun)
 		return false;
 	}
 	run.virt = true;
@@ -6213,6 +7786,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   s_ev.forcedUntil[i] > now ? (s_ev.forcedUntil[i] - now) / 1000 : 0, total, ph[0], ph[1], ph[2], ph[3], virt,
 			                   s_ev.joins[i], s_ev.arrives[i], s_ev.leaves[i], s_ev.aborts[i]);
 		}
+		out += eventOdStatus();
 		out += fmt::format("  cake world: kv={} stage={} layer={} progress={} window={} golemsLured={} substances={} golemsLive={},{},{},{},{} edible={}\n",
 		                   s_ev.cakeKvPresent ? 1 : 0, s_ev.cakeStage, s_ev.cakeLayer, s_ev.cakeProgress, s_ev.cakeWindow ? 1 : 0, s_ev.golemsLured,
 		                   s_ev.substances, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());
@@ -6518,6 +8092,11 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	std::istringstream ss(arg);
 	std::string sub, a1;
 	ss >> sub >> a1;
+	if (sub == "onrun") {
+		// #68: the core's Devovorga gates ask this (devovorga.lua botOnDevoRun): a bot passes them only on a run.
+		const auto it = eventRuns_.find(bot.guid);
+		return it == eventRuns_.end() ? std::string("onrun none") : fmt::format("onrun {}", botevent::eventName(it->second.ev));
+	}
 	if (sub == "join") {
 		const auto ev = botevent::eventFromName(a1);
 		if (ev == EventId::NONE) {
