@@ -4398,7 +4398,11 @@ bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	run.leg = Leg::STUCK;
 	run.virtArriveMs = 0;
 	run.lastAct.clear();
-	s_cakeLure.runs[bot.guid].roleSet = false; // the role is chosen again in the new city
+	if (auto &L = s_cakeLure.runs[bot.guid]; !L.roleForced) {
+		L.roleSet = false; // the role is chosen again in the new city; a test-forced role (`event role`) is kept
+	} else {
+		g_logger().info("[EVENT] role bot='{}' guid={} city='{}' role={} why=forced_kept", bot.name, bot.guid, kRaid[to].site.name, botevent::cake::roleName(L.role));
+	}
 	g_logger().info("[EVENT] switch bot='{}' guid={} ev=cake from='{}' to='{}' why={} hop={} golems={},{},{},{},{} virt={}", bot.name, bot.guid,
 	                kRaid[std::min(from, 4)].site.name, kRaid[to].site.name, why, s_cakeLure.runs[bot.guid].cityHops, s_ev.golems[0], s_ev.golems[1],
 	                s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], run.virt ? 1 : 0);
@@ -7551,7 +7555,9 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		if (lit->second.phase != CakeLurePhase::NONE) {
 			eventLureEnd(bot, run, false, "hibernate");
 		}
-		lit->second.roleSet = false;
+		if (!lit->second.roleForced) {
+			lit->second.roleSet = false; // a test-forced role (`event role`) survives the hibernation
+		}
 	}
 	if (bot.state != BotAIState::TRAVELING) {
 		bot.state = BotAIState::DWELLING;
@@ -8127,17 +8133,18 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		return fmt::format("Bot '{}': no event run.", bot.name);
 	}
 	if (sub == "role") {
-		// TEST HOOK (cake stage 1): set the bot's role; `auto` lets chooseRole pick again.
+		// TEST HOOK (cake stage 1): force the bot's role until `auto`/`clear` or the run ends (kept across
+		// city switches and hibernation); `auto`/`clear` lets chooseRole pick again.
 		auto &L = s_cakeLure.runs[bot.guid];
 		if (a1 == "lure" || a1 == "kill") {
 			L.roleSet = true;
 			L.roleForced = true;
 			L.role = a1 == "lure" ? botevent::cake::Role::LURE : botevent::cake::Role::KILL;
-		} else if (a1 == "auto") {
+		} else if (a1 == "auto" || a1 == "clear") {
 			L.roleSet = false;
 			L.roleForced = false;
 		} else {
-			return "Usage: event role lure|kill|auto";
+			return "Usage: event role lure|kill|auto|clear";
 		}
 		g_logger().info("[EVENT] role bot='{}' guid={} role={} why=command", bot.name, bot.guid, a1);
 		return fmt::format("Bot '{}': role {}.", bot.name, a1);

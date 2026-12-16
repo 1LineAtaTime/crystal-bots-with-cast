@@ -181,14 +181,15 @@ function rules.nthWeekday(spec)
 	return { type = "nthWeekday", months = spec.months, n = spec.n, weekday = spec.weekday, toN = spec.toN, days = spec.days }
 end
 
--- The `weekday` that falls on day fromDay..toDay of each month (minus `except`), lasting `days`.
--- A Pirate's Death to Me: the Friday on the 18th-23rd, Friday -> Monday server save.
+-- The `weekday` that falls on day fromDay..toDay of each month (minus `except`), lasting `days`;
+-- `toDayIn = { [month] = day }` lowers toDay in those months.
+-- A Pirate's Death to Me: the Friday on the 18th-23rd (18th-20th in February and June), Friday -> Monday server save.
 function rules.weekdayInRange(spec)
 	local except = {}
 	for _, m in ipairs(spec.except or {}) do
 		except[m] = true
 	end
-	return { type = "weekdayInRange", weekday = spec.weekday, fromDay = spec.fromDay, toDay = spec.toDay, days = spec.days or 1, except = except }
+	return { type = "weekdayInRange", weekday = spec.weekday, fromDay = spec.fromDay, toDay = spec.toDay, days = spec.days or 1, except = except, toDayIn = spec.toDayIn or {} }
 end
 
 function rules.monthly(spec)
@@ -315,7 +316,7 @@ generators.weekdayInRange = function(rule, fromDn, toDn, out)
 	end
 	while Calendar.dayNumber(y, m, 1) <= toDn do
 		if not rule.except[m] then
-			for d = rule.fromDay, math.min(rule.toDay, Calendar.daysInMonth(y, m)) do
+			for d = rule.fromDay, math.min((rule.toDayIn or {})[m] or rule.toDay, Calendar.daysInMonth(y, m)) do
 				local dn = Calendar.dayNumber(y, m, d)
 				if Calendar.weekday(dn) == rule.weekday then
 					out[#out + 1] = { startDn = dn, endDn = dn + rule.days }
