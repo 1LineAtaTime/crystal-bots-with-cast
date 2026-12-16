@@ -1333,7 +1333,7 @@ namespace {
 	// (orcsoberfest_porker.lua): the food is used on the porker from outside the fence.
 	const Position kOrFeedEntry(33805, 31081, 7), kOrFeedOutside(33805, 31083, 7);
 	const Position kOrCaveExit(33779, 31089, 11), kOrCaveArrive(33780, 31089, 11), kOrFeast(33822, 31107, 12);
-	const Position kOrPorker(33873, 31103, 7), kOrPorkerFront(33869, 31103, 7);
+	const Position kOrPorker(33873, 31103, 7), kOrPorkerFront(33869, 31103, 7), kOrIslandMid(33835, 31092, 7);
 	constexpr uint16_t kOrPorkerItems[3] = { 32023, 32024, 32025 };
 	constexpr botevent::Box kOrCave { 33758, 31005, 33904, 31135, 11, 12 };
 	const botevent::Site kOrFeedSite { "Orcsoberfest Feeding Grounds", TOWN_THAIS, { 33740, 30980, 33920, 31145, 7, 12 }, 0, { 33805, 31083, 7 }, 2, 0,
@@ -6887,6 +6887,24 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 				return stepOut(kOrCaveExit, kOrCaveArrive, "cave_exit");
 			}
 			if (kOrIsland.contains(toPt(here))) {
+				// From the porker's sty a planner walk to the pier can queue nothing (arm orcs3: 72 NAV_WEDGED at
+				// (33866,31100,7), 2 of 5 leaves from there exit_stuck): a live short walk to the middle of the island
+				// first (botnavsim: sty -> mid 37-43 tiles, mid -> pier 44, PASS), then the pier as before.
+				if (run.odLeaveArea != 7 && here.z == kOrPorkerFront.z && evCheb(here, kOrPorkerFront) <= 8) {
+					newArea(6);
+					const int64_t nowMs = OTSYS_TIME();
+					if (t.walk < botevent::MAX_WALK_TRIES) {
+						if (nowMs >= run.nextWalkMs) {
+							run.nextWalkMs = nowMs + 4000;
+							t.walk++;
+							goTo(bot, kOrIslandMid, 2);
+							g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=island_mid to=({},{},{}) try={}", bot.name, bot.guid,
+							                botevent::eventName(run.ev), kOrIslandMid.x, kOrIslandMid.y, kOrIslandMid.z, t.walk);
+						}
+						return true;
+					}
+				}
+				newArea(7);
 				return stepOut(kOrPier, kOrPierNear, "pier");
 			}
 			break;
