@@ -1450,7 +1450,7 @@ namespace {
 		int32_t islandLive = 0, orgersLive = 0;
 		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
 		int32_t orgersZ11 = 0, orgersZ12 = 0;
-		uint64_t orgerSeeks = 0;
+		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0;
 		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
@@ -1508,6 +1508,28 @@ namespace {
 	}
 	bool isGrinderId(uint16_t id) {
 		return id == kOrGrinder;
+	}
+	// The Feeding Grounds' two floors are joined only by 4 holes (z11) over 4 ladders (z12, item 1948). The cave is
+	// built at run time (orcsoberfest_feeding.lua), so neither the planners nor the nav dump know them: a bot steps
+	// into a hole and uses a ladder, as a player does. Arm both2: 60 min in, orgersLive=40 all on z12 (the Orgers
+	// respawn never within 7 of a player, so the bots crowding z11 pushed them all downstairs).
+	constexpr int OR_HOLES_N = 4;
+	const Position kOrHoles[OR_HOLES_N] = { Position(33827, 31023, 11), Position(33840, 31031, 11), Position(33861, 31070, 11), Position(33836, 31083, 11) };
+	bool isLadderId(uint16_t id) {
+		return id == 1948;
+	}
+	// The nearest floor link on the bot's floor: a hole on z11, a ladder on z12 (same x,y).
+	Position orNearestLink(const Position &here) {
+		Position best {};
+		int32_t bestD = INT32_MAX;
+		for (const auto &h : kOrHoles) {
+			const Position p(h.x, h.y, here.z);
+			if (evCheb(p, here) < bestD) {
+				bestD = evCheb(p, here);
+				best = p;
+			}
+		}
+		return best;
 	}
 	bool isFoodId(uint16_t id) {
 		return botevent::orcs::isFood(id);
@@ -1569,9 +1591,10 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEEDING) {
 			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
-			                   "orgersLive={} (z11={} z12={}) orgerSeeks={}",
+			                   "orgersLive={} (z11={} z12={}) orgerSeeks={} holeDowns={} ladderUps={} floorFails={}",
 			                   s_od.caveEnters, s_od.caveEnterFails, pct(s_od.caveEnters, s_od.caveEnterFails), s_od.orgerKills, s_od.foodPicks, s_od.feeds,
-			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks);
+			                   s_od.feedFails, pct(s_od.feeds, s_od.feedFails), s_od.fatHits, s_od.joinPoor, s_od.orgersLive, s_od.orgersZ11, s_od.orgersZ12, s_od.orgerSeeks,
+			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
 			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
@@ -6247,6 +6270,58 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		                tile.z, moved ? "ok" : "fail", landed.x, landed.y, landed.z, run.odStepFails);
 		return moved ? 1 : -1;
 	};
+	// The Feeding Grounds' other floor: down the nearest hole from z11 (a step onto it), up the nearest ladder
+	// from z12 (used from next to it, ladder_up.lua). Always true: the bot acted this tick.
+	auto changeFloor = [&](const char* why) -> bool {
+		const Position link = orNearestLink(here);
+		if (here.z == 11) {
+			const int32_t r = stepOnto(link, "hole_down");
+			if (r > 0) {
+				s_od.holeDowns++;
+				run.odStepFails = 0;
+			} else if (r < 0) {
+				s_od.floorFails++;
+			}
+			return true;
+		}
+		if (evCheb(link, here) > 1) {
+			approach(link, 1);
+			return true;
+		}
+		if (now - run.odStepMs < 2500) {
+			return true;
+		}
+		run.odStepMs = now;
+		if (!player->listWalkDir.empty()) {
+			player->listWalkDir.clear();
+			player->stopEventWalk();
+		}
+		const auto ladder = tileItemIf(link, isLadderId);
+		Position landed = here;
+		if (ladder) {
+			const auto tile = g_game().map.getTile(link);
+			g_actions().useItem(player, link, static_cast<uint8_t>(std::clamp(tile ? tile->getThingIndex(ladder) : 0, 0, 255)), ladder, false);
+			landed = player->getPosition();
+		}
+		const bool up = landed.z < here.z;
+		if (up) {
+			if (bot.fcState != FloorChangeState::NONE) {
+				resetFloorChange(bot);
+			} else {
+				zForgetBotPlanHistory(bot.guid, "teleport");
+			}
+			bot.currentPos = landed;
+			bot.lastPos = landed;
+			s_od.ladderUps++;
+			run.odStepFails = 0;
+		} else {
+			s_od.floorFails++;
+			run.odStepFails++;
+		}
+		g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, why,
+		                link.x, link.y, link.z, up ? "ok" : (ladder ? "fail" : "no_ladder"), landed.x, landed.y, landed.z, run.odStepFails);
+		return true;
+	};
 	auto leave = [&](const char* why) {
 		eventStopAttack(bot, player);
 		run.targetId = 0;
@@ -6514,6 +6589,12 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		case Act::FEED: {
 			// Out of the cave first (its exit puts you in front of the entry), then to the sty, then each food item
 			// used on the porker from outside the fence.
+			if (inCave && here.z == 12) {
+				if (run.odStepFails >= 6) {
+					return fail("ladder_stuck");
+				}
+				return changeFloor("feed");
+			}
 			if (inCave) {
 				if (stepOnto(kOrCaveExit, "cave_exit") < 0 && run.odStepFails >= 6) {
 					return fail("cave_exit_stuck");
@@ -6639,6 +6720,15 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						best = op;
 					}
 				}
+				// None on this floor: the other floor's (holes down, ladders up); none anywhere on z12: back up to
+				// the patrol (all on z11).
+				const bool otherFloor = std::ranges::any_of(s_od.orgerPos, [&](const Position &op) { return op.z != here.z; });
+				if (best.x == 0 && (otherFloor || here.z == 12)) {
+					if (run.odStepFails >= 6) {
+						return fail("floor_stuck");
+					}
+					return changeFloor(otherFloor ? "orgers" : "patrol");
+				}
 				if (best.x != 0 && bestD > 3) {
 					if (now >= run.nextWalkMs) {
 						run.nextWalkMs = now + uniform_random(4000, 7000);
@@ -6745,7 +6835,50 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 	switch (run.ev) {
 		case EventId::ORCS_ISLAND:
 		case EventId::ORCS_FEEDING:
+			if (kOrCave.contains(toPt(here)) && here.z == 12) {
+				// The second floor first: up the nearest ladder (a planner walk cannot, the cave is built at run time).
+				newArea(4);
+				const Position link = orNearestLink(here);
+				const auto player = bot.getPlayer();
+				if (evCheb(link, here) > 1) {
+					if (t.walk < botevent::MAX_WALK_TRIES && player && player->listWalkDir.empty()) {
+						t.walk++;
+						if (evCheb(link, here) <= 10) {
+							goTo(bot, link, 1);
+						} else {
+							eventWalkTo(bot, run, link);
+						}
+						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=ladder to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev),
+						                link.x, link.y, link.z, t.walk);
+						return true;
+					}
+					if (t.walk < botevent::MAX_WALK_TRIES) {
+						return true;
+					}
+				} else if (const auto ladder = tileItemIf(link, isLadderId); player && ladder && t.step < botevent::MAX_STEP_TRIES) {
+					t.step++;
+					const auto tile = g_game().map.getTile(link);
+					g_actions().useItem(player, link, static_cast<uint8_t>(std::clamp(tile ? tile->getThingIndex(ladder) : 0, 0, 255)), ladder, false);
+					const Position landed = player->getPosition();
+					const bool up = landed.z < here.z;
+					if (up) {
+						zForgetBotPlanHistory(bot.guid, "teleport");
+						bot.currentPos = landed;
+						bot.lastPos = landed;
+						s_od.ladderUps++;
+					} else {
+						s_od.floorFails++;
+					}
+					g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why=leave tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid,
+					                botevent::eventName(run.ev), link.x, link.y, link.z, up ? "ok" : "fail", landed.x, landed.y, landed.z, t.step);
+					return true;
+				}
+				s_od.exitStuck++;
+				endEventRun(bot, "exit_stuck", true);
+				return false;
+			}
 			if (kOrCave.contains(toPt(here))) {
+				newArea(5);
 				return stepOut(kOrCaveExit, kOrCaveArrive, "cave_exit");
 			}
 			if (kOrIsland.contains(toPt(here))) {
