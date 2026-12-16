@@ -351,3 +351,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2185,Event leg: the Dark Knowledge portal to Carlin,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
 2186,Event leg: Vengoth to Yalahar,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Yalahar,,0
 2187,Event leg: Yalahar to Vengoth,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Yalahar,,0
+2188,Event leg: Thais to the Soul portal,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
+2189,Event leg: the Soul portal to Thais,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
+2190,Event leg: Farmine to the Schnitzel cauldron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Farmine,,0
+2191,Event leg: Venore to the Schnitzel cauldron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0
