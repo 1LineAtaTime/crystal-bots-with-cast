@@ -439,7 +439,7 @@ namespace {
 		// #52 round 3: the walk-off's refuge picks, waits that ended with the lock gone, PZ-locking runes not cast
 		// at a monster during a run; WALK legs the planner gave up on at once, via-checkpoint walks and arrivals.
 		uint64_t pzWaitDone = 0, pzRefugeStay = 0, pzRefugeHome = 0, pzRefugeLocal = 0, pzRefugeNone = 0, pzRuneSkips = 0;
-		uint64_t walkFastFails = 0, viaWalks = 0, viaOk = 0, viaRoutes = 0;
+		uint64_t walkFastFails = 0, viaWalks = 0, viaOk = 0, viaRoutes = 0, nearSteps = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
@@ -839,7 +839,14 @@ namespace {
 	constexpr int32_t PZ_REFUGE_QUIET = 7;
 	constexpr int32_t PZ_REFUGE_RADIUS = 14;
 	constexpr uint8_t PZ_REFUGE_MAX_PICKS = 8;
-	constexpr int64_t PZ_WAIT_MAX_MS = 8 * 60 * 1000; // a fight restarts the PZ hold only within this from the wait's start
+	// The PZ wait never runs past this from its start. Above the 15 min white-skull lock (config whiteSkullTime): a bot
+	// that killed a player just before the join keeps its in-fight condition that long (Player::onKilledCreature,
+	// official), so it waits the skull lock out in its refuge (round 3 arm 4: 2 of 4 waits were such bots).
+	constexpr int64_t PZ_WAIT_MAX_MS = 17 * 60 * 1000;
+	int64_t inFightLeftMs(const std::shared_ptr<Player> &p) {
+		const auto c = p ? p->getCondition(CONDITION_INFIGHT, CONDITIONID_DEFAULT) : nullptr;
+		return c ? std::max<int64_t>(0, c->getTicks()) : 0;
+	}
 	int32_t hostilesNear(const Position &pos, int32_t r) {
 		int32_t n = 0;
 		for (const auto &m : Spectators().find<Monster>(pos, false, r, r, r, r)) {
@@ -1933,12 +1940,12 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
 			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={} "
-			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaRoutes={} viaOk={}",
+			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaRoutes={} viaOk={} nearSteps={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
 			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
 			                s_guards.furyStray, s_guards.furyStrayRepeat, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits,
 			                s_guards.pzWaitDone, s_guards.pzRefugeStay, s_guards.pzRefugeHome, s_guards.pzRefugeLocal, s_guards.pzRefugeNone, s_guards.pzRuneSkips,
-			                s_guards.walkFastFails, s_guards.viaWalks, s_guards.viaRoutes, s_guards.viaOk);
+			                s_guards.walkFastFails, s_guards.viaWalks, s_guards.viaRoutes, s_guards.viaOk, s_guards.nearSteps);
 		}
 	}
 }
@@ -2527,11 +2534,16 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				run.pzRefuge = Position();
 				run.pzWaitFirstMs = now;
 				s_guards.pzWaits++;
-				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} total={}", bot.name, bot.guid,
+				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} fightLeftSec={} skull={} total={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), site.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, holdMs / 1000,
-				                s_guards.pzWaits);
+				                inFightLeftMs(p) / 1000, static_cast<int>(p->getSkull()), s_guards.pzWaits);
 			}
-			if (now - run.pzWaitMs < holdMs) {
+			// The hold (2 x PZ_LOCKED + 60 s, restarted by every fight) or, for a longer lock (a white skull's), the
+			// in-fight condition's own time left, both within PZ_WAIT_MAX_MS of the wait's start.
+			const int64_t fightLeft = inFightLeftMs(p);
+			const bool holdOn = (now - run.pzWaitMs < holdMs || (fightLeft > 0 && now + fightLeft + 5000 - run.pzWaitFirstMs < PZ_WAIT_MAX_MS))
+			    && now - run.pzWaitFirstMs < PZ_WAIT_MAX_MS;
+			if (holdOn) {
 				// Round 3 (fix re-run 2026-12-15: 13 of 14 waits expired): the walk-off went to the bot's home
 				// temple, a PZ a locked bot cannot enter (or a temple on another continent the planner has no
 				// way to), so the bot wedged among the Magician Quarter basin's spawns and every hit renewed the
@@ -2638,6 +2650,9 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				return true;
 			}
 			s_guards.pzWaitExpired++;
+			g_logger().info("[EVENT] pz-wait expired bot='{}' guid={} ev={} sec={} fightLeftSec={} skull={} picks={} at=({},{},{}) total={}", bot.name, bot.guid,
+			                botevent::eventName(run.ev), (now - run.pzWaitFirstMs) / 1000, fightLeft / 1000, static_cast<int>(p->getSkull()), run.pzRefugePicks,
+			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.pzWaitExpired);
 			run.pzWaitMs = -1; // once per run; the tries below run as before
 		} else if (run.pzWaitMs > 0) {
 			s_guards.pzWaitDone++;
@@ -2925,6 +2940,22 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 			}
 		}
 		tries.walk++;
+		// Round 3 arm 4: a bot 4 tiles from the basin with the free tile 1 away spent its tries in 3 s: the planner
+		// walk counts itself arrived within 3 tiles, so it ended at once without a step. That close, step there.
+		if (player && goal.z == bot.currentPos.z && evCheb(goal, bot.currentPos) <= 3 && goal != bot.currentPos) {
+			run.leg = Leg::STUCK;
+			run.nextWalkMs = now + 1500;
+			if (player->listWalkDir.empty()) {
+				goTo(bot, goal, 0);
+			}
+			if (!leaving) {
+				run.phase = Phase::APPROACH;
+			}
+			s_guards.nearSteps++;
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-near to=({},{},{}) dist={} try={} total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+			                goal.x, goal.y, goal.z, evCheb(goal, bot.currentPos), tries.walk, s_guards.nearSteps);
+			return true;
+		}
 		eventWalkTo(bot, run, goal);
 		if (!leaving) {
 			run.phase = Phase::APPROACH;
@@ -5945,8 +5976,7 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 	}
 	// The TOWN leg's PZ walk-off (eventStartLeg): doIdle drives that walk while the lock lasts; once it is gone
 	// (or the hold is over) the leg below starts the journey.
-	if (run.pzWaitMs > 0 && bot.hasWalkTarget && player && player->isPzLocked()
-	    && OTSYS_TIME() - run.pzWaitMs < g_configManager().getNumber(PZ_LOCKED) * 2 + 60000) {
+	if (run.pzWaitMs > 0 && bot.hasWalkTarget && player && player->isPzLocked() && OTSYS_TIME() - run.pzWaitFirstMs < PZ_WAIT_MAX_MS) {
 		return false;
 	}
 	if (eventLegInFlight(bot, run)) {
