@@ -316,7 +316,19 @@ void BotEngine::startTravel(BotState& bot, uint32_t destTownId) {
 			srcPOI, bot.travelSrcBoatPos.x, bot.travelSrcBoatPos.y, bot.travelSrcBoatPos.z, destTownId, destPOI));
 	} else {
 		// No source boat — try recovery route to navigate back to a known town first
+		const uint32_t fromTown = bot.townId;
 		if (findNearestRecoveryRoute(bot)) {
+			// #54: remember the journey; resumeTravelAfterRecovery picks it up where the route ends.
+			auto& rec = s_travelAfterRecovery[bot.guid];
+			const int64_t now = OTSYS_TIME();
+			if (rec.dest != destTownId || now - rec.since > 30 * 60 * 1000LL) {
+				rec.resumes = 0;
+			}
+			rec.dest = destTownId;
+			rec.since = now;
+			g_logger().info("[TRAVEL_RECOVERY] bot='{}' guid={} from_town={} dest={} script={} via_town={} resumes={} hib={} at=({},{},{})",
+				bot.name, bot.guid, fromTown, destTownId, bot.huntScriptId, bot.townId, rec.resumes,
+				bot.hibernated ? 1 : 0, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 			return; // navigating via recovery route, will re-evaluate after
 		}
 		// Recovery failed — skip walking, go directly to NPC interaction phase (teleport)
@@ -326,6 +338,97 @@ void BotEngine::startTravel(BotState& bot, uint32_t destTownId) {
 		castLog(bot, fmt::format("TRAVEL: No boat position for town {}, waiting to teleport to town {}",
 			bot.townId, destTownId));
 	}
+}
+
+// #54: the recovery route a dockless startTravel fell back to has ended. The journey (still in
+// travelDestTownId) is started again from the town the route reached, up to
+// TRAVEL_RECOVERY_MAX_RESUMES times; a journey that has arrived or cannot go on is cleared.
+bool BotEngine::resumeTravelAfterRecovery(BotState& bot, const char* side) {
+	auto it = s_travelAfterRecovery.find(bot.guid);
+	if (it == s_travelAfterRecovery.end()) {
+		return false;
+	}
+	TravelAfterRecovery rec = it->second;
+	const uint32_t dest = bot.travelDestTownId != 0 ? bot.travelDestTownId : rec.dest;
+	std::string action;
+	if (dest == 0 || dest == bot.townId) {
+		action = "arrived";
+	} else if (rec.resumes >= TRAVEL_RECOVERY_MAX_RESUMES) {
+		action = "gave_up";
+	} else if (!hasTravelAccess(bot.townId)) {
+		action = "no_dock";
+	} else {
+		action = "resumed";
+	}
+	s_travelResumeAfterRecoveryTotal++;
+	g_logger().info("[TRAVEL_RESUME] bot='{}' after=recovery side={} town={} dest={} resumes={} action={} total={} at=({},{},{})",
+		bot.name, side, bot.townId, dest, rec.resumes, action, s_travelResumeAfterRecoveryTotal,
+		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	if (action != "resumed") {
+		s_travelAfterRecovery.erase(it);
+		bot.travelDestTownId = 0;
+		bot.travelPhase.clear();
+		return false; // the caller's normal "back in town" path runs
+	}
+	it->second.resumes = static_cast<uint8_t>(rec.resumes + 1);
+	it->second.since = OTSYS_TIME();
+	bot.state = BotAIState::IDLE;
+	bot.hasWalkTarget = false;
+	bot.pendingNavDest.clear();
+	startTravel(bot, dest);
+	if (bot.state != BotAIState::TRAVELING && !bot.isRecoveryRoute) {
+		// refused (e.g. the Feyrist level gate): no journey any more
+		bot.travelDestTownId = 0;
+		bot.travelPhase.clear();
+		s_travelAfterRecovery.erase(bot.guid);
+		return false;
+	}
+	return true;
+}
+
+void BotEngine::checkTravelStall(BotState& bot) {
+	const bool idle = bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING;
+	if (bot.travelDestTownId == 0 || !idle || s_fightJourney.count(bot.guid)) {
+		if (!s_travelStallSince.empty()) {
+			s_travelStallSince.erase(bot.guid);
+		}
+		if (bot.travelDestTownId == 0 && !s_travelStallFires.empty()) {
+			s_travelStallFires.erase(bot.guid); // journey over: the per-journey cap starts again
+		}
+		return;
+	}
+	const int64_t now = OTSYS_TIME();
+	auto [it, fresh] = s_travelStallSince.try_emplace(bot.guid, now);
+	if (fresh || now - it->second < TRAVEL_STALL_MS) {
+		return;
+	}
+	const int64_t idleS = (now - it->second) / 1000;
+	s_travelStallSince.erase(it);
+	const uint32_t dest = bot.travelDestTownId;
+	uint8_t& fires = s_travelStallFires[bot.guid];
+	fires++;
+	std::string action;
+	if (dest == bot.townId || fires > TRAVEL_RECOVERY_MAX_RESUMES || !hasTravelAccess(bot.townId)) {
+		action = "clear";
+	} else {
+		action = "resume";
+	}
+	s_travelStallTotal++;
+	g_logger().warn("[TRAVEL_STALL] bot='{}' guid={} state={} town={} dest={} phase={} idle_s={} fires={} action={} total={} at=({},{},{})",
+		bot.name, bot.guid, botStateName(bot.state), bot.townId, dest,
+		bot.travelPhase.empty() ? std::string("-") : bot.travelPhase, idleS, fires, action, s_travelStallTotal,
+		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	if (action == "resume") {
+		bot.state = BotAIState::IDLE;
+		bot.hasWalkTarget = false;
+		bot.pendingNavDest.clear();
+		startTravel(bot, dest);
+		return;
+	}
+	s_travelStallFires.erase(bot.guid);
+	s_travelAfterRecovery.erase(bot.guid);
+	bot.travelDestTownId = 0;
+	bot.travelPhase.clear();
 }
 
 // #270. bot_state_persistence keeps a journey as ai_state=TRAVELING + travel_dest_town_id and

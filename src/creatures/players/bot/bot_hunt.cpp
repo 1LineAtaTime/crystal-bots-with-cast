@@ -1528,6 +1528,10 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 			bot.recoveryWaypoints.clear();
 			bot.isRecoveryRoute = false;
 			bot.huntScriptId = 0;
+			// #54: a recovery route started by a dockless journey goes on with that journey.
+			if (resumeTravelAfterRecovery(bot, "live")) {
+				return;
+			}
 			// #193: a party leader must stay HUNTING — going IDLE here makes every follower's
 			// doPartyHunt read "leader's hunt ended" and dissolve the team short of the depot.
 			// RESUPPLYING walks the same depot leg and disbands the team on arrival.

@@ -275,6 +275,19 @@ per resumed journey, plus `pz_hold=done|expired` lines. `[TRAVEL_STATE_LOST]` (w
 `total=`) means a travelling bot reached its handler with no journey clock: its travel state was erased
 outside the journey's own ends. It should stay at 0. Status/heartbeat text is read-only.
 
+**A journey from a town without a dock**. `startTravel` from a town with no travel
+position (Laguna Islands / Bounac, ...) first walks a recovery route home (`findNearestRecoveryRoute`,
+`[TRAVEL_RECOVERY] bot= from_town= dest= script= via_town= resumes=`). When that route ends (live
+`doHuntLeaving`, or the virtual LEAVING twin) the journey starts again from the town it reached:
+`[TRAVEL_RESUME] bot= after=recovery side=live|virtual town= dest= resumes= action=resumed|arrived|gave_up|no_dock`,
+at most 2 resumes per journey (`TRAVEL_RECOVERY_MAX_RESUMES`). Before, the bot went IDLE with
+`travelDestTownId` still set: an event TOWN leg waited on it for good (8+ min at Liberty Bay), a plain
+journey was dropped by the next reroll and never arrived. Watchdog for every other path that leaves a
+journey behind: an awake bot IDLE/DWELLING with `travelDestTownId` set, not in a fight, for 60 s is
+resumed (or cleared when it has arrived, has no dock, or fired more than twice on that journey):
+`[TRAVEL_STALL] bot= state= town= dest= phase= idle_s= fires= action=resume|clear total=` (warning).
+Target: 0 lines; each one names a path that drops a journey without ending it.
+
 **A journey started away from town**. `walk_to_boat` walks the source town's `*~boat` /
 `*~carpet` city route, which starts at a POI in that town. A bot that starts the journey somewhere
 else (a hunt's spawn, a mountain, another island its town was synced to) used to loop: the route
