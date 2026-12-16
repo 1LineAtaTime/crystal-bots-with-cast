@@ -52,12 +52,16 @@
 	  * nobody can hurt anyone on the stage (nothing can harm you during the challenge): every damage
 	    there is dropped;
 	  * a player who logs in on the stage or in the reward room outside a round is moved to Casper's room;
-	  * bots never take part (no C++ EventId yet): the round never takes a bot player.
+	  * bots (EventId LCS_ROUND): Casper gives them the Shapechanger as anyone; a round takes at
+	    most BOT_ROUND_CAP (6) bots from the carpet, never more, so the eight teleporters and the white floor stay a
+	    player's challenge (the cap is logged with the real players on the carpet); the chest's ring and Casper's reward
+	    boxes stay for real players.
 
 	Prior art: Fermantor, "Last Creep Standing World Event (Darashia Journey)", 2013-08-29 (TFS 0.x, the stage
 	positions "missing"): the round/cycle/kick structure and the magic tile ids; no code copied.
 
-	State: world KV `last_creep_standing`/`world` = { occ, held, wins, lastK, result (0 running, 1 won), wonAt }.
+	State: world KV `last_creep_standing`/`world` = { occ, held, wins, lastK, result (0 running, 1 won), wonAt, nextTs (the
+	next round's start, 0 = none left), roundOn (a round is running) }; the bot engine reads nextTs / roundOn.
 	Players: KV `seasonal` `lcs-forms` (bit mask of the forms done, for the achievement), `lcs-boxes` { occ, n }.
 
 	GM: /event info|start|stop last_creep_standing (alias lcs); test actions `/event <action> last_creep_standing [args]`:
@@ -78,6 +82,7 @@ local MISSED_AFTER_S = 60
 local CYCLE_S = { 17, 16, 15, 14, 13, 12, 11, 10 }
 local WAIT_S = 8
 local ROUNDS_TO_WIN = 30
+local BOT_ROUND_CAP = 6 -- own default: bots a round takes at most
 local BONUS_DAYS = 7
 local REWARD_MIN_TELEPORTS = 4
 local TICK_MS = 250
@@ -166,7 +171,7 @@ local function currentOcc()
 end
 
 local function freshWorld(occ)
-	return { occ = occ, held = 0, wins = 0, lastK = -1, result = 0, wonAt = 0 }
+	return { occ = occ, held = 0, wins = 0, lastK = -1, result = 0, wonAt = 0, nextTs = 0, roundOn = false }
 end
 
 local function getWorld()
@@ -479,10 +484,15 @@ local function endRound(won)
 	LIVE.round = nil
 	magicFloor(false)
 	removePuddles()
+	local wo = runningWorld()
+	if wo.roundOn then
+		wo.roundOn = false
+		setWorld(wo)
+	end
 	local boxed = 0
 	for pid, e in pairs(r.all) do
 		local p = Player(pid)
-		if p and e.entered >= REWARD_MIN_TELEPORTS then
+		if p and not e.bot and e.entered >= REWARD_MIN_TELEPORTS then -- Casper gives bots no box
 			local b = boxes(p)
 			b.n = b.n + 1
 			setBoxes(p, b)
@@ -532,21 +542,37 @@ local function startRound(k, counts)
 	if not scanStage() then
 		return false, "no stage"
 	end
-	local r = { k = k, counts = counts, active = {}, all = {}, n = 0, cycle = 0 }
-	for _, p in ipairs(playersIn(CARPET)) do
-		if p:isBotPlayer() then
-			-- bots never take part (no C++ EventId yet)
+	local r = { k = k, counts = counts, active = {}, all = {}, n = 0, cycle = 0, bots = 0 }
+	local carpet = playersIn(CARPET)
+	local real, botsLeft = 0, 0
+	for _, p in ipairs(carpet) do
+		if not p:isBotPlayer() then
+			real = real + 1
+		end
+	end
+	for _, p in ipairs(carpet) do
+		if p:isBotPlayer() and r.bots >= BOT_ROUND_CAP then
+			botsLeft = botsLeft + 1
 		elseif not p:isPremium() then
 			p:sendTextMessage(MESSAGE_EVENT_ADVANCE, MSG.notPremium)
 		else
-			local e = { name = p:getName(), entered = 0 }
+			local e = { name = p:getName(), entered = 0, bot = p:isBotPlayer() }
 			r.active[p:getId()] = e
 			r.all[p:getId()] = e
 			r.n = r.n + 1
+			if e.bot then
+				r.bots = r.bots + 1
+			end
 			guard(p, true)
 		end
 	end
+	log("round %s carpet: %d real player(s), %d bot(s) taken, %d bot(s) left out (cap %d)", tostring(k), real, r.bots, botsLeft, BOT_ROUND_CAP)
 	LIVE.round = r
+	if r.n > 0 then
+		local wo = runningWorld()
+		wo.roundOn = true
+		setWorld(wo)
+	end
 	if r.n == 0 then
 		log("round %s: nobody on the carpet", tostring(k))
 		endRound(false)
@@ -652,6 +678,21 @@ local function scheduleTick()
 	local w = runningWorld()
 	local now = os.time()
 	local n = roundCount(win)
+	local nextTs = 0
+	for k = math.max(0, w.lastK + 1), n - 1 do
+		local ts = roundStartTs(win, k)
+		if ts > now or (now - ts <= MISSED_AFTER_S) then
+			nextTs = ts
+			break
+		end
+	end
+	if LIVE.gmNextTs and LIVE.gmNextTs > now - 5 and (nextTs == 0 or LIVE.gmNextTs < nextTs) then
+		nextTs = LIVE.gmNextTs
+	end
+	if (tonumber(w.nextTs) or 0) ~= nextTs then
+		w.nextTs = nextTs
+		setWorld(w)
+	end
 	for k = math.max(0, w.lastK + 1), n - 1 do
 		local ts = roundStartTs(win, k)
 		if now >= ts - ANNOUNCE_BEFORE_S and now < ts and LIVE.announced ~= k then
@@ -848,7 +889,7 @@ ringTick:register()
 -- Casper
 -- -----------------------------------------------------------------------------------------
 function L.casperChange(npc, player)
-	if player:isBotPlayer() or not Seasonal.isActive(ID) then
+	if not Seasonal.isActive(ID) then
 		return MSG.hasWand
 	end
 	local pkv = player:kv():scoped("seasonal")
@@ -1007,8 +1048,14 @@ Seasonal.gm(ID, {
 				end
 				local delay = math.max(0, tonumber(args[1]) or 15)
 				Game.broadcastMessage(MSG.announce, MESSAGE_EVENT_ADVANCE)
+				-- the bot engine reads the start from the world KV (nextTs), as for a scheduled round
+				LIVE.gmNextTs = os.time() + delay
+				local w = runningWorld()
+				w.nextTs = LIVE.gmNextTs
+				setWorld(w)
 				addEvent(function()
 					local ok, why = startRound("gm", true)
+					LIVE.gmNextTs = nil
 					log("GM round: %s", tostring(why))
 				end, delay * 1000)
 				return string.format("round in %d s", delay)

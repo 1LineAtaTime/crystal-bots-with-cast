@@ -9033,6 +9033,18 @@ private:
 		bool odEligible = false, odClaimed = false;
 		uint8_t odLeaveArea = 0; // the area the LEAVE phase last saw (a new area starts its own exit tries)
 		bool odNoRoom = false; // a pickup failed for room or capacity: the run stops picking up (a full backpack, debug run: 400 tries)
+		// Last Creep Standing (#68), bot_event.cpp eventLcsPerform: Casper's dialog (lines, next line, dialogs
+		// started), the round (seen on the stage, reached the reward room), the side room last seen (-1 = none: a new
+		// room = a teleporter taken), the cycle's wand and step timers, the carpet tile it waits on.
+		std::vector<std::string> lcsTalk;
+		uint8_t lcsTalkIdx = 0, lcsTalkTries = 0;
+		int64_t lcsWandMs = 0, lcsStepMs = 0, lcsAbsentMs = 0, lcsWalkMs = 0;
+		bool lcsRoundSeen = false, lcsWon = false, lcsDeadlineSet = false;
+		int8_t lcsRoomPrev = -1;
+		int32_t lcsGates = 0, lcsWands = 0, lcsGateFails = 0;
+		Position lcsSpot {};
+		int64_t lcsReactMs = 0; // a cycle's wand waits for this (a player's reaction after the teleport onto the white floor)
+		int64_t lcsRoundTs = 0; // the round (unix s) the run waits for: the earliest nextTs seen before the stage
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
@@ -9104,6 +9116,13 @@ private:
 	bool eventOdStart(BotState& bot, EventRun& run, bool force);
 	void eventOdEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
 	std::string eventOdStatus() const;
+	// Last Creep Standing (#68): the same set for Kurik's round (Nimmersatt and A Pirate's Death are disabled).
+	bool eventLcsPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventLcsLeave(BotState& bot, EventRun& run);
+	void eventLcsWorldTick(int64_t nowMs);
+	bool eventLcsJoinGate(BotState& bot, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
+	void eventLcsEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
+	std::string eventLcsStatus() const;
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
 	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
 	bool eventStayUntilDone(const BotState& bot, EventRun& run); // #31: a performing run holds on while the event's work is left
