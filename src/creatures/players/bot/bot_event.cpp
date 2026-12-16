@@ -439,7 +439,7 @@ namespace {
 		// #52 round 3: the walk-off's refuge picks, waits that ended with the lock gone, PZ-locking runes not cast
 		// at a monster during a run; WALK legs the planner gave up on at once, via-checkpoint walks and arrivals.
 		uint64_t pzWaitDone = 0, pzRefugeStay = 0, pzRefugeHome = 0, pzRefugeLocal = 0, pzRefugeNone = 0, pzRuneSkips = 0;
-		uint64_t walkFastFails = 0, viaWalks = 0, viaOk = 0;
+		uint64_t walkFastFails = 0, viaWalks = 0, viaOk = 0, viaRoutes = 0;
 	};
 	EventGuards s_guards;
 	constexpr int64_t STUCK_SITE_COOLDOWN_MS = 30 * 60 * 1000;
@@ -1932,12 +1932,12 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
 			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={} "
-			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaOk={}",
+			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaRoutes={} viaOk={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
 			                s_guards.houseEscapeFails, s_guards.furyFcDown, s_guards.furyFcUp, s_guards.furyFcFails, s_guards.furyStrandHome,
 			                s_guards.furyStray, s_guards.furyStrayRepeat, s_guards.pzWaits, s_guards.pzWaitExpired, s_guards.crowdRetargets, s_guards.crowdWaits,
 			                s_guards.pzWaitDone, s_guards.pzRefugeStay, s_guards.pzRefugeHome, s_guards.pzRefugeLocal, s_guards.pzRefugeNone, s_guards.pzRuneSkips,
-			                s_guards.walkFastFails, s_guards.viaWalks, s_guards.viaOk);
+			                s_guards.walkFastFails, s_guards.viaWalks, s_guards.viaRoutes, s_guards.viaOk);
 		}
 	}
 }
@@ -2825,6 +2825,42 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		const int32_t crowdReach = fastFailed ? 20 : EVENT_CROWD_REACH;
 		if (fastFailed && player && !leaving && run.ev == EventId::LIGHTBEARER && site.townId == TOWN_YALAHAR
 		    && (goal.z != bot.currentPos.z || evCheb(goal, bot.currentPos) > site.arriveRadius + crowdReach)) {
+			// First the authored city route into the Magician Quarter (round 3 arm 2: the town leg left bots at the
+			// Sunken Quarter's POI (32879,31200,7), behind a quarter gate the planner cannot open -- botnavsim
+			// zroute NO-ROUTE from there to anywhere; the routes cross the gates by their mechanisms, #365).
+			if ((run.viaMask & 0x80u) == 0 && bot.townId == TOWN_YALAHAR) {
+				run.viaMask = static_cast<uint8_t>(run.viaMask | 0x80u);
+				const Position here = bot.currentPos;
+				clearPlannerWalk(bot.guid);
+				if (startCityRoute(bot, "", "magician.quarter") && !bot.cityRouteWps.empty()) {
+					const Position end = bot.cityRouteWps.back().pos;
+					if (end.z != here.z || evCheb(end, here) > 5) {
+						bot.walkTarget = end;
+						bot.hasWalkTarget = true;
+						bot.currentPOI = nullptr;
+						bot.pendingNavDest.clear();
+						bot.pathFailCount = 0;
+						bot.state = BotAIState::IDLE;
+						s_walkTargetTimer.erase(bot.guid);
+						run.walkGoal = end;
+						run.leg = Leg::WALK;
+						run.legStartMs = now;
+						run.moveCheckMs = 0;
+						run.walkFromPos = here;
+						run.viaIdx = 7; // 7 = the city route
+						run.walkFastFails = 0;
+						run.phase = Phase::APPROACH;
+						s_guards.viaRoutes++;
+						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via route='{}>magician.quarter' wps={} end=({},{},{}) at=({},{},{}) total={}", bot.name,
+						                bot.guid, botevent::eventName(run.ev), s_lastRouteSource[bot.guid], bot.cityRouteWps.size(), end.x, end.y, end.z, here.x, here.y,
+						                here.z, s_guards.viaRoutes);
+						return true;
+					}
+					bot.followingCityRoute = false;
+					bot.cityRouteWps.clear();
+					bot.cityRouteIdx = 0;
+				}
+			}
 			int32_t best = -1, bestD = INT32_MAX;
 			for (int32_t i = 0; i < static_cast<int32_t>(std::size(kYalaharVia)); ++i) {
 				if ((run.viaMask & (1u << i)) != 0) {
