@@ -9024,6 +9024,14 @@ private:
 		uint8_t walkFastFails = 0;
 		uint8_t viaMask = 0;
 		int8_t viaIdx = -1;
+		// Orcsoberfest (#85) / Rise of Devovorga (#68), bot_event.cpp eventOdPerform. site = the schnitzel town,
+		// the incarnation (devo::INC index) or the reward room's entry portal.
+		int32_t odPoints = -1; // Schnitzel Points as last read from the player KV (-1 = not read yet)
+		int64_t odReadMs = 0, odFoodSinceMs = 0, odStepMs = 0, odItemMs = 0, odSeenMs = 0;
+		int32_t odGrinds = 0, odPicks = 0, odFeeds = 0, odEnters = 0, odChestTries = 0, odStepFails = 0, odUseFails = 0;
+		Position odItemPos {}; // the grinder / food item being fetched
+		bool odEligible = false, odClaimed = false;
+		uint8_t odLeaveArea = 0; // the area the LEAVE phase last saw (a new area starts its own exit tries)
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
@@ -9087,6 +9095,14 @@ private:
 	bool eventMarkExitIsle(BotState& bot, EventRun& run);
 	bool eventLbPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // The Lightbearer (#52)
 	bool eventSantaPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player); // Christmas, Santa (#59)
+	// Orcsoberfest (#85) + Rise of Devovorga (#68): every stage strategy, the way out, the world adapter.
+	bool eventOdPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventOdLeave(BotState& bot, EventRun& run);
+	void eventOdWorldTick(int64_t nowMs);
+	bool eventOdJoinGate(BotState& bot, botevent::EventId ev, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
+	bool eventOdStart(BotState& bot, EventRun& run, bool force);
+	void eventOdEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
+	std::string eventOdStatus() const;
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
 	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
 	bool eventStayUntilDone(const BotState& bot, EventRun& run); // #31: a performing run holds on while the event's work is left

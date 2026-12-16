@@ -65,7 +65,12 @@ namespace botevent {
 		                           GRYNCH = 7, // Christmas: Grynch Clan Goblins raid one city (Dec 20 -> 28, christmas.lua)
 		                           SANTA = 8, // Christmas: one present per occurrence from Santa Claus (Dec 12 -> 31)
 		                           WINTERLIGHT = 9, // Winterlight Solstice (Dec 22 -> Jan 10): hunt Percht Island, reached by the Svargrond small boat
-		                           COUNT = 10 };
+		                           ORCS_ISLAND = 10, // Orcsoberfest (#85): hunt the island's cows / roast porks, over the Thais tent teleport
+		                           ORCS_SCHNITZEL = 11, // Orcsoberfest (#85): the Great Schnitzel Hunt, grinders from its spawns used on it
+		                           ORCS_FEEDING = 12, // Orcsoberfest (#85): Orgers in the Feeding Grounds, their food fed to the porker
+		                           DEVO_INCARNATION = 13, // Rise of Devovorga (#68): an incarnation in its lair, through its surface portal
+		                           DEVO_REWARD = 14, // Rise of Devovorga (#68): the reward room's chest after the win
+		                           COUNT = 15 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -86,6 +91,16 @@ namespace botevent {
 				return "santa";
 			case EventId::WINTERLIGHT:
 				return "winterlight";
+			case EventId::ORCS_ISLAND:
+				return "orcs_island";
+			case EventId::ORCS_SCHNITZEL:
+				return "orcs_schnitzel";
+			case EventId::ORCS_FEEDING:
+				return "orcs_feeding";
+			case EventId::DEVO_INCARNATION:
+				return "devo_incarnation";
+			case EventId::DEVO_REWARD:
+				return "devo_reward";
 			default:
 				return "none";
 		}
@@ -117,6 +132,21 @@ namespace botevent {
 		}
 		if (s == "winterlight" || s == "percht" || s == "percht_island" || s == "solstice") {
 			return EventId::WINTERLIGHT;
+		}
+		if (s == "orcs_island" || s == "orcsoberfest" || s == "orcs" || s == "island") {
+			return EventId::ORCS_ISLAND;
+		}
+		if (s == "orcs_schnitzel" || s == "schnitzel" || s == "grinder") {
+			return EventId::ORCS_SCHNITZEL;
+		}
+		if (s == "orcs_feeding" || s == "feeding" || s == "porker" || s == "orgers") {
+			return EventId::ORCS_FEEDING;
+		}
+		if (s == "devo_incarnation" || s == "devovorga" || s == "devo" || s == "incarnation") {
+			return EventId::DEVO_INCARNATION;
+		}
+		if (s == "devo_reward" || s == "devo_chest" || s == "reward_room") {
+			return EventId::DEVO_REWARD;
 		}
 		return EventId::NONE;
 	}
@@ -383,6 +413,20 @@ namespace botevent {
 		bool santaClaimed = false; // the core recorded this occurrence's present for the bot (player KV)
 		bool santaNear = false; // Santa Claus is within talk reach (2 tiles, same floor)
 		bool santaTalking = false; // a Santa dialog is in progress
+		// orcsoberfest (#85): the Great Schnitzel Hunt (the core keeps the points in the player KV)
+		bool grinderHeld = false; // a Schnitzel Meat Grinder in the bot's backpack
+		bool grinderKnown = false; // a grinder on a lair tile that no other bot has claimed
+		bool bossInView = false; // The Great Schnitzel in sight (the grinder is used from any distance in sight)
+		bool pointsFull = false; // 50 Schnitzel Points (the core refuses more)
+		// the Feeding Grounds and the porker (#85)
+		int32_t foodHeld = 0; // porker food items in the backpack (they vanish 180 s after they appear)
+		bool foodKnown = false; // porker food on a tile in view, nobody else after it
+		bool feedDue = false; // the food is to be fed now (enough held, the oldest getting stale, or time up)
+		bool feedable = false; // the porker takes this bot's food (a sty with a porker, no cooldown)
+		bool atWork = true; // the bot is where its work is (the cave for the Orger hunt); false = ENTER first
+		// rise of devovorga (#68): the reward room
+		bool chestDue = false; // an unclaimed chest the bot may open (level) in the room it stands in
+		bool workDone = false; // the errand is over (the chest taken)
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -403,10 +447,15 @@ namespace botevent {
 		                       LB_TALK, // Lucius: ask for the magical torch
 		                       LB_LIGHT, // use the torch on the basin
 		                       LB_GO, // head for the next basin (or to Lucius)
-		                       SANTA_TALK }; // Santa Claus: hi, present (his own keywords)
+		                       SANTA_TALK, // Santa Claus: hi, present (his own keywords)
+		                       PICKUP, // #85: take an item off the floor (a schnitzel grinder, porker food)
+		                       GRIND, // #85: use a grinder on The Great Schnitzel
+		                       FEED, // #85: carry the food to the sty and use it on the porker
+		                       ENTER, // #85: back to where the work is (the Feeding Grounds teleport)
+		                       OPEN_CHEST }; // #68: open a reward chest
 	inline const char* actName(Act a) {
 		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
-			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk" };
+			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk", "pickup", "grind", "feed", "enter", "open_chest" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -577,6 +626,42 @@ namespace botevent {
 		// The run's time does not cut a bot that stands next to Santa: it asks first.
 		inline bool santaTimeUp(const Ctx &c) {
 			return c.performLeftMs <= 0 && !c.santaNear;
+		}
+		// orcsoberfest (#85)
+		inline bool pointsFull(const Ctx &c) {
+			return c.pointsFull && !c.grinderHeld;
+		}
+		inline bool grind(const Ctx &c) {
+			return c.grinderHeld && c.bossInView && !c.pointsFull;
+		}
+		inline bool grinderKnown(const Ctx &c) {
+			return c.grinderKnown && !c.grinderHeld && !c.pointsFull;
+		}
+		// A run whose time is up still feeds what it carries first (the food is gone in 3 minutes anyway).
+		inline bool feedTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !(c.foodHeld > 0 && c.feedable);
+		}
+		inline bool feedDue(const Ctx &c) {
+			return c.feedDue && c.foodHeld > 0 && c.feedable;
+		}
+		inline bool foodKnown(const Ctx &c) {
+			return c.foodKnown && c.atWork;
+		}
+		inline bool notAtWork(const Ctx &c) {
+			return !c.atWork;
+		}
+		inline bool targetAtWork(const Ctx &c) {
+			return c.targetInView && c.atWork;
+		}
+		// rise of devovorga (#68)
+		inline bool workDone(const Ctx &c) {
+			return c.workDone;
+		}
+		inline bool chestDue(const Ctx &c) {
+			return c.chestDue;
+		}
+		inline bool errandTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.chestDue;
 		}
 	} // namespace pred
 
@@ -793,6 +878,175 @@ namespace botevent {
 		return s;
 	}
 
+	// Orcsoberfest (#85; Orcsoberfest, the official Orcsoberfest quest details, "Orcsoberfest Island"): the island
+	// south-east of the Thais tent teleport. Its surface is an ordinary hunt for premium players (cows, roast
+	// porks, and the bears / bandits / smugglers of the north); the crowd of Celebrating Orgers is harmless
+	// and immune, the sheep are flavour. Same shape as Winterlight: the creature fought is finished first.
+	inline const Strategy &orcsIslandHunt() {
+		static const Strategy s { "orcs:island",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "prey_in_view", pred::target, Act::ATTACK, 70 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
+	// The Great Schnitzel Hunt (#85; the official Orcsoberfest quest details, "The Great Schnitzel", "Spawn of the
+	// Schnitzel", "Schnitzel Meat Grinder"): jump into the omnious cauldron near one of 17 towns; in the lair,
+	// kill the Spawns of the Schnitzel (they never hit back), take the meat grinder a young one leaves, use it on
+	// The Great Schnitzel from any distance in sight: one Schnitzel Point per grinder, 50 at most. Attacking the
+	// Great Schnitzel itself only gets you drunk, so it is never a target. A grinder in hand is used first.
+	inline const Strategy &orcsSchnitzel() {
+		static const Strategy s { "orcs:schnitzel",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "points_full", pred::pointsFull, Act::LEAVE, 96 },
+									  { "grind", pred::grind, Act::GRIND, 95 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "grinder_known", pred::grinderKnown, Act::PICKUP, 80 },
+									  { "spawn_in_view", pred::target, Act::ATTACK, 70 },
+									  { "wait", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
+	// The Feeding Grounds and Do not Feed the Porker (#85; the official Orcsoberfest quest details: 10 Schnitzel
+	// Points open the cave for 2 hours; its Orgers drop the porker's food, which players carry to the sty and
+	// use on the porker; 300 items in all, then everyone who fed it slaughters the Fat Porker). Hunt the
+	// Orgers, take the food they drop, carry it out to the sty before it rots (3 minutes) and feed it; back
+	// into the cave while time is left. The Fat Porker (no attacks) is a target for those who fed it.
+	inline const Strategy &orcsFeeding() {
+		static const Strategy s { "orcs:feeding",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "feed_due", pred::feedDue, Act::FEED, 92 },
+									  { "perform_time", pred::feedTimeUp, Act::LEAVE, 90 },
+									  { "food_known", pred::foodKnown, Act::PICKUP, 75 },
+									  { "orger_in_view", pred::targetAtWork, Act::ATTACK, 70 },
+									  { "to_the_cave", pred::notAtWork, Act::ENTER, 40 },
+									  { "patrol", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
+	// Rise of Devovorga (#68; the official Rise of Devovorga quest details): after the rumble the five surface portals
+	// lead into the incarnations' lairs, each for a level range (soul 20-40, fury 40-80, dark knowledge 40-160,
+	// power 160+, hatred 160+). Fight the incarnation; it rises again 5 minutes after its death, so the bot
+	// waits by its spawn. Stage 2 ends when all five are dead at once (then the portals lead nowhere).
+	inline const Strategy &devoIncarnation() {
+		static const Strategy s { "devo:incarnation",
+			                      {
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "perform_time", pred::timeUp, Act::LEAVE, 90 },
+									  { "incarnation_in_view", pred::target, Act::ATTACK, 70 },
+									  { "wait_respawn", pred::always, Act::PATROL, 10 },
+								  },
+			                      { true, false, true } };
+		return s;
+	}
+
+	// Rise of Devovorga, the reward (#68): a character that contributed to an incarnation's or Devovorga's
+	// death passes any portal into the reward room while the world reward runs, and opens each chest once
+	// (level-gated). The core keeps both in the player KV; the bot only reads them.
+	inline const Strategy &devoReward() {
+		static const Strategy s { "devo:reward",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "reward_taken", pred::workDone, Act::LEAVE, 96 },
+									  { "open_chest", pred::chestDue, Act::OPEN_CHEST, 85 },
+									  { "perform_time", pred::errandTimeUp, Act::LEAVE, 80 },
+									  { "wait", pred::always, Act::WAIT, 10 },
+								  },
+			                      { false, true, true } };
+		return s;
+	}
+
+
+	namespace orcs {
+		// Island prey (lower-case, island-monster.xml): never a Celebrating Orger (immune, the crowd) or a sheep.
+		inline bool isIslandPrey(const std::string &n) {
+			return n == "cow" || n == "roast pork" || n == "bear" || n == "bandit" || n == "smuggler";
+		}
+		inline bool isOrger(const std::string &n) {
+			return n == "orger" || n == "loricate orger" || n == "bellicose orger";
+		}
+		// The porker's food (orcsoberfest_porker.lua FOODS): addled egg .. potato peelings.
+		inline bool isFood(uint16_t id) {
+			return id >= 32026 && id <= 32031;
+		}
+		inline constexpr int32_t MAX_POINTS = 50; // Schnitzel Points (orcsoberfest_schnitzel.lua SZ.maxPoints)
+		inline constexpr int32_t FEEDING_COST = 10; // the Feeding Grounds' price in Schnitzel Points (FG.cost)
+		// Feed now: enough food held, or the oldest piece is getting stale (it vanishes 180 s after it appeared,
+		// the walk from the cave to the sty is ~60 tiles), or the run is over.
+		inline bool feedDue(int32_t held, int64_t oldestHeldMs, int64_t performLeftMs, int32_t want = 5, int64_t staleMs = 60000) {
+			return held > 0 && (held >= want || oldestHeldMs >= staleMs || performLeftMs <= 0);
+		}
+		// Join: the cave takes 10 Schnitzel Points, or the time left of an earlier visit.
+		inline bool feedingAffordable(int32_t points, int64_t accessLeftSec) {
+			return points >= FEEDING_COST || accessLeftSec > 60;
+		}
+	} // namespace orcs
+
+	namespace devo {
+		// The five incarnations (devovorga.lua INC): portal level ranges (maxLevel 0 = none).
+		struct Incarnation {
+			const char* key;
+			const char* boss; // lower case
+			int32_t minLevel, maxLevel;
+		};
+		inline constexpr Incarnation INC[5] = {
+			{ "soul", "anmothra", 20, 40 },
+			{ "fury", "irahsae", 40, 80 },
+			{ "knowledge", "teneshpar", 40, 160 },
+			{ "power", "chikhaton", 160, 0 },
+			{ "hatred", "phrodomo", 160, 0 },
+		};
+		inline bool fits(int32_t i, int32_t level) {
+			if (i < 0 || i >= 5) {
+				return false;
+			}
+			return level >= INC[i].minLevel && (INC[i].maxLevel == 0 || level <= INC[i].maxLevel);
+		}
+		// The incarnations' world state (KV devovorga/world): portals lead into the lairs after the rumble of
+		// stage 2 until the five are down together, and again in stage 3's "incarn" phase.
+		inline bool portalsOpen(int32_t stage, bool rumbled, bool s2done, const std::string &sub, int32_t result) {
+			return result == 0 && ((stage == 2 && rumbled && !s2done) || (stage == 3 && sub == "incarn"));
+		}
+		struct PortalIn {
+			bool reachable = false; // bots have a way there (a planner walk or an authored leg)
+			bool alive = false; // its incarnation is up now
+			int32_t etaSec = 0;
+			int32_t crowd = 0; // event bots already there or on the way
+		};
+		// The portal a bot of `level` goes to: one in its level range with a way there; a live incarnation
+		// first, then the trip plus 30 s per bot already there. -1 = none fits (the LEVEL verdict).
+		inline int32_t pickPortal(const PortalIn* p, int32_t level) {
+			int32_t best = -1;
+			int64_t bestScore = INT64_MAX;
+			for (int32_t i = 0; i < 5; ++i) {
+				if (!p[i].reachable || !fits(i, level)) {
+					continue;
+				}
+				const int64_t sc = static_cast<int64_t>(p[i].etaSec) + 30LL * p[i].crowd + (p[i].alive ? 0 : 300);
+				if (sc < bestScore) {
+					bestScore = sc;
+					best = i;
+				}
+			}
+			return best;
+		}
+	} // namespace devo
+
 	namespace winterlight {
 		// What a bot hunts on Percht Island (lower-case creature names, data-global/.../island-monster.xml):
 		// the three hostile island creatures. Never a Bonny Bunny (harmless, and the disguise's soft-hammer
@@ -886,6 +1140,21 @@ namespace botevent {
 		}
 		if (e == EventId::WINTERLIGHT) {
 			return winterlightHunt();
+		}
+		if (e == EventId::ORCS_ISLAND) {
+			return orcsIslandHunt();
+		}
+		if (e == EventId::ORCS_SCHNITZEL) {
+			return orcsSchnitzel();
+		}
+		if (e == EventId::ORCS_FEEDING) {
+			return orcsFeeding();
+		}
+		if (e == EventId::DEVO_INCARNATION) {
+			return devoIncarnation();
+		}
+		if (e == EventId::DEVO_REWARD) {
+			return devoReward();
 		}
 		if (e == EventId::LIGHTBEARER) {
 			return lightbearerBasins();
@@ -1636,8 +1905,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 9> &eventTable() {
-		static const std::array<EventSpec, 9> t { {
+	inline const std::array<EventSpec, 14> &eventTable() {
+		static const std::array<EventSpec, 14> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1666,6 +1935,20 @@ namespace botevent {
 			// "Percht Island", Infobox Hunt; the quest page: premium, recommended 100). The island's surface (z7)
 			// holds 73 hostile creatures (28 Perchts, 33 Schiachs, 12 Baleful Bunnies): a cap of 12.
 			{ EventId::WINTERLIGHT, "Winterlight Solstice (Percht Island)", { 80, 0, true, 0 }, 12, 100 },
+			// Orcsoberfest Island: the tent teleport takes premium players only (orcsoberfest.lua). Cows (earth
+			// wave to 135) and roast porks (fire beam to 100): level 40 (own default; the official data gives no level).
+			// 25 hostile creatures on the hunting side: a cap of 10.
+			{ EventId::ORCS_ISLAND, "Orcsoberfest Island", { 40, 0, true, 0 }, 10, 100 },
+			// The Great Schnitzel Hunt: no level or premium rule (the cauldrons stand in free towns too), nothing
+			// in the lair hits back; level 8 keeps Rookgaard out. 8 spawns, a grinder per young spawn: cap 16.
+			{ EventId::ORCS_SCHNITZEL, "The Great Schnitzel Hunt (Orcsoberfest)", { 8, 0, false, 0 }, 16, 100 },
+			// The Feeding Grounds: premium (the tent), 40 Orgers hitting to 125-170: level 80 (own default). Cap 12.
+			{ EventId::ORCS_FEEDING, "The Feeding Grounds (Orcsoberfest)", { 80, 0, true, 0 }, 12, 100 },
+			// The incarnations: the lowest portal a bot can reach is fury / dark knowledge (40); each portal's own
+			// range is checked at the pick (devo::pickPortal, verdict LEVEL). Four lairs: cap 30.
+			{ EventId::DEVO_INCARNATION, "Rise of Devovorga (incarnations)", { 40, 0, false, 0 }, 30, 100 },
+			// The reward room: the statue chest wants level 20 (devovorga.lua REWARD_CHESTS). Cap 20.
+			{ EventId::DEVO_REWARD, "Rise of Devovorga (reward room)", { 20, 0, false, 0 }, 20, 100 },
 		} };
 		return t;
 	}
