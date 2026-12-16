@@ -70,7 +70,11 @@ namespace botevent {
 		                           ORCS_FEEDING = 12, // Orcsoberfest (#85): Orgers in the Feeding Grounds, their food fed to the porker
 		                           DEVO_INCARNATION = 13, // Rise of Devovorga (#68): an incarnation in its lair, through its surface portal
 		                           DEVO_REWARD = 14, // Rise of Devovorga (#68): the reward room's chest after the win
-		                           COUNT = 15 };
+		                           NIM_HEIST = 15, // Nimmersatt's Lair (#68): Rascalio's boat, the snow heaps, snowballs at the Lava Wall
+		                           LCS_ROUND = 16, // Last Creep Standing (#68): Casper's wand, Kurik's round on the stage
+		                           PD_SCUM = 17, // A Pirate's Death (#68): Smaralda's soul mark and scum bag, scum caught in the raid
+		                           PD_CREW = 18, // A Pirate's Death (#68): a crew of four on the switches, the journey's deck jobs
+		                           COUNT = 19 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -101,6 +105,14 @@ namespace botevent {
 				return "devo_incarnation";
 			case EventId::DEVO_REWARD:
 				return "devo_reward";
+			case EventId::NIM_HEIST:
+				return "nim_heist";
+			case EventId::LCS_ROUND:
+				return "lcs_round";
+			case EventId::PD_SCUM:
+				return "pd_scum";
+			case EventId::PD_CREW:
+				return "pd_crew";
 			default:
 				return "none";
 		}
@@ -147,6 +159,18 @@ namespace botevent {
 		}
 		if (s == "devo_reward" || s == "devo_chest" || s == "reward_room") {
 			return EventId::DEVO_REWARD;
+		}
+		if (s == "nim_heist" || s == "nimmersatt" || s == "nim" || s == "heist" || s == "snowball") {
+			return EventId::NIM_HEIST;
+		}
+		if (s == "lcs_round" || s == "last_creep_standing" || s == "lcs" || s == "creep" || s == "kurik") {
+			return EventId::LCS_ROUND;
+		}
+		if (s == "pd_scum" || s == "pirates_death" || s == "pd" || s == "scum" || s == "smaralda") {
+			return EventId::PD_SCUM;
+		}
+		if (s == "pd_crew" || s == "crew" || s == "journey" || s == "ghost_ship") {
+			return EventId::PD_CREW;
 		}
 		return EventId::NONE;
 	}
@@ -427,6 +451,31 @@ namespace botevent {
 		// rise of devovorga (#68): the reward room
 		bool chestDue = false; // an unclaimed chest the bot may open (level) in the room it stands in
 		bool workDone = false; // the errand is over (the chest taken)
+		// #68 Nimmersatt's Lair / Last Creep Standing / A Pirate's Death: an NPC dialog in progress (Rascalio, Casper,
+		// Smaralda), shared by the three
+		bool npcTalking = false;
+		// nimmersatt: the snowball (event item, 60 s life) and the Lava Wall in throwing reach (6 tiles, sight)
+		bool snowballHeld = false;
+		bool wallInReach = false;
+		// last creep standing: the bot is in the round (on the stage or in a side room), its form, the side room
+		bool lcsWand = false; // a Shapechanger in the backpack
+		bool lcsInRound = false; // on the stage (z11 box): the round has it
+		bool lcsOnWhite = false; // on one of the 3x3 white start tiles
+		bool lcsFormKnown = false; // the wand's form is on it (outfit), the gate is known
+		bool lcsSafe = false; // in a side room (the gate took it this cycle)
+		bool lcsDone = false; // the round is over for this bot (kicked to Casper's room, or in the reward room)
+		// a pirate's death: the bot's own errand (player KV `seasonal` pd-*) and the town raid
+		bool pdMark = false; // Smaralda revealed the soul mark this occurrence
+		bool pdBag = false; // a Scum Bag in the backpack
+		int32_t pdScum = 0; // scum caught this occurrence (5 = enough)
+		bool pdJoined = false; // told Smaralda "join" with 5 scum (the crystal ball takes it)
+		bool scumInView = false; // a Spectral Scum within 7 on the bot's floor that the town's reserve leaves to bots
+		bool scumLeft = true; // some raid town has scum beyond the players' reserve
+		// the crew: on the ship (z11-14 box), the crew is ready on the switches, this bot pulls
+		bool onShip = false;
+		bool journeyOver = false; // was on the ship and is back in the cave
+		bool crewReady = false; // four of one mark on the switches, all on a crew run, no real player in the cave
+		bool puller = false; // the crew's first (switch 0): it pulls the lever
 	};
 
 	enum class Act : uint8_t { WAIT,
@@ -452,10 +501,20 @@ namespace botevent {
 		                       GRIND, // #85: use a grinder on The Great Schnitzel
 		                       FEED, // #85: carry the food to the sty and use it on the porker
 		                       ENTER, // #85: back to where the work is (the Feeding Grounds teleport)
-		                       OPEN_CHEST }; // #68: open a reward chest
+		                       OPEN_CHEST, // #68: open a reward chest
+		                       TALK, // #68: an NPC dialog (Rascalio's passage, Casper's wand, Smaralda's mark / bag / join)
+		                       FETCH, // #68 nimmersatt: a snowball from a snow heap
+		                       CARRY, // #68 nimmersatt: the snowball to a throwing spot (6 tiles, sight)
+		                       THROW, // #68 nimmersatt: the snowball "used with" the Lava Wall
+		                       USE_WAND, // #68 last creep standing: the Shapechanger on the white floor
+		                       GATE, // #68 last creep standing: into the teleporter of the bot's form
+		                       CATCH, // #68 a pirate's death: the scum bag used on a Spectral Scum
+		                       PULL, // #68 a pirate's death: the cave lever (the crew on the switches)
+		                       DECK_JOB }; // #68 a pirate's death: the crew member's deck job on the ship
 	inline const char* actName(Act a) {
 		static const char* n[] = { "wait", "leave", "retreat", "eat", "walk_to_cake", "attack", "search", "loot", "deliver", "patrol", "lure", "switch_city",
-			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk", "pickup", "grind", "feed", "enter", "open_chest" };
+			                       "mark_step", "mark_talk", "mark_go", "lb_talk", "lb_light", "lb_go", "santa_talk", "pickup", "grind", "feed", "enter", "open_chest",
+			                       "talk", "fetch", "carry", "throw", "use_wand", "gate", "catch", "pull", "deck_job" };
 		return n[static_cast<uint8_t>(a)];
 	}
 
@@ -662,6 +721,91 @@ namespace botevent {
 		}
 		inline bool errandTimeUp(const Ctx &c) {
 			return c.performLeftMs <= 0 && !c.chestDue;
+		}
+		// #68 the three world tasks
+		inline bool npcTalking(const Ctx &c) {
+			return c.npcTalking;
+		}
+		inline bool notAtWorkIdle(const Ctx &c) {
+			return !c.atWork && !c.snowballHeld;
+		}
+		// nimmersatt: a snowball in hand is thrown before the run ends (it melts in 60 s anyway)
+		inline bool nimTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.snowballHeld;
+		}
+		inline bool nimThrow(const Ctx &c) {
+			return c.snowballHeld && c.wallInReach;
+		}
+		inline bool nimCarry(const Ctx &c) {
+			return c.snowballHeld && !c.wallInReach;
+		}
+		inline bool nimFetch(const Ctx &c) {
+			return !c.snowballHeld && c.atWork;
+		}
+		// last creep standing
+		inline bool lcsDone(const Ctx &c) {
+			return c.lcsDone;
+		}
+		inline bool lcsGate(const Ctx &c) {
+			return c.lcsInRound && !c.lcsSafe && c.lcsFormKnown;
+		}
+		inline bool lcsUseWand(const Ctx &c) {
+			return c.lcsInRound && !c.lcsSafe && !c.lcsFormKnown && c.lcsOnWhite && c.lcsWand;
+		}
+		inline bool lcsInRound(const Ctx &c) {
+			return c.lcsInRound;
+		}
+		// The run's time is not checked while the round has the bot (the round itself ends it).
+		inline bool lcsTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.lcsInRound;
+		}
+		inline bool lcsNeedWand(const Ctx &c) {
+			return !c.lcsWand && !c.lcsInRound;
+		}
+		// The event is over only for a bot outside the round (a round that runs is finished).
+		inline bool lcsOver(const Ctx &c) {
+			return !c.active && !c.lcsInRound;
+		}
+		// a pirate's death, the scum
+		inline bool pdReady(const Ctx &c) {
+			return c.pdJoined && c.pdScum >= 5;
+		}
+		inline bool pdReport(const Ctx &c) {
+			return c.pdScum >= 5 && !c.pdJoined;
+		}
+		inline bool pdNeedTalk(const Ctx &c) {
+			return !c.pdMark || !c.pdBag;
+		}
+		inline bool pdCatch(const Ctx &c) {
+			return c.scumInView && c.pdBag && c.pdScum < 5;
+		}
+		inline bool pdRaidEmpty(const Ctx &c) {
+			return !c.scumLeft && !c.scumInView && c.pdScum < 5;
+		}
+		inline bool pdTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && c.pdScum < 5;
+		}
+		// the crew: nothing ends a journey early (nobody leaves the ship); off the ship the usual exits
+		inline bool lowHpOffShip(const Ctx &c) {
+			return c.hpPct < c.retreatHpPct && !c.onShip;
+		}
+		inline bool overOffShip(const Ctx &c) {
+			return !c.active && !c.onShip;
+		}
+		inline bool journeyOver(const Ctx &c) {
+			return c.journeyOver && !c.onShip;
+		}
+		inline bool onShip(const Ctx &c) {
+			return c.onShip;
+		}
+		inline bool crewPull(const Ctx &c) {
+			return c.crewReady && c.puller && c.atWork && !c.onShip;
+		}
+		inline bool crewTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.onShip;
+		}
+		inline bool crewEnter(const Ctx &c) {
+			return !c.atWork && !c.onShip;
 		}
 	} // namespace pred
 
@@ -971,6 +1115,171 @@ namespace botevent {
 		return s;
 	}
 
+	// Nimmersatt's Lair (#68; Nimmersatt's Lair, "Rascalio"; the core: data/scripts/seasonal/events/
+	// nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
+	// frozen lake leads into the cave; a snowball from a snow heap (one at a time, it melts in 60 s) is "used with"
+	// the Lava Wall from 6 tiles in sight (100 damage). A snowball in hand is thrown first; the brides are passive
+	// (fear, drunkenness, root; the red one burns the snowball): the bot carries on through them, as players do.
+	inline const Strategy &nimHeist() {
+		static const Strategy s { "nim:heist",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::npcTalking, Act::TALK, 97 },
+									  { "throw", pred::nimThrow, Act::THROW, 95 },
+									  { "perform_time", pred::nimTimeUp, Act::LEAVE, 90 },
+									  { "to_the_cave", pred::notAtWorkIdle, Act::ENTER, 80 },
+									  { "carry", pred::nimCarry, Act::CARRY, 70 },
+									  { "fetch", pred::nimFetch, Act::FETCH, 60 },
+									  { "wait", pred::always, Act::WAIT, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
+	// Last Creep Standing (#68; Last Creep Standing, "Casper"; the core:
+	// last_creep_standing.lua): Casper hands out the Shapechanger ("change"); whoever stands on his carpet when the
+	// round starts is on Kurik's stage. Each cycle: the wand on the white floor turns you into a creature, its
+	// teleporter takes you to a side room (a wrong one pushes you back); too slow = out. Eight cycles = the round won.
+	inline const Strategy &lcsRound() {
+		static const Strategy s { "lcs:round",
+			                      {
+									  { "event_over", pred::lcsOver, Act::LEAVE, 99 },
+									  { "talking", pred::npcTalking, Act::TALK, 97 },
+									  { "round_over", pred::lcsDone, Act::LEAVE, 96 },
+									  { "gate", pred::lcsGate, Act::GATE, 94 },
+									  { "use_wand", pred::lcsUseWand, Act::USE_WAND, 93 },
+									  { "in_round", pred::lcsInRound, Act::WAIT, 92 },
+									  { "perform_time", pred::lcsTimeUp, Act::LEAVE, 90 },
+									  { "get_wand", pred::lcsNeedWand, Act::TALK, 80 },
+									  { "wait_carpet", pred::always, Act::WAIT, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
+	// A Pirate's Death to Me, the scum (#68; the official A Pirate's Death to Me quest details, the official Smaralda dialogue; the
+	// core: pirates_death.lua): Smaralda reveals the soul mark ("soul seeing", yes, yes) and hands out the Scum Bag
+	// ("join", yes); the bag "used" on a Spectral Scum of the town raid catches it; five caught and "join" again: the
+	// crystal ball takes you to the Ghost Captain (the crew stage).
+	inline const Strategy &pdScum() {
+		static const Strategy s { "pd:scum",
+			                      {
+									  { "low_hp", pred::lowHp, Act::RETREAT, 100 },
+									  { "event_over", pred::over, Act::LEAVE, 99 },
+									  { "talking", pred::npcTalking, Act::TALK, 97 },
+									  { "ready", pred::pdReady, Act::LEAVE, 96 },
+									  { "report", pred::pdReport, Act::TALK, 92 },
+									  { "perform_time", pred::pdTimeUp, Act::LEAVE, 90 },
+									  { "mark_and_bag", pred::pdNeedTalk, Act::TALK, 85 },
+									  { "catch", pred::pdCatch, Act::CATCH, 70 },
+									  { "raid_empty", pred::pdRaidEmpty, Act::LEAVE, 60 },
+									  { "search", pred::always, Act::SEARCH, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
+	// A Pirate's Death to Me, the crew (#68): four of one soul mark on the glowing switches, one pulls the lever; 2
+	// minutes to reach the decks, a 5-minute journey (bats shot with the telescopes, the spark led to the core, the
+	// purple flame fed with the right charge, rats dusted and cracks mended). Nothing ends a journey early: a bot
+	// on the ship stays on its deck until the captain sends the crew back to the cave.
+	inline const Strategy &pdCrew() {
+		static const Strategy s { "pd:crew",
+			                      {
+									  { "low_hp", pred::lowHpOffShip, Act::RETREAT, 100 },
+									  { "event_over", pred::overOffShip, Act::LEAVE, 99 },
+									  { "journey_over", pred::journeyOver, Act::LEAVE, 98 },
+									  { "deck_job", pred::onShip, Act::DECK_JOB, 95 },
+									  { "pull", pred::crewPull, Act::PULL, 92 },
+									  { "perform_time", pred::crewTimeUp, Act::LEAVE, 90 },
+									  { "to_the_cave", pred::crewEnter, Act::ENTER, 40 },
+									  { "wait_crew", pred::always, Act::WAIT, 10 },
+								  },
+			                      { true, true, true } };
+		return s;
+	}
+
+	namespace nim {
+		inline constexpr int32_t THROW_RANGE = 6; // nimmersatt.lua THROW_RANGE (the snowball's range, sight needed)
+		inline constexpr int64_t SNOWBALL_LIFE_MS = 60000; // it melts in the backpack
+		// A throw lands: same floor, within range, clear sight (the core checks the same three).
+		inline bool throwOk(int32_t dz, int32_t dist, bool sight) {
+			return dz == 0 && dist <= THROW_RANGE && sight;
+		}
+	} // namespace nim
+
+	namespace lcs {
+		// The eight forms in compass order (last_creep_standing.lua DIRS / FORM): N Carniphila .. NW Pharaoh.
+		inline constexpr const char* DIRS[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+		inline constexpr uint16_t FORM_LOOK[8] = { 120, 47, 232, 246, 305, 311, 320, 89 };
+		// The direction a form outfit stands for; -1 = not one of the eight.
+		inline int32_t dirOfLook(uint16_t look) {
+			for (int32_t i = 0; i < 8; ++i) {
+				if (FORM_LOOK[i] == look) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		inline constexpr int64_t ANNOUNCE_S = 15 * 60; // the round is announced 15 minutes before it starts
+		// Join while the round is announced and there is time to get onto the carpet: from the announcement to
+		// `leadS` seconds before the start (the trip from a temple; the planner walk Darashia -> carpet is 250 tiles).
+		inline bool joinWindow(int64_t now, int64_t nextTs, int64_t leadS) {
+			return nextTs > 0 && now >= nextTs - ANNOUNCE_S && now < nextTs - leadS;
+		}
+		// Bots per round at most: the stage's eight teleporters and the 3x3 white floor are a player's challenge;
+		// six bots leave the gates free for the players (own default; the core enforces the same number).
+		inline constexpr int32_t ROUND_BOT_CAP = 6;
+	} // namespace lcs
+
+	namespace pd {
+		inline constexpr int32_t SCUM_NEEDED = 5;
+		// Scum a raid town keeps for players: bots catch only while more than this many are alive there (own
+		// default; 8 per town and raid, pirates_death.lua RAID_PER_TOWN).
+		inline constexpr int32_t PLAYER_RESERVE = 3;
+		inline bool botMayCatch(int32_t townLive) {
+			return townLive > PLAYER_RESERVE;
+		}
+		inline constexpr const char* MARKS[5] = { "arrow", "rock", "rope", "rune", "torch" };
+		inline int32_t markIndex(const std::string &m) {
+			for (int32_t i = 0; i < 5; ++i) {
+				if (m == MARKS[i]) {
+					return i;
+				}
+			}
+			return -1;
+		}
+		// The elemental charge's outfit (pirates_death.lua ELEM) -> the shrine that takes it: 0 fire, 1 energy, 2 earth.
+		inline int32_t shrineOfLook(uint16_t look) {
+			return look == 49 ? 0 : (look == 293 ? 1 : (look == 301 ? 2 : -1));
+		}
+		// The crew's deck jobs, one per switch: the bats (telescopes, upper deck), the core (the spark, upper deck),
+		// the flame (charges, middle deck), the rats (duster + kit, lower deck).
+		enum class Job : uint8_t { BATS,
+			                       CORE,
+			                       FLAME,
+			                       RATS };
+		inline const char* jobName(Job j) {
+			static const char* n[] = { "bats", "core", "flame", "rats" };
+			return n[static_cast<uint8_t>(j)];
+		}
+		inline Job jobOfSwitch(int32_t idx) {
+			return static_cast<Job>(std::clamp(idx, 0, 3));
+		}
+		inline constexpr int32_t CREW = 4;
+		// The mark a new crew forms around: the one with the most bots ready for it (ties: the lowest index); -1 = none
+		// has a full crew's worth. `ready` counts bots per mark that joined Smaralda's crew this occurrence.
+		inline int32_t formingMark(const int32_t* ready) {
+			int32_t best = -1;
+			for (int32_t i = 0; i < 5; ++i) {
+				if (ready[i] >= CREW && (best < 0 || ready[i] > ready[best])) {
+					best = i;
+				}
+			}
+			return best;
+		}
+	} // namespace pd
 
 	namespace orcs {
 		// Island prey (lower-case, island-monster.xml): never a Celebrating Orger (immune, the crowd) or a sheep.
@@ -1159,6 +1468,18 @@ namespace botevent {
 		}
 		if (e == EventId::DEVO_REWARD) {
 			return devoReward();
+		}
+		if (e == EventId::NIM_HEIST) {
+			return nimHeist();
+		}
+		if (e == EventId::LCS_ROUND) {
+			return lcsRound();
+		}
+		if (e == EventId::PD_SCUM) {
+			return pdScum();
+		}
+		if (e == EventId::PD_CREW) {
+			return pdCrew();
 		}
 		if (e == EventId::LIGHTBEARER) {
 			return lightbearerBasins();
@@ -1909,8 +2230,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 14> &eventTable() {
-		static const std::array<EventSpec, 14> t { {
+	inline const std::array<EventSpec, 18> &eventTable() {
+		static const std::array<EventSpec, 18> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -1953,6 +2274,16 @@ namespace botevent {
 			{ EventId::DEVO_INCARNATION, "Rise of Devovorga (incarnations)", { 40, 0, false, 0 }, 30, 100 },
 			// The reward room: the statue chest wants level 20 (devovorga.lua REWARD_CHESTS). Cap 20.
 			{ EventId::DEVO_REWARD, "Rise of Devovorga (reward room)", { 20, 0, false, 0 }, 20, 100 },
+			// Nimmersatt's Lair: Rascalio takes premium players only (nimmersatt.lua rascalioOffer); nothing in the cave
+			// hurts (the brides cast fear / drunkenness / root), level 8 keeps Rookgaard out. Three heaps, one wall: 20.
+			{ EventId::NIM_HEIST, "Nimmersatt's Lair (the heist)", { 8, 0, true, 0 }, 20, 100 },
+			// Last Creep Standing: premium, no level; level 8. Six bots a round (lcs::ROUND_BOT_CAP).
+			{ EventId::LCS_ROUND, "Last Creep Standing (Kurik's round)", { 8, 0, true, 0 }, lcs::ROUND_BOT_CAP, 100 },
+			// A Pirate's Death: no premium, no level (the official data recommends 8). 32 scum per raid, 3 per town kept for
+			// players (pd::PLAYER_RESERVE): 12 bots at once.
+			{ EventId::PD_SCUM, "A Pirate's Death (the scum)", { 8, 0, false, 0 }, 12, 100 },
+			// The crew: one ship at a time, four on the switches; eight = the crew at sea and the next one forming.
+			{ EventId::PD_CREW, "A Pirate's Death (the crew)", { 8, 0, false, 0 }, 8, 100 },
 		} };
 		return t;
 	}
