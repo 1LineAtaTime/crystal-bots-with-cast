@@ -1470,12 +1470,14 @@ namespace {
 	OdWorld s_od;
 	std::vector<Position> s_furyAvoid; // the live Fury gate tile (crystal #88), merged with the Orcsoberfest tiles
 	std::vector<Position> s_odAvoid;
+	std::vector<Position> s_lcsAvoid; // #68: Last Creep Standing's eight teleporters while the stage map is loaded
 	inline uint64_t odTileKey(const Position &p) {
 		return (static_cast<uint64_t>(p.x) << 24) | (static_cast<uint64_t>(p.y) << 8) | p.z;
 	}
 	void applyBotAvoidTiles() {
 		std::vector<Position> all = s_furyAvoid;
 		all.insert(all.end(), s_odAvoid.begin(), s_odAvoid.end());
+		all.insert(all.end(), s_lcsAvoid.begin(), s_lcsAvoid.end());
 		Tile::setBotAvoidStepTiles(std::move(all));
 	}
 	bool tileHasItemId(const Position &pos, uint16_t id) {
@@ -1684,6 +1686,96 @@ namespace {
 		}
 		return fmt::format("islandLive={} islandKills={} stepOk={} stepFails={} strandHome={} exitStuck={} fails=({})", s_od.islandLive, s_od.islandKills,
 		                   s_od.stepOk, s_od.stepFails, s_od.strandHome, s_od.exitStuck, fs.empty() ? std::string() : fs.substr(1));
+	}
+
+
+
+	// =========================================================================================
+	// Last Creep Standing: the core's own positions (data/scripts/seasonal/events/
+	// last_creep_standing.lua; the stage is data-global/world/annual_events/last_creep_standing/stage.otbm), the world
+	// adapter's cache and the closed-loop counters. Casper's room (z9) under the
+	// stairs north of Darashia, his carpet, Kurik's stage (z11) the round teleports onto, the eight side rooms behind
+	// the teleporters, the reward room (z10). The white start floor is read from the loaded map (ground 409 under the
+	// bot). Nimmersatt's Lair and A Pirate's Death are disabled (owner, 2026-12-16: their maps): no engine half.
+	// =========================================================================================
+	constexpr botevent::Box kLcsCarpet { 33258, 32359, 33264, 32365, 9, 9 };
+	constexpr botevent::Box kLcsStage { 33241, 32338, 33281, 32378, 11, 11 };
+	constexpr botevent::Box kLcsReward { 33256, 32356, 33264, 32368, 10, 10 };
+	constexpr botevent::Box kLcsCasperRoom { 33250, 32350, 33272, 32370, 9, 9 };
+	const Position kLcsCasper(33261, 32364, 9), kLcsCenter(33261, 32358, 11), kLcsKick(33256, 32361, 9);
+	constexpr uint16_t kLcsWand = 12251, kLcsWhite = 409;
+	// last_creep_standing.lua GATE_DATA in compass order (botevent::lcs::DIRS): the teleporter and its side room.
+	const Position kLcsGate[8] = { Position(33261, 32348, 11), Position(33270, 32349, 11), Position(33271, 32358, 11), Position(33270, 32367, 11),
+		                           Position(33261, 32368, 11), Position(33252, 32367, 11), Position(33251, 32358, 11), Position(33252, 32349, 11) };
+	constexpr botevent::Box kLcsRoom[8] = { { 33258, 32339, 33264, 32345, 11, 11 }, { 33273, 32340, 33279, 32346, 11, 11 }, { 33274, 32355, 33280, 32361, 11, 11 },
+		                                    { 33273, 32370, 33279, 32376, 11, 11 }, { 33258, 32371, 33264, 32377, 11, 11 }, { 33243, 32370, 33249, 32376, 11, 11 },
+		                                    { 33242, 32355, 33248, 32361, 11, 11 }, { 33243, 32340, 33249, 32346, 11, 11 } };
+	// The site: the carpet; the way home is the walk back to Darashia's temple.
+	const botevent::Site kLcsSite { "Last Creep Standing", TOWN_DARASHIA, { 33240, 32336, 33282, 32380, 9, 11 }, 0, { 33261, 32362, 9 }, 3, 0,
+		                            { 33213, 32454, 1 }, {}, {} };
+
+	struct LcsWorld {
+		int64_t nextMs = 0;
+		// the calendar record, the core's world (KV last_creep_standing/world; nextTs / roundOn written by the round's
+		// schedule), Casper, the stage map
+		bool kvFound = false, kvActive = false, world = false, roundOn = false, casper = false, built = false;
+		int64_t nextTs = 0;
+		int32_t wins = 0, held = 0, result = -1;
+		// closed-loop counters (totals since load)
+		uint64_t talks = 0, wandsGot = 0, wands = 0, wandFails = 0, gatesOk = 0, gateFails = 0, roundsJoined = 0, roundsWon = 0, roundsOut = 0;
+		uint64_t missedRound = 0, joinLate = 0, joinAsleep = 0, strandHome = 0, exitStuck = 0, puddlesSpared = 0;
+		std::map<std::string, uint64_t> fails;
+	};
+	LcsWorld s_lcs;
+	inline uint64_t lcsPct(uint64_t ok, uint64_t bad) {
+		return (ok + bad) ? ok * 100 / (ok + bad) : 100;
+	}
+	inline int32_t lcsRoomOf(const Position &p) {
+		for (int32_t i = 0; i < 8; ++i) {
+			if (kLcsRoom[i].contains(toPt(p))) {
+				return i;
+			}
+		}
+		return -1;
+	}
+	// The round is open to a join: announced (15 min before) and not started, or running.
+	inline bool lcsWindowOpen() {
+		const int64_t t = static_cast<int64_t>(std::time(nullptr));
+		return s_lcs.roundOn || (s_lcs.nextTs > 0 && t >= s_lcs.nextTs - botevent::lcs::ANNOUNCE_S && t <= s_lcs.nextTs + 5);
+	}
+	std::string lcsLoopStr() {
+		std::string fs;
+		for (const auto &[k, n] : s_lcs.fails) {
+			fs += fmt::format(" {}={}", k, n);
+		}
+		return fmt::format("roundOn={} nextIn={}s wins={}/{} result={} casper={} built={} talks={} wandsGot={} wands={} wandFails={} gatesOk={} gateFails={} "
+		                   "gateOk={}% roundsJoined={} won={} out={} missedRound={} joinLate={} joinAsleep={} strandHome={} exitStuck={} puddlesSpared={} fails=({})",
+		                   s_lcs.roundOn ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1, s_lcs.wins, s_lcs.held, s_lcs.result,
+		                   s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, s_lcs.talks, s_lcs.wandsGot, s_lcs.wands, s_lcs.wandFails, s_lcs.gatesOk, s_lcs.gateFails,
+		                   lcsPct(s_lcs.gatesOk, s_lcs.gateFails), s_lcs.roundsJoined, s_lcs.roundsWon, s_lcs.roundsOut, s_lcs.missedRound, s_lcs.joinLate,
+		                   s_lcs.joinAsleep, s_lcs.strandHome, s_lcs.exitStuck, s_lcs.puddlesSpared, fs.empty() ? std::string() : fs.substr(1));
+	}
+	// The stage's ground under a tile (the white start floor 409), Casper near his place, the real players on his carpet.
+	uint16_t lcsGroundId(const Position &p) {
+		const auto tile = g_game().map.getTile(p);
+		const auto g = tile ? tile->getGround() : nullptr;
+		return g ? g->getID() : 0;
+	}
+	std::shared_ptr<Npc> lcsCasperNpc() {
+		for (const auto &cr : Spectators().find<Npc>(kLcsCasper, false, 6, 6, 6, 6)) {
+			if (cr && !cr->isRemoved() && lower(cr->getName()) == "casper") {
+				return cr->getNpc();
+			}
+		}
+		return nullptr;
+	}
+	int32_t lcsRealOnCarpet() {
+		int32_t n = 0;
+		for (const auto &cr : Spectators().find<Player>(Position(33261, 32362, 9), false, 4, 4, 4, 4)) {
+			const auto p = cr ? cr->getPlayer() : nullptr;
+			n += p && !p->isRemoved() && !p->isBotPlayer() && kLcsCarpet.contains(toPt(p->getPosition())) ? 1 : 0;
+		}
+		return n;
 	}
 
 } // namespace
@@ -1986,6 +2078,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 
 	// --- Orcsoberfest (#85) / Rise of Devovorga (#68): calendar records, the tent, the cauldron, the core's world state.
 	eventOdWorldTick(nowMs);
+	// --- Last Creep Standing (#68): the calendar record, the core's round schedule, Casper, the stage map.
+	eventLcsWorldTick(nowMs);
 
 	// --- Winterlight Solstice (#58): the calendar record + both boats + the island census, every 10 s.
 	// The record is written for every id at boot (runtime.lua), so the key is in the KV cache.
@@ -2204,6 +2298,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 			} else if (spec.id == EventId::WINTERLIGHT) {
 				world = fmt::format("seasonalKv={} calendarActive={} endTs={} boat={} boatBack={} islandLive={}", s_ev.wlKvFound ? 1 : 0,
 				                    s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive);
+			} else if (spec.id == EventId::LCS_ROUND) {
+				world = fmt::format("seasonalKv={} calendarActive={} world={} casper={} built={} roundOn={} nextIn={}s wins={}/{} result={}", s_lcs.kvFound ? 1 : 0,
+				                    s_lcs.kvActive ? 1 : 0, s_lcs.world ? 1 : 0, s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, s_lcs.roundOn ? 1 : 0,
+				                    s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1, s_lcs.wins, s_lcs.held, s_lcs.result);
 			} else if (isOdEvent(spec.id)) {
 				world = spec.id == EventId::DEVO_INCARNATION || spec.id == EventId::DEVO_REWARD
 					? fmt::format("seasonalKv={} calendarActive={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} portals={} reward={}", s_od.dvKvFound ? 1 : 0,
@@ -2259,6 +2357,10 @@ void BotEngine::eventTick(int64_t nowMs) {
 				// #85 / #68 closed loop.
 				g_logger().info("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
 				                ph[3], virt, odLoopStr(spec.id));
+			}
+			if (spec.id == EventId::LCS_ROUND) {
+				// #68 closed loop.
+				g_logger().info("[EVENT] 60s lcs_round runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, lcsLoopStr());
 			}
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
@@ -2457,6 +2559,14 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		// the island is a boot-time overlay, so a live GM start has no island until the next boot.
 		return s_ev.wlBoat;
 	}
+	if (ev == EventId::LCS_ROUND) {
+		if (stage) {
+			*stage = 1;
+		}
+		// #68: the calendar (or a force), Casper and the stage map on the map, and a round announced or running. A
+		// force skips the calendar and the round's window, never Casper or the stage.
+		return (s_lcs.kvActive || forced) && s_lcs.casper && s_lcs.built && (lcsWindowOpen() || forced);
+	}
 	if (isOdEvent(ev)) {
 		if (stage) {
 			*stage = 1;
@@ -2592,6 +2702,9 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	if (run.ev == EventId::DEVO_INCARNATION) {
 		return &kDevoInc[std::min<size_t>(run.site, 4)].site;
 	}
+	if (run.ev == EventId::LCS_ROUND) {
+		return &kLcsSite;
+	}
 	if (run.ev == EventId::DEVO_REWARD) {
 		return &kDevoRewardSite[std::min<size_t>(run.site, 2)];
 	}
@@ -2628,6 +2741,11 @@ bool BotEngine::isEventPerforming(uint32_t guid) const {
 // Golem that attacks it (tickIdleDefense walks it off instead). In scale2 those fights (304) and the
 // killers emptied a 100-golem raid in ~3 min. Golems walk at speed 95, so any bot outwalks them.
 bool BotEngine::eventSparesMonster(const BotState &bot, const std::shared_ptr<Creature> &monster) const {
+	// #68: Last Creep Standing's slime puddles are the stage's traps (nothing can be hurt there): never fought.
+	if (monster && kLcsStage.contains(toPt(monster->getPosition())) && lower(monster->getName()) == "slime puddle") {
+		s_lcs.puddlesSpared++;
+		return true;
+	}
 	if (!isGolem(monster)) {
 		return false;
 	}
@@ -2747,6 +2865,9 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 	}
 	if (isOdEvent(spec->id) && !eventOdJoinGate(bot, spec->id, player, in, forceRoll)) {
 		return false; // #85 / #68: asleep for an awake-only errand, or the cauldron's place not known yet
+	}
+	if (spec->id == EventId::LCS_ROUND && !eventLcsJoinGate(bot, player, in, forceRoll)) {
+		return false; // #68: asleep, or too late for the next round
 	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
@@ -2891,6 +3012,13 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 	}
 	if (isOdEvent(ev) && !eventOdStart(bot, run, force)) {
 		return false; // #85 / #68: no site for this bot (no cauldron, no portal for its level)
+	}
+	if (ev == EventId::LCS_ROUND) {
+		run.lcsRoundTs = s_lcs.nextTs;
+		const auto player = bot.getPlayer();
+		g_logger().info("[EVENT] lcs start bot='{}' guid={} town={} wand={} startsIn={}s roundOn={} realOnCarpet={} wins={}/{}", bot.name, bot.guid, bot.townId,
+		                player && g_game().findItemOfType(player, kLcsWand, true, -1) ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1,
+		                s_lcs.roundOn ? 1 : 0, lcsRealOnCarpet(), s_lcs.wins, s_lcs.held);
 	}
 	// crystal #75: a site this bot gave up `stuck` is not picked again for STUCK_SITE_COOLDOWN_MS (the scale wave
 	// re-joined a Port Hope Santa three times, 16 min each). A forced join (GM / test hook) is not held back.
@@ -3627,6 +3755,9 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 	}
 	if (isOdEvent(run.ev)) {
 		return eventOdPerform(bot, run, player); // #85 Orcsoberfest / #68 Rise of Devovorga
+	}
+	if (run.ev == EventId::LCS_ROUND) {
+		return eventLcsPerform(bot, run, player); // #68 Last Creep Standing
 	}
 
 	// Attack upkeep every tick (castSpell / chaseTarget keep their own cadence).
@@ -7107,6 +7238,399 @@ std::string BotEngine::eventOdStatus() const {
 }
 
 // =============================================================================================
+// Last Creep Standing: the world adapter, the join gate, the round, the way out
+// =============================================================================================
+
+// Every 5 s: the calendar record, the core's world (nextTs / roundOn / wins, last_creep_standing.lua), Casper on the
+// map, the stage map loaded (the white floor at its centre). The eight teleporters go on the bots' avoid list while
+// the stage is there: a bot walking the chamber to its own gate never steps on a wrong one by the way.
+void BotEngine::eventLcsWorldTick(int64_t nowMs) {
+	if (nowMs < s_lcs.nextMs) {
+		return;
+	}
+	s_lcs.nextMs = nowMs + 5000;
+	const bool forced = s_ev.forcedUntil[evIdx(EventId::LCS_ROUND)] > nowMs;
+	const bool kvWas = s_lcs.kvActive, worldWas = s_lcs.world, roundWas = s_lcs.roundOn, casperWas = s_lcs.casper, builtWas = s_lcs.built;
+	const int64_t nextWas = s_lcs.nextTs;
+	const int32_t winsWas = s_lcs.wins, heldWas = s_lcs.held;
+	s_lcs.kvActive = botcompat::kvMapBool("seasonal", "last_creep_standing", "active", false, &s_lcs.kvFound);
+	if (s_lcs.kvActive || forced) {
+		const auto w = g_kv().scoped("last_creep_standing")->get("world");
+		s_lcs.world = w && std::holds_alternative<MapType>(w->getVariant());
+		if (s_lcs.world) {
+			const auto &m = std::get<MapType>(w->getVariant());
+			const auto num = [&m](const std::string &k) -> int64_t {
+				const auto it = m.find(k);
+				return it != m.end() && it->second ? std::llround(it->second->getNumber()) : 0;
+			};
+			const auto it = m.find("roundOn");
+			s_lcs.roundOn = it != m.end() && it->second
+				&& (std::holds_alternative<BooleanType>(it->second->getVariant()) ? it->second->get<BooleanType>() : it->second->getNumber() != 0.0);
+			s_lcs.nextTs = num("nextTs");
+			s_lcs.wins = static_cast<int32_t>(num("wins"));
+			s_lcs.held = static_cast<int32_t>(num("held"));
+			s_lcs.result = static_cast<int32_t>(num("result"));
+		}
+		s_lcs.casper = lcsCasperNpc() != nullptr;
+		s_lcs.built = lcsGroundId(kLcsCenter) == kLcsWhite;
+	} else {
+		s_lcs.world = s_lcs.roundOn = s_lcs.casper = false;
+		s_lcs.built = lcsGroundId(kLcsCenter) == kLcsWhite; // the map stays loaded after the window
+		s_lcs.nextTs = 0;
+		s_lcs.result = -1;
+	}
+	if (builtWas != s_lcs.built) {
+		s_lcsAvoid.clear();
+		if (s_lcs.built) {
+			for (const auto &g : kLcsGate) {
+				s_lcsAvoid.push_back(g);
+			}
+		}
+		applyBotAvoidTiles();
+	}
+	if (kvWas != s_lcs.kvActive || worldWas != s_lcs.world || roundWas != s_lcs.roundOn || casperWas != s_lcs.casper || builtWas != s_lcs.built
+	    || nextWas != s_lcs.nextTs || winsWas != s_lcs.wins || heldWas != s_lcs.held) {
+		g_logger().info("[EVENT] lcs world kv={} active={} world={} casper={} built={} roundOn={} nextIn={}s wins={}/{} result={} window={} avoid={}",
+		                s_lcs.kvFound ? 1 : 0, s_lcs.kvActive ? 1 : 0, s_lcs.world ? 1 : 0, s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, s_lcs.roundOn ? 1 : 0,
+		                s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1, s_lcs.wins, s_lcs.held, s_lcs.result, lcsWindowOpen() ? 1 : 0,
+		                s_lcsAvoid.size());
+	}
+}
+
+// The join's extra gates: awake only (the wand, the outfit and the teleporters are the player's own), and only while
+// the bot can still reach the carpet before the round starts (the trip x2 + 60 s; a running round takes nobody).
+bool BotEngine::eventLcsJoinGate(BotState &bot, const std::shared_ptr<Player> &player, botevent::JoinIn &in, int32_t forceRoll) {
+	if (bot.hibernated || !player) {
+		s_lcs.joinAsleep++;
+		return false;
+	}
+	if (forceRoll > 0 || s_ev.forcedUntil[evIdx(EventId::LCS_ROUND)] > OTSYS_TIME() || in.roll > in.chancePct) {
+		return true;
+	}
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const bool here = bot.townId == kLcsSite.townId;
+	const int32_t tiles = evCheb(bot.currentPos, toPos(kLcsSite.stand));
+	const int64_t etaS = botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000 * 2 + 60;
+	if (s_lcs.roundOn || !botevent::lcs::joinWindow(nowTs, s_lcs.nextTs, etaS)) {
+		s_lcs.joinLate++;
+		g_logger().info("[EVENT] lcs late bot='{}' guid={} town={} tiles={} etaS={} roundOn={} startsIn={}s total={}", bot.name, bot.guid, bot.townId, tiles, etaS,
+		                s_lcs.roundOn ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - nowTs : -1, s_lcs.joinLate);
+		return false;
+	}
+	return true;
+}
+
+// One perform tick. Off the stage: the wand from Casper, then a free tile of his carpet until the round takes the
+// bot. On the stage (the core teleports it there, and onto the white floor each cycle): the wand, then the teleporter
+// of the form it gave; in a side room it waits for the next cycle. Kicked back to Casper's room or won (the reward
+// room): the run is over.
+bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	const bool onStage = kLcsStage.contains(toPt(here));
+	if (now < run.nextActMs) {
+		return true;
+	}
+	run.nextActMs = now + (onStage ? 200 : 600);
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const int32_t room = onStage ? lcsRoomOf(here) : -1;
+	const bool inReward = kLcsReward.contains(toPt(here));
+
+	// The round the run waits for: the earliest announced start (a GM round may come before the calendar's), and
+	// the run's time stretched to cover it (the join window opens 15 minutes before, the run may be shorter).
+	if (!run.lcsRoundSeen && s_lcs.nextTs > 0 && (run.lcsRoundTs == 0 || s_lcs.nextTs < run.lcsRoundTs)) {
+		run.lcsRoundTs = s_lcs.nextTs;
+	}
+	if (!run.lcsRoundSeen && run.lcsRoundTs > 0 && run.lcsRoundTs - nowTs <= botevent::lcs::ANNOUNCE_S + 60) {
+		const int64_t need = now + (run.lcsRoundTs + 30 - nowTs) * 1000;
+		if (need > run.performUntilMs) {
+			if (!run.lcsDeadlineSet) {
+				g_logger().info("[EVENT] lcs wait bot='{}' guid={} startsIn={}s runLeft={}s -> {}s realOnCarpet={}", bot.name, bot.guid, run.lcsRoundTs - nowTs,
+				                (run.performUntilMs - now) / 1000, (need - now) / 1000, lcsRealOnCarpet());
+			}
+			run.lcsDeadlineSet = true;
+			run.performUntilMs = need;
+		}
+	}
+
+	// What the round did since the last tick.
+	if (onStage && !run.lcsRoundSeen) {
+		run.lcsRoundSeen = true;
+		s_lcs.roundsJoined++;
+		run.talkStep = 0;
+		bot.hasWalkTarget = false;
+		clearPlannerWalk(bot.guid);
+		g_logger().info("[EVENT] lcs round bot='{}' guid={} on=stage at=({},{},{}) waitedSec={} total={}", bot.name, bot.guid, here.x, here.y, here.z,
+		                (now - run.arrivedMs) / 1000, s_lcs.roundsJoined);
+		castLog(bot, "EVENT: Kurik's round: on the stage");
+	}
+	if (room >= 0 && room != run.lcsRoomPrev) {
+		run.lcsGates++;
+		s_lcs.gatesOk++;
+		run.lcsStepMs = 0;
+		run.lcsWandMs = 0;
+		g_logger().info("[EVENT] lcs gate bot='{}' guid={} dir={} gates={} wands={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[room], run.lcsGates, run.lcsWands,
+		                s_lcs.gatesOk);
+	}
+	run.lcsRoomPrev = static_cast<int8_t>(room);
+	if (inReward && run.lcsRoundSeen && !run.lcsWon) {
+		run.lcsWon = true;
+		s_lcs.roundsWon++;
+		g_logger().info("[EVENT] lcs won bot='{}' guid={} gates={} wands={} gateFails={} total={}", bot.name, bot.guid, run.lcsGates, run.lcsWands, run.lcsGateFails,
+		                s_lcs.roundsWon);
+		castLog(bot, "EVENT: Kurik's round won");
+	}
+	// The round started without the bot (the core's bot cap, or it never reached the carpet in time).
+	const bool missed = !run.lcsRoundSeen && run.lcsRoundTs > 0 && nowTs > run.lcsRoundTs + 20 && !onStage;
+
+	const int32_t form = onStage && room < 0 ? botevent::lcs::dirOfLook(player->getCurrentOutfit().lookType) : -1;
+	const auto wand = g_game().findItemOfType(player, kLcsWand, true, -1);
+	botevent::Ctx c;
+	c.active = eventPerformActive(bot, run);
+	c.stage = 1;
+	c.performLeftMs = run.performUntilMs - now;
+	c.npcTalking = run.talkStep != 0;
+	c.lcsWand = wand != nullptr;
+	c.lcsInRound = onStage;
+	c.lcsOnWhite = onStage && lcsGroundId(here) == kLcsWhite;
+	c.lcsFormKnown = form >= 0;
+	c.lcsSafe = room >= 0;
+	c.lcsDone = (run.lcsRoundSeen && !onStage) || missed;
+	const auto d = botevent::decide(botevent::lcsRound(), c);
+	if (run.lastAct != botevent::actName(d.act)) {
+		run.lastAct = botevent::actName(d.act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
+		if (d.act != Act::WAIT) {
+			g_logger().info("[EVENT] act bot='{}' guid={} ev=lcs_round act={} why={} form={} wand={} stage={} room={} at=({},{},{})", bot.name, bot.guid, run.lastAct,
+			                d.why, form >= 0 ? botevent::lcs::DIRS[form] : "-", c.lcsWand ? 1 : 0, onStage ? 1 : 0, room, here.x, here.y, here.z);
+		}
+	}
+	auto lcsFail = [&](const char* why) {
+		s_lcs.fails[why]++;
+		g_logger().info("[EVENT] lcs fail bot='{}' guid={} reason={} talks={} at=({},{},{})", bot.name, bot.guid, why, run.lcsTalkTries, here.x, here.y, here.z);
+		run.talkStep = 0;
+		run.phase = Phase::LEAVE;
+		run.lastAct = std::string("lcs_") + why;
+		run.leaveTries = {};
+	};
+
+	switch (d.act) {
+		case Act::LEAVE: {
+			const char* why = d.why;
+			if (missed && !run.lcsRoundSeen) {
+				s_lcs.missedRound++;
+				why = "round_missed";
+			} else if (run.lcsRoundSeen && !run.lcsWon) {
+				s_lcs.roundsOut++;
+			}
+			run.phase = Phase::LEAVE;
+			run.lastAct = why;
+			run.leaveTries = {};
+			run.talkStep = 0;
+			g_logger().info("[EVENT] leave bot='{}' guid={} ev=lcs_round reason={} sec={} round={} won={} gates={} wands={} gateFails={} wins={}/{}", bot.name, bot.guid,
+			                why, (now - run.joinedMs) / 1000, run.lcsRoundSeen ? 1 : 0, run.lcsWon ? 1 : 0, run.lcsGates, run.lcsWands, run.lcsGateFails, s_lcs.wins,
+			                s_lcs.held);
+			return true;
+		}
+		case Act::TALK: {
+			// Casper's own keywords (npc/casper.lua): "change" hands out the Shapechanger (once per character).
+			const auto casper = lcsCasperNpc();
+			if (!casper) {
+				run.talkStep = 0;
+				if (run.lcsAbsentMs == 0) {
+					run.lcsAbsentMs = now;
+				} else if (now - run.lcsAbsentMs > 60000) {
+					lcsFail("npc_absent");
+				}
+				return true;
+			}
+			run.lcsAbsentMs = 0;
+			const Position cp = casper->getPosition();
+			if (run.talkStep == 0) {
+				if (cp.z != here.z || evCheb(cp, here) > 2) {
+					if (player->listWalkDir.empty()) {
+						goTo(bot, cp, 1);
+					}
+					return true;
+				}
+				botSayLocal(player, "hi");
+				run.talkStep = 1;
+				run.nextActMs = now + uniform_random(1800, 2600);
+				s_lcs.talks++;
+				g_logger().info("[EVENT] lcs talk bot='{}' guid={} lines=hi,change,bye casperDist={} try={}", bot.name, bot.guid, evCheb(cp, here), run.lcsTalkTries + 1);
+				return true;
+			}
+			static const char* kLines[2] = { "change", "bye" };
+			if (run.talkStep <= 2) {
+				botSayToNpc(player, kLines[run.talkStep - 1]);
+				run.talkStep++;
+				run.nextActMs = now + uniform_random(1800, 2800);
+				return true;
+			}
+			run.talkStep = 0;
+			if (wand) {
+				s_lcs.wandsGot++;
+				g_logger().info("[EVENT] lcs wand bot='{}' guid={} talks={} total={}", bot.name, bot.guid, run.lcsTalkTries + 1, s_lcs.wandsGot);
+				castLog(bot, "EVENT: got Casper's shapechanger");
+			} else if (++run.lcsTalkTries >= 3) {
+				lcsFail("wand_refused"); // the core gives one per character (player KV lcs-wand): this one lost it
+			}
+			return true;
+		}
+		case Act::USE_WAND: {
+			if (!wand) {
+				return true;
+			}
+			if (run.lcsWandMs != 0 && now - run.lcsWandMs < 900) {
+				return true;
+			}
+			if (run.lcsWandMs != 0) {
+				s_lcs.wandFails++; // used, and still no form a moment later
+			}
+			player->stopWalk();
+			bot.hasWalkTarget = false;
+			Position fromPos;
+			uint8_t fromStack = 0;
+			g_game().internalGetPosition(wand, fromPos, fromStack);
+			g_actions().useItem(player, fromPos, fromStack, wand, false);
+			run.lcsWandMs = now;
+			run.lcsWands++;
+			s_lcs.wands++;
+			return true;
+		}
+		case Act::GATE: {
+			run.lcsWandMs = 0;
+			const Position gate = kLcsGate[form];
+			const int32_t dist = evCheb(here, gate);
+			if (dist <= 1 && here.z == gate.z) {
+				if (run.lcsStepMs != 0 && now - run.lcsStepMs < 600) {
+					return true;
+				}
+				if (run.lcsStepMs != 0) {
+					run.lcsGateFails++;
+					s_lcs.gateFails++; // stepped on, and still in the chamber
+					g_logger().info("[EVENT] lcs gate-fail bot='{}' guid={} dir={} at=({},{},{}) look={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[form], here.x,
+					                here.y, here.z, player->getCurrentOutfit().lookType, s_lcs.gateFails);
+				}
+				player->stopWalk();
+				g_game().internalMoveCreature(player, getDirectionTo(here, gate, false), FLAG_NOLIMIT);
+				run.lcsStepMs = now;
+				return true;
+			}
+			if (player->listWalkDir.empty() || now - run.lcsWalkMs > 1500) {
+				run.lcsWalkMs = now;
+				goTo(bot, gate, 1);
+			}
+			return true;
+		}
+		case Act::WAIT:
+		default: {
+			if (onStage) {
+				return true; // a side room between cycles, or the white floor while the core sets the cycle up
+			}
+			// A free tile of Casper's carpet (not his own): whoever stands on it when the round starts goes.
+			const auto free = [&](const Position &p) {
+				if (p == here) {
+					return true;
+				}
+				const auto tile = g_game().map.getTile(p);
+				return tile && tile->getGround() && !tile->getTopCreature() && evCheb(p, kLcsCasper) >= 1;
+			};
+			if (run.lcsSpot.x == 0 || (run.lcsSpot != here && !free(run.lcsSpot))) {
+				run.lcsSpot = {};
+				for (int32_t i = 0; i < 12 && run.lcsSpot.x == 0; ++i) {
+					const Position p(static_cast<uint16_t>(uniform_random(kLcsCarpet.x0, kLcsCarpet.x1)), static_cast<uint16_t>(uniform_random(kLcsCarpet.y0, kLcsCarpet.y1)), 9);
+					if (free(p)) {
+						run.lcsSpot = p;
+					}
+				}
+				if (run.lcsSpot.x == 0) {
+					return true;
+				}
+			}
+			if (here != run.lcsSpot && player->listWalkDir.empty()) {
+				goTo(bot, run.lcsSpot, 0);
+			}
+			return true;
+		}
+	}
+}
+
+// The way out. On the stage (the core kicks or crowns everyone at the round's end): wait, unless no round runs. In
+// Casper's room or the reward room: the generic walk home (the site's home is Darashia's temple).
+bool BotEngine::eventLcsLeave(BotState &bot, EventRun &run) {
+	const Position here = bot.currentPos;
+	auto &t = run.leaveTries;
+	if (kLcsStage.contains(toPt(here))) {
+		if (s_lcs.roundOn) {
+			t = {};
+			return true;
+		}
+		if (t.walk++ < 60) { // ~60 leave ticks: the core's round end / teardown moves the bot off the stage
+			return true;
+		}
+		s_lcs.exitStuck++;
+		endEventRun(bot, "exit_stuck", true);
+		return false;
+	}
+	const auto bp = toPt(here);
+	if (kLcsSite.region.contains(bp) || kLcsCasperRoom.contains(bp)) {
+		if (t.walk < botevent::MAX_WALK_TRIES) {
+			t.walk++;
+			eventWalkTo(bot, run, toPos(kLcsSite.home));
+			g_logger().info("[EVENT] leg bot='{}' guid={} ev=lcs_round leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, kLcsSite.home.x, kLcsSite.home.y,
+			                kLcsSite.home.z, t.walk);
+			return true;
+		}
+		s_lcs.exitStuck++;
+		endEventRun(bot, "exit_stuck", true);
+		return false;
+	}
+	endEventRun(bot, run.lastAct.empty() ? "left" : run.lastAct.c_str(), false);
+	return false;
+}
+
+// endEventRun: the run's line, and a bot whose run ends under Darashia on an abort (exit_stuck, a GM drop): to the
+// temple (awake: counted strandHome=, should stay 0).
+void BotEngine::eventLcsEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
+	g_logger().info("[EVENT] lcs end bot='{}' guid={} reason={} abort={} round={} won={} gates={} wands={} gateFails={} talks={} at=({},{},{})", bot.name, bot.guid, why,
+	                abort ? 1 : 0, run.lcsRoundSeen ? 1 : 0, run.lcsWon ? 1 : 0, run.lcsGates, run.lcsWands, run.lcsGateFails, run.lcsTalkTries, bot.currentPos.x,
+	                bot.currentPos.y, bot.currentPos.z);
+	if (!abort || why == "death" || !kLcsSite.region.contains(toPt(bot.currentPos))) {
+		return;
+	}
+	const Position home = toPos(kLcsSite.home);
+	const Position from = bot.currentPos;
+	const auto player = bot.hibernated ? nullptr : bot.getPlayer();
+	if (!player) {
+		bot.currentPos = home;
+		bot.lastPos = home;
+		syncTownIdToPos(bot);
+		return;
+	}
+	const bool moved = botEngineTeleport("lcs_home", player, home, false) == RETURNVALUE_NOERROR;
+	s_lcs.strandHome++;
+	g_logger().warn("[EVENT] lcs strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why, from.x, from.y, from.z,
+	                home.x, home.y, home.z, moved ? 1 : 0, s_lcs.strandHome);
+	if (moved) {
+		g_game().addMagicEffect(home, CONST_ME_TELEPORT);
+		bot.currentPos = player->getPosition();
+		bot.lastPos = bot.currentPos;
+		bot.hasWalkTarget = false;
+		clearPlannerWalk(bot.guid);
+		if (bot.fcState != FloorChangeState::NONE) {
+			resetFloorChange(bot);
+		}
+		syncTownIdToPos(bot);
+	}
+}
+
+std::string BotEngine::eventLcsStatus() const {
+	return fmt::format("  last creep standing world: kv={} active={} world={} casper={} built={} window={}\n  lcs loop: {}\n", s_lcs.kvFound ? 1 : 0,
+	                   s_lcs.kvActive ? 1 : 0, s_lcs.world ? 1 : 0, s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, lcsWindowOpen() ? 1 : 0, lcsLoopStr());
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -7196,6 +7720,9 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	}
 	if (isOdEvent(run.ev)) {
 		return eventOdLeave(bot, run);
+	}
+	if (run.ev == EventId::LCS_ROUND) {
+		return eventLcsLeave(bot, run);
 	}
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
@@ -7342,6 +7869,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	}
 	if (isOdEvent(run.ev)) {
 		eventOdEnd(bot, run, why, abort);
+	}
+	if (run.ev == EventId::LCS_ROUND) {
+		eventLcsEnd(bot, run, why, abort);
 	}
 	if (abort && (why == "stuck" || why == "exit_stuck")) {
 		// crystal #75: this site is not picked again for this bot for a while (startEventRun).
@@ -7610,7 +8140,7 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
-	if (isOdAwakeOnly(run.ev)) {
+	if (isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND) {
 		// #85 / #68: the grinders, the food and the chest are the player's own (KV, the core's Actions).
 		endEventRun(bot, "hibernate", false);
 		return;
@@ -7661,7 +8191,7 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
 		return false;
 	}
-	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA || isOdAwakeOnly(run.ev)) {
+	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA || isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND) {
 		endEventRun(bot, "hibernate", false); // #52 / #59 / #85 / #68: never carried by the twin (hibernateEventRun)
 		return false;
 	}
@@ -7787,6 +8317,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   s_ev.joins[i], s_ev.arrives[i], s_ev.leaves[i], s_ev.aborts[i]);
 		}
 		out += eventOdStatus();
+		out += eventLcsStatus();
 		out += fmt::format("  cake world: kv={} stage={} layer={} progress={} window={} golemsLured={} substances={} golemsLive={},{},{},{},{} edible={}\n",
 		                   s_ev.cakeKvPresent ? 1 : 0, s_ev.cakeStage, s_ev.cakeLayer, s_ev.cakeProgress, s_ev.cakeWindow ? 1 : 0, s_ev.golemsLured,
 		                   s_ev.substances, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());

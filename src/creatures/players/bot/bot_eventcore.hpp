@@ -1115,6 +1115,7 @@ namespace botevent {
 		return s;
 	}
 
+	// DISABLED (owner, 2026-12-16: the event's map): no eventTable row, no engine half; kept for when it comes back.
 	// Nimmersatt's Lair (#68; Nimmersatt's Lair, "Rascalio"; the core: data/scripts/seasonal/events/
 	// nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
 	// frozen lake leads into the cave; a snowball from a snow heap (one at a time, it melts in 60 s) is "used with"
@@ -1158,6 +1159,7 @@ namespace botevent {
 		return s;
 	}
 
+	// DISABLED (owner, 2026-12-16: the event's map): no eventTable row, no engine half (pdScum, pdCrew, pd::).
 	// A Pirate's Death to Me, the scum (#68; the official A Pirate's Death to Me quest details, the official Smaralda dialogue; the
 	// core: pirates_death.lua): Smaralda reveals the soul mark ("soul seeing", yes, yes) and hands out the Scum Bag
 	// ("join", yes); the bag "used" on a Spectral Scum of the town raid catches it; five caught and "join" again: the
@@ -2230,8 +2232,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 18> &eventTable() {
-		static const std::array<EventSpec, 18> t { {
+	inline const std::array<EventSpec, 15> &eventTable() {
+		static const std::array<EventSpec, 15> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -2274,16 +2276,11 @@ namespace botevent {
 			{ EventId::DEVO_INCARNATION, "Rise of Devovorga (incarnations)", { 40, 0, false, 0 }, 30, 100 },
 			// The reward room: the statue chest wants level 20 (devovorga.lua REWARD_CHESTS). Cap 20.
 			{ EventId::DEVO_REWARD, "Rise of Devovorga (reward room)", { 20, 0, false, 0 }, 20, 100 },
-			// Nimmersatt's Lair: Rascalio takes premium players only (nimmersatt.lua rascalioOffer); nothing in the cave
-			// hurts (the brides cast fear / drunkenness / root), level 8 keeps Rookgaard out. Three heaps, one wall: 20.
-			{ EventId::NIM_HEIST, "Nimmersatt's Lair (the heist)", { 8, 0, true, 0 }, 20, 100 },
-			// Last Creep Standing: premium, no level; level 8. Six bots a round (lcs::ROUND_BOT_CAP).
+			// Last Creep Standing: premium, no level; level 8. Six bots a round (lcs::ROUND_BOT_CAP, the core
+			// takes no more: last_creep_standing.lua BOT_ROUND_CAP).
+			// NIM_HEIST / PD_SCUM / PD_CREW have no row: Nimmersatt's Lair and A Pirate's Death are DISABLED (owner,
+			// 2026-12-16: their maps); their strategies below stay unused until the events come back.
 			{ EventId::LCS_ROUND, "Last Creep Standing (Kurik's round)", { 8, 0, true, 0 }, lcs::ROUND_BOT_CAP, 100 },
-			// A Pirate's Death: no premium, no level (the official data recommends 8). 32 scum per raid, 3 per town kept for
-			// players (pd::PLAYER_RESERVE): 12 bots at once.
-			{ EventId::PD_SCUM, "A Pirate's Death (the scum)", { 8, 0, false, 0 }, 12, 100 },
-			// The crew: one ship at a time, four on the switches; eight = the crew at sea and the next one forming.
-			{ EventId::PD_CREW, "A Pirate's Death (the crew)", { 8, 0, false, 0 }, 8, 100 },
 		} };
 		return t;
 	}

@@ -9033,24 +9033,17 @@ private:
 		bool odEligible = false, odClaimed = false;
 		uint8_t odLeaveArea = 0; // the area the LEAVE phase last saw (a new area starts its own exit tries)
 		bool odNoRoom = false; // a pickup failed for room or capacity: the run stops picking up (a full backpack, debug run: 400 tries)
-		// Nimmersatt's Lair / Last Creep Standing / A Pirate's Death (#68), bot_event.cpp eventNlpPerform. site = the
-		// pirate's death site (0 Smaralda, 1..4 the raid towns); the other three have one site each.
-		std::vector<std::string> nlTalk; // the NPC dialog being said, line by line (empty = none)
-		uint8_t nlTalkIdx = 0;
-		uint8_t nlTalkTries = 0; // dialogs started this run (3 without the result = the NPC refuses)
-		int64_t nlTalkMs = 0, nlStepMs = 0, nlReadMs = 0, nlActMs = 0, nlSinceMs = 0;
-		int32_t nlStepFails = 0, nlUseFails = 0, nlThrows = 0, nlFetches = 0, nlLost = 0, nlCatches = 0;
-		int32_t nlGates = 0, nlWands = 0, nlCycles = 0, nlDeckActs = 0;
-		bool nlSnowball = false; // a snowball was in the backpack at the last look (one that vanishes unthrown = burnt / melted)
-		bool nlRoundSeen = false, nlShipSeen = false, nlWon = false, nlPulled = false;
-		int8_t nlForm = -1; // last creep standing: the form direction this cycle (-1 none)
-		int8_t nlSwitch = -1; // a pirate's death: the cave switch this bot holds (its deck job)
-		int8_t nlMark = -1; // pd::MARKS index (-1 unknown)
-		int32_t nlScum = 0, nlJourneysBefore = -1;
-		bool nlBag = false, nlJoined = false;
-		uint8_t nlLeaveArea = 0;
-		Position nlSpot {}; // the throwing spot / carpet tile / deck stand this bot aims at
-		Position nlItemPos {}; // the duster / kit / crack being fetched
+		// Last Creep Standing (#68), bot_event.cpp eventLcsPerform: Casper's dialog (lines, next line, dialogs
+		// started), the round (seen on the stage, reached the reward room), the side room last seen (-1 = none: a new
+		// room = a teleporter taken), the cycle's wand and step timers, the carpet tile it waits on.
+		std::vector<std::string> lcsTalk;
+		uint8_t lcsTalkIdx = 0, lcsTalkTries = 0;
+		int64_t lcsWandMs = 0, lcsStepMs = 0, lcsAbsentMs = 0, lcsWalkMs = 0;
+		bool lcsRoundSeen = false, lcsWon = false, lcsDeadlineSet = false;
+		int8_t lcsRoomPrev = -1;
+		int32_t lcsGates = 0, lcsWands = 0, lcsGateFails = 0;
+		Position lcsSpot {};
+		int64_t lcsRoundTs = 0; // the round (unix s) the run waits for: the earliest nextTs seen before the stage
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
@@ -9122,14 +9115,13 @@ private:
 	bool eventOdStart(BotState& bot, EventRun& run, bool force);
 	void eventOdEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
 	std::string eventOdStatus() const;
-	// Nimmersatt's Lair + Last Creep Standing + A Pirate's Death (#68): the same set for the three world tasks.
-	bool eventNlpPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
-	bool eventNlpLeave(BotState& bot, EventRun& run);
-	void eventNlpWorldTick(int64_t nowMs);
-	bool eventNlpJoinGate(BotState& bot, botevent::EventId ev, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
-	bool eventNlpStart(BotState& bot, EventRun& run, bool force);
-	void eventNlpEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
-	std::string eventNlpStatus() const;
+	// Last Creep Standing (#68): the same set for Kurik's round (Nimmersatt and A Pirate's Death are disabled).
+	bool eventLcsPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventLcsLeave(BotState& bot, EventRun& run);
+	void eventLcsWorldTick(int64_t nowMs);
+	bool eventLcsJoinGate(BotState& bot, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
+	void eventLcsEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
+	std::string eventLcsStatus() const;
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
 	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
 	bool eventStayUntilDone(const BotState& bot, EventRun& run); // #31: a performing run holds on while the event's work is left
