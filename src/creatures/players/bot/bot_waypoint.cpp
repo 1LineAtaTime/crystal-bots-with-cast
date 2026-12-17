@@ -1438,6 +1438,15 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				player->stopEventWalk();
 			}
 
+			// A levitate row waits out the spell's cooldown (a levitate chain: the previous row's cast 1-2 s ago).
+			if ((waypoint.type == WaypointType::LEVITATE_UP || waypoint.type == WaypointType::LEVITATE_DOWN)
+				&& botLevitateHold(bot.guid, player, OTSYS_TIME())) {
+				auto& pauseUntil = s_actionWpPauseUntil[bot.guid];
+				pauseUntil = std::max(pauseUntil, OTSYS_TIME() + uniform_random(250, 450));
+				s_routeWpTimer.erase(bot.guid); // bounded by LEVITATE_HOLD_MAX_MS, not the stuck clock
+				return result;
+			}
+
 			// #288: dig the hole first. PENDING keeps the cursor here and retries after a beat.
 			const HoleDigStep digStep = digHole ? digHoleWaypoint(bot, player, waypoint) : HoleDigStep::NOT_DIGGABLE;
 			if (digStep == HoleDigStep::PENDING) {

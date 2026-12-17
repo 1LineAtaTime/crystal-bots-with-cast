@@ -2230,8 +2230,11 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 	}
 
 	if (arrived) {
-		// Levitate: cast spell on arrival
+		// Levitate: cast spell on arrival, once its cooldown has run out (a levitate chain; botLevitateHold).
 		if (waypoint.type == WaypointType::LEVITATE_UP || waypoint.type == WaypointType::LEVITATE_DOWN) {
+			if (botLevitateHold(bot.guid, bot.getPlayer(), OTSYS_TIME())) {
+				return false;
+			}
 			castLevitateSpell(bot, waypoint);
 		}
 

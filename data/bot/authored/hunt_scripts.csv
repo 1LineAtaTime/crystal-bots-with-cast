@@ -191,7 +191,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1283,[LibertyBay] Acess to Goroma by saDak,14,50,9999,15,0,3,3,3,1,1,quest,wind_bot,quests/[Any][LibertyBay] Acess to Goroma by saDak v1.0.xml,Goroma,,0
 1284,Black Knight Quest + Boss Check,9,67,9999,8,0,3,3,3,1,1,quest,wind_bot,quests/[EK] Black Knight Quest + Boss Check.xml,Venore,,0
 1285,Secret Service Quest,8,68,9999,8,0,3,3,3,1,1,quest,wind_bot,quests/[EK] Secret Service Quest.xml,Thais,,0
-1286,Eleonore Quest,14,8,9999,15,0,3,3,3,1,1,quest,wind_bot,quests/Eleonore Quest 2.2.xml,Liberty Bay,,0
+1286,Eleonore Quest,14,12,9999,15,0,3,3,3,1,1,quest,wind_bot,quests/Eleonore Quest 2.2.xml,Liberty Bay,,0
 1287,Misc - Midnight Panther Checker for Knights,15,50,9999,15,0,3,3,3,1,1,quest,wind_bot,quests/Misc - Midnight Panther Checker for Knights v1.0.xml,Port Hope,,0
 1288,Nimo Scripts - ALL Sea Serpent Quest,16,20,9999,15,0,3,3,3,1,1,quest,wind_bot,quests/Nimo Scripts - ALL Sea Serpent Quest.xml,Svargrond,,0
 1289,Postman Quest,8,133,9999,8,0,3,3,3,1,1,quest,wind_bot,quests/Postman Quest 1.1.xml,Thais,,0
@@ -355,3 +355,4 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2189,Event leg: the Soul portal to Thais,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
 2190,Event leg: Farmine to the Schnitzel cauldron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Farmine,,0
 2191,Event leg: Venore to the Schnitzel cauldron,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0
+2192,Event leg: Edron to the Power portal,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Edron,,0

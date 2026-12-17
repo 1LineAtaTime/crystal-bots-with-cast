@@ -1389,6 +1389,9 @@ namespace {
 	// the way from Thais over the z6 river bridge, but the plain behind it is a 400-tile same-floor leg past A*'s
 	// node budget (botnavsim zroute FAIL leg=-1), so legs 2188/2189 carry the bot there and back (a player's walk,
 	// every 20 tiles; #68 routes). Dark Knowledge (Folda) is reached by Nielson's boat from Carlin (legs 2184/2185).
+	// Power (Edron): the walk from the town's south to the portal is 207 tiles on z7, past the same-floor leg budget
+	// too (the planner detoured through a shovel hole and a rope; a bot on the food spot 33256,31840,5 failed
+	// planScopedWalk), so leg 2192 carries it from 33244,31812,7; the way out is a walk.
 	struct DevoInc {
 		botevent::Site site; // gate = the portal, gateFront = its landing, region = the lair (+1 for the gate tile)
 		Position spawn, gate, landing; // the incarnation's spawn, the lair's way out, where that way out puts you
@@ -1405,7 +1408,7 @@ namespace {
 		  Position(32968, 32411, 8), Position(32975, 32428, 8), Position(32976, 32429, 7), true },
 		{ { "Teneshpar's lair (dark knowledge)", TOWN_CARLIN, { 31932, 31528, 31960, 31562, 8, 8 }, 2184, { 31952, 31560, 8 }, 3, 2185, { 32235, 31675, 7 }, { 31964, 31582, 7 }, { 31965, 31582, 7 } },
 		  Position(31947, 31541, 8), Position(31952, 31561, 8), Position(31965, 31582, 7), true },
-		{ { "Chikhaton's lair (power)", TOWN_EDRON, { 33316, 31727, 33344, 31747, 8, 8 }, 0, { 33339, 31729, 8 }, 3, 0, { 33325, 31741, 7 }, { 33326, 31741, 7 }, { 33325, 31741, 7 } },
+		{ { "Chikhaton's lair (power)", TOWN_EDRON, { 33316, 31727, 33344, 31747, 8, 8 }, 2192, { 33339, 31729, 8 }, 3, 0, { 33325, 31741, 7 }, { 33326, 31741, 7 }, { 33325, 31741, 7 } },
 		  Position(33328, 31738, 8), Position(33339, 31728, 8), Position(33325, 31741, 7), true },
 		{ { "Phrodomo's lair (hatred)", TOWN_CARLIN, { 32145, 31819, 32157, 31847, 8, 8 }, 0, { 32149, 31845, 8 }, 3, 0, { 32169, 31829, 7 }, { 32168, 31829, 7 }, { 32169, 31829, 7 } },
 		  Position(32151, 31832, 8), Position(32148, 31845, 8), Position(32169, 31829, 7), true, Position(32150, 31826, 8) },
