@@ -1926,24 +1926,6 @@ namespace botevent {
 			}
 			return best;
 		}
-		// #feast-wins: the bot gets to `goal` before every chaser (a chaser counts as there one step early: it hits from next
-		// to it). Work goals (a trap to arm, a lure spot) the bot loses that race to lead it through the pack.
-		inline bool firstTo(const Grid &g, Pt me, Pt goal, const std::vector<Pt> &threats, int32_t myMs, int32_t theirMs) {
-			const auto f = field(g, goal);
-			if (!g.in(me.x, me.y) || f[g.idx(me.x, me.y)] == INT32_MAX) {
-				return false;
-			}
-			const int64_t mine = static_cast<int64_t>(f[g.idx(me.x, me.y)]) * std::max(1, myMs);
-			for (const auto &t : threats) {
-				if (t.z != me.z || !g.in(t.x, t.y) || f[g.idx(t.x, t.y)] == INT32_MAX) {
-					continue;
-				}
-				if (static_cast<int64_t>(std::max(0, f[g.idx(t.x, t.y)] - 1)) * std::max(1, theirMs) <= mine) {
-					return false;
-				}
-			}
-			return true;
-		}
 		inline Pt kiteStep(const Grid &g, Pt me, const std::vector<Pt> &threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
 		                   const std::vector<std::vector<int32_t>> *thF = nullptr, int32_t myMs = 1, int32_t theirMs = 1) {
 			auto isBlocked = [&](int32_t x, int32_t y) {
