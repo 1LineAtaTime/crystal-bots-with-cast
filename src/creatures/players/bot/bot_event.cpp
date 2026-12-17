@@ -8147,7 +8147,8 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			// The chasers' stages: every move is a kernel step (feast::kiteStep) that never ends next to an elemental /
 			// the angry king while another tile is open; a haste once a chaser is near (what players do).
 			auto hasteIfNear = [&](const std::vector<botevent::Pt> &threats) {
-				if (botevent::feast::reachOf(threats, pos3) <= 8 && // hasted before they close in (they spawn 4+ off) !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
+				// hasted before they close in (the elementals spawn 4+ off a player)
+				if (botevent::feast::reachOf(threats, pos3) <= 8 && !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
 					s_od.feastHastes++;
 				}
 			};
