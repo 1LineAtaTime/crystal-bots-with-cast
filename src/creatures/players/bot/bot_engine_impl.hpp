@@ -2404,6 +2404,9 @@ inline void inViewAdd(InViewStats& into, const InViewStats& s) {
 }
 inline InViewStats s_inView60s;    // reset by the 60s [INVIEW] line
 inline InViewStats s_inViewTotal;  // since the switch last changed
+// #feast-wins: guid -> until (ms). A bot in a live King Chuck's feast round decides every engine tick (200 ms) instead of its
+// IDLE/DWELLING cadence (standing = 1 s): a beer elemental (speed 190) closes a tile in ~0.4 s. Read by isTickDue, set by the feast branch.
+inline std::unordered_map<uint32_t, int64_t> s_evFastTickUntil;
 inline std::unordered_map<uint32_t, int64_t> s_inViewHoldUntil;   // guid -> re-offer not before
 inline std::unordered_map<uint32_t, int64_t> s_inViewHoldLogNext; // guid -> next [INVIEW] held line
 // #312: holds whose reason is not the bot's own tile (its wake landing moved on screen, or a party
@@ -9061,6 +9064,17 @@ private:
 		int32_t odNails = 0, odHits = 0, odCasts = 0, odEats = 0, odFeasts = 0, odYields = 0, odGames = 0, odHammerRound = -1, odWakesSeen = -1;
 		std::vector<int64_t> odSipMs; // Hammerschlagen: this bot's sips (3 within 20 s = Superdrunk, orcsoberfest_hammer.lua)
 		Position odLanePos {}; // the cask / beam / rod in use (claimed in s_od.claims)
+		// King Chuck's feast, the chasers' stages: the trap this bot works with, the last kite step, the feast's own hit
+		// counter as this bot saw it (journal `feast kite`)
+		Position odTrap {};
+		int64_t odKiteLogMs = 0;
+		int64_t odLastDecMs = 0; // #feast-wins: last feast decision in a round (gap telemetry)
+		uint32_t odHerdId = 0; // #feast-wins: the herded beer and its best casks-field value (stuck = no progress 3 s)
+		int32_t odHerdBest = INT32_MAX;
+		Position odHerdBeer {}; // the captured beer being herded, since when it stands, the herd spots it ignored
+		int64_t odHerdMs = 0;
+		std::vector<Position> odHerdBad;
+		int32_t odKiteSteps = 0, odLures = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes

@@ -1773,10 +1773,17 @@ namespace botevent {
 		}
 		inline constexpr int32_t MAX_PLAYERS = 5; // orcsoberfest_feast.lua FT.maxPlayers
 		inline constexpr int64_t TEAM_WAIT_MS = 60000; // the first bot in the lever room waits this long for more (own default)
+		// the official Orcsoberfest quest details: "a minimum of 3 is recommended to complete the Feast successfully": a team
+		// of 3 goes after TEAM_WAIT_MS, a smaller one only after TEAM_SMALL_WAIT_MS (own default; arms a1-a4 pulled
+		// alone or in pairs after 60 s and four elementals chased one or two bots)
+		inline constexpr int32_t TEAM_MIN = 3;
+		inline constexpr int64_t TEAM_SMALL_WAIT_MS = 180000;
 		// The lever: never while a feast runs or a real player is in the lever room / the arena; the bots in the room
-		// that may feast (no cooldown) pull as a team once TEAM_WAIT_MS passed or the team is full; the lowest guid pulls.
+		// that may feast (no cooldown) pull as a team once it is full, or 3+ after TEAM_WAIT_MS, or any after
+		// TEAM_SMALL_WAIT_MS; the lowest guid pulls.
 		inline bool mayPull(bool running, int32_t realThere, int32_t readyBots, int64_t waitedMs, bool lowestReady) {
-			return !running && realThere == 0 && readyBots >= 1 && lowestReady && (readyBots >= MAX_PLAYERS || waitedMs >= TEAM_WAIT_MS);
+			return !running && realThere == 0 && readyBots >= 1 && lowestReady
+				&& (readyBots >= MAX_PLAYERS || (readyBots >= TEAM_MIN && waitedMs >= TEAM_WAIT_MS) || waitedMs >= TEAM_SMALL_WAIT_MS);
 		}
 		// Stew: one bot fetches each wish (the lowest guid of the team), the others keep clear of the heaps.
 		inline bool fetcher(uint32_t me, const std::vector<uint32_t> &team) {
@@ -1799,6 +1806,462 @@ namespace botevent {
 		}
 		inline Pt beyond(Pt chaser, Pt over, int32_t dist) {
 			return behind(over, chaser, dist);
+		}
+
+		// ---- The chasers' stages (beer elementals, the angry king): step-by-step kiting (#feast-wins) ----
+		// The core (orcsoberfest_feast.lua) hits a participant who stands NEXT TO an elemental / the angry king every 2 s
+		// (3 elemental hits = 60 s off the feast, 3 king hits = thrown out). Walking costs: an orthogonal step 1, a
+		// diagonal step 3 (creature.hpp WALK_DIAGONAL_EXTRA_COST), for the chasers too, so a chaser closes in on the
+		// Manhattan metric and a bot that flees diagonally loses 2 steps (arm a1-a4: the old 7x7 "farthest tile" dodge
+		// picked diagonals and still took 24 hits a feast). The elementals (speed 190) are as fast as a level-81 character.
+		inline constexpr int32_t DIAG_COST = 3;
+		// The arena's static walkable tiles (no wall, counter, cauldron or the exit teleport); creatures are not in it.
+		struct Grid {
+			int32_t x0 = 0, y0 = 0, w = 0, h = 0, z = 0;
+			std::vector<uint8_t> cell; // 1 = walkable
+			bool in(int32_t x, int32_t y) const {
+				return x >= x0 && y >= y0 && x < x0 + w && y < y0 + h;
+			}
+			bool walk(int32_t x, int32_t y) const {
+				return in(x, y) && cell[static_cast<size_t>((y - y0) * w + (x - x0))] != 0;
+			}
+			size_t idx(int32_t x, int32_t y) const {
+				return static_cast<size_t>((y - y0) * w + (x - x0));
+			}
+		};
+		// Orthogonal steps a chaser at `c` still needs to stand next to `p` (0 = next to it: it hits).
+		inline int32_t reach(Pt c, Pt p) {
+			return std::max(std::abs(c.x - p.x) - 1, 0) + std::max(std::abs(c.y - p.y) - 1, 0);
+		}
+		inline int32_t reachOf(const std::vector<Pt> &threats, Pt p, int32_t cap = 99) {
+			int32_t r = cap;
+			for (const auto &t : threats) {
+				r = std::min(r, t.z == p.z ? reach(t, p) : cap);
+			}
+			return r;
+		}
+		// Walk cost from every tile to `goal` (orthogonal 1, diagonal DIAG_COST); INT32_MAX = unreachable. `goal` itself
+		// may be a non-walkable tile (a trap / the beer: the walk ends next to it).
+		inline std::vector<int32_t> field(const Grid &g, Pt goal) {
+			std::vector<int32_t> d(g.cell.size(), INT32_MAX);
+			if (!g.in(goal.x, goal.y)) {
+				return d;
+			}
+			using Node = std::pair<int32_t, int32_t>; // (cost, index) as a min-heap
+			std::vector<Node> heap;
+			auto push = [&](int32_t cost, size_t i) {
+				heap.emplace_back(-cost, static_cast<int32_t>(i));
+				std::push_heap(heap.begin(), heap.end());
+			};
+			d[g.idx(goal.x, goal.y)] = 0;
+			push(0, g.idx(goal.x, goal.y));
+			while (!heap.empty()) {
+				std::pop_heap(heap.begin(), heap.end());
+				const auto [nc, ni] = heap.back();
+				heap.pop_back();
+				const int32_t cost = -nc;
+				if (cost > d[static_cast<size_t>(ni)]) {
+					continue;
+				}
+				const int32_t x = g.x0 + ni % g.w, y = g.y0 + ni / g.w;
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					for (int32_t dy = -1; dy <= 1; ++dy) {
+						if ((dx == 0 && dy == 0) || !g.walk(x + dx, y + dy)) {
+							continue;
+						}
+						const int32_t c2 = cost + (dx != 0 && dy != 0 ? DIAG_COST : 1);
+						const size_t j = g.idx(x + dx, y + dy);
+						if (c2 < d[j]) {
+							d[j] = c2;
+							push(c2, j);
+						}
+					}
+				}
+			}
+			return d;
+		}
+		// The chasers one orthogonal step closer to `p` (a monster's A* prefers the orthogonal step that shortens the
+		// Manhattan distance most; one already next to `p` stays).
+		inline std::vector<Pt> advance(const Grid &g, const std::vector<Pt> &threats, Pt p) {
+			std::vector<Pt> out;
+			for (const auto &t : threats) {
+				Pt b = t;
+				int32_t bd = std::abs(t.x - p.x) + std::abs(t.y - p.y);
+				if (reach(t, p) > 0) {
+					for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 } }) {
+						const int32_t qx = t.x + d.first, qy = t.y + d.second;
+						const int32_t qd = std::abs(qx - p.x) + std::abs(qy - p.y);
+						if (g.walk(qx, qy) && qd < bd) {
+							b = { qx, qy, t.z };
+							bd = qd;
+						}
+					}
+				}
+				out.push_back(b);
+			}
+			return out;
+		}
+		// The next tile for a bot at `me` (me itself = stay): never a tile next to a chaser when any other is open, then
+		// the safest up to `want` (reach >= want counts as safe), then the cheapest walk to the field's goal, orthogonal
+		// before diagonal. `blocked` = tiles taken this moment (creatures, armed traps: a step disarms them).
+		// Escape room: the tiles the bot reaches from `from` before any chaser does (its walk at `myMs` a step against
+		// each chaser's field `thF` at `theirMs`, one step of margin). A corner or a dead end has a handful; the open
+		// floor dozens (debug trace: a bot fled into the casks' corner, one tile ahead of an elemental, and was hit 9 times
+		// there: the one-move look-ahead saw no wall).
+		inline constexpr int32_t ROOM_TRAPPED = 12, ROOM_WANT = 80;
+		inline int32_t escapeRoom(const Grid &g, Pt from, const std::vector<std::vector<int32_t>> &thF, int32_t myMs, int32_t theirMs) {
+			const auto mine = field(g, from);
+			int32_t n = 0;
+			for (size_t i = 0; i < mine.size(); ++i) {
+				if (mine[i] == INT32_MAX || g.cell[i] == 0) {
+					continue;
+				}
+				int64_t theirs = INT64_MAX;
+				for (const auto &f : thF) {
+					if (f[i] != INT32_MAX) {
+						theirs = std::min<int64_t>(theirs, static_cast<int64_t>(f[i] - 1) * theirMs);
+					}
+				}
+				if (static_cast<int64_t>(mine[i]) * myMs < theirs) {
+					++n;
+				}
+			}
+			return n;
+		}
+		// #feast-wins: where to run with two or more chasers close: the tile of the bot's own escape region (reached before every
+		// chaser, as escapeRoom counts) that is deepest in it and open around (walkable tiles within 2), not too far. A fixed
+		// "open floor" goal sat behind the pack half the time and the bot ran into a wall the other way (debug c745e7d5: 6 hits
+		// in 14 s in the north-west corner). Returns `me` when the bot has no region left.
+		inline Pt safeGoal(const Grid &g, Pt me, const std::vector<Pt> &threats, int32_t myMs, int32_t theirMs) {
+			const auto mine = field(g, me);
+			std::vector<std::vector<int32_t>> thF;
+			for (const auto &t : threats) {
+				if (t.z == me.z) {
+					thF.push_back(field(g, t));
+				}
+			}
+			Pt best = me;
+			int64_t bestScore = INT64_MIN;
+			const int64_t tm = std::max(1, theirMs);
+			for (int32_t y = g.y0; y < g.y0 + g.h; ++y) {
+				for (int32_t x = g.x0; x < g.x0 + g.w; ++x) {
+					const size_t i = g.idx(x, y);
+					if (!g.walk(x, y) || mine[i] == INT32_MAX) {
+						continue;
+					}
+					int64_t theirs = INT64_MAX / 4;
+					for (const auto &f : thF) {
+						if (f[i] != INT32_MAX) {
+							theirs = std::min<int64_t>(theirs, static_cast<int64_t>(f[i] - 1) * tm);
+						}
+					}
+					const int64_t myT = static_cast<int64_t>(mine[i]) * myMs;
+					if (myT >= theirs) {
+						continue;
+					}
+					int32_t open2 = 0;
+					for (int32_t dy = -2; dy <= 2; ++dy) {
+						for (int32_t dx = -2; dx <= 2; ++dx) {
+							open2 += (dx != 0 || dy != 0) && g.walk(x + dx, y + dy) ? 1 : 0;
+						}
+					}
+					const int64_t thTiles = std::min<int64_t>(theirs / tm, 12);
+					const int64_t score = thTiles * 10 + open2 * 3 - static_cast<int64_t>(mine[i]) * 2;
+					if (score > bestScore) {
+						bestScore = score;
+						best = { x, y, me.z };
+					}
+				}
+			}
+			return best;
+		}
+		inline Pt kiteStep(const Grid &g, Pt me, const std::vector<Pt> &threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
+		                   const std::vector<std::vector<int32_t>> *thF = nullptr, int32_t myMs = 1, int32_t theirMs = 1) {
+			auto isBlocked = [&](int32_t x, int32_t y) {
+				for (const auto &b : blocked) {
+					if (b.x == x && b.y == y) {
+						return true;
+					}
+				}
+				return false;
+			};
+			auto open = [&](int32_t x, int32_t y) {
+				return g.walk(x, y) && !isBlocked(x, y);
+			};
+			auto advanced = [&](Pt p) {
+				return advance(g, threats, p);
+			};
+			Pt best = me;
+			int64_t bestScore = INT64_MIN;
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				for (int32_t dy = -1; dy <= 1; ++dy) {
+					const bool stay = dx == 0 && dy == 0;
+					const Pt p { me.x + dx, me.y + dy, me.z };
+					if (!stay && !open(p.x, p.y)) {
+						continue;
+					}
+					const bool diag = dx != 0 && dy != 0;
+					// a diagonal step takes 3 steps' time: count the chasers as that much closer
+					int32_t safe = reachOf(threats, p) - (diag ? DIAG_COST - 1 : 0);
+					if (!threats.empty() && safe < want + 2) {
+						// look one move ahead: the chasers step toward p, then the best orthogonal step from p (a corner or
+						// a wall with a chaser coming has none: arm a1-a4 bots were pinned there)
+						const auto next = advanced(p);
+						int32_t after = reachOf(next, p);
+						for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 } }) {
+							if (open(p.x + d.first, p.y + d.second)) {
+								after = std::max(after, reachOf(next, { p.x + d.first, p.y + d.second, p.z }));
+							}
+						}
+						safe = std::min(safe, after);
+					}
+					int64_t roomCost = 0;
+					if (thF && !thF->empty() && reachOf(threats, p) <= 4) {
+						const int32_t room = escapeRoom(g, p, *thF, myMs, theirMs);
+						if (room < ROOM_TRAPPED) {
+							safe = std::min(safe, 0); // a dead end counts as next to the chaser
+						}
+						roomCost = static_cast<int64_t>(std::max(0, ROOM_WANT - room)) * 40; // a tile of room = 4 steps of the walk
+					}
+					safe = std::min(safe, want);
+					const int32_t togo = g.in(p.x, p.y) && fld[g.idx(p.x, p.y)] != INT32_MAX ? fld[g.idx(p.x, p.y)] : 999;
+					// In reach of a chaser every tile scores 0: then away from them (the summed distance, 8 at most each) and
+					// never stand (debug trace: a bot next to two elementals stayed 7 s on one tile, 9 hits).
+					int64_t away = 0;
+					if (safe <= 0) {
+						for (const auto &t : threats) {
+							away += std::min(8, std::abs(t.x - p.x) + std::abs(t.y - p.y));
+						}
+					}
+					const int64_t stuck = stay && !threats.empty() && reachOf(threats, me) == 0 ? 2000 : 0;
+					const int64_t score = static_cast<int64_t>(safe) * 100000 + away * 60 - stuck - roomCost - static_cast<int64_t>(togo) * 10 - (diag ? 5 : 0) - (stay ? 0 : 1);
+					if (score > bestScore) {
+						bestScore = score;
+						best = p;
+					}
+				}
+			}
+			return best;
+		}
+		// Several kite steps at once: the engine decides for an awake bot about every 0.5 s (debug trace: 520-560 ms), so
+		// one queued step a decision capped a bot at ~2 steps/s, the elementals' own pace (a level-118 bot boxed in by
+		// three). Each step is kiteStep's, the chasers advanced by the time the steps take: `myStepMs` a step of the bot
+		// (an orthogonal one), `theirStepMs` a chaser's. Stops at a stay.
+		inline std::vector<Pt> kitePath(const Grid &g, Pt me, std::vector<Pt> threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
+		                                 int32_t steps, int32_t myStepMs, int32_t theirStepMs) {
+			std::vector<Pt> out;
+			int64_t mine = 0, theirs = 0;
+			Pt cur = me;
+			std::vector<std::vector<int32_t>> thF;
+			for (const auto &t : threats) {
+				thF.push_back(field(g, t));
+			}
+			for (int32_t i = 0; i < steps; ++i) {
+				// the escape room weighs the first two steps (the chasers' fields are this moment's)
+				const Pt n = kiteStep(g, cur, threats, blocked, fld, want, i < 2 ? &thF : nullptr, std::max(1, myStepMs), std::max(1, theirStepMs));
+				if (n.x == cur.x && n.y == cur.y) {
+					break;
+				}
+				out.push_back(n);
+				mine += static_cast<int64_t>(std::max(1, myStepMs)) * (n.x != cur.x && n.y != cur.y ? DIAG_COST : 1);
+				cur = n;
+				while (theirStepMs > 0 && theirs + theirStepMs <= mine) {
+					theirs += theirStepMs;
+					threats = advance(g, threats, cur);
+				}
+			}
+			return out;
+		}
+		// Where the herder stands so a captured beer (it runs from the nearest player) runs toward `casks`: on its far
+		// side, 2 tiles off (1 when nothing at 2 is), the tile most opposite the casks, the herder's nearest of equals.
+		// A beer against a wall has no far side at 2: the old "behind or the beer's own tile" goal put three bots on its
+		// casks side and the beer stayed in the east nook for 4 minutes (debug trace, 3/4 delivered).
+		inline Pt herdSpot(const Grid &g, Pt beer, Pt casks, Pt me) {
+			const int32_t vx = casks.x - beer.x, vy = casks.y - beer.y;
+			Pt best = beer;
+			int64_t bestScore = INT64_MAX;
+			for (const int32_t d : { 2, 1 }) {
+				for (int32_t dx = -d; dx <= d; ++dx) {
+					for (int32_t dy = -d; dy <= d; ++dy) {
+						if (std::max(std::abs(dx), std::abs(dy)) != d || !g.walk(beer.x + dx, beer.y + dy)) {
+							continue;
+						}
+						const int64_t dot = static_cast<int64_t>(dx) * vx + static_cast<int64_t>(dy) * vy;
+						// the far side at 2, then at 1, then the least wrong anywhere
+						const int64_t tier = dot < 0 ? (d == 2 ? 0 : 1) : 2;
+						const int64_t score = tier * 100000000 + dot * 1000 + std::abs(beer.x + dx - me.x) + std::abs(beer.y + dy - me.y);
+						if (score < bestScore) {
+							bestScore = score;
+							best = { beer.x + dx, beer.y + dy, beer.z };
+						}
+					}
+				}
+			}
+			return best;
+		}
+		// The step a captured beer takes away from a player at `h` (it runs from the nearest player): the open neighbour
+		// farthest from h (Chebyshev, then the walk), of equals the worst for the herd (farthest from the casks by
+		// `toCasks`); itself when no step gets it farther. A model of the monster's flee step, kept pessimistic.
+		inline Pt fleeStep(const Grid &g, Pt beer, Pt h, const std::vector<int32_t> &toCasks) {
+			auto away = [&](Pt p) {
+				return std::max(std::abs(p.x - h.x), std::abs(p.y - h.y)) * 100 + std::abs(p.x - h.x) + std::abs(p.y - h.y);
+			};
+			Pt best = beer;
+			int32_t bestFar = away(beer), bestTo = toCasks[g.idx(beer.x, beer.y)];
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				for (int32_t dy = -1; dy <= 1; ++dy) {
+					const Pt n { beer.x + dx, beer.y + dy, beer.z };
+					if ((dx == 0 && dy == 0) || !g.walk(n.x, n.y) || (n.x == h.x && n.y == h.y)) {
+						continue;
+					}
+					const int32_t f = away(n), to = toCasks[g.idx(n.x, n.y)];
+					if (f > bestFar || (f == bestFar && to > bestTo)) {
+						best = n;
+						bestFar = f;
+						bestTo = to;
+					}
+				}
+			}
+			return best;
+		}
+		// The herder's tile, 1-2 off the beer, whose flee step brings the beer nearest the casks (`toCasks` = the walk
+		// field from them); of equals 2 off, then the herder's nearest. A beer in a nook has no "far side": from the
+		// side it slides along the wall (arm b1: two beers sat in the east nook and by the exit for 95 s while the
+		// herders stood on their casks side).
+		inline Pt herdSpotFlee(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, Pt me, const std::vector<Pt> &avoid = {}) {
+			if (!g.walk(beer.x, beer.y) || toCasks[g.idx(beer.x, beer.y)] == INT32_MAX) {
+				return { 0, 0, 0 };
+			}
+			Pt best { 0, 0, 0 };
+			int64_t bestScore = INT64_MAX;
+			for (int32_t dx = -2; dx <= 2; ++dx) {
+				for (int32_t dy = -2; dy <= 2; ++dy) {
+					const Pt h { beer.x + dx, beer.y + dy, beer.z };
+					bool skip = (dx == 0 && dy == 0) || !g.walk(h.x, h.y);
+					for (const auto &a : avoid) {
+						skip = skip || (a.x == h.x && a.y == h.y); // tried: the beer did not move from there
+					}
+					if (skip) {
+						continue;
+					}
+					const Pt n = fleeStep(g, beer, h, toCasks);
+					const int64_t to = toCasks[g.idx(n.x, n.y)];
+					const int32_t d = std::max(std::abs(dx), std::abs(dy));
+					const int64_t score = to * 1000 + (d == 2 ? 0 : 100) + std::max(std::abs(h.x - me.x), std::abs(h.y - me.y));
+					if (score < bestScore) {
+						bestScore = score;
+						best = h;
+					}
+				}
+			}
+			return best;
+		}
+		// The herder's tile from the beer's way to the casks: the beer's next tile down `toCasks` (orthogonal first),
+		// the herder 2 (else 1) tiles the other way, so the beer runs from it along its way round the cauldron and the
+		// treasure. The stock monster flees by keeping its distance (Monster fpp keepDistance, up to the view range)
+		// along a path, not by a straight step: a straight push stalls behind furniture (arm b2: the last beer circled the
+		// cauldron 100 s). {0,0,0} = no such tile (fall back to herdSpotFlee).
+		inline Pt herdSpotGrad(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, const std::vector<Pt> &avoid = {}) {
+			if (!g.walk(beer.x, beer.y) || toCasks[g.idx(beer.x, beer.y)] == INT32_MAX) {
+				return { 0, 0, 0 };
+			}
+			int32_t bx = 0, by = 0, best = toCasks[g.idx(beer.x, beer.y)];
+			for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 }, std::pair { 1, 1 }, std::pair { 1, -1 }, std::pair { -1, 1 }, std::pair { -1, -1 } }) {
+				const int32_t nx = beer.x + d.first, ny = beer.y + d.second;
+				if (g.walk(nx, ny) && toCasks[g.idx(nx, ny)] < best) {
+					best = toCasks[g.idx(nx, ny)];
+					bx = d.first;
+					by = d.second;
+				}
+			}
+			if (bx == 0 && by == 0) {
+				return { 0, 0, 0 };
+			}
+			for (const int32_t k : { 2, 1 }) {
+				const Pt h { beer.x - bx * k, beer.y - by * k, beer.z };
+				bool ok = g.walk(h.x, h.y) && (k == 1 || g.walk(beer.x - bx, beer.y - by));
+				for (const auto &a : avoid) {
+					ok = ok && !(a.x == h.x && a.y == h.y);
+				}
+				if (ok) {
+					return h;
+				}
+			}
+			return { 0, 0, 0 };
+		}
+		// Where to stand so a chaser at `c` walks onto `over` (an armed trap; the angry king onto the strong beer's side):
+		// on `over`'s far side from the chaser, `k` tiles on the axis the chaser is farther along (chasers close in
+		// orthogonally, so a chaser on that line walks the line). {0,0,0} = none walkable.
+		inline Pt lureSpot(const Grid &g, Pt c, Pt over) {
+			const int32_t dx = over.x - c.x, dy = over.y - c.y;
+			const int32_t sx = dx > 0 ? 1 : (dx < 0 ? -1 : 0), sy = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+			std::array<std::pair<int32_t, int32_t>, 4> axes;
+			if (std::abs(dx) >= std::abs(dy)) {
+				axes = { { { sx != 0 ? sx : 1, 0 }, { 0, sy != 0 ? sy : 1 }, { 0, sy != 0 ? -sy : -1 }, { sx != 0 ? -sx : -1, 0 } } };
+			} else {
+				axes = { { { 0, sy != 0 ? sy : 1 }, { sx != 0 ? sx : 1, 0 }, { sx != 0 ? -sx : -1, 0 }, { 0, sy != 0 ? -sy : -1 } } };
+			}
+			for (size_t a = 0; a < 3; ++a) { // never the chaser's own side
+				for (const int32_t k : { 2, 3 }) { // never 1: the chaser on the trap would stand next to the bot (arm b1: 3 hits in 4 s)
+					const Pt p { over.x + axes[a].first * k, over.y + axes[a].second * k, over.z };
+					// the tiles between must be open too, or the chaser walks round
+					bool open = g.walk(p.x, p.y);
+					for (int32_t i = 1; open && i < k; ++i) {
+						open = g.walk(over.x + axes[a].first * i, over.y + axes[a].second * i);
+					}
+					if (open) {
+						return p;
+					}
+				}
+			}
+			return {};
+		}
+		// The trap a bot works with: the cheapest to walk to (its field `fromMe`) whose tile no chaser is about to reach
+		// (reach >= 2) and that another bot has not taken; ties: an armed one first. -1 = none.
+		struct Trap {
+			Pt at;
+			bool armed = false;
+			bool taken = false; // another bot's
+		};
+		inline int32_t pickTrap(const Grid &g, const std::vector<Trap> &traps, const std::vector<int32_t> &fromMe, const std::vector<Pt> &threats) {
+			int32_t best = -1;
+			int64_t bestScore = INT64_MAX;
+			for (size_t i = 0; i < traps.size(); ++i) {
+				const auto &t = traps[i];
+				if (t.taken || !g.in(t.at.x, t.at.y) || reachOf(threats, t.at) < 2) {
+					continue;
+				}
+				// the walk to a tile next to it: the field is from the bot, so the cheapest neighbour
+				int32_t walk = INT32_MAX;
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					for (int32_t dy = -1; dy <= 1; ++dy) {
+						if (g.walk(t.at.x + dx, t.at.y + dy)) {
+							walk = std::min(walk, fromMe[g.idx(t.at.x + dx, t.at.y + dy)]);
+						}
+					}
+				}
+				if (walk == INT32_MAX) {
+					continue;
+				}
+				const int64_t score = static_cast<int64_t>(walk) * 10 - (t.armed ? 15 : 0);
+				if (score < bestScore) {
+					bestScore = score;
+					best = static_cast<int32_t>(i);
+				}
+			}
+			return best;
+		}
+		// Stew: who fetches a wish. Each bot of the team waits at its own table (rank in guid order: north, west, east,
+		// south, the wood corner: the official layout), and the bot whose table is nearest the wished heap fetches it
+		// (ties: the lower rank), as players split the tables between them. `stations` in rank order.
+		inline size_t fetcherRank(const std::vector<Pt> &stations, Pt pile) {
+			size_t best = 0;
+			for (size_t i = 1; i < stations.size(); ++i) {
+				if (cheb(stations[i], pile) < cheb(stations[best], pile)) {
+					best = i;
+				}
+			}
+			return best;
 		}
 	} // namespace feast
 

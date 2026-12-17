@@ -10,7 +10,9 @@
 -- Elemental looktype 1262; the barrels and the treasure are item looks there.
 --
 -- OWN DEFAULTS (not published): hp of all but the treasure (none of them can be attacked), the speeds (the
--- elementals 190, the angry king 170, the captured beer 110, so a walking player is faster), the item looks
+-- elementals 190, the angry king 170, the captured beer 110; a player's base speed is 109 + level in the same unit,
+-- so an elemental walks like a level-81 character, the king like a level-61 one, a captured beer like a level-1 one;
+-- the official sources, footage and the community give no number, re-checked 2026-12-16), the item looks
 -- (the captured beer a barrel 2523, the strong orger beer the feast barrel 32004, the treasure the gold chest
 -- 32005, which is also its corpse), the orc cook as an orc (looktype 5), the plushie chance 2 % each, the lines.
 -- The hits that count (elementals, the angry king) are counted by the feast script, not by monster attacks.

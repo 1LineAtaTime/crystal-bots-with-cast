@@ -4351,6 +4351,15 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 // ============================================================================
 
 bool BotEngine::isTickDue(const BotState& bot) const {
+	// #feast-wins: a bot in a live feast round decides every tick (s_evFastTickUntil, bot_event.cpp ORCS_FEAST).
+	if (!s_evFastTickUntil.empty()) {
+		if (const auto f = s_evFastTickUntil.find(bot.guid); f != s_evFastTickUntil.end()) {
+			if (OTSYS_TIME() < f->second) {
+				return true;
+			}
+			s_evFastTickUntil.erase(f);
+		}
+	}
 	switch (bot.state) {
 		case BotAIState::COMBAT:
 		case BotAIState::PK_ATTACK:
@@ -6357,8 +6366,8 @@ void BotEngine::tick() {
 		// tier is active AND the bot is unobserved.
 		if (budgetTierActive) {
 			auto budgetPlayer = bot.getPlayer();
-			if (budgetPlayer && botWalkObserved(bot, budgetPlayer)) {
-				budgetObservedExempt++; // never throttled — a human can see this bot
+			if ((budgetPlayer && botWalkObserved(bot, budgetPlayer)) || (!s_evFastTickUntil.empty() && s_evFastTickUntil.contains(bot.guid))) {
+				budgetObservedExempt++; // never throttled — a human can see this bot (#feast-wins: or it is in a live feast round)
 			} else if (aiBudgetRemaining <= 0) {
 				budgetDeferred++;
 				continue; // keeps walking its committed path; only the next decision is delayed

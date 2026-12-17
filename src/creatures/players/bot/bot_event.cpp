@@ -1510,7 +1510,7 @@ namespace {
 	const Position kFtLever(33766, 31110, 10), kFtLobbyExit(33768, 31118, 10), kFtArenaExit(33807, 31122, 10), kFtCauldron(33799, 31111, 10);
 	const Position kFtBarrel(33792, 31120, 10), kFtWait(33802, 31116, 10), kFtCasksMid(33792, 31103, 10);
 	constexpr botevent::Box kFtLobbyBox { 33759, 31105, 33775, 31119, 10, 10 }, kFtArena { 33788, 31100, 33811, 31125, 10, 10 };
-	constexpr uint16_t kFtTrap = 31924, kFtTrapArmed = 31927;
+	constexpr uint16_t kFtTrap = 31924, kFtTrapArmed = 31927, kFtTrapSprung = 31925;
 	// Rise of Devovorga (devovorga.lua POS): the Vengoth energy gate -> the chamber; its west forcefield -> the gate's
 	// landing; the girl by the cocoon in stage 1; everyone thrown up to the z9 cave above when the blooms are done (the
 	// hole there drops back in). Harlow's boat from Yalahar (leg 2187 there, 2186 back).
@@ -1579,6 +1579,12 @@ namespace {
 		uint64_t fishCasts = 0, fishCatches = 0, wormsBought = 0, joinGamesCool = 0;
 		uint64_t feastPulls = 0, feastStarts = 0, feastWon = 0, feastOther = 0, feastBusy = 0, stewFetch = 0, stewRight = 0, stewWrong = 0, trapsArmed = 0;
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
+		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
+		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0;
+		int64_t feastGridMs = 0;
+		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
+		bool feastTrace = false;
 		uint64_t girlGreets = 0, girlCounted = 0, girlWoke = 0, gateSteps = 0, gateFails = 0;
 		uint64_t lairEnters = 0, lairHoles = 0, lairThrown = 0, lairRetreats = 0, lairDeaths = 0, lairDodges = 0;
 		std::array<uint64_t, 5> lairKills {}; // devo::LairFoe
@@ -1834,6 +1840,7 @@ namespace {
 		int32_t seq = 0, stage = 0;
 		botevent::feast::Kind kind = botevent::feast::Kind::NONE;
 		uint16_t wish = 0;
+		int32_t hits = 0; // the participants' elemental + angry-king hits this feast (the mirror's `hits`)
 		Position pile {};
 		int64_t readMs = 0;
 	};
@@ -1844,8 +1851,20 @@ namespace {
 		}
 		s_feast = {};
 		s_feast.readMs = nowMs;
+		const auto tallyEnd = [] {
+			if (s_od.feastHitsSeq < 0) {
+				return;
+			}
+			s_od.feastEnds++;
+			s_od.feastHitsSeen += static_cast<uint64_t>(std::max(0, s_od.feastCurHits));
+			s_od.feastBestStage = std::max<uint64_t>(s_od.feastBestStage, static_cast<uint64_t>(std::max(0, s_od.feastCurStage)));
+			g_logger().info("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
+			                static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds));
+			s_od.feastHitsSeq = -1;
+		};
 		const auto v = g_kv().scoped("orcsoberfest")->get("feastbot");
 		if (!v || !std::holds_alternative<MapType>(v->getVariant())) {
+			tallyEnd();
 			return s_feast;
 		}
 		const auto &m = std::get<MapType>(v->getVariant());
@@ -1862,6 +1881,15 @@ namespace {
 		const auto k = m.find("kind");
 		s_feast.kind = botevent::feast::kindFrom(k != m.end() && k->second && std::holds_alternative<StringType>(k->second->getVariant()) ? k->second->get<StringType>() : std::string());
 		s_feast.wish = static_cast<uint16_t>(num("wish"));
+		s_feast.hits = static_cast<int32_t>(num("hits"));
+		// one feast's tally once it is over (the mirror resets): the closed-loop hitsPerFeast / bestStage
+		if (s_feast.on) {
+			s_od.feastHitsSeq = s_feast.seq;
+			s_od.feastCurHits = s_feast.hits;
+			s_od.feastCurStage = s_feast.stage;
+		} else {
+			tallyEnd();
+		}
 		s_feast.pile = Position(static_cast<uint16_t>(num("pileX")), static_cast<uint16_t>(num("pileY")), static_cast<uint8_t>(num("pileZ")));
 		s_feast.readMs = nowMs;
 		return s_feast;
@@ -2019,11 +2047,17 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
+			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen, herdStuck <= 10 a feast;
+			// slowDec (decision gaps > 450 ms in a round) <= 5 % of decisions
+			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
-			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={}",
+			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
+			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
-			                   s_od.joinFeastReal, s_od.laneViolations);
+			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns,
+			                   s_od.feastDecisions, s_od.feastSlowDecisions);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -7874,6 +7908,19 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			std::string who;
 			const int32_t real = odRealIn(kFtLobbyBox, &who) + odRealIn(kFtArena, &who) + odRealIn(odAround(kOrFeast, 2), &who);
 			const bool inRound = inArena && fv.on;
+			if (inRound) {
+				// #feast-wins: decide every engine tick while the round runs (standing bots used to wait ~1 s between decisions)
+				s_evFastTickUntil[bot.guid] = now + 1500;
+				if (run.odLastDecMs != 0 && now - run.odLastDecMs < 5000) {
+					s_od.feastDecisions++;
+					if (now - run.odLastDecMs > 450) {
+						s_od.feastSlowDecisions++;
+					}
+				}
+				run.odLastDecMs = now;
+			} else {
+				run.odLastDecMs = 0;
+			}
 			if (run.odFeasts > 0 && inLobby && fv.on && run.odGameStep != 9) {
 				run.odGameStep = 9; // thrown out by the angry king (3 hits) while the others feast on
 				s_od.thrownOut++;
@@ -7994,8 +8041,154 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				run.odGameFestive = odFestive(player);
 			}
 			run.odHammerRound = fv.stage; // the last stage this bot saw (the feast end line)
-			const auto team = teamIn(kFtArena, [](const EventRun &r) { return r.odFeasts > 0; });
+			auto team = teamIn(kFtArena, [](const EventRun &r) { return r.odFeasts > 0; });
+			std::sort(team.begin(), team.end());
 			const bool lead = botevent::feast::fetcher(bot.guid, team);
+			const size_t rank = static_cast<size_t>(std::find(team.begin(), team.end(), bot.guid) - team.begin());
+			// Each bot's own table (rank order: north, west, east, south, the wood corner), next to it on the arena side.
+			static const std::array<Position, 5> kStations { Position(33799, 31105, 10), Position(33792, 31112, 10), Position(33807, 31111, 10),
+				                                              Position(33798, 31120, 10), Position(33806, 31119, 10) };
+			const Position station = kStations[std::min<size_t>(rank, kStations.size() - 1)];
+			// The arena's static walkable tiles, the exit teleport and the furniture left out (built once: the feast
+			// script furnishes the room at island load). Every walk in the arena goes through it: the stock goTo's A* is
+			// free to cross the exit teleport (a1-a4 / the first debug run: dodging bots stepped on it and left the feast).
+			static botevent::feast::Grid s_grid;
+			static std::vector<Position> s_traps;
+			if (s_grid.cell.empty() || now - s_od.feastGridMs > 60000) {
+				s_od.feastGridMs = now;
+				s_grid = {};
+				s_grid.x0 = kFtArena.x0;
+				s_grid.y0 = kFtArena.y0;
+				s_grid.w = kFtArena.x1 - kFtArena.x0 + 1;
+				s_grid.h = kFtArena.y1 - kFtArena.y0 + 1;
+				s_grid.z = 10;
+				s_grid.cell.assign(static_cast<size_t>(s_grid.w * s_grid.h), 0);
+				s_traps.clear();
+				for (int32_t x = kFtArena.x0; x <= kFtArena.x1; ++x) {
+					for (int32_t y = kFtArena.y0; y <= kFtArena.y1; ++y) {
+						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 10);
+						const auto tile = g_game().map.getTile(p);
+						if (!tile || !tile->getGround() || tile->hasProperty(CONST_PROP_BLOCKSOLID) || tile->hasFlag(TILESTATE_TELEPORT) || tile->hasFlag(TILESTATE_FLOORCHANGE)
+						    || p == kFtArenaExit) {
+							continue;
+						}
+						s_grid.cell[s_grid.idx(x, y)] = 1;
+						if (tileHasItemId(p, kFtTrap) || tileHasItemId(p, kFtTrapArmed) || tileHasItemId(p, kFtTrapSprung)) {
+							s_traps.push_back(p);
+						}
+					}
+				}
+			}
+			const auto &grid = s_grid;
+			// One step of a walk inside the arena: the kernel's pick among here and the 8 neighbours (never next to a
+			// chaser when another tile is open, orthogonal before diagonal), queued straight to the server. Returns the
+			// tile chosen (here = stays).
+			// A walk of several steps that starts at once: Creature::startAutoWalk waits a whole step (3 after a diagonal)
+			// before the first of a list longer than one, but takes a single step right away and keeps walking while the
+			// list has more; so one step is started and the rest put behind it (debug trace: one step a decision, ~0.55 s,
+			// slower than the elementals; every decision "walk=0").
+			auto walkNow = [&](const std::vector<Direction> &dirs) {
+				player->startAutoWalk({ dirs.front() });
+				if (!player->listWalkDir.empty() && dirs.size() > 1) {
+					player->listWalkDir.assign(dirs.rbegin(), dirs.rend()); // the next step is taken from the back
+				}
+				run.odKiteSteps += static_cast<int32_t>(dirs.size());
+			};
+			auto arenaStep = [&](const Position &goal, const std::vector<botevent::Pt> &threats, int32_t want) -> Position {
+				std::vector<botevent::Pt> blocked;
+				for (const auto &cr : creaturesIn(kFtArena, [&](const std::shared_ptr<Creature> &c) { return c != player; })) {
+					blocked.push_back(toPt(cr->getPosition()));
+				}
+				for (const auto &t : s_traps) {
+					if (tileHasItemId(t, kFtTrapArmed)) {
+						blocked.push_back(toPt(t)); // stepping on an armed trap disarms it
+					}
+				}
+				const auto fld = botevent::feast::field(grid, toPt(goal));
+				const botevent::Pt next = botevent::feast::kiteStep(grid, pos3, threats, blocked, fld, want);
+				const Position np(static_cast<uint16_t>(next.x), static_cast<uint16_t>(next.y), here.z);
+				if (s_od.feastTrace) {
+					std::string th;
+					for (const auto &t : threats) {
+						th += fmt::format(" {},{}", t.x - kFtArena.x0, t.y - kFtArena.y0);
+					}
+					g_logger().info("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} myMs={} th=[{}]", bot.name, here.x - kFtArena.x0,
+					                here.y - kFtArena.y0, next.x - kFtArena.x0, next.y - kFtArena.y0, goal.x - kFtArena.x0, goal.y - kFtArena.y0, want,
+					                botevent::feast::reachOf(threats, pos3), player->listWalkDir.size(), player->getStepDuration(DIRECTION_NORTH), th);
+				}
+				if (np == here) {
+					if (!player->listWalkDir.empty()) {
+						player->listWalkDir.clear();
+						player->stopEventWalk();
+					}
+					return here;
+				}
+				// No chaser in the room (stew): the whole way down the field at once; else one step a decision.
+				std::vector<Direction> dirs { getDirectionTo(here, np, false) };
+				if (threats.empty()) {
+					botevent::Pt cur = next;
+					for (int32_t i = 0; i < 30 && grid.in(cur.x, cur.y) && fld[grid.idx(cur.x, cur.y)] > 0; ++i) {
+						const int32_t fc = fld[grid.idx(cur.x, cur.y)];
+						botevent::Pt nb = cur;
+						for (int32_t dx = -1; dx <= 1; ++dx) {
+							for (int32_t dy = -1; dy <= 1; ++dy) {
+								const int32_t nx = cur.x + dx, ny = cur.y + dy;
+								if ((dx == 0 && dy == 0) || !grid.walk(nx, ny)) {
+									continue;
+								}
+								const int32_t c = fld[grid.idx(nx, ny)] + (dx != 0 && dy != 0 ? botevent::feast::DIAG_COST : 1);
+								if (c == fc && fld[grid.idx(nx, ny)] < fld[grid.idx(nb.x, nb.y)]) {
+									nb = { nx, ny, cur.z };
+								}
+							}
+						}
+						if (nb.x == cur.x && nb.y == cur.y) {
+							break;
+						}
+						dirs.push_back(getDirectionTo(Position(static_cast<uint16_t>(cur.x), static_cast<uint16_t>(cur.y), here.z),
+						                              Position(static_cast<uint16_t>(nb.x), static_cast<uint16_t>(nb.y), here.z), false));
+						cur = nb;
+					}
+					if (!player->listWalkDir.empty()) {
+						return np; // a walk down the field is under way: the next decision after it
+					}
+					walkNow(dirs);
+					return np;
+				}
+				// Chasers near: the next ~0.7 s of steps (the engine decides again in ~0.5 s and replaces them), the
+				// chasers moved on by their own step time as the steps go.
+				const int32_t myMs = std::max<int32_t>(50, player->getStepDuration(DIRECTION_NORTH));
+				int32_t theirMs = 0;
+				for (const auto &cr : creaturesIn(kFtArena, [](const std::shared_ptr<Creature> &c) { return c->getMonster() != nullptr && c->getSpeed() > 0; })) {
+					const int32_t d = cr->getStepDuration(DIRECTION_NORTH);
+					theirMs = theirMs == 0 ? d : std::min(theirMs, d);
+				}
+				const int32_t steps = std::clamp(1000 / myMs + 1, 3, 6); // past the longest decision gap (~0.6 s)
+				const auto path = botevent::feast::kitePath(grid, pos3, threats, blocked, fld, want, steps, myMs, theirMs);
+				dirs.clear();
+				botevent::Pt cur = pos3;
+				for (const auto &q : path) {
+					dirs.push_back(getDirectionTo(Position(static_cast<uint16_t>(cur.x), static_cast<uint16_t>(cur.y), here.z),
+					                              Position(static_cast<uint16_t>(q.x), static_cast<uint16_t>(q.y), here.z), false));
+					cur = q;
+				}
+				if (dirs.empty()) {
+					return here;
+				}
+				// A queued walk whose next step is the plan's first is left alone: a restarted walk waits a whole step
+				// before its first one (Creature::startAutoWalk with more than one step), so replacing it every decision
+				// froze the bot (debug trace: 30 decisions on one tile with 3 steps queued while three elementals closed in).
+				// A walk under way takes the new plan in place: its step event goes on at the step's own time (stopping
+				// and restarting it lost up to a decision gap, ~0.6 s, whenever the old plan ran out first: debug trace,
+				// a hasted bot at 250 ms a step covered a tile every ~340 ms, the elementals' own pace).
+				if (!player->listWalkDir.empty() && player->eventWalk != 0) {
+					player->listWalkDir.assign(dirs.rbegin(), dirs.rend());
+					run.odKiteSteps += static_cast<int32_t>(dirs.size());
+					return np;
+				}
+				walkNow(dirs);
+				return np;
+			};
 			if (fv.kind == botevent::feast::Kind::STEW) {
 				std::shared_ptr<Item> held;
 				for (uint16_t id = 31964; id <= 32002 && !held; id += 2) {
@@ -8020,7 +8213,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						}
 					}
 					if (!nextTo(cp)) {
-						approach(cp, 1);
+						arenaStep(cp, {}, 0);
 						return true;
 					}
 					useWith(held, cp, nullptr, nullptr); // the core checks the cauldron by position (isCauldronPos)
@@ -8028,144 +8221,357 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.nextActMs = now + uniform_random(600, 1200);
 					return true;
 				}
-				if (lead && fv.wish != 0 && fv.pile.x != 0) {
+				// the bot whose table is nearest the wished heap fetches it (the stations of the team's ranks)
+				const std::vector<botevent::Pt> stations = [&]() {
+					std::vector<botevent::Pt> v;
+					for (size_t i = 0; i < std::max<size_t>(1, std::min(team.size(), kStations.size())); ++i) {
+						v.push_back(toPt(kStations[i]));
+					}
+					return v;
+				}();
+				const bool fetcher = fv.pile.x != 0 && botevent::feast::fetcherRank(stations, toPt(fv.pile)) == std::min(rank, stations.size() - 1);
+				if (fetcher && fv.wish != 0 && fv.pile.x != 0) {
 					if (!nextTo(fv.pile)) {
-						approach(fv.pile, 1);
+						arenaStep(fv.pile, {}, 0);
 						return true;
 					}
 					useOn(fv.pile, odItemOf(fv.pile, { static_cast<uint16_t>(fv.wish - 1) }));
 					s_od.stewFetch++;
-					run.nextActMs = now + uniform_random(500, 1000);
+					run.nextActMs = now + uniform_random(250, 500); // off to the cauldron (debug: take -> add 3.7 s of a 7.4 s wish)
 					return true;
 				}
-				if (evCheb(here, kFtWait) > 2) {
-					approach(kFtWait, 2); // the others keep clear of the heaps
+				if (here != station && evCheb(here, station) > 0) {
+					arenaStep(station, {}, 0); // the others wait at their own tables
 				}
 				return true;
 			}
+			// The chasers' stages: every move is a kernel step (feast::kiteStep) that never ends next to an elemental /
+			// the angry king while another tile is open; a haste once a chaser is near (what players do).
+			auto hasteIfNear = [&](const std::vector<botevent::Pt> &threats) {
+				// hasted before they close in (the elementals spawn 4+ off a player)
+				if (botevent::feast::reachOf(threats, pos3) <= 8 && !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
+					s_od.feastHastes++;
+				}
+			};
+			auto kiteLog = [&](const char* mode, const std::vector<botevent::Pt> &threats, const Position &goal) {
+				if (now - run.odKiteLogMs >= 10000) {
+					run.odKiteLogMs = now;
+					g_logger().info("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) beer=({},{}) steps={} lures={} rank={}/{} at=({},{})",
+					                bot.name, bot.guid, fv.stage, mode, botevent::feast::reachOf(threats, pos3), goal.x, goal.y, run.odTrap.x, run.odTrap.y, run.odHerdBeer.x,
+					                run.odHerdBeer.y, run.odKiteSteps, run.odLures, rank, team.size(), here.x, here.y);
+				}
+			};
 			if (fv.kind == botevent::feast::Kind::BEER) {
-				const auto captured = creaturesIn(kFtArena, named("captured beer"));
-				const auto cb = nearestOf(captured);
-				// herd: stand on the far side of the fleeing captured beer from the north-west casks
-				const Position herdGoal = cb ? toPos(botevent::feast::behind(toPt(cb->getPosition()), toPt(kFtCasksMid), 2)) : Position {};
-				auto herd = [&]() {
-					if (here != herdGoal && player->listWalkDir.empty()) {
-						goTo(bot, herdGoal, 0);
-						s_od.herdSteps++;
-					}
-					return true;
-				};
+				run.nextActMs = now + 100; // a chaser closes a tile every ~0.5 s: decide every 100 ms
 				const auto els = creaturesIn(kFtArena, named("rampaging beer elemental"));
-				const auto el = nearestOf(els);
-				if (!el) {
-					return cb ? herd() : true;
+				const auto captured = creaturesIn(kFtArena, named("captured beer"));
+				std::vector<botevent::Pt> threats;
+				for (const auto &c : els) {
+					threats.push_back(toPt(c->getPosition()));
 				}
-				const Position ep = el->getPosition();
-				// The elementals (speed 190, slower than a level-80 bot) follow the participants and hit one next to
-				// them every 2 s; every 3rd hit costs the feast 60 s (arm a1: one bot lost 9 minutes in 30 s, dodging
-				// only the nearest one). Kite: any elemental within 2 = move to the tile within 3 that is farthest
-				// from all of them, towards the herding spot / the lure tile beyond the trap.
-				auto elDist = [&](const Position &p) {
-					int32_t d = INT32_MAX;
-					for (const auto &c : els) {
-						const Position cp = c->getPosition();
-						d = std::min(d, cp.z == p.z ? evCheb(cp, p) : 99);
+				hasteIfNear(threats);
+				// herd: the lowest guid drives the captured beers (they run from players) to the north-west casks from
+				// their far side; a lone bot herds once no elemental is left or between lures
+				// Once no elemental is left, one herder a captured beer (by rank, the beers by creature id): three bots on
+				// one beer pushed it into a corner from every side (debug trace: 4 minutes on the last beer).
+				std::shared_ptr<Creature> cb;
+				if (els.empty()) {
+					auto byId = captured;
+					std::sort(byId.begin(), byId.end(), [](const auto &a, const auto &b) { return a->getID() < b->getID(); });
+					if (static_cast<size_t>(rank) < byId.size()) {
+						cb = byId[static_cast<size_t>(rank)];
 					}
-					return d;
-				};
-				// the trap nearest the elemental (1-4 tiles off it): arm it, then stand beyond it so the elemental walks over
-				Position trap {};
-				int32_t bestD = INT32_MAX;
-				for (int32_t x = kFtArena.x0; x <= kFtArena.x1; ++x) {
-					for (int32_t y = kFtArena.y0; y <= kFtArena.y1; ++y) {
-						const Position p(static_cast<uint16_t>(x), static_cast<uint16_t>(y), 10);
-						const int32_t dd = evCheb(p, ep);
-						if (dd >= 1 && dd <= 4 && dd < bestD && (tileHasItemId(p, kFtTrap) || tileHasItemId(p, kFtTrapArmed))) {
-							bestD = dd;
-							trap = p;
-						}
-					}
-				}
-				const int32_t hereD = elDist(here);
-				if (hereD <= 2) { // kite: one more step and it is next to us (a1/a2: reacting at 1 was too late)
-					const Position prefer = cb ? herdGoal : (trap.x != 0 ? toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3)) : here);
-					Position best = here;
-					int64_t bestScore = INT64_MIN;
-					for (int32_t dx = -3; dx <= 3; ++dx) {
-						for (int32_t dy = -3; dy <= 3; ++dy) {
-							const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
-							if ((dx == 0 && dy == 0) || !kFtArena.contains(toPt(p)) || !isFreeWalkableTile(p)) {
-								continue;
-							}
-							const int64_t score = static_cast<int64_t>(std::min(elDist(p), 5)) * 100 - evCheb(p, prefer) * 3 - evCheb(p, here);
-							if (score > bestScore) {
-								bestScore = score;
-								best = p;
-							}
-						}
-					}
-					// a dodge already under way is left to finish its steps: re-planning it every tick restarted the
-					// walk before the first step landed (a3: 1412 dodges and still 160 hits)
-					if (best != here && (player->listWalkDir.empty() || now >= run.nextWalkMs)) {
-						if (!player->listWalkDir.empty()) {
-							player->listWalkDir.clear();
-							player->stopEventWalk();
-						}
-						goTo(bot, best, 0);
-						run.nextWalkMs = now + 900;
-						s_od.beerDodges++;
-					}
-					return true;
+				} else if (rank == 0 && botevent::feast::reachOf(threats, pos3) > 3) {
+					// herding with an elemental on the herder's heels cost a hit every 2 s (debug: all of a lvl-84 herder's
+					// 7 hits in herd mode): a chased herder lures its chaser onto a trap first
+					cb = nearestOf(captured);
 				}
 				if (cb) {
-					return herd(); // herding comes after keeping out of reach (arm a2: herding bots took most hits)
-				}
-				if (trap.x == 0) {
+					static std::vector<int32_t> s_toCasks;
+					if (s_toCasks.size() != grid.cell.size()) {
+						s_toCasks = botevent::feast::field(grid, toPt(kFtCasksMid)); // the arena floor does not change
+					}
+					// a beer that comes no nearer the casks for 3 s with the herder by it: that spot does not move it, the next
+					// best one (debug: a beer by the cauldron stood 3 min under one spot; the flee model is a guess). Progress
+					// is the beer's casks-field value, not its position: a beer stepping back and forth in the south-east nook
+					// by the exit never "stood" and was herded from one spot for 4 min (arm b8).
+					const Position bp = cb->getPosition();
+					const int32_t bv = grid.in(bp.x, bp.y) ? s_toCasks[grid.idx(bp.x, bp.y)] : INT32_MAX;
+					run.odHerdBeer = bp;
+					if (cb->getID() != run.odHerdId || bv < run.odHerdBest) {
+						run.odHerdId = cb->getID();
+						run.odHerdBest = bv;
+						run.odHerdMs = now;
+						run.odHerdBad.clear();
+					} else if (now - run.odHerdMs > 3000 && evCheb(here, bp) <= 2) {
+						run.odHerdBad.push_back(here);
+						run.odHerdMs = now;
+						s_od.herdStuck++;
+						g_logger().info("[EVENT] feast herd stuck bot='{}' guid={} beer=({},{}) spot=({},{}) tried={}", bot.name, bot.guid, bp.x, bp.y, here.x, here.y,
+						                run.odHerdBad.size());
+						if (run.odHerdBad.size() > 12) {
+							run.odHerdBad.clear(); // every spot tried: round again
+						}
+					}
+					std::vector<botevent::Pt> bad;
+					for (const auto &b : run.odHerdBad) {
+						bad.push_back(toPt(b));
+					}
+					botevent::Pt hs = botevent::feast::herdSpotGrad(grid, toPt(bp), s_toCasks, bad);
+					if (hs.x == 0) {
+						hs = botevent::feast::herdSpotFlee(grid, toPt(bp), s_toCasks, pos3, bad);
+					}
+					if (hs.x == 0) {
+						hs = botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3);
+					}
+					const Position goal = toPos(hs);
+					arenaStep(goal, threats, 2);
+					s_od.herdSteps++;
+					kiteLog("herd", threats, goal);
 					return true;
 				}
-				if (tileHasItemId(trap, kFtTrap)) {
-					if (!nextTo(trap)) {
-						approach(trap, 1);
+				// a captured beer runs from the player nearest it: the others keep farther off than the herder, or they
+				// drive it away from the casks
+				for (const auto &c : captured) {
+					threats.push_back(toPt(c->getPosition()));
+				}
+				if (els.empty()) {
+					// out of the beers' way and off their way in: far from every captured beer and from the casks (a beer
+					// runs from the nearest player: bots waiting at the north table turned the last beer back from the
+					// casks again and again, arm b3: 107 s for it)
+					Position spot = station;
+					int32_t farthest = -1;
+					for (const auto &st : kStations) {
+						int32_t d = INT32_MAX;
+						for (const auto &c : captured) {
+							d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
+						}
+						d += 2 * std::max(std::abs(st.x - kFtCasksMid.x), std::abs(st.y - kFtCasksMid.y));
+						if (d > farthest) {
+							farthest = d;
+							spot = st;
+						}
+					}
+					if (here != spot) {
+						arenaStep(spot, threats, 3);
+					}
+					kiteLog("clear", threats, spot);
+					return true;
+				}
+				// A bot no faster than the elementals cannot shake one off (debug: a level-84 knight, 6 hits in the first
+				// 7 s of a beer stage): it keeps away at the station farthest from them while a faster mate works the traps.
+				{
+					int32_t theirMs = 0;
+					for (const auto &c : els) {
+						const int32_t d = c->getStepDuration(DIRECTION_NORTH);
+						theirMs = theirMs == 0 ? d : std::min(theirMs, d);
+					}
+					const auto fast = [&](const std::shared_ptr<Player> &p) {
+						return theirMs > 0 && p->getStepDuration(DIRECTION_NORTH) * 10 < theirMs * 9; // 10 % quicker at least
+					};
+					bool mateFast = false;
+					for (const auto g : team) {
+						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
+						mateFast = mateFast || (mate && kFtArena.contains(toPt(mate->getPosition())) && fast(mate));
+					}
+					if (theirMs > 0 && !fast(player) && mateFast) {
+						Position spot = station;
+						int32_t farthest = -1;
+						for (const auto &st : kStations) {
+							int32_t d = INT32_MAX;
+							for (const auto &c : els) {
+								d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
+							}
+							if (d > farthest) {
+								farthest = d;
+								spot = st;
+							}
+						}
+						run.odTrap = {};
+						arenaStep(spot, threats, 3);
+						s_od.slowKeeps++;
+						kiteLog("slow", threats, spot);
 						return true;
 					}
-					useOn(trap, odItemOf(trap, { kFtTrap }));
-					s_od.trapsArmed++;
-					run.nextActMs = now + uniform_random(400, 800);
+				}
+				// Two or more elementals within 4: no trap work, out onto the open floor first (the room's middle, south
+				// of the cauldron), 3 off them; one chaser at a time is lured (arm b6: a bot luring by the north wall with
+				// two on it was boxed in, 15 hits in 14 s).
+				{
+					int32_t closeBy = 0;
+					for (const auto &c : els) {
+						closeBy += botevent::feast::reach(toPt(c->getPosition()), pos3) <= 4 ? 1 : 0;
+					}
+					if (closeBy >= 2) {
+						// #feast-wins: the deepest open tile of the bot's own escape region (feast::safeGoal), else the room's middle
+						static const Position kOpen(33802, 31115, 10);
+						int32_t elMs = 0;
+						for (const auto &c : els) {
+							const int32_t d = c->getStepDuration(DIRECTION_NORTH);
+							elMs = elMs == 0 ? d : std::min(elMs, d);
+						}
+						const botevent::Pt sgp = botevent::feast::safeGoal(grid, pos3, threats, std::max<int32_t>(50, player->getStepDuration(DIRECTION_NORTH)),
+						                                                  std::max<int32_t>(50, elMs));
+						const Position openGoal = (sgp.x == pos3.x && sgp.y == pos3.y) ? kOpen : Position(static_cast<uint16_t>(sgp.x), static_cast<uint16_t>(sgp.y), here.z);
+						arenaStep(openGoal, threats, 3);
+						s_od.openRuns++;
+						kiteLog("open", threats, openGoal);
+						return true;
+					}
+				}
+				// the trap this bot works with: kept while it is a trap no chaser stands next to, else the cheapest
+				std::vector<botevent::feast::Trap> traps;
+				int32_t mine = -1;
+				for (const auto &t : s_traps) {
+					botevent::feast::Trap tr;
+					tr.at = toPt(t);
+					tr.armed = tileHasItemId(t, kFtTrapArmed);
+					const bool usable = tr.armed || tileHasItemId(t, kFtTrap);
+					for (const auto &[g, r] : eventRuns_) {
+						if (g != bot.guid && r.ev == ev && r.odTrap == t) {
+							tr.taken = true;
+						}
+					}
+					if (!usable) {
+						tr.taken = true; // sprung: back to an empty trap in 2 s
+					}
+					if (t == run.odTrap && usable && !tr.taken) {
+						mine = static_cast<int32_t>(traps.size());
+					}
+					traps.push_back(tr);
+				}
+				if (mine < 0 || (!traps[static_cast<size_t>(mine)].armed && botevent::feast::reachOf(threats, traps[static_cast<size_t>(mine)].at) < 2)) {
+					mine = botevent::feast::pickTrap(grid, traps, botevent::feast::field(grid, pos3), threats);
+					run.odTrap = mine >= 0 ? toPos(traps[static_cast<size_t>(mine)].at) : Position {};
+				}
+				if (mine < 0) {
+					// no trap to work with: keep away from them, near the own table
+					arenaStep(station, threats, 2);
+					kiteLog("keep", threats, station);
 					return true;
 				}
-				const Position lure = toPos(botevent::feast::beyond(toPt(ep), toPt(trap), 3));
-				if (here != lure && player->listWalkDir.empty()) {
-					goTo(bot, lure, 0);
+				const auto &trap = traps[static_cast<size_t>(mine)];
+				const Position trapPos = toPos(trap.at);
+				if (!trap.armed) {
+					// arming stands the bot still a moment: only with every elemental 2+ steps off (arm b4: armed at
+					// reach 1, two elementals closed in, 2 hits on one tick)
+					if (nextTo(trapPos) && botevent::feast::reachOf(threats, pos3) >= 2) {
+						useOn(trapPos, odItemOf(trapPos, { kFtTrap }));
+						s_od.trapsArmed++;
+						run.nextActMs = now + uniform_random(150, 300);
+						return true;
+					}
+					arenaStep(trapPos, threats, 2);
+					kiteLog("arm", threats, trapPos);
+					return true;
 				}
+				// armed: stand beyond it on the line of the elemental nearest it, so that one walks over it
+				std::shared_ptr<Creature> chaser;
+				int32_t bestR = INT32_MAX;
+				for (const auto &c : els) {
+					const int32_t r = botevent::feast::reach(toPt(c->getPosition()), pos3);
+					if (r < bestR) {
+						bestR = r;
+						chaser = c;
+					}
+				}
+				const botevent::Pt spot = chaser ? botevent::feast::lureSpot(grid, toPt(chaser->getPosition()), trap.at) : botevent::Pt {};
+				if (spot.x == 0) {
+					run.odTrap = {};
+					arenaStep(station, threats, 2);
+					return true;
+				}
+				const Position lure = toPos(spot);
+				if (here == lure) {
+					run.odLures++;
+					s_od.lureWaits++;
+				}
+				// 2 off the chasers even on the lure spot: the bot gives way along the line and the chaser walks over the
+				// trap after it (waiting at reach 1 cost hits: debug, a second elemental closed in; arm b1, a lvl-1397 bot
+				// hit 3 times in 4 s on a spot 1 beyond the trap)
+				arenaStep(lure, threats, 2);
+				kiteLog("lure", threats, lure);
 				return true;
 			}
 			if (fv.kind == botevent::feast::Kind::CHUCK) {
+				run.nextActMs = now + 100;
 				const auto king = nearestOf(creaturesIn(kFtArena, named("angry king chuck")));
 				const auto beer = nearestOf(creaturesIn(kFtArena, named("strong orger beer")));
-				if (!beer && lead) {
-					if (!nextTo(kFtBarrel)) {
-						approach(kFtBarrel, 1);
+				std::vector<botevent::Pt> threats;
+				if (king) {
+					threats.push_back(toPt(king->getPosition()));
+				}
+				hasteIfNear(threats);
+				// the barrel sits in the south-west corner: only while the king is not near (debug: the lead waiting by it
+				// was the king's nearest player, cornered there and thrown out after 3 hits in 16 s)
+				if (!beer && lead && botevent::feast::reachOf(threats, pos3) >= 3) {
+					// the barrel by the cook rolls out the next strong beer
+					if (nextTo(kFtBarrel) && botevent::feast::reachOf(threats, pos3) >= 1) {
+						useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
+						s_od.barrelUses++;
+						run.nextActMs = now + uniform_random(500, 900);
 						return true;
 					}
-					useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
-					s_od.barrelUses++;
-					run.nextActMs = now + uniform_random(800, 1500);
+					arenaStep(kFtBarrel, threats, 3);
+					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
-				if (king && evCheb(king->getPosition(), here) <= 1) {
-					// the angry king's third hit throws you out: away from him first
-					const Position away = toPos(botevent::feast::behind(pos3, toPt(king->getPosition()), 3));
-					if (player->listWalkDir.empty()) {
-						goTo(bot, away, 0);
+				// Between beers a baiter (rank 1; alone: the lead) keeps the king on itself 3 off by the cauldron, where the
+				// beers roll out, while the lead works the barrel; the rest keep 3 off at the station farthest from him
+				// (arm b1: the lead walked barrel -> lure -> barrel, 4-19 s a drink, chuck 79 s).
+				const bool baiter = rank == std::min<size_t>(1, team.size() - 1);
+				// with a beer out, the bot the king walks to (the nearest; arm b2: he kept after the lead while the
+				// lurer waited on its spot, 81 s for one drink) stands beyond it
+				bool chased = true;
+				if (king) {
+					const Position kp = king->getPosition();
+					const int32_t mineD = std::max(std::abs(here.x - kp.x), std::abs(here.y - kp.y));
+					for (const auto g : team) {
+						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
+						if (mate && kFtArena.contains(toPt(mate->getPosition()))) {
+							const Position mp = mate->getPosition();
+							const int32_t d = std::max(std::abs(mp.x - kp.x), std::abs(mp.y - kp.y));
+							if (d < mineD || (d == mineD && g < bot.guid)) {
+								chased = false;
+							}
+						}
 					}
+				}
+				// a king out of sight forgets his target and stands (arm b5: everybody 12+ off, 2.5 min without a drink):
+				// the bot nearest him walks up to 5 off first, then lures
+				if (king && chased && evCheb(here, king->getPosition()) > 6) {
+					arenaStep(king->getPosition(), threats, 3);
+					s_od.kingFetches++;
+					kiteLog("fetch", threats, king->getPosition());
 					return true;
 				}
-				if (king && beer) {
-					const Position lure = toPos(botevent::feast::beyond(toPt(king->getPosition()), toPt(beer->getPosition()), 2));
-					if (here != lure && player->listWalkDir.empty()) {
-						goTo(bot, lure, 0);
+				if (king && beer && chased) {
+					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
+					const Position lure = spot.x != 0 ? toPos(spot) : station;
+					arenaStep(lure, threats, 3); // 3 off the king: 3 hits throw a player out (arm b4: a lurer at reach 1 was hit 3 times)
+					kiteLog("lure", threats, lure);
+					return true;
+				}
+				if (king && !beer && baiter && !lead) {
+					arenaStep(kFtCauldron, threats, 3); // the king follows; the next beer rolls out 2-4 tiles from the cauldron
+					kiteLog("bait", threats, kFtCauldron);
+					return true;
+				}
+				Position spot = station;
+				if (king) {
+					int32_t farthest = -1;
+					for (const auto &st : kStations) {
+						const int32_t d = std::max(std::abs(st.x - king->getPosition().x), std::abs(st.y - king->getPosition().y));
+						if (d > farthest) {
+							farthest = d;
+							spot = st;
+						}
 					}
 				}
+				if (here != spot) {
+					arenaStep(spot, threats, 3);
+				}
+				kiteLog("clear", threats, spot);
 				return true;
 			}
 			if (fv.kind == botevent::feast::Kind::TREASURE) {
@@ -10402,6 +10808,11 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			out += fmt::format(" {}={}", k, v);
 		}
 		return out;
+	}
+	if (sub == "feasttrace") {
+		// TEST HOOK (King Chuck's feast): every kite decision of the feast's bots as a `feast trace` line
+		s_od.feastTrace = a1 == "on";
+		return fmt::format("feast trace {}", s_od.feastTrace ? "on" : "off");
 	}
 	if (sub == "on" || sub == "off") {
 		s_ev.enabledOverride = sub == "on" ? 1 : 0;
