@@ -1,3 +1,6 @@
+# NOTE (public tree): a maintainer tool of the development repository. It reads or writes the numbered
+# SQL parts (database/bots/NN_*.sql); this public tree ships them merged into database/bots/crystal_bots.sql
+# (one `-- part NN_name.sql` section each), so the paths below do not exist here.
 """Bot Population Generator — emits a MySQL migration SQL that wipes the bot
 account and re-inserts 997 fresh bot characters with deterministic but
 distribution-aware level / vocation / town / name assignment.

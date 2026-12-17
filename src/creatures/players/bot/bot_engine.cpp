@@ -29,8 +29,8 @@
 // A persisted task older than this is never restored (#47 review). Rows of bots outside the
 // startup population survive boot since #47, so without an age limit a crash, or a later raise
 // of botPlayersOnline, could resume a hunt saved days ago. `saved_at` is set by the column
-// default on insert and refreshed by every upsert; database/bots/24_bot_state_persistence_saved_at.sql
-// adds it to an existing table and MUST run before this engine does.
+// default on insert and refreshed by every upsert; the 24_bot_state_persistence_saved_at part of
+// database/bots/crystal_bots.sql adds it to an existing table and MUST run before this engine does.
 static constexpr const char* BOT_PERSIST_FRESH_SQL = "`saved_at` >= NOW() - INTERVAL 24 HOUR";
 
 // #250: a support of an autonomous party hunt (awake or virtual). Saved with ai_state=PARTY so the
@@ -4122,7 +4122,7 @@ std::string BotEngine::positionFlushCommand(const std::string& args) {
 // #283: an Adventurer's Stone trip over a restart (bot_state_persistence.adv_trip)
 // ============================================================================
 
-// The column comes with database/bots/27_bot_state_persistence_adv_trip.sql. Without it every
+// The column comes with database/bots/crystal_bots.sql (part 27). Without it every
 // statement leaves it out and a restart sends island bots home as before (#253). Asked once per
 // engine load (a reload after the migration picks it up).
 bool BotEngine::advTripColumn() {

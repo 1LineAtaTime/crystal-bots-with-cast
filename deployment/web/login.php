@@ -188,7 +188,7 @@ switch ($action) {
 			//   - independent of the botPlayersShowAsOnline config (separate concern)
 			//   - independent of the 10-min players_online update cycle (instant on register)
 			//   - hibernated bots are kept (wake-on-click still works via botCameraLogin)
-			// Table contract: database/bots/00_bot_schema.sql (bot_active_players), schema.sql
+			// Table contract: database/bots/crystal_bots.sql (bot_active_players, part 00_bot_schema), schema.sql
 			// (cast_broadcasters).
 			$castQuery = Player::where(function ($q) {
 				// Inner closure → grouped OR of the two sources

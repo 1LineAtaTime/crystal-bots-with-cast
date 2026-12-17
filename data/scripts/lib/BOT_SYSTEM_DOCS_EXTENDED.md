@@ -1920,7 +1920,7 @@ row rather than updating zero rows).
 
 > **They are NOT on `bot_hunt_scripts`.** BOT_CSV split generated telemetry away from authored
 > data: the hunt scripts themselves moved to `data/bot/authored/hunt_scripts.csv`, the counters
-> stayed in MySQL under a new table (`database/bots/21_hunt_script_stats.sql`), and the original
+> stayed in MySQL under a new table (the `21_hunt_script_stats` part of `database/bots/crystal_bots.sql`), and the original
 > table was later renamed to `zz_legacy_bot_hunt_scripts`. **A query against `bot_hunt_scripts`
 > now fails outright with `ERROR 1146 … doesn't exist`**, and the frozen counters still sitting
 > in the legacy table are a migration-day snapshot that has not moved since — measured

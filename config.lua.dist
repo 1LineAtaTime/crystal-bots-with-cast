@@ -543,7 +543,7 @@ resetSessionsOnStartup = false
 -- NOTE: disableLegacyRaids: set to true to disable legacy XML raids
 -- NOTE: logPlayersStatements will log all player statements.
 allowChangeOutfit = true
-freePremium = true -- #17 Canary production value (Crystal default false): prod (bot account premium is also set by database/bots/30)
+freePremium = true -- #17 Canary production value (Crystal default false): prod (bot account premium is also set by database/bots/crystal_bots.sql, part 30)
 kickIdlePlayerAfterMinutes = 30 -- #17 Canary production value (Crystal default 15): prod
 maxMessageBuffer = 4
 classicAttackSpeed = false

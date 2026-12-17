@@ -10767,7 +10767,7 @@ private:
 	// ---- #96 learned hunt-danger zones (bot_learning.cpp) ----
 	// A bot death (radius 14, +45) or near-death (radius 12, +20) inside a hunt records a zone keyed
 	// by script; score caps at 100 and a zone lives 7 days after its last event. Persisted async to
-	// `bot_hunt_danger` (database/bots/25_bot_hunt_danger.sql). Consumers: solo target choice and
+	// `bot_hunt_danger` (database/bots/crystal_bots.sql). Consumers: solo target choice and
 	// patrol-waypoint choice skip zones (waypoints live + virtual), and a script with established
 	// danger (max score >= 60 or deaths >= 2) becomes party-only: solo picks skip it and party
 	// formation tries it first (live + virtual).

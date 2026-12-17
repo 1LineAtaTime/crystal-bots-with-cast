@@ -53,7 +53,7 @@ function botStartup.onStartup()
 	if configManager.getBoolean(configKeys.BOT_PERSONALITY_REROLL_ON_RESTART) then
 		logger.info("[BotManager] Rerolling visual identity (looktype + addons + colors + mount) for all bots...")
 		-- Crystal Server keeps outfit / mount ownership in `player_outfits` / `player_mounts` and the
-		-- selected mount in `players.currentmount` (database/bots/29_crystal_outfits_mounts.sql converts
+		-- selected mount in `players.currentmount` (the 29_crystal_outfits_mounts part of database/bots/crystal_bots.sql converts
 		-- the Canary storage rows); Canary keeps them in reserved player_storage ranges.
 		local ownershipTables = false
 		local tablesResult = db.storeQuery("SHOW TABLES LIKE 'player_outfits'")

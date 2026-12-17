@@ -539,7 +539,7 @@ conscripting an inactive bot) -- NOT on a wake from the pool and NOT on the relo
 The saves keep a bot's state (bag, bank, experience) across hibernate/wake, deactivate and shutdown;
 a later activation then re-seeds the bag, by design, so goods a bot bought or looted are gone after it.
 
-**Adventurer's Stone trip.** `bot_state_persistence.adv_trip` (`database/bots/27_*.sql`, optional; the
+**Adventurer's Stone trip.** `bot_state_persistence.adv_trip` (the `27_bot_state_persistence_adv_trip` part of `database/bots/crystal_bots.sql`; the
 engine logs `[ADVSTONE] persist column=0|1` once per load) holds the trip of a bot that was on it at
 shutdown. `activateBot` resumes it when the bot is still on the island (`[ADVSTONE] restart resume ...`,
 else `restart drop reason=parse|route|town|not_on_island`); without a saved trip an island bot is still sent
@@ -2214,7 +2214,7 @@ A real player's World Chat line such as **"looking for ed, ms"**, "lf ek for hun
 - **Level shape.** The 997 bots run level 8-1800: 50 at 8-99, 610 at 100-899, 310 at
   900-1699 and 27 at 1700-1800, each band split roughly evenly over the five vocations
   (`tools/bot_population_generator/generate.py` `LEVEL_TIERS`, applied in place by
-  `database/bots/28_bot_level_redistribution_1800.sql`). Skills and magic level stay a flat 100
+  the `28_bot_level_redistribution_1800` part of `database/bots/crystal_bots.sql`). Skills and magic level stay a flat 100
   at every level.
 - **Forge tiers** are applied up to a cap (tier 6, from level 1050), and gear carries
   **imbuements**, so bots look and fight like geared players.

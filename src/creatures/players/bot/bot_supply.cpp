@@ -2310,7 +2310,7 @@ std::string BotEngine::forceIceFish(BotState& bot, bool useWaypoint) {
 		if (!best) {
 			if (markersSeen == 0) {
 				return "no waypoint anywhere carries a `fish:` marker "
-				       "(did database/bots/16_ice_fishing_waypoints.sql run?)";
+				       "(was database/bots/crystal_bots.sql imported?)";
 			}
 			return fmt::format("all {} `fish:` markers are on spent holes right now "
 				"(emptied holes refreeze after 15 min) — try again shortly", markersSpent);

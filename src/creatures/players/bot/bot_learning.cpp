@@ -22,7 +22,7 @@
 // #96 LEARNED HUNT-DANGER ZONES. A bot death (radius 14, +45) or near-death (radius 12, +20)
 // while working a hunt records a zone keyed by script; the score caps at 100 and a zone lives
 // 7 days after its last event. Rows persist asynchronously to `bot_hunt_danger`
-// (database/bots/25_bot_hunt_danger.sql) and are loaded on every engine load. Consumers:
+// (database/bots/crystal_bots.sql) and are loaded on every engine load. Consumers:
 //   - target choice (live): a solo bot skips monsters inside a zone unless they attack it;
 //   - waypoint choice (live + virtual twin): plain patrol nodes inside a zone are skipped;
 //   - party conversion (live + virtual): a script with established danger (max score >= 60 or
