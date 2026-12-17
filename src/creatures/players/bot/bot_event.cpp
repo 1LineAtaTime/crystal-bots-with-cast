@@ -1527,7 +1527,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1978,11 +1978,11 @@ namespace {
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={}",
+			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
-			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches);
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -8285,6 +8285,22 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						arenaStep(spot, threats, 3);
 						s_od.slowKeeps++;
 						kiteLog("slow", threats, spot);
+						return true;
+					}
+				}
+				// Two or more elementals within 4: no trap work, out onto the open floor first (the room's middle, south
+				// of the cauldron), 3 off them; one chaser at a time is lured (arm b6: a bot luring by the north wall with
+				// two on it was boxed in, 15 hits in 14 s).
+				{
+					int32_t closeBy = 0;
+					for (const auto &c : els) {
+						closeBy += botevent::feast::reach(toPt(c->getPosition()), pos3) <= 4 ? 1 : 0;
+					}
+					if (closeBy >= 2) {
+						static const Position kOpen(33802, 31115, 10);
+						arenaStep(kOpen, threats, 3);
+						s_od.openRuns++;
+						kiteLog("open", threats, kOpen);
 						return true;
 					}
 				}
