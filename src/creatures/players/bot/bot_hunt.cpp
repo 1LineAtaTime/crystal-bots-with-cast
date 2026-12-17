@@ -1035,9 +1035,18 @@ void BotEngine::doHuntTravel(BotState& bot) {
 	// Time-based TRAVEL_TO phase timeout — teleport to spawn after 5 min (20 for a quest: the
 	// walkthrough legs are long, and quests now fight back on the way, which costs time. Fits
 	// inside QUEST_SAFETY_TIMEOUT — see the budget table in bot_engine_impl.hpp).
-	const int64_t travelMaxMs = botScriptIsQuest(script) ? QUEST_TRAVEL_MAX_MS : HUNT_TRAVEL_MAX_MS;
+	// #68 routes: a seasonal event leg (bot_event.cpp runs it as a traveling script) gets the quest budget
+	// too: Thais -> the Soul portal is ~650 steps (~8 min); at 5 min the leg ended as IDLE two thirds of
+	// the way and the event fell back to a town trip. The event run keeps its own stuck/abort clocks.
+	const bool eventLeg = isEventRunning(bot.guid);
+	const int64_t travelMaxMs = (botScriptIsQuest(script) || eventLeg) ? QUEST_TRAVEL_MAX_MS : HUNT_TRAVEL_MAX_MS;
 	auto travelIt = s_huntTravelStart.find(bot.guid);
 	if (travelIt != s_huntTravelStart.end() && OTSYS_TIME() - travelIt->second > travelMaxMs) {
+		if (eventLeg) {
+			// Closed loop: an event leg that outlived the 20-min budget. Threshold: 0 per measured arm.
+			g_logger().info("[EVENT_LEG_TIMEOUT] bot='{}' script={} at=({},{},{}) wp={} ms={}", bot.name, bot.huntScriptId, bot.currentPos.x,
+			                bot.currentPos.y, bot.currentPos.z, bot.huntWaypointIdx, OTSYS_TIME() - travelIt->second);
+		}
 		// Fix #6: traveling-category scripts (City Walks) — end as IDLE instead of
 		// flipping to PATROLLING. They have no patrolWaypoints / no targetNames, so
 		// PATROLLING ends up wildlife-farming. The bot probably got most of the way
