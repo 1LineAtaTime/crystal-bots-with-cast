@@ -103,7 +103,8 @@ namespace {
 	// basins are left to players: no planner way in (Dwacatra, Tarpit Tomb), synthetic bridges in the
 	// only authored way (Forbidden Lands, hunt 1500), 700+ tile trips from any town (Hero Cave,
 	// Hellgate, Plains of Havoc, Ramoa), or a levitate step bots fail (Formorgar: hunt 1234's
-	// `exani hur up` at (32146,31081,5) returned 0 in the debug arm). Every leg below is botnavsim-checked.
+	// `exani hur up` at (32146,31081,5) returned 0 in the debug arm; the cause, the unquoted
+	// parameter, is fixed in castLevitateSpell since #85 routes, Formorgar not re-added yet). Every leg below is botnavsim-checked.
 	constexpr uint32_t TOWN_YALAHAR = 17;
 	constexpr uint16_t kLbBasinId = 9043, kLbTorchId = 9042;
 	constexpr int32_t LB_BASINS = botevent::lightbearer::BASINS;
@@ -1356,20 +1357,25 @@ namespace {
 		const char* name;
 		const char* townName; // the Crystal town the trip goes through
 		Position spot;
-		// botnavsim zroute temple -> spot (navsim/zroute_results.txt): Farmine (the temple is on z11, the
-		// elevator to the surface is a lever ride the planner cannot plan) and Venore (no walk across the swamp
-		// at (32793,32169,7)) have none, so no bot is sent while the cauldron stands there (joinNoRoute=).
+		// botnavsim zroute temple -> spot (navsim/zroute_results.txt): every town has a way. Farmine (the temple is
+		// on z11, the elevator to the surface is a lever ride the planner cannot plan, then two levitates) and
+		// Venore (the planner's swamp leg at (32793,32169,7) is past A*'s node budget) go by an authored leg
+		// (`leg`) that ends near the spot, then walk on to the cauldron (Site::legThenWalk; #85 routes).
 		bool walk = true;
+		uint32_t leg = 0;
+		// The leg's own level floor: Farmine's levitates want level 12 (Levitate); a lower bot does not
+		// go there (joinTownLevel=), as a player of that level could not either.
+		int32_t minLevel = 0;
 	};
 	const OrTown kOrTowns[OR_TOWNS] = {
 		{ "Ab'Dendriel", "Ab'Dendriel", Position(32605, 31721, 7) }, { "Ankrahmun", "Ankrahmun", Position(33220, 32753, 7) },
 		{ "Carlin", "Carlin", Position(32269, 31659, 7) },           { "Cormaya", "Edron", Position(33331, 32034, 7) },
 		{ "Darashia", "Darashia", Position(33246, 32345, 7) },       { "Edron", "Edron", Position(33275, 31711, 7) },
-		{ "Farmine", "Farmine", Position(33098, 31501, 7), false },         { "Fibula", "Thais", Position(32197, 32376, 7) },
+		{ "Farmine", "Farmine", Position(33098, 31501, 7), true, 2190, 12 }, { "Fibula", "Thais", Position(32197, 32376, 7) },
 		{ "Issavi", "Issavi", Position(33901, 31592, 7) },           { "Kazordoon", "Kazordoon", Position(32683, 31907, 7) },
 		{ "Liberty Bay", "Liberty Bay", Position(32255, 32725, 7) }, { "Port Hope", "Port Hope", Position(32593, 32830, 7) },
 		{ "Rathleton", "Rathleton", Position(33567, 31951, 7) },     { "Svargrond", "Svargrond", Position(32090, 31247, 7) },
-		{ "Thais", "Thais", Position(32241, 32292, 7) },             { "Venore", "Venore", Position(32745, 32182, 7), false },
+		{ "Thais", "Thais", Position(32241, 32292, 7) },             { "Venore", "Venore", Position(32745, 32182, 7), true, 2191 },
 		{ "Yalahar", "Yalahar", Position(32833, 31164, 7) },
 	};
 	// Each town's run site; gate / gateFront / home follow the cauldron the scan found there (mutable: the
@@ -1379,9 +1385,10 @@ namespace {
 	// Sausages (100 festive points) or from each other; a bot has neither, so it waits this long (own default).
 	constexpr int64_t OR_CAULDRON_KNOWN_MS = 10 * 60 * 1000;
 
-	// Rise of Devovorga: the five incarnation portals (devovorga.lua INC). Soul (Plains of Havoc) has no walkable
-	// way from any town in the planner (botnavsim zroute Thais/Venore/Kazordoon -> its portal: FAIL / NO-ROUTE),
-	// so no bot is sent there. Dark Knowledge (Folda) is reached by Nielson's boat from Carlin (legs 2184/2185).
+	// Rise of Devovorga: the five incarnation portals (devovorga.lua INC). Soul (Plains of Havoc): the planner finds
+	// the way from Thais over the z6 river bridge, but the plain behind it is a 400-tile same-floor leg past A*'s
+	// node budget (botnavsim zroute FAIL leg=-1), so legs 2188/2189 carry the bot there and back (a player's walk,
+	// every 20 tiles; #68 routes). Dark Knowledge (Folda) is reached by Nielson's boat from Carlin (legs 2184/2185).
 	struct DevoInc {
 		botevent::Site site; // gate = the portal, gateFront = its landing, region = the lair (+1 for the gate tile)
 		Position spawn, gate, landing; // the incarnation's spawn, the lair's way out, where that way out puts you
@@ -1392,8 +1399,8 @@ namespace {
 		Position wait {};
 	};
 	const DevoInc kDevoInc[5] = {
-		{ { "Anmothra's lair (soul)", TOWN_THAIS, { 32630, 32301, 32645, 32314, 8, 8 }, 0, { 32636, 32303, 8 }, 3, 0, { 32629, 32329, 7 }, { 32628, 32329, 7 }, { 32629, 32329, 7 } },
-		  Position(32637, 32307, 8), Position(32636, 32302, 8), Position(32629, 32329, 7), false },
+		{ { "Anmothra's lair (soul)", TOWN_THAIS, { 32630, 32301, 32645, 32314, 8, 8 }, 2188, { 32636, 32303, 8 }, 3, 2189, { 32629, 32329, 7 }, { 32628, 32329, 7 }, { 32629, 32329, 7 } },
+		  Position(32637, 32307, 8), Position(32636, 32302, 8), Position(32629, 32329, 7), true },
 		{ { "Irahsae's lair (fury)", TOWN_DARASHIA, { 32957, 32395, 32978, 32430, 8, 8 }, 0, { 32975, 32427, 8 }, 3, 0, { 32976, 32429, 7 }, { 32975, 32429, 7 }, { 32976, 32429, 7 } },
 		  Position(32968, 32411, 8), Position(32975, 32428, 8), Position(32976, 32429, 7), true },
 		{ { "Teneshpar's lair (dark knowledge)", TOWN_CARLIN, { 31932, 31528, 31960, 31562, 8, 8 }, 2184, { 31952, 31560, 8 }, 3, 2185, { 32235, 31675, 7 }, { 31964, 31582, 7 }, { 31965, 31582, 7 } },
@@ -1403,13 +1410,57 @@ namespace {
 		{ { "Phrodomo's lair (hatred)", TOWN_CARLIN, { 32145, 31819, 32157, 31847, 8, 8 }, 0, { 32149, 31845, 8 }, 3, 0, { 32169, 31829, 7 }, { 32168, 31829, 7 }, { 32169, 31829, 7 } },
 		  Position(32151, 31832, 8), Position(32148, 31845, 8), Position(32169, 31829, 7), true, Position(32150, 31826, 8) },
 	};
-	// The reward room (devovorga.lua): while the world reward runs every portal takes an eligible character into
-	// room A (the statue chest, level 20). Rooms B and C (stone of insight, the three backpacks) have no walkable
-	// way in from room A on this map (botnavsim on a live dump; the "~" wall teleports lead nowhere), so bots
-	// open the statue chest only. Room A's exit puts you on Vengoth; Harlow's boat (leg 2186) takes you to Yalahar.
-	constexpr botevent::Box kDevoRewardRoom { 32874, 31505, 32892, 31522, 10, 10 };
+	// The reward rooms (devovorga.lua): while the world reward runs every portal takes an eligible character into
+	// room A (the statue chest, level 20). #68 routes: the rooms are a chain (devo::Room, flood fill of world.otbm
+	// z10): A -> Bn (the stone of insight) -> Bs (the level 20 backpack) -> C (the level 40 / 70 backpacks). A<->Bn
+	// and Bn<->Bs are joined by map teleports 11554 / 11553 with NO destination: a player walks over them, but the
+	// bot planner treats any teleport as a portal and paths round it, so the rooms looked closed ("teleport to
+	// nowhere"). A bot steps onto such a tile and off it on the far side (FLAG_NOLIMIT, as every event step). Bs ->
+	// C is the energy gate 10840 (rewardInner, level 40+, a scripted move to rewardC). Exits: A, Bs and C each
+	// have one (REWARD_EXITS) -> Vengoth; Harlow's boat (leg 2186) takes you to Yalahar.
+	constexpr botevent::Box kDevoRewardRoom { 32874, 31494, 32910, 31522, 10, 10 };
 	const Position kDevoRewardA(32880, 31511, 10), kDevoStatue(32879, 31517, 10), kDevoRewardExit(32887, 31516, 10);
 	const Position kDevoRewardExitFront(32886, 31516, 10); // within stepOut's 3 tiles of the exit (botnavsim: 9 from room A's landing)
+	// The chests (devovorga.lua REWARD_CHESTS, the order of devo::CHEST) and each room's exit and its front tile.
+	const Position kDevoChest[botevent::devo::CHESTS] = { kDevoStatue, Position(32891, 31499, 10), Position(32900, 31511, 10), Position(32905, 31497, 10),
+		                                                  Position(32909, 31500, 10) };
+	// Indexed by room; Bn has none (devo::exitRoom: back to A), its entry repeats A's.
+	const Position kDevoRoomExit[4] = { kDevoRewardExit, kDevoRewardExit, Position(32894, 31515, 10), Position(32900, 31498, 10) };
+	const Position kDevoRoomExitFront[4] = { kDevoRewardExitFront, kDevoRewardExitFront, Position(32895, 31515, 10), Position(32901, 31498, 10) };
+	// The crossing between room k and room k+1: the tile, the tile before it on room k's side, the tile after it
+	// on room k+1's side (for the gate: where the core puts you, devovorga.lua POS.rewardC).
+	struct DevoCross {
+		Position tile, low, high;
+	};
+	const DevoCross kDevoCross[3] = {
+		{ Position(32885, 31503, 10), Position(32884, 31503, 10), Position(32886, 31503, 10) },
+		{ Position(32896, 31508, 10), Position(32896, 31507, 10), Position(32896, 31509, 10) },
+		{ Position(32903, 31510, 10), Position(32903, 31511, 10), Position(32903, 31499, 10) },
+	};
+	// The room of a tile (the boxes are disjoint over the rooms' floor when tried in this order; a crossing tile
+	// itself counts as the room whose box holds it, or none).
+	int32_t devoRoomOf(const Position &p) {
+		using namespace botevent::devo;
+		if (p.z != 10) {
+			return ROOM_NONE;
+		}
+		const auto in = [&p](int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+			return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+		};
+		if (in(32899, 31494, 32910, 31505)) {
+			return ROOM_C;
+		}
+		if (in(32886, 31496, 32898, 31507)) {
+			return ROOM_BN;
+		}
+		if (in(32894, 31509, 32904, 31520)) {
+			return ROOM_BS;
+		}
+		if (in(32874, 31497, 32887, 31522)) {
+			return ROOM_A;
+		}
+		return ROOM_NONE;
+	}
 	const Position kDevoHarlowDock(32858, 31549, 7);
 	constexpr botevent::Box kDevoVengoth { 32835, 31440, 33010, 31600, 5, 10 };
 	constexpr uint32_t DEVO_BACK_LEG = 2186;
@@ -1513,6 +1564,9 @@ namespace {
 		std::array<uint64_t, OR_TOWNS> schnJoin {}, schnArrive {}, schnStuck {};
 		uint64_t islandKills = 0, orgerKills = 0, spawnKills = 0;
 		uint64_t strandHome = 0, exitStuck = 0, joinAsleep = 0, joinUnknown = 0, joinPoor = 0, joinNoPortal = 0, joinNotEligible = 0, joinClaimed = 0, joinNoRoute = 0, joinLairsFull = 0;
+		// #68 / #85 routes: the reward chests one by one, the reward rooms' crossings, a cauldron town above the bot's level
+		std::array<uint64_t, 5> chestBy {}, chestFailBy {};
+		uint64_t crossOk = 0, crossFails = 0, joinTownLevel = 0;
 		std::map<std::string, uint64_t> fails;
 		std::unordered_map<uint64_t, uint32_t> claims; // item tile -> guid of the bot fetching it
 		// --- the skipped stages (#89 #87 #92 #95 #96 #104 #68 stage 1/3)
@@ -1706,6 +1760,22 @@ namespace {
 	}
 	inline bool odStatueClaimed(const std::shared_ptr<Player> &p) {
 		return s_od.dvOcc != 0 && std::llround(odKv(p, "devovorga", nullptr, "chest-statue")) == s_od.dvOcc;
+	}
+	// #68 routes: bit i = the core recorded chest devo::CHEST[i] for this occurrence (devovorga.lua claimChest).
+	inline uint32_t odChestMask(const std::shared_ptr<Player> &p) {
+		uint32_t m = 0;
+		for (int32_t i = 0; s_od.dvOcc != 0 && i < botevent::devo::CHESTS; ++i) {
+			const std::string key = std::string("chest-") + botevent::devo::CHEST[i].key;
+			if (std::llround(odKv(p, "devovorga", nullptr, key.c_str())) == s_od.dvOcc) {
+				m |= 1u << i;
+			}
+		}
+		return m;
+	}
+	// Every chest this level may open is taken (the join's "nothing left" verdict).
+	inline bool odChestsDone(const std::shared_ptr<Player> &p) {
+		const int32_t none[botevent::devo::CHESTS] = {};
+		return botevent::devo::nextChest(static_cast<int32_t>(p->getLevel()), odChestMask(p), none, botevent::devo::ROOM_A) < 0;
 	}
 	inline bool odPortalsOpen() {
 		return s_od.dvKvActive && botevent::devo::portalsOpen(s_od.dvStage, s_od.dvRumbled, s_od.dvS2done, s_od.dvSub, s_od.dvResult);
@@ -1934,11 +2004,11 @@ namespace {
 				}
 			}
 			return fmt::format("cauldron={} '{}' knownSec={} grinds={} grindFails={} grindOk={}% grinderPicks={} spawnKills={} pickFails={} joinUnknown={} "
-			                   "joinAsleep={} joinNoRoute={} towns(join/arrive/stuck)=({})",
+			                   "joinAsleep={} joinNoRoute={} joinTownLevel={} towns(join/arrive/stuck)=({})",
 			                   s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-",
 			                   s_od.cauldronSinceMs ? (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000 : -1, s_od.grinds, s_od.grindFails,
 			                   pct(s_od.grinds, s_od.grindFails), s_od.grinderPicks, s_od.spawnKills, s_od.pickFails, s_od.joinUnknown, s_od.joinAsleep, s_od.joinNoRoute,
-			                   towns.empty() ? std::string() : towns.substr(1));
+			                   s_od.joinTownLevel, towns.empty() ? std::string() : towns.substr(1));
 		}
 		if (e == EventId::ORCS_FEEDING) {
 			return fmt::format("caveEnters={} caveEnterFails={} enterOk={}% orgerKills={} foodPicks={} feeds={} feedFails={} feedOk={}% fatHits={} joinPoor={} "
@@ -1948,11 +2018,14 @@ namespace {
 			                   s_od.holeDowns, s_od.ladderUps, s_od.floorFails, s_od.pickNoRoom, s_od.pushes);
 		}
 		if (e == EventId::DEVO_INCARNATION) {
-			return fmt::format("join={},{},{},{} arrive={},{},{},{} kills={},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} (fury,knowledge,power,hatred)",
-			                   s_od.incJoin[1], s_od.incJoin[2], s_od.incJoin[3], s_od.incJoin[4], s_od.incArrive[1], s_od.incArrive[2], s_od.incArrive[3],
-			                   s_od.incArrive[4], s_od.incKills[1], s_od.incKills[2], s_od.incKills[3], s_od.incKills[4],
-			                   s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4], s_od.joinNoPortal, s_od.joinLairsFull, s_od.incAlive[0] ? 1 : 0,
-			                   s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0, s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0);
+			// #68 routes: soul first (legs 2188/2189); the four after it as before.
+			return fmt::format("join={},{},{},{},{} arrive={},{},{},{},{} kills={},{},{},{},{} eligibleRuns={} joinNoPortal={} joinLairsFull={} alive={}{}{}{}{} "
+			                   "(soul,fury,knowledge,power,hatred)",
+			                   s_od.incJoin[0], s_od.incJoin[1], s_od.incJoin[2], s_od.incJoin[3], s_od.incJoin[4], s_od.incArrive[0], s_od.incArrive[1],
+			                   s_od.incArrive[2], s_od.incArrive[3], s_od.incArrive[4], s_od.incKills[0], s_od.incKills[1], s_od.incKills[2], s_od.incKills[3],
+			                   s_od.incKills[4], s_od.incEligible[0] + s_od.incEligible[1] + s_od.incEligible[2] + s_od.incEligible[3] + s_od.incEligible[4],
+			                   s_od.joinNoPortal, s_od.joinLairsFull, s_od.incAlive[0] ? 1 : 0, s_od.incAlive[1] ? 1 : 0, s_od.incAlive[2] ? 1 : 0,
+			                   s_od.incAlive[3] ? 1 : 0, s_od.incAlive[4] ? 1 : 0);
 		}
 		if (e == EventId::ORCS_GAMES) {
 			// closed loop: laneViolations must stay 0 (a bot pulled a lane a real player had); winOk per game >= 50%
@@ -1999,8 +2072,15 @@ namespace {
 			                   s_od.dvStage, s_od.dvSub);
 		}
 		if (e == EventId::DEVO_REWARD) {
-			return fmt::format("chests={} chestFails={} chestOk={}% joinNotEligible={} joinClaimed={} joinAsleep={}", s_od.chests, s_od.chestFails,
-			                   pct(s_od.chests, s_od.chestFails), s_od.joinNotEligible, s_od.joinClaimed, s_od.joinAsleep);
+			// #68 routes: per chest (statue,insight,bp20,bp40,bp70) taken/given up, and the room crossings (the
+			// destination-less teleports and the level-40 gate). Thresholds: crossOk >= 95 %, each chest's ok >= 80 %.
+			std::string per;
+			for (int32_t i = 0; i < botevent::devo::CHESTS; ++i) {
+				per += fmt::format("{}{}:{}/{}", i ? " " : "", botevent::devo::CHEST[i].key, s_od.chestBy[static_cast<size_t>(i)], s_od.chestFailBy[static_cast<size_t>(i)]);
+			}
+			return fmt::format("chests={} chestFails={} chestOk={}% byChest(ok/fail)=({}) crossOk={} crossFails={} crossPct={}% joinNotEligible={} joinClaimed={} joinAsleep={}",
+			                   s_od.chests, s_od.chestFails, pct(s_od.chests, s_od.chestFails), per, s_od.crossOk, s_od.crossFails, pct(s_od.crossOk, s_od.crossFails),
+			                   s_od.joinNotEligible, s_od.joinClaimed, s_od.joinAsleep);
 		}
 		return fmt::format("islandLive={} islandKills={} stepOk={} stepFails={} strandHome={} exitStuck={} fails=({})", s_od.islandLive, s_od.islandKills,
 		                   s_od.stepOk, s_od.stepFails, s_od.strandHome, s_od.exitStuck, fs.empty() ? std::string() : fs.substr(1));
@@ -6516,7 +6596,8 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 			site.region = kOrLair;
 			site.stand = toPt(kOrLairArrive);
 			site.arriveRadius = 3;
-			site.legScriptId = 0;
+			site.legScriptId = kOrTowns[found].leg; // #85 routes: Farmine / Venore, then a walk to the cauldron
+			site.legThenWalk = site.legScriptId != 0;
 			site.backScriptId = 0;
 			site.gate = toPt(at);
 			site.gateFront = { at.x, at.y + 1, at.z }; // the exit teleport's landing: outsidePos(), south of it
@@ -6644,6 +6725,9 @@ bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr
 	if (ev == EventId::ORCS_SCHNITZEL && s_od.cauldron >= 0 && !kOrTowns[s_od.cauldron].walk) {
 		s_od.joinNoRoute++;
 		in.limitReached = true;
+	} else if (ev == EventId::ORCS_SCHNITZEL && s_od.cauldron >= 0 && in.level < kOrTowns[s_od.cauldron].minLevel) {
+		s_od.joinTownLevel++; // #85 routes: Farmine's leg levitates (level 12)
+		in.limitReached = true;
 	} else if (ev == EventId::ORCS_SCHNITZEL && odPoints(player) >= botevent::orcs::MAX_POINTS) {
 		in.limitReached = true;
 	} else if (ev == EventId::ORCS_FEEDING && !botevent::orcs::feedingAffordable(odPoints(player), odFeedAccessLeft(player))) {
@@ -6662,7 +6746,7 @@ bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr
 		if (!odDevoEligible(player)) {
 			s_od.joinNotEligible++;
 			in.limitReached = true;
-		} else if (odStatueClaimed(player)) {
+		} else if (odChestsDone(player)) { // #68 routes: every chest of its level, not only the statue
 			s_od.joinClaimed++;
 			in.limitReached = true;
 		}
@@ -6704,8 +6788,9 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		run.site = static_cast<uint8_t>(s_od.cauldron);
 		s_od.schnJoin[run.site]++;
 		run.odPoints = odPoints(player);
-		g_logger().info("[EVENT] schnitzel start bot='{}' guid={} town='{}' cauldron=({},{},{}) points={} knownSec={}", bot.name, bot.guid, kOrTowns[run.site].name,
-		                s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, run.odPoints, (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000);
+		g_logger().info("[EVENT] schnitzel start bot='{}' guid={} town='{}' cauldron=({},{},{}) points={} knownSec={} leg={} lvl={}", bot.name, bot.guid,
+		                kOrTowns[run.site].name, s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, run.odPoints, (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000,
+		                kOrTowns[run.site].leg, level);
 		return true;
 	}
 	if (run.ev == EventId::DEVO_INCARNATION) {
@@ -6751,8 +6836,9 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		run.site = static_cast<uint8_t>(best);
 		run.odEligible = odDevoEligible(player);
 		run.odClaimed = odStatueClaimed(player);
-		g_logger().info("[EVENT] devo reward start bot='{}' guid={} lvl={} via='{}' eligible={} claimed={} occ={}", bot.name, bot.guid, level,
-		                botevent::devo::INC[kDevoRewardVia[best]].key, run.odEligible ? 1 : 0, run.odClaimed ? 1 : 0, s_od.dvOcc);
+		run.odChestMask = player ? odChestMask(player) : 0;
+		g_logger().info("[EVENT] devo reward start bot='{}' guid={} lvl={} via='{}' eligible={} claimed={} chestMask={} occ={}", bot.name, bot.guid, level,
+		                botevent::devo::INC[kDevoRewardVia[best]].key, run.odEligible ? 1 : 0, run.odClaimed ? 1 : 0, run.odChestMask, s_od.dvOcc);
 		return true;
 	}
 	if (run.ev == EventId::ORCS_FEEDING) {
@@ -8786,10 +8872,13 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		if (now - run.odReadMs > 3000) {
 			run.odEligible = odDevoEligible(player);
 			run.odClaimed = odStatueClaimed(player);
+			run.odChestMask = odChestMask(player);
 			run.odReadMs = now;
 		}
-		c.chestDue = run.odEligible && !run.odClaimed && player->getLevel() >= 20 && run.odChestTries < 3;
-		c.workDone = run.odClaimed || !run.odEligible || run.odChestTries >= 3;
+		// #68 routes: every chest of the rooms the bot's level opens (A -> Bn -> Bs -> C), not only the statue.
+		const int32_t next = botevent::devo::nextChest(static_cast<int32_t>(player->getLevel()), run.odChestMask, run.odChestTry, devoRoomOf(here));
+		c.chestDue = run.odEligible && next >= 0;
+		c.workDone = !run.odEligible || next < 0;
 	}
 	// The Fat Porker is hit while the bot is out of the cave (the strategy's `to_the_cave` would send it back in).
 	c.targetInView = prey != nullptr && (ev != EventId::ORCS_FEEDING || inCave);
@@ -8930,16 +9019,98 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			return true;
 		}
 		case Act::OPEN_CHEST: {
-			if (here.z != kDevoStatue.z || evCheb(here, kDevoStatue) > 1) {
-				approach(kDevoStatue, 1);
-				if (now - run.arrivedMs > 60000) {
-					run.odChestTries = 3;
-					s_od.chestFails++;
-					return fail("chest_unreachable");
+			using namespace botevent::devo;
+			const int32_t room = devoRoomOf(here);
+			const int32_t ci = nextChest(static_cast<int32_t>(player->getLevel()), run.odChestMask, run.odChestTry, room);
+			if (ci < 0) {
+				return true; // the context reads it as done next tick
+			}
+			if (run.odChest != ci) {
+				run.odChest = static_cast<int8_t>(ci);
+				run.odChestSinceMs = now;
+				run.odCrossFails = 0;
+			}
+			const Position chestPos = kDevoChest[ci];
+			const char* key = CHEST[ci].key;
+			auto giveUp = [&](const char* why) {
+				run.odChestTry[ci] = CHEST_TRIES;
+				s_od.chestFails++;
+				s_od.chestFailBy[static_cast<size_t>(ci)]++;
+				g_logger().info("[EVENT] devo chest bot='{}' guid={} chest={} gaveUp={} at=({},{},{}) room={} lvl={}", bot.name, bot.guid, key, why, here.x, here.y, here.z,
+				                room, player->getLevel());
+				return true;
+			};
+			// Not in the chest's room: the next crossing of the chain (devo::nextRoom) first.
+			const int32_t want = CHEST[ci].room;
+			int32_t onCross = -1;
+			for (int32_t k = 0; k < 2; ++k) {
+				onCross = here == kDevoCross[k].tile ? k : onCross;
+			}
+			if (onCross >= 0 || (room != want && room != ROOM_NONE)) {
+				if (now - run.odChestSinceMs > 90000 || run.odCrossFails >= 6) {
+					return giveUp(onCross >= 0 ? "cross_stuck" : "room_unreachable");
+				}
+				if (now - run.odStepMs < 1200) {
+					return true;
+				}
+				Position to {};
+				const char* what = "";
+				int32_t k = -1;
+				if (onCross >= 0) {
+					// On a destination-less teleport: off it on the side of the room the bot is going to.
+					k = onCross;
+					to = want > k ? kDevoCross[k].high : kDevoCross[k].low;
+					what = "off";
+				} else {
+					const int32_t nr = nextRoom(room, want);
+					if (nr == ROOM_NONE) {
+						return giveUp("no_way_back");
+					}
+					k = std::min(room, nr);
+					const auto &cr = kDevoCross[k];
+					if (here.z != cr.tile.z || evCheb(here, cr.tile) > 1) {
+						approach(nr > room ? cr.low : cr.high, 0);
+						return true;
+					}
+					to = cr.tile;
+					what = k == 2 ? "gate" : "on";
+				}
+				if (!player->listWalkDir.empty()) {
+					player->listWalkDir.clear();
+					player->stopEventWalk();
+				}
+				run.odStepMs = now;
+				const Position from = bot.currentPos;
+				g_game().internalMoveCreature(player, getDirectionTo(from, to, false), FLAG_NOLIMIT);
+				const Position landed = player->getPosition();
+				// the gate's scripted move puts the bot in room C (devovorga.lua rewardInner); a teleport tile with no
+				// destination leaves it standing on the tile
+				const bool ok = k == 2 ? devoRoomOf(landed) == ROOM_C : landed == to;
+				if (ok) {
+					s_od.crossOk++;
+					run.odCrossFails = 0;
+					if (k == 2) {
+						zForgetBotPlanHistory(bot.guid, "teleport");
+					}
+				} else {
+					s_od.crossFails++;
+					run.odCrossFails++;
+				}
+				bot.currentPos = landed;
+				bot.lastPos = landed;
+				g_logger().info("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest={} from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
+				                bot.name, bot.guid, what, k, key, from.x, from.y, from.z, to.x, to.y, to.z, ok ? "ok" : "fail", landed.x, landed.y, landed.z,
+				                devoRoomOf(landed), run.odCrossFails);
+				return true;
+			}
+			if (here.z != chestPos.z || evCheb(here, chestPos) > 1) {
+				approach(chestPos, 1);
+				if (now - run.odChestSinceMs > 60000) {
+					return giveUp("chest_unreachable");
 				}
 				return true;
 			}
-			const auto tile = g_game().map.getTile(kDevoStatue);
+			const auto tile = g_game().map.getTile(chestPos);
 			std::shared_ptr<Item> chest;
 			if (tile) {
 				if (const auto* items = tile->getItemList()) {
@@ -8952,25 +9123,28 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				}
 			}
 			if (!chest) {
-				run.odChestTries = 3;
-				s_od.chestFails++;
-				return fail("no_chest");
+				return giveUp("no_chest");
 			}
-			const auto dir = getDirectionTo(here, kDevoStatue, false);
+			const auto dir = getDirectionTo(here, chestPos, false);
 			if (player->getDirection() != dir) {
 				g_game().internalCreatureTurn(player, dir);
 			}
-			g_actions().useItem(player, kDevoStatue, static_cast<uint8_t>(std::clamp(tile->getThingIndex(chest), 0, 255)), chest, false);
+			g_actions().useItem(player, chestPos, static_cast<uint8_t>(std::clamp(tile->getThingIndex(chest), 0, 255)), chest, false);
 			run.odChestTries++;
+			run.odChestTry[ci]++;
+			run.odChestMask = odChestMask(player);
 			run.odClaimed = odStatueClaimed(player);
 			run.odReadMs = now;
-			if (run.odClaimed) {
+			const bool taken = (run.odChestMask & (1u << ci)) != 0;
+			if (taken) {
 				s_od.chests++;
-			} else if (run.odChestTries >= 3) {
+				s_od.chestBy[static_cast<size_t>(ci)]++;
+			} else if (run.odChestTry[ci] >= CHEST_TRIES) {
 				s_od.chestFails++;
+				s_od.chestFailBy[static_cast<size_t>(ci)]++;
 			}
-			g_logger().info("[EVENT] devo chest bot='{}' guid={} chest=statue claimed={} try={} lvl={} occ={}", bot.name, bot.guid, run.odClaimed ? 1 : 0,
-			                run.odChestTries, player->getLevel(), s_od.dvOcc);
+			g_logger().info("[EVENT] devo chest bot='{}' guid={} chest={} claimed={} try={} lvl={} occ={} mask={} room={}", bot.name, bot.guid, key, taken ? 1 : 0,
+			                run.odChestTry[ci], player->getLevel(), s_od.dvOcc, run.odChestMask, room);
 			run.nextActMs = now + uniform_random(1200, 2000);
 			return true;
 		}
@@ -9098,6 +9272,55 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 			run.odLeaveArea = area;
 			t = {};
 		}
+	};
+	// #68 routes: out of the reward rooms by the exit of the room the bot is in (A, Bs, C); from Bn (no exit) back
+	// over the destination-less teleport into A; standing on such a teleport, off it (A's side, or Bs's for the
+	// Bn/Bs one, whose exit is nearer).
+	auto rewardOut = [&]() -> bool {
+		using namespace botevent::devo;
+		const int32_t room = devoRoomOf(here);
+		int32_t onCross = -1;
+		for (int32_t k = 0; k < 2; ++k) {
+			onCross = here == kDevoCross[k].tile ? k : onCross;
+		}
+		const auto player = bot.getPlayer();
+		if (player && (onCross >= 0 || room == ROOM_BN)) {
+			const int64_t nowMs = OTSYS_TIME();
+			if (run.odCrossFails >= 12) { // crossing attempts on the way out (not the exit's step tries)
+				s_od.exitStuck++;
+				endEventRun(bot, "exit_stuck", true);
+				return false;
+			}
+			Position to = onCross >= 0 ? (onCross == 0 ? kDevoCross[0].low : kDevoCross[1].high) : kDevoCross[0].tile;
+			if (onCross < 0 && (here.z != to.z || evCheb(here, to) > 1)) {
+				if (player->listWalkDir.empty() && nowMs >= run.nextWalkMs) {
+					run.nextWalkMs = nowMs + 3000;
+					goTo(bot, kDevoCross[0].high, 0);
+				}
+				return true;
+			}
+			if (nowMs - run.odStepMs < 1200) {
+				return true;
+			}
+			run.odStepMs = nowMs;
+			run.odCrossFails++;
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
+			g_game().internalMoveCreature(player, getDirectionTo(here, to, false), FLAG_NOLIMIT);
+			const Position landed = player->getPosition();
+			const bool ok = landed == to;
+			(ok ? s_od.crossOk : s_od.crossFails)++;
+			bot.currentPos = landed;
+			bot.lastPos = landed;
+			g_logger().info("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest=- from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
+			                bot.name, bot.guid, onCross >= 0 ? "off-out" : "on-out", onCross >= 0 ? onCross : 0, here.x, here.y, here.z, to.x, to.y, to.z,
+			                ok ? "ok" : "fail", landed.x, landed.y, landed.z, devoRoomOf(landed), run.odCrossFails);
+			return true;
+		}
+		const int32_t r = room == ROOM_NONE ? ROOM_A : exitRoom(room);
+		return stepOut(kDevoRoomExit[r], kDevoRoomExitFront[r], "reward_exit");
 	};
 	auto rideHome = [&](uint32_t legId, const Position &dock) {
 		if (t.script > 0 && (here.z != dock.z || evCheb(here, dock) > 4)) {
@@ -9286,7 +9509,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 			// (devovorga.lua rewardExitGate), whose exit puts it on Vengoth: the reward run's way home.
 			if (kDevoRewardRoom.contains(toPt(here))) {
 				newArea(2);
-				return stepOut(kDevoRewardExit, kDevoRewardExitFront, "reward_exit");
+				return rewardOut();
 			}
 			if (kDevoVengoth.contains(toPt(here)) || run.odLeaveArea >= 2) {
 				newArea(3);
@@ -9299,7 +9522,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 		}
 		case EventId::DEVO_REWARD:
 			if (kDevoRewardRoom.contains(toPt(here))) {
-				return stepOut(kDevoRewardExit, kDevoRewardExitFront, "reward_exit");
+				return rewardOut();
 			}
 			if (kDevoVengoth.contains(toPt(here)) || t.walk > 0) {
 				return rideHome(DEVO_BACK_LEG, kDevoHarlowDock);
@@ -9326,9 +9549,9 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 	if (run.ev == EventId::DEVO_INCARNATION && player && odDevoEligible(player)) {
 		s_od.incEligible[std::min<size_t>(run.site, 4)]++;
 	}
-	g_logger().info("[EVENT] od end bot='{}' guid={} ev={} reason={} site={} kills={} grinds={} picks={} feeds={} enters={} chest={} points={}", bot.name, bot.guid,
-	                botevent::eventName(run.ev), why, run.site, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, run.odClaimed ? 1 : 0,
-	                player && (run.ev == EventId::ORCS_SCHNITZEL || run.ev == EventId::ORCS_FEEDING) ? odPoints(player) : -1);
+	g_logger().info("[EVENT] od end bot='{}' guid={} ev={} reason={} site={} kills={} grinds={} picks={} feeds={} enters={} chest={} chestMask={} points={}", bot.name,
+	                bot.guid, botevent::eventName(run.ev), why, run.site, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, run.odClaimed ? 1 : 0,
+	                run.odChestMask, player && (run.ev == EventId::ORCS_SCHNITZEL || run.ev == EventId::ORCS_FEEDING) ? odPoints(player) : -1);
 	const auto bp = toPt(bot.currentPos);
 	Position home {};
 	if (kOrIsland.contains(bp) || kOrCave.contains(bp)) {

@@ -237,6 +237,10 @@ namespace botevent {
 		// The tile in front of the gate, for a site with a gate and no authored leg (Percht Island: the
 		// Svargrond small boat): in the site's town the WALK leg goes here, not to the stand behind the gate.
 		Pt gateFront;
+		// #68/#85 routes: the authored leg only gets the bot near the gate (an Orcsoberfest cauldron, which lands
+		// on any free tile within 4 of its spot): once it has run, a WALK leg goes on to gateFront and the step
+		// starts from GATE_FRONT_REACH, as for a site with no authored leg (the leg is not re-run).
+		bool legThenWalk = false;
 	};
 
 	enum class Leg : uint8_t { ARRIVED,
@@ -264,8 +268,11 @@ namespace botevent {
 
 	// Where a WALK leg goes: the stand, or, outside the region of a site behind a gate with no authored
 	// leg, the tile in front of the gate (the step onto the gate follows from there).
+	inline bool walksToFront(const Site &s) {
+		return s.legScriptId == 0 || s.legThenWalk;
+	}
 	inline Pt walkGoal(const Site &s, Pt bot) {
-		if (s.gate.x != 0 && s.gateFront.x != 0 && s.legScriptId == 0 && !s.region.contains(bot)) {
+		if (s.gate.x != 0 && s.gateFront.x != 0 && walksToFront(s) && !s.region.contains(bot)) {
 			return s.gateFront;
 		}
 		return s.stand;
@@ -296,13 +303,13 @@ namespace botevent {
 		// with no leg reaches the gate by a planner walk to its front tile, which stops up to 3 tiles short
 		// (debug arm 1, Percht Island: (32326,31108,7), 3 from the boat), hence the wider reach there; the
 		// step walks the last tiles itself (goTo next to the gate).
-		if (s.gate.x != 0 && bot.z == s.gate.z && cheb(bot, s.gate) <= ((s.gateFront.x != 0 && s.legScriptId == 0) ? GATE_FRONT_REACH : 2)) {
+		if (s.gate.x != 0 && bot.z == s.gate.z && cheb(bot, s.gate) <= ((s.gateFront.x != 0 && walksToFront(s)) ? GATE_FRONT_REACH : 2)) {
 			return t.step < MAX_STEP_TRIES ? Leg::STEP : Leg::STUCK;
 		}
 		if (botTown != s.townId) {
 			return t.town < MAX_TOWN_TRIES ? Leg::TOWN : Leg::STUCK;
 		}
-		if (s.legScriptId != 0) {
+		if (s.legScriptId != 0 && !(s.legThenWalk && t.script > 0)) {
 			return t.script < MAX_SCRIPT_TRIES ? Leg::SCRIPT : Leg::STUCK;
 		}
 		return t.walk < MAX_WALK_TRIES ? Leg::WALK : Leg::STUCK;
@@ -1582,6 +1589,48 @@ namespace botevent {
 			}
 			const int32_t m = std::max(std::abs(dx), std::abs(dy));
 			return { foe.x + (dx * dist + (dx >= 0 ? m / 2 : -m / 2)) / m, foe.y + (dy * dist + (dy >= 0 ? m / 2 : -m / 2)) / m, foe.z };
+		}
+
+		// The reward rooms (devovorga.lua REWARD_CHESTS; README "Reward rooms", #68 routes). Four rooms in a chain:
+		// A (the landing, the statue) -> Bn (the stone of insight) -> Bs (the level 20 backpack) -> C (the level 40
+		// and 70 backpacks). A<->Bn and Bn<->Bs are joined by map teleports with no destination (a player walks over
+		// them), Bs -> C by the scripted energy gate (level 40+, one way). C has its own exit.
+		enum Room : int8_t { ROOM_NONE = -1, ROOM_A = 0, ROOM_BN = 1, ROOM_BS = 2, ROOM_C = 3 };
+		inline constexpr int32_t CHESTS = 5;
+		struct RewardChest {
+			const char* key; // KV `chest-<key>` (devovorga.lua claimChest)
+			int32_t level;
+			Room room;
+		};
+		inline constexpr RewardChest CHEST[CHESTS] = {
+			{ "statue", 20, ROOM_A }, { "insight", 20, ROOM_BN }, { "bp20", 20, ROOM_BS }, { "bp40", 40, ROOM_C }, { "bp70", 70, ROOM_C },
+		};
+		inline constexpr int32_t CHEST_TRIES = 3;
+		// The next chest to open: chain order, the level allows it, not claimed (bit i of claimedMask), fewer
+		// than CHEST_TRIES uses, and never one behind the bot once it is in room C (the gate is one way). -1 = none.
+		inline int32_t nextChest(int32_t level, uint32_t claimedMask, const int32_t* tries, int32_t room) {
+			for (int32_t i = 0; i < CHESTS; ++i) {
+				if (level < CHEST[i].level || (claimedMask & (1u << i)) != 0 || tries[i] >= CHEST_TRIES) {
+					continue;
+				}
+				if (room == ROOM_C && CHEST[i].room != ROOM_C) {
+					continue;
+				}
+				return i;
+			}
+			return -1;
+		}
+		// The room next on the way from `from` to `to`: +1 / -1 along the chain (C is only entered, never left
+		// backwards). ROOM_NONE = already there, or no way.
+		inline int32_t nextRoom(int32_t from, int32_t to) {
+			if (from < ROOM_A || to < ROOM_A || from == to || from == ROOM_C) {
+				return ROOM_NONE;
+			}
+			return from < to ? from + 1 : from - 1;
+		}
+		// The room a bot leaves from: A, Bs and C have an exit; Bn goes back to A first.
+		inline int32_t exitRoom(int32_t room) {
+			return room == ROOM_BN ? ROOM_A : room;
 		}
 	} // namespace devo
 
@@ -3137,9 +3186,9 @@ namespace botevent {
 			{ EventId::ORCS_SCHNITZEL, "The Great Schnitzel Hunt (Orcsoberfest)", { 8, 0, false, 0 }, 16, 100 },
 			// The Feeding Grounds: premium (the tent), 40 Orgers hitting to 125-170: level 80 (own default). Cap 12.
 			{ EventId::ORCS_FEEDING, "The Feeding Grounds (Orcsoberfest)", { 80, 0, true, 0 }, 12, 100 },
-			// The incarnations: the lowest portal a bot can reach is fury / dark knowledge (40); each portal's own
-			// range is checked at the pick (devo::pickPortal, verdict LEVEL). Four lairs: cap 30.
-			{ EventId::DEVO_INCARNATION, "Rise of Devovorga (incarnations)", { 40, 0, false, 0 }, 30, 100 },
+			// The incarnations: the lowest portal is soul (20, Plains of Havoc: legs 2187/2188, #68 routes); each
+			// portal's own range is checked at the pick (devo::pickPortal, verdict LEVEL). Five lairs: cap 30.
+			{ EventId::DEVO_INCARNATION, "Rise of Devovorga (incarnations)", { 20, 0, false, 0 }, 30, 100 },
 			// The reward room: the statue chest wants level 20 (devovorga.lua REWARD_CHESTS). Cap 20.
 			{ EventId::DEVO_REWARD, "Rise of Devovorga (reward room)", { 20, 0, false, 0 }, 20, 100 },
 			// Last Creep Standing: premium, no level; level 8. Six bots a round (lcs::ROUND_BOT_CAP, the core

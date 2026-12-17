@@ -9034,6 +9034,13 @@ private:
 		int32_t odGrinds = 0, odPicks = 0, odFeeds = 0, odEnters = 0, odChestTries = 0, odStepFails = 0, odUseFails = 0;
 		Position odItemPos {}; // the grinder / food item being fetched
 		bool odEligible = false, odClaimed = false;
+		// #68 routes: the reward rooms' five chests (devo::CHEST): uses per chest, the claimed ones (player KV, bit i),
+		// the chest being walked to and since when, the room crossings that failed in a row.
+		int32_t odChestTry[5] = {};
+		uint32_t odChestMask = 0;
+		int8_t odChest = -1;
+		int64_t odChestSinceMs = 0;
+		int32_t odCrossFails = 0;
 		uint8_t odLeaveArea = 0; // the area the LEAVE phase last saw (a new area starts its own exit tries)
 		bool odNoRoom = false; // a pickup failed for room or capacity: the run stops picking up (a full backpack, debug run: 400 tries)
 		// Last Creep Standing (#68), bot_event.cpp eventLcsPerform: Casper's dialog (lines, next line, dialogs

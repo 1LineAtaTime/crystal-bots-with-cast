@@ -8606,10 +8606,19 @@ void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
 	}
 	g_game().internalCreatureTurn(player, *faceDir);
 
-	// Cast the actual levitate spell — "exani hur up" or "exani hur down"
-	std::string words = goUp ? "exani hur up" : "exani hur down";
+	// Cast the actual levitate spell: exani hur "up" / exani hur "down" (Levitate formula).
+	// #85 routes: the parameter must be quoted. Spells::playerSaySpell takes a parameter only after a
+	// `"`; the unquoted "exani hur up" matches no instant spell and returns TALKACTION_CONTINUE (0), so
+	// every levitate row failed (hunt 1234 Formorgar, the Farmine cauldron leg 2189, hunt 1251).
+	std::string words = goUp ? "exani hur \"up\"" : "exani hur \"down\"";
 
 	auto result = botSaySpell(player, words);
+	// Closed loop: one line per cast. Threshold: result=ok on >= 95 % of the casts (a fail is a wrong
+	// face_<dir>, mana, or a taken landing; result=0 again means the words no longer match the spell).
+	g_logger().info("[LEVITATE] bot='{}' {} result={} face={} ({}) at=({},{},{}) wp=({},{},{}) lvl={} mana={}", bot.name, goUp ? "up" : "down",
+	                result == TALKACTION_BREAK ? std::string("ok") : std::to_string(static_cast<int>(result)), static_cast<int>(*faceDir), dirSource,
+	                player->getPosition().x, player->getPosition().y, player->getPosition().z, waypoint.pos.x, waypoint.pos.y, waypoint.pos.z,
+	                player->getLevel(), player->getMana());
 	if (result == TALKACTION_BREAK) {
 		// Spell accepted by server — show the visual speech bubble
 		player->saySpell(TALKTYPE_SAY, words, false);
