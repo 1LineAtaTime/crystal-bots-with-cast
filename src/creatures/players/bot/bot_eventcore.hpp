@@ -1855,7 +1855,32 @@ namespace botevent {
 		// The next tile for a bot at `me` (me itself = stay): never a tile next to a chaser when any other is open, then
 		// the safest up to `want` (reach >= want counts as safe), then the cheapest walk to the field's goal, orthogonal
 		// before diagonal. `blocked` = tiles taken this moment (creatures, armed traps: a step disarms them).
-		inline Pt kiteStep(const Grid &g, Pt me, const std::vector<Pt> &threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want) {
+		// Escape room: the tiles the bot reaches from `from` before any chaser does (its walk at `myMs` a step against
+		// each chaser's field `thF` at `theirMs`, one step of margin). A corner or a dead end has a handful; the open
+		// floor dozens (debug trace: a bot fled into the casks' corner, one tile ahead of an elemental, and was hit 9 times
+		// there: the one-move look-ahead saw no wall).
+		inline constexpr int32_t ROOM_TRAPPED = 12, ROOM_WANT = 80;
+		inline int32_t escapeRoom(const Grid &g, Pt from, const std::vector<std::vector<int32_t>> &thF, int32_t myMs, int32_t theirMs) {
+			const auto mine = field(g, from);
+			int32_t n = 0;
+			for (size_t i = 0; i < mine.size(); ++i) {
+				if (mine[i] == INT32_MAX || g.cell[i] == 0) {
+					continue;
+				}
+				int64_t theirs = INT64_MAX;
+				for (const auto &f : thF) {
+					if (f[i] != INT32_MAX) {
+						theirs = std::min<int64_t>(theirs, static_cast<int64_t>(f[i] - 1) * theirMs);
+					}
+				}
+				if (static_cast<int64_t>(mine[i]) * myMs < theirs) {
+					++n;
+				}
+			}
+			return n;
+		}
+		inline Pt kiteStep(const Grid &g, Pt me, const std::vector<Pt> &threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
+		                   const std::vector<std::vector<int32_t>> *thF = nullptr, int32_t myMs = 1, int32_t theirMs = 1) {
 			auto isBlocked = [&](int32_t x, int32_t y) {
 				for (const auto &b : blocked) {
 					if (b.x == x && b.y == y) {
@@ -1894,9 +1919,17 @@ namespace botevent {
 						}
 						safe = std::min(safe, after);
 					}
+					int64_t roomCost = 0;
+					if (thF && !thF->empty() && reachOf(threats, p) <= 4) {
+						const int32_t room = escapeRoom(g, p, *thF, myMs, theirMs);
+						if (room < ROOM_TRAPPED) {
+							safe = std::min(safe, 0); // a dead end counts as next to the chaser
+						}
+						roomCost = static_cast<int64_t>(std::max(0, ROOM_WANT - room)) * 40; // a tile of room = 4 steps of the walk
+					}
 					safe = std::min(safe, want);
 					const int32_t togo = g.in(p.x, p.y) && fld[g.idx(p.x, p.y)] != INT32_MAX ? fld[g.idx(p.x, p.y)] : 999;
-					const int64_t score = static_cast<int64_t>(safe) * 100000 - static_cast<int64_t>(togo) * 10 - (diag ? 5 : 0) - (stay ? 0 : 1);
+					const int64_t score = static_cast<int64_t>(safe) * 100000 - roomCost - static_cast<int64_t>(togo) * 10 - (diag ? 5 : 0) - (stay ? 0 : 1);
 					if (score > bestScore) {
 						bestScore = score;
 						best = p;
@@ -1914,8 +1947,13 @@ namespace botevent {
 			std::vector<Pt> out;
 			int64_t mine = 0, theirs = 0;
 			Pt cur = me;
+			std::vector<std::vector<int32_t>> thF;
+			for (const auto &t : threats) {
+				thF.push_back(field(g, t));
+			}
 			for (int32_t i = 0; i < steps; ++i) {
-				const Pt n = kiteStep(g, cur, threats, blocked, fld, want);
+				// the escape room weighs the first two steps (the chasers' fields are this moment's)
+				const Pt n = kiteStep(g, cur, threats, blocked, fld, want, i < 2 ? &thF : nullptr, std::max(1, myStepMs), std::max(1, theirStepMs));
 				if (n.x == cur.x && n.y == cur.y) {
 					break;
 				}
