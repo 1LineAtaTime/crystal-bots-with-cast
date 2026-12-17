@@ -8062,7 +8062,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					const int32_t d = cr->getStepDuration(DIRECTION_NORTH);
 					theirMs = theirMs == 0 ? d : std::min(theirMs, d);
 				}
-				const int32_t steps = std::clamp(700 / myMs + 1, 2, 6);
+				const int32_t steps = std::clamp(1000 / myMs + 1, 3, 6); // past the longest decision gap (~0.6 s)
 				const auto path = botevent::feast::kitePath(grid, pos3, threats, blocked, fld, want, steps, myMs, theirMs);
 				dirs.clear();
 				botevent::Pt cur = pos3;
@@ -8077,12 +8077,13 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				// A queued walk whose next step is the plan's first is left alone: a restarted walk waits a whole step
 				// before its first one (Creature::startAutoWalk with more than one step), so replacing it every decision
 				// froze the bot (debug trace: 30 decisions on one tile with 3 steps queued while three elementals closed in).
-				if (!player->listWalkDir.empty()) {
-					if (player->listWalkDir.back() == dirs.front()) {
-						return np;
-					}
-					player->listWalkDir.clear();
-					player->stopEventWalk();
+				// A walk under way takes the new plan in place: its step event goes on at the step's own time (stopping
+				// and restarting it lost up to a decision gap, ~0.6 s, whenever the old plan ran out first: debug trace,
+				// a hasted bot at 250 ms a step covered a tile every ~340 ms, the elementals' own pace).
+				if (!player->listWalkDir.empty() && player->eventWalk != 0) {
+					player->listWalkDir.assign(dirs.rbegin(), dirs.rend());
+					run.odKiteSteps += static_cast<int32_t>(dirs.size());
+					return np;
 				}
 				walkNow(dirs);
 				return np;
@@ -8278,7 +8279,13 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.odLures++;
 					s_od.lureWaits++;
 				}
-				arenaStep(lure, threats, 1);
+				// a second elemental close as well: no waiting one step from the first (debug: lured at reach 1, the
+				// second one closed in and both kept next to the bot for 8 s)
+				int32_t others = 0;
+				for (const auto &c : els) {
+					others += c != chaser && botevent::feast::reach(toPt(c->getPosition()), pos3) <= 4 ? 1 : 0;
+				}
+				arenaStep(lure, threats, others > 0 ? 2 : 1);
 				kiteLog("lure", threats, lure);
 				return true;
 			}
