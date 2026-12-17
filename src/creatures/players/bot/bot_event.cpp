@@ -1527,7 +1527,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1978,11 +1978,11 @@ namespace {
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={} herdStuck={}",
+			                   "bestStage={} herdStuck={} slowKeeps={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
-			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck);
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -8147,7 +8147,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			// The chasers' stages: every move is a kernel step (feast::kiteStep) that never ends next to an elemental /
 			// the angry king while another tile is open; a haste once a chaser is near (what players do).
 			auto hasteIfNear = [&](const std::vector<botevent::Pt> &threats) {
-				if (botevent::feast::reachOf(threats, pos3) <= 4 && !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
+				if (botevent::feast::reachOf(threats, pos3) <= 8 && // hasted before they close in (they spawn 4+ off) !player->hasCondition(CONDITION_HASTE) && pvpCastBestHaste(bot, player)) {
 					s_od.feastHastes++;
 				}
 			};
@@ -8250,6 +8250,42 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					}
 					kiteLog("clear", threats, spot);
 					return true;
+				}
+				// A bot no faster than the elementals cannot shake one off (debug: a level-84 knight, 6 hits in the first
+				// 7 s of a beer stage): it keeps away at the station farthest from them while a faster mate works the traps.
+				{
+					int32_t theirMs = 0;
+					for (const auto &c : els) {
+						const int32_t d = c->getStepDuration(DIRECTION_NORTH);
+						theirMs = theirMs == 0 ? d : std::min(theirMs, d);
+					}
+					const auto fast = [&](const std::shared_ptr<Player> &p) {
+						return theirMs > 0 && p->getStepDuration(DIRECTION_NORTH) * 10 < theirMs * 9; // 10 % quicker at least
+					};
+					bool mateFast = false;
+					for (const auto g : team) {
+						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
+						mateFast = mateFast || (mate && kFtArena.contains(toPt(mate->getPosition())) && fast(mate));
+					}
+					if (theirMs > 0 && !fast(player) && mateFast) {
+						Position spot = station;
+						int32_t farthest = -1;
+						for (const auto &st : kStations) {
+							int32_t d = INT32_MAX;
+							for (const auto &c : els) {
+								d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
+							}
+							if (d > farthest) {
+								farthest = d;
+								spot = st;
+							}
+						}
+						run.odTrap = {};
+						arenaStep(spot, threats, 3);
+						s_od.slowKeeps++;
+						kiteLog("slow", threats, spot);
+						return true;
+					}
 				}
 				// the trap this bot works with: kept while it is a trap no chaser stands next to, else the cheapest
 				std::vector<botevent::feast::Trap> traps;
