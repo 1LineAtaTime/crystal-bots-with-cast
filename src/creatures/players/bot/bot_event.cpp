@@ -8179,7 +8179,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (static_cast<size_t>(rank) < byId.size()) {
 						cb = byId[static_cast<size_t>(rank)];
 					}
-				} else if (rank == 0) {
+				} else if (rank == 0 && botevent::feast::reachOf(threats, pos3) > 3) {
+					// herding with an elemental on the herder's heels cost a hit every 2 s (debug: all of a lvl-84 herder's
+					// 7 hits in herd mode): a chased herder lures its chaser onto a trap first
 					cb = nearestOf(captured);
 				}
 				if (cb) {
