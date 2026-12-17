@@ -2060,6 +2060,39 @@ namespace botevent {
 			}
 			return best;
 		}
+		// The herder's tile from the beer's way to the casks: the beer's next tile down `toCasks` (orthogonal first),
+		// the herder 2 (else 1) tiles the other way, so the beer runs from it along its way round the cauldron and the
+		// treasure. The stock monster flees by keeping its distance (Monster fpp keepDistance, up to the view range)
+		// along a path, not by a straight step: a straight push stalls behind furniture (arm b2: the last beer circled the
+		// cauldron 100 s). {0,0,0} = no such tile (fall back to herdSpotFlee).
+		inline Pt herdSpotGrad(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, const std::vector<Pt> &avoid = {}) {
+			if (!g.walk(beer.x, beer.y) || toCasks[g.idx(beer.x, beer.y)] == INT32_MAX) {
+				return { 0, 0, 0 };
+			}
+			int32_t bx = 0, by = 0, best = toCasks[g.idx(beer.x, beer.y)];
+			for (const auto &d : { std::pair { 1, 0 }, std::pair { -1, 0 }, std::pair { 0, 1 }, std::pair { 0, -1 }, std::pair { 1, 1 }, std::pair { 1, -1 }, std::pair { -1, 1 }, std::pair { -1, -1 } }) {
+				const int32_t nx = beer.x + d.first, ny = beer.y + d.second;
+				if (g.walk(nx, ny) && toCasks[g.idx(nx, ny)] < best) {
+					best = toCasks[g.idx(nx, ny)];
+					bx = d.first;
+					by = d.second;
+				}
+			}
+			if (bx == 0 && by == 0) {
+				return { 0, 0, 0 };
+			}
+			for (const int32_t k : { 2, 1 }) {
+				const Pt h { beer.x - bx * k, beer.y - by * k, beer.z };
+				bool ok = g.walk(h.x, h.y) && (k == 1 || g.walk(beer.x - bx, beer.y - by));
+				for (const auto &a : avoid) {
+					ok = ok && !(a.x == h.x && a.y == h.y);
+				}
+				if (ok) {
+					return h;
+				}
+			}
+			return { 0, 0, 0 };
+		}
 		// Where to stand so a chaser at `c` walks onto `over` (an armed trap; the angry king onto the strong beer's side):
 		// on `over`'s far side from the chaser, `k` tiles on the axis the chaser is farther along (chasers close in
 		// orthogonally, so a chaser on that line walks the line). {0,0,0} = none walkable.

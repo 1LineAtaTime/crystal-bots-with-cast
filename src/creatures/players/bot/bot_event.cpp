@@ -8210,7 +8210,10 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					for (const auto &b : run.odHerdBad) {
 						bad.push_back(toPt(b));
 					}
-					botevent::Pt hs = botevent::feast::herdSpotFlee(grid, toPt(bp), s_toCasks, pos3, bad);
+					botevent::Pt hs = botevent::feast::herdSpotGrad(grid, toPt(bp), s_toCasks, bad);
+					if (hs.x == 0) {
+						hs = botevent::feast::herdSpotFlee(grid, toPt(bp), s_toCasks, pos3, bad);
+					}
 					if (hs.x == 0) {
 						hs = botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3);
 					}
