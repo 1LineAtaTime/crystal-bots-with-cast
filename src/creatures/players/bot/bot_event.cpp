@@ -1527,7 +1527,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1974,15 +1974,15 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
-			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen
+			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen, herdStuck <= 10 a feast
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={}",
+			                   "bestStage={} herdStuck={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
-			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage);
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -8189,7 +8189,28 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (s_toCasks.size() != grid.cell.size()) {
 						s_toCasks = botevent::feast::field(grid, toPt(kFtCasksMid)); // the arena floor does not change
 					}
-					botevent::Pt hs = botevent::feast::herdSpotFlee(grid, toPt(cb->getPosition()), s_toCasks, pos3);
+					// a beer that stands 3 s with the herder on its spot: that spot does not move it, the next best one
+					// (debug: a beer by the cauldron stood 3 min under one spot; the flee model is a guess)
+					const Position bp = cb->getPosition();
+					if (bp != run.odHerdBeer) {
+						run.odHerdBeer = bp;
+						run.odHerdMs = now;
+						run.odHerdBad.clear();
+					} else if (now - run.odHerdMs > 3000 && evCheb(here, bp) <= 2) {
+						run.odHerdBad.push_back(here);
+						run.odHerdMs = now;
+						s_od.herdStuck++;
+						g_logger().info("[EVENT] feast herd stuck bot='{}' guid={} beer=({},{}) spot=({},{}) tried={}", bot.name, bot.guid, bp.x, bp.y, here.x, here.y,
+						                run.odHerdBad.size());
+						if (run.odHerdBad.size() > 12) {
+							run.odHerdBad.clear(); // every spot tried: round again
+						}
+					}
+					std::vector<botevent::Pt> bad;
+					for (const auto &b : run.odHerdBad) {
+						bad.push_back(toPt(b));
+					}
+					botevent::Pt hs = botevent::feast::herdSpotFlee(grid, toPt(bp), s_toCasks, pos3, bad);
 					if (hs.x == 0) {
 						hs = botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3);
 					}
@@ -8305,7 +8326,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					threats.push_back(toPt(king->getPosition()));
 				}
 				hasteIfNear(threats);
-				if (!beer && lead) {
+				// the barrel sits in the south-west corner: only while the king is not near (debug: the lead waiting by it
+				// was the king's nearest player, cornered there and thrown out after 3 hits in 16 s)
+				if (!beer && lead && botevent::feast::reachOf(threats, pos3) >= 3) {
 					// the barrel by the cook rolls out the next strong beer
 					if (nextTo(kFtBarrel) && botevent::feast::reachOf(threats, pos3) >= 1) {
 						useOn(kFtBarrel, odItemOf(kFtBarrel, { 32004 }));
@@ -8331,11 +8354,6 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				if (king && chased && !lead) {
 					arenaStep(kFtCauldron, threats, 3); // the king follows; the next beer rolls out 2-4 tiles from the cauldron
 					kiteLog("bait", threats, kFtCauldron);
-					return true;
-				}
-				if (king && lead) {
-					arenaStep(kFtBarrel, threats, 3); // by the barrel for the next beer
-					kiteLog("barrelwait", threats, kFtBarrel);
 					return true;
 				}
 				Position spot = station;

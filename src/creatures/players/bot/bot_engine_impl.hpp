@@ -9058,6 +9058,9 @@ private:
 		// counter as this bot saw it (journal `feast kite`)
 		Position odTrap {};
 		int64_t odKiteLogMs = 0;
+		Position odHerdBeer {}; // the captured beer being herded, since when it stands, the herd spots it ignored
+		int64_t odHerdMs = 0;
+		std::vector<Position> odHerdBad;
 		int32_t odKiteSteps = 0, odLures = 0;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;

@@ -2032,7 +2032,7 @@ namespace botevent {
 		// field from them); of equals 2 off, then the herder's nearest. A beer in a nook has no "far side": from the
 		// side it slides along the wall (arm b1: two beers sat in the east nook and by the exit for 95 s while the
 		// herders stood on their casks side).
-		inline Pt herdSpotFlee(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, Pt me) {
+		inline Pt herdSpotFlee(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, Pt me, const std::vector<Pt> &avoid = {}) {
 			if (!g.walk(beer.x, beer.y) || toCasks[g.idx(beer.x, beer.y)] == INT32_MAX) {
 				return { 0, 0, 0 };
 			}
@@ -2041,7 +2041,11 @@ namespace botevent {
 			for (int32_t dx = -2; dx <= 2; ++dx) {
 				for (int32_t dy = -2; dy <= 2; ++dy) {
 					const Pt h { beer.x + dx, beer.y + dy, beer.z };
-					if ((dx == 0 && dy == 0) || !g.walk(h.x, h.y)) {
+					bool skip = (dx == 0 && dy == 0) || !g.walk(h.x, h.y);
+					for (const auto &a : avoid) {
+						skip = skip || (a.x == h.x && a.y == h.y); // tried: the beer did not move from there
+					}
+					if (skip) {
 						continue;
 					}
 					const Pt n = fleeStep(g, beer, h, toCasks);
