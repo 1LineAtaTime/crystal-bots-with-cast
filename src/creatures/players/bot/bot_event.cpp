@@ -8188,14 +8188,14 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				if (els.empty()) {
 					// out of the beers' way: the station farthest from every captured beer
 					Position spot = station;
-					int32_t far = -1;
+					int32_t farthest = -1;
 					for (const auto &st : kStations) {
 						int32_t d = INT32_MAX;
 						for (const auto &c : captured) {
 							d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
 						}
-						if (d > far) {
-							far = d;
+						if (d > farthest) {
+							farthest = d;
 							spot = st;
 						}
 					}
