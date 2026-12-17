@@ -1812,6 +1812,30 @@ inline std::optional<Direction> botLevitateDirFromExtra(std::string_view extra) 
 	}
 	return std::nullopt;
 }
+// #68/#85 levitate chains: a route that levitates two floors in a row (Formorgar 1234, the Eleonore quest 1286, the
+// Black Knight / Secret Service quests 1284/1285, the Sea Serpent dive 62) reaches its second levitate row 1-2 s after
+// the first cast, inside the spell's own 2 s cooldown (levitate.lua: cooldown and support-group cooldown 2000): the
+// cast said "You are exhausted" (result=2) and the row fell back to the FC machine. A player waits out the cooldown,
+// so the row holds until both run out (bounded by LEVITATE_HOLD_MAX_MS; [LEVITATE] ... held=<ms>).
+inline constexpr uint16_t LEVITATE_SPELL_ID = 81;
+inline constexpr int64_t LEVITATE_HOLD_MAX_MS = 4000;
+inline std::unordered_map<uint32_t, int64_t> s_levitateHoldSince; // guid -> when the row started waiting
+inline uint64_t s_levitateHolds = 0; // casts that waited out a cooldown
+inline bool botLevitateCoolingDown(const std::shared_ptr<Player>& p) {
+	return p && (p->hasCondition(CONDITION_SPELLCOOLDOWN, LEVITATE_SPELL_ID) || p->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, SPELLGROUP_SUPPORT));
+}
+// True = the levitate row at hand should wait this tick (the cooldown runs and the hold is not past its cap).
+inline bool botLevitateHold(uint32_t guid, const std::shared_ptr<Player>& p, int64_t now) {
+	if (!botLevitateCoolingDown(p)) {
+		return false;
+	}
+	auto [it, fresh] = s_levitateHoldSince.try_emplace(guid, now);
+	if (!fresh && now - it->second > LEVITATE_HOLD_MAX_MS + 10000) {
+		it->second = now; // a hold left over from a row the bot never cast (it left the route): start again
+		return true;
+	}
+	return fresh || now - it->second < LEVITATE_HOLD_MAX_MS;
+}
 // The direction levitate.lua would succeed in from `at` (its own tile tests): up = nothing solid above
 // the caster and ground, not solid, not a floor change on z-1 in front; down = nothing in front on this
 // floor and such ground on z+1 in front. nullopt = no side works from here.

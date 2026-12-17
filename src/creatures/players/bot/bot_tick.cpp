@@ -8612,13 +8612,22 @@ void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
 	// every levitate row failed (hunt 1234 Formorgar, the Farmine cauldron leg 2189, hunt 1251).
 	std::string words = goUp ? "exani hur \"up\"" : "exani hur \"down\"";
 
+	// The row waited out the cooldown (botLevitateHold): how long, for the closed loop below.
+	int64_t heldMs = 0;
+	if (const auto hit = s_levitateHoldSince.find(bot.guid); hit != s_levitateHoldSince.end()) {
+		heldMs = OTSYS_TIME() - hit->second;
+		s_levitateHoldSince.erase(hit);
+		s_levitateHolds++;
+	}
+	const bool stillCooling = botLevitateCoolingDown(player);
 	auto result = botSaySpell(player, words);
 	// Closed loop: one line per cast. Threshold: result=ok on >= 95 % of the casts (a fail is a wrong
 	// face_<dir>, mana, or a taken landing; result=0 again means the words no longer match the spell).
-	g_logger().info("[LEVITATE] bot='{}' {} result={} face={} ({}) at=({},{},{}) wp=({},{},{}) lvl={} mana={}", bot.name, goUp ? "up" : "down",
-	                result == TALKACTION_BREAK ? std::string("ok") : std::to_string(static_cast<int>(result)), static_cast<int>(*faceDir), dirSource,
-	                player->getPosition().x, player->getPosition().y, player->getPosition().z, waypoint.pos.x, waypoint.pos.y, waypoint.pos.z,
-	                player->getLevel(), player->getMana());
+	// held = ms the row waited for the cooldown (0 = none); cooling=1 on a fail = the cooldown outlived the hold cap.
+	g_logger().info("[LEVITATE] bot='{}' {} result={} face={} ({}) at=({},{},{}) wp=({},{},{}) lvl={} mana={} held={} cooling={} holds={}", bot.name,
+	                goUp ? "up" : "down", result == TALKACTION_BREAK ? std::string("ok") : std::to_string(static_cast<int>(result)),
+	                static_cast<int>(*faceDir), dirSource, player->getPosition().x, player->getPosition().y, player->getPosition().z, waypoint.pos.x,
+	                waypoint.pos.y, waypoint.pos.z, player->getLevel(), player->getMana(), heldMs, stillCooling ? 1 : 0, s_levitateHolds);
 	if (result == TALKACTION_BREAK) {
 		// Spell accepted by server — show the visual speech bubble
 		player->saySpell(TALKTYPE_SAY, words, false);
