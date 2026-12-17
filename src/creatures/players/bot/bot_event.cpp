@@ -8381,7 +8381,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.nextActMs = now + uniform_random(500, 900);
 						return true;
 					}
-					arenaStep(kFtBarrel, threats, 2);
+					arenaStep(kFtBarrel, threats, 3);
 					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
@@ -8409,7 +8409,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				if (king && beer && chased) {
 					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
 					const Position lure = spot.x != 0 ? toPos(spot) : station;
-					arenaStep(lure, threats, 2);
+					arenaStep(lure, threats, 3); // 3 off the king: 3 hits throw a player out (arm b4: a lurer at reach 1 was hit 3 times)
 					kiteLog("lure", threats, lure);
 					return true;
 				}
