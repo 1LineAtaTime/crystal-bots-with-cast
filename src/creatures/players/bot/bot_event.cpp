@@ -8205,11 +8205,16 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (s_toCasks.size() != grid.cell.size()) {
 						s_toCasks = botevent::feast::field(grid, toPt(kFtCasksMid)); // the arena floor does not change
 					}
-					// a beer that stands 3 s with the herder on its spot: that spot does not move it, the next best one
-					// (debug: a beer by the cauldron stood 3 min under one spot; the flee model is a guess)
+					// a beer that comes no nearer the casks for 3 s with the herder by it: that spot does not move it, the next
+					// best one (debug: a beer by the cauldron stood 3 min under one spot; the flee model is a guess). Progress
+					// is the beer's casks-field value, not its position: a beer stepping back and forth in the south-east nook
+					// by the exit never "stood" and was herded from one spot for 4 min (arm b8).
 					const Position bp = cb->getPosition();
-					if (bp != run.odHerdBeer) {
-						run.odHerdBeer = bp;
+					const int32_t bv = grid.in(bp.x, bp.y) ? s_toCasks[grid.idx(bp.x, bp.y)] : INT32_MAX;
+					run.odHerdBeer = bp;
+					if (cb->getID() != run.odHerdId || bv < run.odHerdBest) {
+						run.odHerdId = cb->getID();
+						run.odHerdBest = bv;
 						run.odHerdMs = now;
 						run.odHerdBad.clear();
 					} else if (now - run.odHerdMs > 3000 && evCheb(here, bp) <= 2) {

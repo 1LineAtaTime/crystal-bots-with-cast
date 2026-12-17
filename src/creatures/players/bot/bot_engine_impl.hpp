@@ -9062,6 +9062,8 @@ private:
 		Position odTrap {};
 		int64_t odKiteLogMs = 0;
 		int64_t odLastDecMs = 0; // #feast-wins: last feast decision in a round (gap telemetry)
+		uint32_t odHerdId = 0; // #feast-wins: the herded beer and its best casks-field value (stuck = no progress 3 s)
+		int32_t odHerdBest = INT32_MAX;
 		Position odHerdBeer {}; // the captured beer being herded, since when it stands, the herd spots it ignored
 		int64_t odHerdMs = 0;
 		std::vector<Position> odHerdBad;
