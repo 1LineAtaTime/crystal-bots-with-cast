@@ -1781,8 +1781,20 @@ namespace {
 		}
 		s_feast = {};
 		s_feast.readMs = nowMs;
+		const auto tallyEnd = [] {
+			if (s_od.feastHitsSeq < 0) {
+				return;
+			}
+			s_od.feastEnds++;
+			s_od.feastHitsSeen += static_cast<uint64_t>(std::max(0, s_od.feastCurHits));
+			s_od.feastBestStage = std::max<uint64_t>(s_od.feastBestStage, static_cast<uint64_t>(std::max(0, s_od.feastCurStage)));
+			g_logger().info("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
+			                static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds));
+			s_od.feastHitsSeq = -1;
+		};
 		const auto v = g_kv().scoped("orcsoberfest")->get("feastbot");
 		if (!v || !std::holds_alternative<MapType>(v->getVariant())) {
+			tallyEnd();
 			return s_feast;
 		}
 		const auto &m = std::get<MapType>(v->getVariant());
@@ -1805,13 +1817,8 @@ namespace {
 			s_od.feastHitsSeq = s_feast.seq;
 			s_od.feastCurHits = s_feast.hits;
 			s_od.feastCurStage = s_feast.stage;
-		} else if (s_od.feastHitsSeq >= 0) {
-			s_od.feastEnds++;
-			s_od.feastHitsSeen += static_cast<uint64_t>(std::max(0, s_od.feastCurHits));
-			s_od.feastBestStage = std::max<uint64_t>(s_od.feastBestStage, static_cast<uint64_t>(std::max(0, s_od.feastCurStage)));
-			g_logger().info("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
-			                static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds));
-			s_od.feastHitsSeq = -1;
+		} else {
+			tallyEnd();
 		}
 		s_feast.pile = Position(static_cast<uint16_t>(num("pileX")), static_cast<uint16_t>(num("pileY")), static_cast<uint8_t>(num("pileZ")));
 		s_feast.readMs = nowMs;
@@ -1968,6 +1975,7 @@ namespace {
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
 			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen
+			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
 			                   "bestStage={}",
