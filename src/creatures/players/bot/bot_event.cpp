@@ -8136,7 +8136,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					}
 					useOn(fv.pile, odItemOf(fv.pile, { static_cast<uint16_t>(fv.wish - 1) }));
 					s_od.stewFetch++;
-					run.nextActMs = now + uniform_random(500, 1000);
+					run.nextActMs = now + uniform_random(250, 500); // off to the cauldron (debug: take -> add 3.7 s of a 7.4 s wish)
 					return true;
 				}
 				if (here != station && evCheb(here, station) > 0) {
@@ -8185,7 +8185,15 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					cb = nearestOf(captured);
 				}
 				if (cb) {
-					const Position goal = toPos(botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3));
+					static std::vector<int32_t> s_toCasks;
+					if (s_toCasks.size() != grid.cell.size()) {
+						s_toCasks = botevent::feast::field(grid, toPt(kFtCasksMid)); // the arena floor does not change
+					}
+					botevent::Pt hs = botevent::feast::herdSpotFlee(grid, toPt(cb->getPosition()), s_toCasks, pos3);
+					if (hs.x == 0) {
+						hs = botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3);
+					}
+					const Position goal = toPos(hs);
 					arenaStep(goal, threats, 2);
 					s_od.herdSteps++;
 					kiteLog("herd", threats, goal);
@@ -8281,13 +8289,10 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.odLures++;
 					s_od.lureWaits++;
 				}
-				// a second elemental close as well: no waiting one step from the first (debug: lured at reach 1, the
-				// second one closed in and both kept next to the bot for 8 s)
-				int32_t others = 0;
-				for (const auto &c : els) {
-					others += c != chaser && botevent::feast::reach(toPt(c->getPosition()), pos3) <= 4 ? 1 : 0;
-				}
-				arenaStep(lure, threats, others > 0 ? 2 : 1);
+				// 2 off the chasers even on the lure spot: the bot gives way along the line and the chaser walks over the
+				// trap after it (waiting at reach 1 cost hits: debug, a second elemental closed in; arm b1, a lvl-1397 bot
+				// hit 3 times in 4 s on a spot 1 beyond the trap)
+				arenaStep(lure, threats, 2);
 				kiteLog("lure", threats, lure);
 				return true;
 			}
@@ -8312,29 +8317,25 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
-				// The king walks to the player nearest him: that bot lures, 2 tiles beyond the beer (he drinks it from next
-				// to it); every other bot keeps 3 off at the station farthest from him. All of them on one lure spot at
-				// reach 1 cost a bot 3 hits and the feast (debug: thrown out at drink 4/5).
-				bool chased = true;
-				if (king) {
-					const Position kp = king->getPosition();
-					const int32_t mineD = std::max(std::abs(here.x - kp.x), std::abs(here.y - kp.y));
-					for (const auto g : team) {
-						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
-						if (mate && kFtArena.contains(toPt(mate->getPosition()))) {
-							const Position mp = mate->getPosition();
-							const int32_t d = std::max(std::abs(mp.x - kp.x), std::abs(mp.y - kp.y));
-							if (d < mineD || (d == mineD && g < bot.guid)) {
-								chased = false;
-							}
-						}
-					}
-				}
+				// One lurer (rank 1; alone: the lead) keeps the king on itself 2-3 off near the cauldron, where the beers
+				// roll out, and stands 2 beyond each beer; the lead only works the barrel; the rest keep 3 off at the station
+				// farthest from him (arm b1: the lead walked barrel -> lure -> barrel, 4-19 s a drink, chuck 79 s).
+				const bool chased = rank == std::min<size_t>(1, team.size() - 1);
 				if (king && beer && chased) {
 					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
 					const Position lure = spot.x != 0 ? toPos(spot) : station;
 					arenaStep(lure, threats, 2);
 					kiteLog("lure", threats, lure);
+					return true;
+				}
+				if (king && chased && !lead) {
+					arenaStep(kFtCauldron, threats, 3); // the king follows; the next beer rolls out 2-4 tiles from the cauldron
+					kiteLog("bait", threats, kFtCauldron);
+					return true;
+				}
+				if (king && lead) {
+					arenaStep(kFtBarrel, threats, 3); // by the barrel for the next beer
+					kiteLog("barrelwait", threats, kFtBarrel);
 					return true;
 				}
 				Position spot = station;

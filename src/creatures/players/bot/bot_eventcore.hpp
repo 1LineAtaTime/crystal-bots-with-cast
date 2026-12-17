@@ -2003,6 +2003,59 @@ namespace botevent {
 			}
 			return best;
 		}
+		// The step a captured beer takes away from a player at `h` (it runs from the nearest player): the open neighbour
+		// farthest from h (Chebyshev, then the walk), of equals the worst for the herd (farthest from the casks by
+		// `toCasks`); itself when no step gets it farther. A model of the monster's flee step, kept pessimistic.
+		inline Pt fleeStep(const Grid &g, Pt beer, Pt h, const std::vector<int32_t> &toCasks) {
+			auto away = [&](Pt p) {
+				return std::max(std::abs(p.x - h.x), std::abs(p.y - h.y)) * 100 + std::abs(p.x - h.x) + std::abs(p.y - h.y);
+			};
+			Pt best = beer;
+			int32_t bestFar = away(beer), bestTo = toCasks[g.idx(beer.x, beer.y)];
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				for (int32_t dy = -1; dy <= 1; ++dy) {
+					const Pt n { beer.x + dx, beer.y + dy, beer.z };
+					if ((dx == 0 && dy == 0) || !g.walk(n.x, n.y) || (n.x == h.x && n.y == h.y)) {
+						continue;
+					}
+					const int32_t f = away(n), to = toCasks[g.idx(n.x, n.y)];
+					if (f > bestFar || (f == bestFar && to > bestTo)) {
+						best = n;
+						bestFar = f;
+						bestTo = to;
+					}
+				}
+			}
+			return best;
+		}
+		// The herder's tile, 1-2 off the beer, whose flee step brings the beer nearest the casks (`toCasks` = the walk
+		// field from them); of equals 2 off, then the herder's nearest. A beer in a nook has no "far side": from the
+		// side it slides along the wall (arm b1: two beers sat in the east nook and by the exit for 95 s while the
+		// herders stood on their casks side).
+		inline Pt herdSpotFlee(const Grid &g, Pt beer, const std::vector<int32_t> &toCasks, Pt me) {
+			if (!g.walk(beer.x, beer.y) || toCasks[g.idx(beer.x, beer.y)] == INT32_MAX) {
+				return { 0, 0, 0 };
+			}
+			Pt best { 0, 0, 0 };
+			int64_t bestScore = INT64_MAX;
+			for (int32_t dx = -2; dx <= 2; ++dx) {
+				for (int32_t dy = -2; dy <= 2; ++dy) {
+					const Pt h { beer.x + dx, beer.y + dy, beer.z };
+					if ((dx == 0 && dy == 0) || !g.walk(h.x, h.y)) {
+						continue;
+					}
+					const Pt n = fleeStep(g, beer, h, toCasks);
+					const int64_t to = toCasks[g.idx(n.x, n.y)];
+					const int32_t d = std::max(std::abs(dx), std::abs(dy));
+					const int64_t score = to * 1000 + (d == 2 ? 0 : 100) + std::max(std::abs(h.x - me.x), std::abs(h.y - me.y));
+					if (score < bestScore) {
+						bestScore = score;
+						best = h;
+					}
+				}
+			}
+			return best;
+		}
 		// Where to stand so a chaser at `c` walks onto `over` (an armed trap; the angry king onto the strong beer's side):
 		// on `over`'s far side from the chaser, `k` tiles on the axis the chaser is farther along (chasers close in
 		// orthogonally, so a chaser on that line walks the line). {0,0,0} = none walkable.
@@ -2016,7 +2069,7 @@ namespace botevent {
 				axes = { { { 0, sy != 0 ? sy : 1 }, { sx != 0 ? sx : 1, 0 }, { sx != 0 ? -sx : -1, 0 }, { 0, sy != 0 ? -sy : -1 } } };
 			}
 			for (size_t a = 0; a < 3; ++a) { // never the chaser's own side
-				for (const int32_t k : { 2, 3, 1 }) {
+				for (const int32_t k : { 2, 3 }) { // never 1: the chaser on the trap would stand next to the bot (arm b1: 3 hits in 4 s)
 					const Pt p { over.x + axes[a].first * k, over.y + axes[a].second * k, over.z };
 					// the tiles between must be open too, or the chaser walks round
 					bool open = g.walk(p.x, p.y);
