@@ -1879,6 +1879,53 @@ namespace botevent {
 			}
 			return n;
 		}
+		// #feast-wins: where to run with two or more chasers close: the tile of the bot's own escape region (reached before every
+		// chaser, as escapeRoom counts) that is deepest in it and open around (walkable tiles within 2), not too far. A fixed
+		// "open floor" goal sat behind the pack half the time and the bot ran into a wall the other way (debug c745e7d5: 6 hits
+		// in 14 s in the north-west corner). Returns `me` when the bot has no region left.
+		inline Pt safeGoal(const Grid &g, Pt me, const std::vector<Pt> &threats, int32_t myMs, int32_t theirMs) {
+			const auto mine = field(g, me);
+			std::vector<std::vector<int32_t>> thF;
+			for (const auto &t : threats) {
+				if (t.z == me.z) {
+					thF.push_back(field(g, t));
+				}
+			}
+			Pt best = me;
+			int64_t bestScore = INT64_MIN;
+			const int64_t tm = std::max(1, theirMs);
+			for (int32_t y = g.y0; y < g.y0 + g.h; ++y) {
+				for (int32_t x = g.x0; x < g.x0 + g.w; ++x) {
+					const size_t i = g.idx(x, y);
+					if (!g.walk(x, y) || mine[i] == INT32_MAX) {
+						continue;
+					}
+					int64_t theirs = INT64_MAX / 4;
+					for (const auto &f : thF) {
+						if (f[i] != INT32_MAX) {
+							theirs = std::min<int64_t>(theirs, static_cast<int64_t>(f[i] - 1) * tm);
+						}
+					}
+					const int64_t myT = static_cast<int64_t>(mine[i]) * myMs;
+					if (myT >= theirs) {
+						continue;
+					}
+					int32_t open2 = 0;
+					for (int32_t dy = -2; dy <= 2; ++dy) {
+						for (int32_t dx = -2; dx <= 2; ++dx) {
+							open2 += (dx != 0 || dy != 0) && g.walk(x + dx, y + dy) ? 1 : 0;
+						}
+					}
+					const int64_t thTiles = std::min<int64_t>(theirs / tm, 12);
+					const int64_t score = thTiles * 10 + open2 * 3 - static_cast<int64_t>(mine[i]) * 2;
+					if (score > bestScore) {
+						bestScore = score;
+						best = { x, y, me.z };
+					}
+				}
+			}
+			return best;
+		}
 		inline Pt kiteStep(const Grid &g, Pt me, const std::vector<Pt> &threats, const std::vector<Pt> &blocked, const std::vector<int32_t> &fld, int32_t want,
 		                   const std::vector<std::vector<int32_t>> *thF = nullptr, int32_t myMs = 1, int32_t theirMs = 1) {
 			auto isBlocked = [&](int32_t x, int32_t y) {

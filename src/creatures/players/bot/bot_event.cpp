@@ -8312,10 +8312,19 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						closeBy += botevent::feast::reach(toPt(c->getPosition()), pos3) <= 4 ? 1 : 0;
 					}
 					if (closeBy >= 2) {
+						// #feast-wins: the deepest open tile of the bot's own escape region (feast::safeGoal), else the room's middle
 						static const Position kOpen(33802, 31115, 10);
-						arenaStep(kOpen, threats, 3);
+						int32_t elMs = 0;
+						for (const auto &c : els) {
+							const int32_t d = c->getStepDuration(DIRECTION_NORTH);
+							elMs = elMs == 0 ? d : std::min(elMs, d);
+						}
+						const botevent::Pt sgp = botevent::feast::safeGoal(grid, pos3, threats, std::max<int32_t>(50, player->getStepDuration(DIRECTION_NORTH)),
+						                                                  std::max<int32_t>(50, elMs));
+						const Position openGoal = (sgp.x == pos3.x && sgp.y == pos3.y) ? kOpen : Position(static_cast<uint16_t>(sgp.x), static_cast<uint16_t>(sgp.y), here.z);
+						arenaStep(openGoal, threats, 3);
 						s_od.openRuns++;
-						kiteLog("open", threats, kOpen);
+						kiteLog("open", threats, openGoal);
 						return true;
 					}
 				}
