@@ -1529,7 +1529,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0, casksInside = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0, casksInside = 0, pocketInside = 0, feastPockets = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1977,16 +1977,16 @@ namespace {
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
 			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen, herdStuck <= 10 a feast;
-			// slowDec (decision gaps > 450 ms in a round) <= 5 % of decisions; casksInside (chased decisions in the casks corner) <= 1 %
+			// slowDec (decision gaps > 450 ms in a round) <= 5 % of decisions; casksInside / pocketInside (chased decisions in the casks corner / a pocket) <= 1 % each
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={} casksInside={}",
+			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={} casksInside={} pocketInside={} pockets={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
 			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns,
-			                   s_od.feastDecisions, s_od.feastSlowDecisions, s_od.casksInside);
+			                   s_od.feastDecisions, s_od.feastSlowDecisions, s_od.casksInside, s_od.pocketInside, s_od.feastPockets);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -7995,6 +7995,31 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					}
 				}
 			}
+			// #feast-wins: pockets = floor tiles with 12 or fewer walkable tiles within 2 (corners, the barrel and oven nooks): a
+			// chased bot never steps into one (arm b10: a bot ran into the south-west corner by the barrel, 28 hits there)
+			static std::vector<botevent::Pt> s_pockets;
+			static int64_t s_pocketsMs = -1;
+			if (s_pocketsMs != s_od.feastGridMs) {
+				s_pocketsMs = s_od.feastGridMs;
+				s_pockets.clear();
+				for (int32_t x = s_grid.x0; x < s_grid.x0 + s_grid.w; ++x) {
+					for (int32_t y = s_grid.y0; y < s_grid.y0 + s_grid.h; ++y) {
+						if (!s_grid.walk(x, y)) {
+							continue;
+						}
+						int32_t open2 = 0;
+						for (int32_t dx = -2; dx <= 2; ++dx) {
+							for (int32_t dy = -2; dy <= 2; ++dy) {
+								open2 += (dx != 0 || dy != 0) && s_grid.walk(x + dx, y + dy) ? 1 : 0;
+							}
+						}
+						if (open2 <= 12) {
+							s_pockets.push_back({ x, y, 10 });
+						}
+					}
+				}
+				s_od.feastPockets = s_pockets.size();
+			}
 			const auto &grid = s_grid;
 			// One step of a walk inside the arena: the kernel's pick among here and the 8 neighbours (never next to a
 			// chaser when another tile is open, orthogonal before diagonal), queued straight to the server. Returns the
@@ -8030,6 +8055,13 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 							for (int32_t cy = kFtCasksBox.y0; cy <= kFtCasksBox.y1; ++cy) {
 								blocked.push_back({ cx, cy, here.z });
 							}
+						}
+					}
+					for (const auto &pk : s_pockets) {
+						if (pk.x == pos3.x && pk.y == pos3.y) {
+							s_od.pocketInside++;
+						} else if (std::max(std::abs(pk.x - goal.x), std::abs(pk.y - goal.y)) > 1) { // the goal and its ring stay open (the barrel is used from next to it)
+							blocked.push_back(pk);
 						}
 					}
 				}
