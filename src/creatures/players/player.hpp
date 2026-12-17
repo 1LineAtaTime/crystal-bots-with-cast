@@ -648,7 +648,7 @@ public:
 		return castBroadcasting;
 	}
 	void setCastBroadcasting(bool v);
-	// Bots always; humans only with allowPlayerCast (#163). Everyone else uses !livestream.
+	// Bots always; humans only with allowPlayerCast (#163). Nobody else casts (Crystal has no livestream).
 	bool canCastBroadcast() const;
 	uint32_t getLevel() const {
 		return level;

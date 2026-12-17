@@ -753,7 +753,7 @@
 	   the full 15.25 login sequence. Keep whichever survives P5 (V7). */            \
 	BOOL(BOT_CAMERA_UPSTREAM_BOOTSTRAP,   "botCameraUpstreamBootstrap",  false)   \
 	/* #163: human players may use OUR /cast (true) or not (false, default: they use \
-	   upstream's !livestream). Bots keep the camera either way. Appended LAST, so no \
+	   nobody else casts). Bots keep the camera either way. Appended LAST, so no \
 	   existing ordinal moves (#154); Lua (cast.lua) reads it through the by-name     \
 	   registration. Also read by player.cpp, protocollogin.cpp, protocolgame.cpp. */ \
 	BOOL(ALLOW_PLAYER_CAST,               "allowPlayerCast",             false)
