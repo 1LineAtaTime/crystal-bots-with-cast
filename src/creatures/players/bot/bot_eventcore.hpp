@@ -1976,6 +1976,33 @@ namespace botevent {
 			}
 			return out;
 		}
+		// Where the herder stands so a captured beer (it runs from the nearest player) runs toward `casks`: on its far
+		// side, 2 tiles off (1 when nothing at 2 is), the tile most opposite the casks, the herder's nearest of equals.
+		// A beer against a wall has no far side at 2: the old "behind or the beer's own tile" goal put three bots on its
+		// casks side and the beer stayed in the east nook for 4 minutes (debug trace, 3/4 delivered).
+		inline Pt herdSpot(const Grid &g, Pt beer, Pt casks, Pt me) {
+			const int32_t vx = casks.x - beer.x, vy = casks.y - beer.y;
+			Pt best = beer;
+			int64_t bestScore = INT64_MAX;
+			for (const int32_t d : { 2, 1 }) {
+				for (int32_t dx = -d; dx <= d; ++dx) {
+					for (int32_t dy = -d; dy <= d; ++dy) {
+						if (std::max(std::abs(dx), std::abs(dy)) != d || !g.walk(beer.x + dx, beer.y + dy)) {
+							continue;
+						}
+						const int64_t dot = static_cast<int64_t>(dx) * vx + static_cast<int64_t>(dy) * vy;
+						// the far side at 2, then at 1, then the least wrong anywhere
+						const int64_t tier = dot < 0 ? (d == 2 ? 0 : 1) : 2;
+						const int64_t score = tier * 100000000 + dot * 1000 + std::abs(beer.x + dx - me.x) + std::abs(beer.y + dy - me.y);
+						if (score < bestScore) {
+							bestScore = score;
+							best = { beer.x + dx, beer.y + dy, beer.z };
+						}
+					}
+				}
+			}
+			return best;
+		}
 		// Where to stand so a chaser at `c` walks onto `over` (an armed trap; the angry king onto the strong beer's side):
 		// on `over`'s far side from the chaser, `k` tiles on the axis the chaser is farther along (chasers close in
 		// orthogonally, so a chaser on that line walks the line). {0,0,0} = none walkable.

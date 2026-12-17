@@ -8161,11 +8161,20 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				hasteIfNear(threats);
 				// herd: the lowest guid drives the captured beers (they run from players) to the north-west casks from
 				// their far side; a lone bot herds once no elemental is left or between lures
-				const auto cb = nearestOf(captured);
-				const bool herder = cb && (rank == 0 || els.empty());
-				if (herder) {
-					const Position hg = toPos(botevent::feast::behind(toPt(cb->getPosition()), toPt(kFtCasksMid), 2));
-					const Position goal = grid.walk(hg.x, hg.y) ? hg : cb->getPosition();
+				// Once no elemental is left, one herder a captured beer (by rank, the beers by creature id): three bots on
+				// one beer pushed it into a corner from every side (debug trace: 4 minutes on the last beer).
+				std::shared_ptr<Creature> cb;
+				if (els.empty()) {
+					auto byId = captured;
+					std::sort(byId.begin(), byId.end(), [](const auto &a, const auto &b) { return a->getID() < b->getID(); });
+					if (static_cast<size_t>(rank) < byId.size()) {
+						cb = byId[static_cast<size_t>(rank)];
+					}
+				} else if (rank == 0) {
+					cb = nearestOf(captured);
+				}
+				if (cb) {
+					const Position goal = toPos(botevent::feast::herdSpot(grid, toPt(cb->getPosition()), toPt(kFtCasksMid), pos3));
 					arenaStep(goal, threats, 2);
 					s_od.herdSteps++;
 					kiteLog("herd", threats, goal);
@@ -8177,9 +8186,23 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					threats.push_back(toPt(c->getPosition()));
 				}
 				if (els.empty()) {
-					if (here != station) {
-						arenaStep(station, threats, 2);
+					// out of the beers' way: the station farthest from every captured beer
+					Position spot = station;
+					int32_t far = -1;
+					for (const auto &st : kStations) {
+						int32_t d = INT32_MAX;
+						for (const auto &c : captured) {
+							d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
+						}
+						if (d > far) {
+							far = d;
+							spot = st;
+						}
 					}
+					if (here != spot) {
+						arenaStep(spot, threats, 3);
+					}
+					kiteLog("clear", threats, spot);
 					return true;
 				}
 				// the trap this bot works with: kept while it is a trap no chaser stands next to, else the cheapest
