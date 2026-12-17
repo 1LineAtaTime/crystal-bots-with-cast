@@ -6366,8 +6366,8 @@ void BotEngine::tick() {
 		// tier is active AND the bot is unobserved.
 		if (budgetTierActive) {
 			auto budgetPlayer = bot.getPlayer();
-			if (budgetPlayer && botWalkObserved(bot, budgetPlayer)) {
-				budgetObservedExempt++; // never throttled — a human can see this bot
+			if ((budgetPlayer && botWalkObserved(bot, budgetPlayer)) || (!s_evFastTickUntil.empty() && s_evFastTickUntil.contains(bot.guid))) {
+				budgetObservedExempt++; // never throttled — a human can see this bot (#feast-wins: or it is in a live feast round)
 			} else if (aiBudgetRemaining <= 0) {
 				budgetDeferred++;
 				continue; // keeps walking its committed path; only the next decision is delayed
