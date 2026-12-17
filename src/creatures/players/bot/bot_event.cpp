@@ -8322,10 +8322,12 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				const auto &trap = traps[static_cast<size_t>(mine)];
 				const Position trapPos = toPos(trap.at);
 				if (!trap.armed) {
-					if (nextTo(trapPos) && botevent::feast::reachOf(threats, pos3) >= 1) {
+					// arming stands the bot still a moment: only with every elemental 2+ steps off (arm b4: armed at
+					// reach 1, two elementals closed in, 2 hits on one tick)
+					if (nextTo(trapPos) && botevent::feast::reachOf(threats, pos3) >= 2) {
 						useOn(trapPos, odItemOf(trapPos, { kFtTrap }));
 						s_od.trapsArmed++;
-						run.nextActMs = now + uniform_random(250, 450);
+						run.nextActMs = now + uniform_random(150, 300);
 						return true;
 					}
 					arenaStep(trapPos, threats, 2);
