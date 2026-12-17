@@ -13,6 +13,15 @@ without an account.
 - Speaks **protocol 15.30**: connect with [CrystalOTC](https://github.com/zimbadev/CrystalOTC)
   (Windows; it has no Linux build, so on Linux use [OTClient Redemption](https://github.com/opentibiabr/otclient)).
 
+> [!TIP]
+> **Dad's MMO Lab branch.** This branch adds a one-step install for a Steam Deck / Arch
+> Linux (native server, private MariaDB, a Gaming Mode launcher):
+> [guides/tibia/Tibia-HOWTO.md](guides/tibia/Tibia-HOWTO.md). CrystalOTC has no Linux
+> build: the installer runs its Windows build through Wine/Proton or compiles it; OTClient
+> Redemption works too. It replaces the Canary version of the lab install on the same
+> machine (same ports, same Steam entry).
+> Admin login **`@god` / `god12345`** (change it); spectate with **`@cast`**.
+
 This is the Crystal Server port of
 [canary-bots-with-cast](https://github.com/1LineAtaTime/canary-bots-with-cast): the same bot
 engine and behaviour on both cores. The full history is kept: upstream Crystal Server's commits
