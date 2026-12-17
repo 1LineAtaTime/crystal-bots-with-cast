@@ -8303,17 +8303,46 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
-				if (king && beer) {
-					// beyond the beer on the king's line: he drinks it from next to it on his way to the bot
+				// The king walks to the player nearest him: that bot lures, 2 tiles beyond the beer (he drinks it from next
+				// to it); every other bot keeps 3 off at the station farthest from him. All of them on one lure spot at
+				// reach 1 cost a bot 3 hits and the feast (debug: thrown out at drink 4/5).
+				bool chased = true;
+				if (king) {
+					const Position kp = king->getPosition();
+					const int32_t mineD = std::max(std::abs(here.x - kp.x), std::abs(here.y - kp.y));
+					for (const auto g : team) {
+						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
+						if (mate && kFtArena.contains(toPt(mate->getPosition()))) {
+							const Position mp = mate->getPosition();
+							const int32_t d = std::max(std::abs(mp.x - kp.x), std::abs(mp.y - kp.y));
+							if (d < mineD || (d == mineD && g < bot.guid)) {
+								chased = false;
+							}
+						}
+					}
+				}
+				if (king && beer && chased) {
 					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
 					const Position lure = spot.x != 0 ? toPos(spot) : station;
-					arenaStep(lure, threats, 1);
+					arenaStep(lure, threats, 2);
 					kiteLog("lure", threats, lure);
 					return true;
 				}
-				if (here != station) {
-					arenaStep(station, threats, 2);
+				Position spot = station;
+				if (king) {
+					int32_t farthest = -1;
+					for (const auto &st : kStations) {
+						const int32_t d = std::max(std::abs(st.x - king->getPosition().x), std::abs(st.y - king->getPosition().y));
+						if (d > farthest) {
+							farthest = d;
+							spot = st;
+						}
+					}
 				}
+				if (here != spot) {
+					arenaStep(spot, threats, 3);
+				}
+				kiteLog("clear", threats, spot);
 				return true;
 			}
 			if (fv.kind == botevent::feast::Kind::TREASURE) {
