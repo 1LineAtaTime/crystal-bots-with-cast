@@ -2404,6 +2404,9 @@ inline void inViewAdd(InViewStats& into, const InViewStats& s) {
 }
 inline InViewStats s_inView60s;    // reset by the 60s [INVIEW] line
 inline InViewStats s_inViewTotal;  // since the switch last changed
+// #feast-wins: guid -> until (ms). A bot in a live King Chuck's feast round decides every engine tick (200 ms) instead of its
+// IDLE/DWELLING cadence (standing = 1 s): a beer elemental (speed 190) closes a tile in ~0.4 s. Read by isTickDue, set by the feast branch.
+inline std::unordered_map<uint32_t, int64_t> s_evFastTickUntil;
 inline std::unordered_map<uint32_t, int64_t> s_inViewHoldUntil;   // guid -> re-offer not before
 inline std::unordered_map<uint32_t, int64_t> s_inViewHoldLogNext; // guid -> next [INVIEW] held line
 // #312: holds whose reason is not the bot's own tile (its wake landing moved on screen, or a party
@@ -9058,6 +9061,7 @@ private:
 		// counter as this bot saw it (journal `feast kite`)
 		Position odTrap {};
 		int64_t odKiteLogMs = 0;
+		int64_t odLastDecMs = 0; // #feast-wins: last feast decision in a round (gap telemetry)
 		Position odHerdBeer {}; // the captured beer being herded, since when it stands, the herd spots it ignored
 		int64_t odHerdMs = 0;
 		std::vector<Position> odHerdBad;

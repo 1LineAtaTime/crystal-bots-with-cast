@@ -4351,6 +4351,15 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 // ============================================================================
 
 bool BotEngine::isTickDue(const BotState& bot) const {
+	// #feast-wins: a bot in a live feast round decides every tick (s_evFastTickUntil, bot_event.cpp ORCS_FEAST).
+	if (!s_evFastTickUntil.empty()) {
+		if (const auto f = s_evFastTickUntil.find(bot.guid); f != s_evFastTickUntil.end()) {
+			if (OTSYS_TIME() < f->second) {
+				return true;
+			}
+			s_evFastTickUntil.erase(f);
+		}
+	}
 	switch (bot.state) {
 		case BotAIState::COMBAT:
 		case BotAIState::PK_ATTACK:

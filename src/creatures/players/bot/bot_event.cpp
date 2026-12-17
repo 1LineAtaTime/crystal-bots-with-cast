@@ -1527,7 +1527,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1974,15 +1974,17 @@ namespace {
 		}
 		if (e == EventId::ORCS_FEAST) {
 			// closed loop: laneViolations 0; feastWon / feastStarts >= 50% once >= 4 feasts ran
-			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen, herdStuck <= 10 a feast
+			// closed loop (#feast-wins): hitsPerFeast <= 6 (two 60 s penalties; a1-a4: 24), bestStage 11 seen, herdStuck <= 10 a feast;
+			// slowDec (decision gaps > 450 ms in a round) <= 5 % of decisions
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={}",
+			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
-			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns);
+			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns,
+			                   s_od.feastDecisions, s_od.feastSlowDecisions);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -7820,6 +7822,19 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			std::string who;
 			const int32_t real = odRealIn(kFtLobbyBox, &who) + odRealIn(kFtArena, &who) + odRealIn(odAround(kOrFeast, 2), &who);
 			const bool inRound = inArena && fv.on;
+			if (inRound) {
+				// #feast-wins: decide every engine tick while the round runs (standing bots used to wait ~1 s between decisions)
+				s_evFastTickUntil[bot.guid] = now + 1500;
+				if (run.odLastDecMs != 0 && now - run.odLastDecMs < 5000) {
+					s_od.feastDecisions++;
+					if (now - run.odLastDecMs > 450) {
+						s_od.feastSlowDecisions++;
+					}
+				}
+				run.odLastDecMs = now;
+			} else {
+				run.odLastDecMs = 0;
+			}
 			if (run.odFeasts > 0 && inLobby && fv.on && run.odGameStep != 9) {
 				run.odGameStep = 9; // thrown out by the angry king (3 hits) while the others feast on
 				s_od.thrownOut++;
