@@ -1,0 +1,885 @@
+name: beta pre-release
+
+# Rolling pre-release "ci-beta": an untested development build of the `beta` branch.
+# Crystal flavour of the canary-bots-with-cast workflow (same jobs, same gates).
+#
+#   linux     crystalserver + libbot_engine.so, Ubuntu 22.04 / GCC 13 (glibc 2.35), portable
+#             -march=x86-64 (Crystal's CMakeLists default), symbol gate, ABI tag checked in both files
+#   windows   crystalserver.exe (bot engine linked in statically), MSVC v143, /MT, PII path scan
+#   database  MySQL 8: a fresh install (schema.sql + database/bots/crystal_bots.sql through import.sh), its dump
+#             proven to round-trip, the SQL sources zip and the runtime tarball (world map included:
+#             Crystal keeps data-global/world/world.otbm in git). Once a versioned release exists,
+#             the job also builds the upgrade set from the newest one and proves an upgraded
+#             baseline database identical to a fresh one.
+#   smoke     boots the Linux build against the fresh database: Lua migrations, the bot engine .so
+#             and the bot startup must all come up, and no error line outside the branch's
+#             .github/beta/smoke_error_allowlist.txt
+#   publish   replaces the ci-beta assets and notes, then moves the tag LAST, so a failed
+#             run never half-publishes. Always a pre-release, never "Latest".
+#
+# Once a day (and on a manual run) the check job compares the head of `beta` with the commit
+# the ci-beta tag points at. Equal: nothing new, no build. Different, or a manual run with
+# "force": every job builds that one commit, and the tag moves last. Scheduled workflows only
+# run from the DEFAULT branch, so this file lives on `main` and builds the `beta` branch.
+# Only the public repository runs it: on any other copy (the private repository, a fork) the
+# check job is skipped, and with it every job.
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and publish even if beta has no new commits"
+        type: boolean
+        default: false
+      baseline:
+        description: "Release tag whose runtime tarball is the upgrade starting point (empty: the newest versioned release, if any)"
+        type: string
+        default: ""
+      publish:
+        description: "Publish the pre-release (off: build and verify only)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Runs queue instead of overlapping: a queued run sees the tag the previous one moved.
+concurrency:
+  group: beta-prerelease-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  BRANCH: beta
+  # Only the public repository builds and publishes (the check job is gated on it).
+  PUBLIC_REPO: 1LineAtaTime/crystal-bots-with-cast
+  BASELINE_REPO: 1LineAtaTime/crystal-bots-with-cast
+  # The upgrade baseline (BASELINE_TAG) is set by the check job: the `baseline` input, else the
+  # newest versioned release, else none (before the first release: fresh install only).
+  # The -march every compilation unit must carry. Crystal's top-level CMakeLists adds
+  # -march=x86-64 -mtune=generic -mno-avx -mno-sse4 on x86_64 unless OPTIONS_ENABLE_NATIVE_ARCH
+  # is ON (it is OFF by default), and the bot engine follows the same switch.
+  CRYSTAL_MARCH: x86-64
+  # Upstream's MySQL target for schema.sql.
+  MYSQL_IMAGE: mysql:8.0
+
+jobs:
+
+  check:
+    name: Anything new on beta?
+    # Never on the private repository or on someone else's fork.
+    if: github.repository == '1LineAtaTime/crystal-bots-with-cast'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.cmp.outputs.build }}
+      sha: ${{ steps.cmp.outputs.sha }}
+      baseline: ${{ steps.base.outputs.baseline }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      FORCE: ${{ inputs.force || false }}
+      INPUT_BASELINE: ${{ inputs.baseline || '' }}
+    steps:
+    - id: cmp
+      name: Compare the head of beta with the ci-beta tag
+      run: |
+        set -euo pipefail
+        TAG=ci-beta
+        HEAD=$(gh api "repos/$REPO/commits/$BRANCH" --jq .sha)
+        TAGSHA=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || echo none)
+        echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+        if [ "$HEAD" != "$TAGSHA" ] || [ "$FORCE" = "true" ]; then BUILD=true; else BUILD=false; fi
+        echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+        echo "$BRANCH head $HEAD, $TAG at $TAGSHA, force=$FORCE -> build=$BUILD" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - id: base
+      name: Upgrade baseline (input, else the newest versioned release)
+      run: |
+        set -euo pipefail
+        BASE="$INPUT_BASELINE"
+        if [ -z "$BASE" ]; then
+          BASE=$(gh release list -R "$REPO" --exclude-pre-releases --exclude-drafts --limit 20 --json tagName \
+                 --jq '[.[].tagName | select(startswith("v"))][0] // ""' 2>/dev/null || true)
+        fi
+        echo "baseline=$BASE" >> "$GITHUB_OUTPUT"
+        echo "upgrade baseline: ${BASE:-none (fresh install only)}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  linux:
+    name: Linux x64 (Ubuntu 22.04, GCC 13)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    env:
+      CC: gcc-13
+      CXX: g++-13
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-bincache,readwrite"
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+
+    # GCC 13 comes from the ubuntu-toolchain-r PPA on Launchpad, which answers 503 at times
+    # (apt-get update only warns; the failure then reads "Unable to locate package gcc-13").
+    # The PPA's .debs are kept in the Actions cache, so a run normally never contacts
+    # Launchpad: it installs those files and takes everything else from the Ubuntu mirror.
+    # Launchpad is only used, with retries, when the cache is gone or no longer installs.
+    - name: Restore the GCC 13 packages
+      id: gcc13-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/gcc13-debs
+        key: gcc13-debs-jammy-v1-${{ github.run_id }}
+        restore-keys: gcc13-debs-jammy-v1-
+
+    - name: Install the toolchain
+      id: toolchain
+      run: |
+        set -euo pipefail
+        BASE="ninja-build ccache pkg-config autoconf automake libtool binutils"
+        FROM_PPA=true
+        if ls $HOME/gcc13-debs/*.deb > /dev/null 2>&1; then
+          sudo apt-get update
+          if sudo apt-get install -y $HOME/gcc13-debs/*.deb $BASE; then
+            FROM_PPA=false; echo "GCC 13 installed from the cached packages (Launchpad not used)."
+          else
+            echo "::warning::the cached GCC 13 packages did not install; falling back to the PPA"
+          fi
+        fi
+        if [ "$FROM_PPA" = true ]; then
+          sudo add-apt-repository -y --no-update ppa:ubuntu-toolchain-r/test
+          rm -rf $HOME/gcc13-debs && mkdir -p $HOME/gcc13-debs/partial
+          for i in 1 2 3 4 5 6 7 8; do
+            # Download into $HOME/gcc13-debs first (only what the runner lacks: the PPA packages),
+            # then install from there, so the same files can be cached for the next run.
+            sudo apt-get update \
+              && sudo apt-get install -y --download-only -o Dir::Cache::archives="$HOME/gcc13-debs" \
+                   gcc-13 g++-13 libstdc++6 \
+              && sudo apt-get install -y $HOME/gcc13-debs/*.deb $BASE && break
+            [ "$i" = 8 ] && { echo "::error::toolchain PPA still unavailable after 8 attempts"; exit 1; }
+            echo "::warning::toolchain install failed (attempt $i), retrying in $((i * 60))s"; sleep $((i * 60))
+          done
+          sudo rm -rf $HOME/gcc13-debs/partial $HOME/gcc13-debs/lock
+          sudo chown -R "$(id -u):$(id -g)" $HOME/gcc13-debs
+          ls $HOME/gcc13-debs
+        fi
+        echo "from_ppa=$FROM_PPA" >> "$GITHUB_OUTPUT"
+        gcc-13 --version | head -n 1
+        ldd --version | head -n 1
+        cmake --version | head -n 1
+
+    - name: Save the GCC 13 packages
+      if: steps.toolchain.outputs.from_ppa == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/gcc13-debs
+        key: gcc13-debs-jammy-v1-${{ github.run_id }}
+
+    - name: vcpkg baseline
+      run: echo "VCPKG_COMMIT=$(jq -r '."builtin-baseline"' vcpkg.json)" >> "$GITHUB_ENV"
+
+    - name: Restore the vcpkg binary cache
+      id: vcpkg-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .vcpkg-bincache
+        key: vcpkg-linux-x64-gcc13-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+        restore-keys: vcpkg-linux-x64-gcc13-${{ env.VCPKG_COMMIT }}-
+
+    - name: Count the cached vcpkg packages
+      id: vcpkg-count
+      run: echo "before=$(find .vcpkg-bincache -type f 2>/dev/null | wc -l)" | tee -a "$GITHUB_OUTPUT"
+
+    - name: ccache
+      uses: hendrikmuhs/ccache-action@v1.2.20
+      with:
+        max-size: "2G"
+        key: ccache-beta-linux-x64-gcc13
+        restore-keys: ccache-beta-linux-x64
+
+    - uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgGitURL: "https://github.com/microsoft/vcpkg.git"
+        vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
+
+    - name: Configure
+      id: configure
+      run: |
+        set -euo pipefail
+        mkdir -p .vcpkg-bincache
+        cmake --preset linux-release -DTOGGLE_BIN_FOLDER=ON \
+          -DOPTIONS_ENABLE_NATIVE_ARCH=OFF \
+          -DOPTIONS_ENABLE_SCCACHE=OFF -DOPTIONS_ENABLE_CCACHE=ON
+
+    - name: Count the vcpkg packages after configure
+      id: vcpkg-count-after
+      if: always()
+      run: echo "after=$(find .vcpkg-bincache -type f 2>/dev/null | wc -l)" | tee -a "$GITHUB_OUTPUT"
+
+    # Saved whenever vcpkg built something new, even if configure or the build failed.
+    - name: Save the vcpkg binary cache
+      if: always() && steps.vcpkg-count.outputs.before != steps.vcpkg-count-after.outputs.after
+      uses: actions/cache/save@v4
+      with:
+        path: .vcpkg-bincache
+        key: vcpkg-linux-x64-gcc13-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+
+    - name: Build crystalserver and libbot_engine.so
+      run: |
+        set -euo pipefail
+        # Unity + LTO TUs need ~2.5-3 GB each: size the parallelism by RAM, not by cores.
+        JOBS=$(( $(free -g | awk '/^Mem:/{print $2}') / 3 )); [ "$JOBS" -ge 1 ] || JOBS=1
+        [ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+        echo "nproc=$(nproc) RAM=$(free -g | awk '/^Mem:/{print $2}')G -> $JOBS jobs"
+        cmake --build --preset linux-release --parallel "$JOBS" 2>&1 | tee build.log
+        # The symbol gate (cmake/check_bot_engine_symbols.cmake) runs as bot_engine's
+        # POST_BUILD step and deletes the library on failure; prove it actually ran.
+        grep -F "bot_engine: zero GNU_UNIQUE dynamic symbols" build.log
+
+    - name: Verify the binaries
+      run: |
+        set -euo pipefail
+        cd build/linux-release/bin
+        ls -la crystalserver libbot_engine.so
+        # Symbol gate again, explicitly, on the exact file that ships.
+        cmake -DREADELF="$(command -v readelf)" -DLIBRARY="$PWD/libbot_engine.so" \
+          -P "$GITHUB_WORKSPACE/cmake/check_bot_engine_symbols.cmake"
+        # ABI tag: both files must carry the same BOTENGINE_ABI_TAG=<sha256> marker.
+        tag() { grep -aoE 'BOTENGINE_ABI_TAG=[0-9a-f]{64}' "$1" | sort -u; }
+        A=$(tag crystalserver); B=$(tag libbot_engine.so)
+        echo "crystalserver:    $A"; echo "libbot_engine.so: $B"
+        [ -n "$A" ] && [ "$(wc -l <<< "$A")" = 1 ] || { echo "::error::crystalserver carries no single ABI tag"; exit 1; }
+        [ "$A" = "$B" ] || { echo "::error::ABI tag mismatch between crystalserver and libbot_engine.so"; exit 1; }
+        # Portability: glibc <= 2.35, and every compilation unit built for $CRYSTAL_MARCH, never
+        # -march=native. GCC records each TU's flags in its DWARF producer string (debug info
+        # is still in at this point), so this checks the binary, not the build scripts.
+        # (Raw ymm counts are not a test: OpenSSL & co. carry runtime-dispatched AVX paths.)
+        for f in crystalserver libbot_engine.so; do
+          G=$(objdump -T "$f" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+          X=$(objdump -T "$f" | grep -oE 'GLIBCXX_[0-9.]+' | sort -Vu | tail -n 1)
+          strings -a "$f" | grep -E '^GNU (C(\+\+)?[0-9]*|GIMPLE) ' > producers.txt || true
+          NATIVE=$(grep -c -- '-march=native' producers.txt || true)
+          OURS=$(grep -c -- "-march=$CRYSTAL_MARCH" producers.txt || true)
+          echo "$f: needs $G, $X; DWARF producers: $(wc -l < producers.txt), -march=$CRYSTAL_MARCH: $OURS, -march=native: $NATIVE"
+          [ "$(printf '%s\n' "$G" GLIBC_2.35 | sort -V | tail -n 1)" = GLIBC_2.35 ] || { echo "::error::$f needs $G (> 2.35)"; exit 1; }
+          [ "$NATIVE" = 0 ] || { echo "::error::$f has $NATIVE units built with -march=native"; exit 1; }
+          [ "$OURS" -gt 0 ] || { echo "::error::$f has no unit built with -march=$CRYSTAL_MARCH"; exit 1; }
+          echo "- \`$f\`: $G, $X; $OURS units -march=$CRYSTAL_MARCH, 0 -march=native" >> "$GITHUB_STEP_SUMMARY"
+        done
+        echo "- ABI tag: \`${A#BOTENGINE_ABI_TAG=}\` (identical in both)" >> "$GITHUB_STEP_SUMMARY"
+        ldd crystalserver
+        echo "ABI_TAG=${A#BOTENGINE_ABI_TAG=}" >> "$GITHUB_ENV"
+        echo "GLIBCXX_NEEDED=$(objdump -T crystalserver libbot_engine.so | grep -oE 'GLIBCXX_[0-9.]+' | sort -Vu | tail -n 1)" >> "$GITHUB_ENV"
+
+    - name: Package
+      run: |
+        set -euo pipefail
+        mkdir -p pkg/crystal-bots-beta-linux-x64
+        cp build/linux-release/bin/crystalserver build/linux-release/bin/libbot_engine.so pkg/crystal-bots-beta-linux-x64/
+        cd pkg/crystal-bots-beta-linux-x64
+        # Debug info off (RelWithDebInfo is ~170 MB); dynamic symbols stay for backtraces.
+        strip --strip-debug crystalserver libbot_engine.so
+        grep -aqE "BOTENGINE_ABI_TAG=$ABI_TAG" libbot_engine.so
+        sha256sum crystalserver libbot_engine.so > SHA256SUMS
+        printf 'abi_tag=%s\nglibcxx=%s\ncommit=%s\n' "$ABI_TAG" "$GLIBCXX_NEEDED" "${{ needs.check.outputs.sha }}" > BUILD_INFO
+        cd ..
+        tar -czf crystal-bots-beta-linux-x64.tar.gz crystal-bots-beta-linux-x64
+        ls -la
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: beta-linux-x64
+        path: pkg/crystal-bots-beta-linux-x64.tar.gz
+        retention-days: 7
+        compression-level: 0
+        if-no-files-found: error
+
+  windows:
+    name: Windows x64 (MSVC v143, static engine)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    env:
+      # Everything is built from the neutral root B:\ (a subst of the workspace), so the
+      # absolute source paths std::source_location bakes into the exe read B:\src\...,
+      # and the vcpkg packages are built from B:\vcpkg as well.
+      VCPKG_BINARY_SOURCES: "clear;files,B:\\.vcpkg-bincache,readwrite"
+      SCCACHE_DIR: B:\.sccache
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+
+    - name: Neutral build root
+      shell: pwsh
+      run: |
+        subst B: "$env:GITHUB_WORKSPACE"
+        New-Item -ItemType Directory -Force B:\.vcpkg-bincache, B:\.sccache | Out-Null
+        Remove-Item -Recurse -Force C:\mysql* -ErrorAction SilentlyContinue
+        $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+        "VCPKG_COMMIT=$baseline" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+    - name: Restore the vcpkg binary cache
+      id: vcpkg-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ github.workspace }}\.vcpkg-bincache
+        key: vcpkg-win-x64-static-v143-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+        restore-keys: vcpkg-win-x64-static-v143-${{ env.VCPKG_COMMIT }}-
+
+    - name: Count the cached vcpkg packages
+      id: vcpkg-count
+      shell: pwsh
+      run: |
+        $n = @(Get-ChildItem -Recurse -File B:\.vcpkg-bincache -ErrorAction SilentlyContinue).Count
+        "before=$n" | Tee-Object -Append -FilePath $env:GITHUB_OUTPUT
+
+    - name: sccache
+      uses: hendrikmuhs/ccache-action@v1.2.20
+      with:
+        max-size: "2G"
+        variant: sccache
+        key: sccache-beta-win-x64
+        restore-keys: sccache-beta-win
+
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+
+    - uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgDirectory: B:/vcpkg
+        vcpkgGitURL: "https://github.com/microsoft/vcpkg.git"
+        vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
+
+    - name: Configure
+      id: configure
+      shell: pwsh
+      working-directory: B:\
+      run: |
+        $env:VCPKG_ROOT = "B:\vcpkg"
+        cmake --preset windows-release -DTOGGLE_BIN_FOLDER=ON -DOPTIONS_ENABLE_CCACHE=OFF `
+          -DCMAKE_TOOLCHAIN_FILE=B:/vcpkg/scripts/buildsystems/vcpkg.cmake
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    - name: Count the vcpkg packages after configure
+      id: vcpkg-count-after
+      if: always()
+      shell: pwsh
+      run: |
+        $n = @(Get-ChildItem -Recurse -File B:\.vcpkg-bincache -ErrorAction SilentlyContinue).Count
+        "after=$n" | Tee-Object -Append -FilePath $env:GITHUB_OUTPUT
+
+    - name: Save the vcpkg binary cache
+      if: always() && steps.vcpkg-count.outputs.before != steps.vcpkg-count-after.outputs.after
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ github.workspace }}\.vcpkg-bincache
+        key: vcpkg-win-x64-static-v143-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}-${{ github.run_id }}
+
+    - name: Build crystalserver.exe
+      shell: pwsh
+      working-directory: B:\
+      run: |
+        $ramGB = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+        $jobs = [math]::Max(1, [math]::Min([Environment]::ProcessorCount, [math]::Floor($ramGB / 3)))
+        "cores=$([Environment]::ProcessorCount) RAM=${ramGB}G -> $jobs jobs"
+        cmake --build --preset windows-release --parallel $jobs
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Get-Item build\windows-release\bin\crystalserver.exe | Format-List Name, Length
+
+    - name: Package
+      shell: pwsh
+      working-directory: B:\
+      run: |
+        New-Item -ItemType Directory -Force pkg\crystal-bots-beta-win64 | Out-Null
+        Copy-Item build\windows-release\bin\crystalserver.exe pkg\crystal-bots-beta-win64\
+        $h = (Get-FileHash pkg\crystal-bots-beta-win64\crystalserver.exe -Algorithm SHA256).Hash.ToLower()
+        "$h  crystalserver.exe" | Out-File -Encoding ascii pkg\crystal-bots-beta-win64\SHA256SUMS
+        "commit=${{ needs.check.outputs.sha }}" | Out-File -Encoding ascii pkg\crystal-bots-beta-win64\BUILD_INFO
+        Compress-Archive -Path pkg\crystal-bots-beta-win64 -DestinationPath pkg\crystal-bots-beta-win64.zip
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: beta-win64
+        path: ${{ github.workspace }}\pkg\crystal-bots-beta-win64.zip
+        retention-days: 7
+        compression-level: 0
+        if-no-files-found: error
+
+    # configmanager.hpp's std::source_location default argument bakes the absolute path of
+    # every call site into the exe, and vcpkg packages carry their build tree's __FILE__.
+    # The neutral root must leave no user-profile or runner-workspace path behind.
+    - name: Scan crystalserver.exe for build-machine paths
+      shell: pwsh
+      working-directory: B:\
+      run: |
+        $bytes = [IO.File]::ReadAllBytes("B:\build\windows-release\bin\crystalserver.exe")
+        $ascii = [Text.Encoding]::ASCII.GetString($bytes)
+        $utf16 = [Text.Encoding]::Unicode.GetString($bytes)
+        $rules = [ordered]@{
+          'user profile (C:\Users\<name>)'      = '(?i)[a-z]:[\\/]+users[\\/]+(?!public[\\/]|default[\\/])[^\\/\x00-\x1f"]+'
+          'runner workspace (D:\a\...)'         = '(?i)\b[cd]:[\\/]+a[\\/]+crystal'
+          'runner account (runneradmin)'        = '(?i)runneradmin'
+          'hosted tool cache (hostedtoolcache)' = '(?i)hostedtoolcache'
+          'source tree outside B:\ (a workspace path)' = '(?i)\b(?![bB]:)[a-z]:[\\/]+[^\x00-\x1f"<>|]{0,120}?[\\/]+src[\\/]+(?:creatures|game|lua|server|io|utils|map|items|kv|config|account|database|security|lib)[\\/]'
+        }
+        $fail = $false
+        foreach ($k in $rules.Keys) {
+          $n = ([regex]::Matches($ascii, $rules[$k])).Count + ([regex]::Matches($utf16, $rules[$k])).Count
+          $sample = (@([regex]::Matches($ascii, $rules[$k])) + @([regex]::Matches($utf16, $rules[$k])) | Select-Object -First 3 | ForEach-Object { $_.Value }) -join ' | '
+          "{0,-40} {1,6}  {2}" -f $k, $n, $sample
+          "- $k`: **$n**" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($n -gt 0) { $fail = $true }
+        }
+        $neutral = ([regex]::Matches($ascii, '(?i)\bB:[\\/]+(src|vcpkg)')).Count
+        "neutral-root paths (B:\src, B:\vcpkg): $neutral"
+        "- neutral-root paths (B:\src, B:\vcpkg): $neutral" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        if ($fail) { Write-Error "crystalserver.exe carries build-machine paths"; exit 1 }
+
+  database:
+    name: Database (fresh vs upgraded, packaging)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          # Throwaway database inside this job, not a secret.
+          MYSQL_ROOT_PASSWORD: ci-root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+    env:
+      BASELINE_TAG: ${{ needs.check.outputs.baseline }}
+      GH_TOKEN: ${{ github.token }}
+      MYSQL_PWD: ci-root
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+
+    - name: Fetch the baseline release runtime
+      if: env.BASELINE_TAG != ''
+      run: |
+        set -euo pipefail
+        mkdir -p baseline/dl baseline/tree
+        gh release download "$BASELINE_TAG" -R "$BASELINE_REPO" -p "crystal-bots-runtime-$BASELINE_TAG.tar.gz" -D baseline/dl
+        tar -xzf "baseline/dl/crystal-bots-runtime-$BASELINE_TAG.tar.gz" -C baseline/tree schema.sql database data/migrations
+        # A tarball packed from a CRLF checkout would ship an import.sh bash cannot run
+        # ("set: pipefail: invalid option name"): normalise it; the SQL is fed as shipped.
+        sed -i 's/\r$//' baseline/tree/database/bots/import.sh
+        ls -la baseline/tree baseline/tree/database/bots
+        mysql -h 127.0.0.1 -uroot -e "SELECT VERSION(), @@sql_mode\G"
+
+    # The upgrade set is derived, not hand-kept: the files import.sh runs today that the
+    # baseline's import.sh did not, in today's order. The zip's upgrade.sh applies them,
+    # and the upgraded database below is built by RUNNING that script, so the zip is
+    # what gets verified. Without a baseline (no versioned release yet) the zip carries the
+    # fresh-install sources only.
+    - name: Build the SQL sources zip
+      run: |
+        set -euo pipefail
+        if [ -n "$BASELINE_TAG" ]; then B=baseline/tree; else B=""; fi
+        python3 .github/beta/beta_sql.py package \
+          --baseline-tag "$BASELINE_TAG" --baseline "$B" --repo . --out sqlzip
+        (cd sqlzip && zip -X -q -r ../crystal-bots-beta-sql.zip crystal-bots-beta-sql)
+        unzip -l crystal-bots-beta-sql.zip
+        cat sqlzip/crystal-bots-beta-sql/upgrade-files.txt >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Fresh install
+      run: |
+        set -euo pipefail
+        mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE crystal_fresh DEFAULT CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci;"
+        mysql -h 127.0.0.1 -uroot crystal_fresh < schema.sql
+        DB_HOST=127.0.0.1 DB_USER=root DB_PASS=ci-root DB_NAME=crystal_fresh bash database/bots/import.sh
+
+    - name: Upgraded install (baseline release + upgrade.sh)
+      if: env.BASELINE_TAG != ''
+      run: |
+        set -euo pipefail
+        mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE crystal_upgraded DEFAULT CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci;"
+        mysql -h 127.0.0.1 -uroot crystal_upgraded < baseline/tree/schema.sql
+        DB_HOST=127.0.0.1 DB_USER=root DB_PASS=ci-root DB_NAME=crystal_upgraded bash baseline/tree/database/bots/import.sh
+        # Negative control: the baseline database WITHOUT the upgrade must differ from the
+        # fresh one, or the comparison below could not tell a missing upgrade file apart.
+        if python3 .github/beta/beta_sql.py compare --host 127.0.0.1 --user root \
+             --a crystal_fresh --b crystal_upgraded > control.txt; then
+          N=$(grep -c '^- ' sqlzip/crystal-bots-beta-sql/upgrade-files.txt || true)
+          if [ "$N" -gt 0 ]; then
+            echo "::error::the comparison found no difference although $N upgrade file(s) exist"; exit 1
+          fi
+        else
+          echo "Negative control: the un-upgraded $BASELINE_TAG database differs, as it must:"
+          grep -E '^- \*\*|DIFFERENT' control.txt | head -n 10
+        fi
+        rm -rf sqlcheck && mkdir sqlcheck && unzip -q crystal-bots-beta-sql.zip -d sqlcheck
+        DB_HOST=127.0.0.1 DB_USER=root DB_PASS=ci-root DB_NAME=crystal_upgraded \
+          bash sqlcheck/crystal-bots-beta-sql/upgrade.sh
+        # Re-running must be harmless (every upgrade file is idempotent by contract).
+        DB_HOST=127.0.0.1 DB_USER=root DB_PASS=ci-root DB_NAME=crystal_upgraded \
+          bash sqlcheck/crystal-bots-beta-sql/upgrade.sh > /dev/null
+
+    - name: Fresh and upgraded must be identical
+      if: env.BASELINE_TAG != ''
+      run: |
+        set -euo pipefail
+        python3 .github/beta/beta_sql.py compare --host 127.0.0.1 --user root \
+          --a crystal_fresh --b crystal_upgraded --summary "$GITHUB_STEP_SUMMARY"
+
+    - name: Dump the fresh database
+      run: |
+        set -euo pipefail
+        mkdir -p freshzip
+        mysqldump -h 127.0.0.1 -uroot --default-character-set=utf8mb4 --single-transaction \
+          --set-gtid-purged=OFF --skip-comments --routines --triggers crystal_fresh \
+          | sed -E 's/ DEFINER=`[^`]+`@`[^`]+`//' > freshzip/crystal-bots-beta-fresh.sql
+        ! grep -q DEFINER freshzip/crystal-bots-beta-fresh.sql
+        python3 .github/beta/beta_sql.py fresh-readme --baseline-tag "$BASELINE_TAG" > freshzip/IMPORT.txt
+        (cd freshzip && zip -X -q ../crystal-bots-beta-db-fresh.zip crystal-bots-beta-fresh.sql IMPORT.txt)
+        ls -la crystal-bots-beta-db-fresh.zip
+        # The dump must round-trip into an empty database and match the source schema.
+        mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE crystal_roundtrip DEFAULT CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci;"
+        mysql -h 127.0.0.1 -uroot crystal_roundtrip < freshzip/crystal-bots-beta-fresh.sql
+        python3 .github/beta/beta_sql.py compare --host 127.0.0.1 --user root \
+          --a crystal_fresh --b crystal_roundtrip
+
+    - name: Runtime tarball
+      run: |
+        set -euo pipefail
+        # Everything the server reads at runtime (+ key.pem, upstream's standard OT RSA key).
+        # The world map is in git (data-global/world/world.otbm), so it ships in here.
+        tar -czf crystal-bots-beta-runtime.tar.gz \
+          data data-global data-crystal database schema.sql config.lua.dist key.pem
+        tar -tzf crystal-bots-beta-runtime.tar.gz | grep -x 'data-global/world/world.otbm' > /dev/null \
+          || { echo "::error::the runtime tarball lacks the world map"; exit 1; }
+        ls -la crystal-bots-beta-runtime.tar.gz
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: beta-database
+        path: |
+          crystal-bots-beta-db-fresh.zip
+          crystal-bots-beta-sql.zip
+          crystal-bots-beta-runtime.tar.gz
+        retention-days: 7
+        compression-level: 0
+        if-no-files-found: error
+
+  smoke:
+    name: Boot the Linux build on the fresh database
+    needs: [check, linux, database]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+    env:
+      MYSQL_PWD: ci-root
+    steps:
+    # The error allowlist lives on the built branch (.github/beta), not in this file.
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+        sparse-checkout: .github/beta
+        path: beta-meta
+    - uses: actions/download-artifact@v4
+      with:
+        name: beta-linux-x64
+        path: dl
+    - uses: actions/download-artifact@v4
+      with:
+        name: beta-database
+        path: dl
+
+    - name: Unpack the runtime and the binaries
+      run: |
+        set -euo pipefail
+        mkdir -p srv && cd srv
+        tar -xzf ../dl/crystal-bots-beta-runtime.tar.gz
+        tar -xzf ../dl/crystal-bots-beta-linux-x64.tar.gz --strip-components=1
+        (cd ../dl && unzip -q crystal-bots-beta-db-fresh.zip)
+        ls -la
+
+    # The GCC 13 libstdc++ from the packages the Linux job cached (see "Restore the GCC 13
+    # packages" there), so the boot test does not depend on Launchpad either.
+    - name: Restore the GCC 13 packages
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/gcc13-debs
+        key: gcc13-debs-jammy-v1-${{ github.run_id }}
+        restore-keys: gcc13-debs-jammy-v1-
+
+    - name: Prepare the server
+      run: |
+        set -euo pipefail
+        ls -la srv/data-global/world/world.otbm
+        # Runtime: the binary needs the GCC 13 libstdc++ (Ubuntu 22.04: toolchain PPA).
+        NEED=$(grep -oP 'glibcxx=\K.*' srv/BUILD_INFO)
+        have() { strings /usr/lib/x86_64-linux-gnu/libstdc++.so.6 | grep "$NEED" > /dev/null; }
+        if ! have; then
+          DEBS=$(ls "$HOME"/gcc13-debs/{libstdc++6,libgcc-s1,gcc-13-base}_*.deb 2> /dev/null || true)
+          if [ -n "$DEBS" ] && sudo apt-get install -y $DEBS && have; then
+            echo "libstdc++6 installed from the cached packages (Launchpad not used)."
+          else
+            echo "::warning::no usable cached libstdc++6; falling back to the PPA"
+            sudo add-apt-repository -y --no-update ppa:ubuntu-toolchain-r/test
+            for i in 1 2 3 4 5 6 7 8; do
+              sudo apt-get update && sudo apt-get install -y libstdc++6 && have && break
+              [ "$i" = 8 ] && { echo "::error::GCC 13 libstdc++ still unavailable after 8 attempts"; exit 1; }
+              echo "::warning::libstdc++6 install failed (attempt $i), retrying in $((i * 60))s"; sleep $((i * 60))
+            done
+          fi
+        fi
+        mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE crystalserver DEFAULT CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci;"
+        mysql -h 127.0.0.1 -uroot crystalserver < dl/crystal-bots-beta-fresh.sql
+        cd srv
+        sed -E -e 's/^mysqlHost = .*/mysqlHost = "127.0.0.1"/' -e 's/^mysqlUser = .*/mysqlUser = "root"/' \
+               -e 's/^mysqlPass = .*/mysqlPass = "ci-root"/' -e 's/^mysqlDatabase = .*/mysqlDatabase = "crystalserver"/' \
+               -e 's/^botPlayersOnline = .*/botPlayersOnline = 50/' config.lua.dist > config.lua
+        grep -E '^(mysql(Host|User|Database)|botPlayersOnline) =' config.lua
+        mysql -h 127.0.0.1 -uroot -N crystalserver -e "SELECT value FROM server_config WHERE config='db_version';"
+
+    - name: Boot
+      run: |
+        set -euo pipefail
+        cd srv
+        ./crystalserver > boot.log 2>&1 &
+        PID=$!
+        ok=""
+        for i in $(seq 1 180); do      # up to 15 min
+          sleep 5
+          if ! kill -0 "$PID" 2>/dev/null; then echo "::error::crystalserver exited during startup"; break; fi
+          if grep -qE "\[BotManager\] All [0-9]+( of [0-9]+)? bots loaded as INACTIVE" boot.log; then ok=1; break; fi
+        done
+        sleep 15
+        kill -TERM "$PID" 2>/dev/null || true
+        for i in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+        kill -KILL "$PID" 2>/dev/null || true
+        RC=0; wait "$PID" 2>/dev/null || RC=$?
+        echo "$RC" > crystalserver.exit
+        echo "----- boot.log (head) -----"; head -n 80 boot.log
+        echo "----- boot.log (tail) -----"; tail -n 80 boot.log
+        DBV=$(mysql -h 127.0.0.1 -uroot -N crystalserver -e "SELECT value FROM server_config WHERE config='db_version';")
+        LATEST=$(ls data/migrations/*.lua | sed -E 's#.*/([0-9]+)\.lua#\1#' | sort -n | tail -n 1)
+        ERRS=$(grep -ciE 'lua error|\[error\]' boot.log || true)
+        {
+          echo "### Boot"
+          echo "- server online: $(grep -c '\] is online!' boot.log || true)"
+          echo "- bot engine: $(grep -m1 -iE 'bot ?engine.*(loaded|ABI)' boot.log || echo 'no loader line')"
+          echo "- $(grep -m1 -oE '\[BotManager\] Found [0-9]+ bots in database, loading [0-9]+' boot.log || echo 'no BotManager line')"
+          echo "- $(grep -m1 -oE '\[BotManager\] All [0-9]+( of [0-9]+)? bots loaded as INACTIVE[^.]*' boot.log || echo 'bots never finished loading')"
+          echo "- failed bot loads: $(grep -c 'Failed to load bot' boot.log || true)"
+          echo "- $(grep -m1 -oE '\[BotManager\] (Restore flag set|No restore flag|bot_startup_config not found)[^.]*' boot.log || echo 'no restore-check line')"
+          echo "- db_version after boot: $DBV (newest migration file: $LATEST)"
+          echo "- shutdown saved the bot states (restore flag rows): $(mysql -h 127.0.0.1 -uroot -N crystalserver -e "SELECT COUNT(*) FROM bot_startup_config WHERE config_key='should_restore_states';" 2>/dev/null || echo '?')"
+          echo "- bots online in players_online: $(mysql -h 127.0.0.1 -uroot -N crystalserver -e "SELECT COUNT(*) FROM players_online o JOIN players p ON p.id=o.player_id WHERE p.account_id=65000;" 2>/dev/null || echo '?')"
+          echo "- error lines: $ERRS"
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+        [ -n "$ok" ] || { echo "::error::the bots never came online"; exit 1; }
+        grep -q '\] is online!' boot.log || { echo "::error::no 'World [...] is online!'"; exit 1; }
+        # The runtime tables the engine/Lua write must exist ("bot_startup_config not found"
+        # in the log only means no restore flag row yet, which is normal on a fresh database).
+        RT=$(mysql -h 127.0.0.1 -uroot -N crystalserver -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crystalserver' AND table_name IN ('bot_state_persistence','bot_startup_config','bot_nav_events','bot_test_commands');")
+        [ "$RT" = 4 ] || { echo "::error::only $RT of the 4 bot runtime tables exist"; exit 1; }
+        ! grep -q 'Failed to load bot' boot.log || { echo "::error::some bots failed to load"; exit 1; }
+        [ "$DBV" = "$LATEST" ] || { echo "::error::migrations stopped at db_version $DBV (newest $LATEST)"; exit 1; }
+
+    # Error lines fail the boot unless the built branch's allowlist (one ERE per line, `#`
+    # comments) matches them, so harmless noise from an upstream merge is a beta-only edit.
+    # The fatal patterns fail regardless of the allowlist. A branch without the allowlist
+    # file only gets warnings.
+    - name: Error lines in the boot log
+      if: ${{ !cancelled() }}
+      env:
+        LOG: srv/boot.log
+        EXIT_FILE: srv/crystalserver.exit
+        ALLOWLIST: beta-meta/.github/beta/smoke_error_allowlist.txt
+      run: |
+        set +e -uo pipefail   # the runner shell is bash -e; grep exits 1 on no match
+        S=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+        [ -f "$LOG" ] || { echo "::error::no boot log"; exit 1; }
+        ERR_RE='lua (script )?error|\[(error|critical)\]'
+        FATAL=(
+          "missing database table|Table '[^']+' doesn't exist"
+          "Lua script error|Lua Script Error"
+          "bot engine failed to load|\[BotEngineLoader\] (Failed to load|REFUSING|Missing factory symbols|createBotEngine\(\) returned nullptr)"
+          "bot failed to load|Failed to load bot"
+        )
+        shapes() { sed -E 's/^\[[^]]*\] //; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -n 25; }
+        fatal=(); unmatched=""; bad=""
+        for f in "${FATAL[@]}"; do
+          n=$(grep -cE -- "${f#*|}" "$LOG" || true)
+          [ "$n" -gt 0 ] && fatal+=("${f%%|*}: $n line(s)")
+        done
+        grep -qE '\[BotEngineLoader\] Loaded .* successfully' "$LOG" || fatal+=("bot engine never loaded")
+        RC=$(cat "$EXIT_FILE" 2>/dev/null || echo '?')
+        case "$RC" in 132|134|135|136|139) fatal+=("crystalserver crashed (exit status $RC, signal $((RC - 128)))") ;; esac
+        grep -iE "$ERR_RE" "$LOG" > errors.txt || true
+        if [ -f "$ALLOWLIST" ]; then
+          tr -d '\r' < "$ALLOWLIST" | grep -vE '^[[:space:]]*(#|$)' > allow.re || true
+          grep -vEf allow.re errors.txt > unmatched.txt; g=$?
+          [ "$g" -le 1 ] || bad="the allowlist has an invalid regex (grep exit $g)"
+        else
+          cp errors.txt unmatched.txt
+        fi
+        NE=$(wc -l < errors.txt); NU=$(wc -l < unmatched.txt)
+        {
+          echo "### Error gate"
+          echo "- crystalserver exit status: $RC"
+          echo "- error lines: $NE, not on the allowlist: $NU"
+          [ -f "$ALLOWLIST" ] || echo "- no allowlist on this branch ($ALLOWLIST): report only"
+          [ -z "$bad" ] || echo "- $bad"
+          for x in "${fatal[@]}"; do echo "- FATAL: $x"; done
+          if [ "$NU" -gt 0 ]; then
+            echo; echo "Unmatched error lines by shape (digits as N, top 25):"; echo '```text'
+            shapes < unmatched.txt; echo '```'
+            echo; echo "First 20 unmatched lines:"; echo '```text'; head -n 20 unmatched.txt; echo '```'
+          fi
+        } | tee -a "$S"
+        if [ ! -f "$ALLOWLIST" ]; then
+          [ "$NU" = 0 ] && [ ${#fatal[@]} = 0 ] || echo "::warning::$NU error line(s), ${#fatal[@]} fatal finding(s); not enforced without $ALLOWLIST"
+          exit 0
+        fi
+        [ -z "$bad" ] || { echo "::error::$bad"; exit 1; }
+        [ ${#fatal[@]} = 0 ] || { echo "::error::fatal: ${fatal[*]}"; exit 1; }
+        [ "$NU" = 0 ] || { echo "::error::$NU error line(s) not on the allowlist (see the job summary)"; exit 1; }
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: smoke-boot-log
+        path: srv/boot.log
+        retention-days: 7
+        if-no-files-found: ignore
+
+  publish:
+    name: Publish the rolling pre-release
+    needs: [check, linux, windows, database, smoke]
+    if: >-
+      ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.database.result == 'success' && needs.smoke.result == 'success'
+      && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      BASELINE_TAG: ${{ needs.check.outputs.baseline }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ needs.check.outputs.sha }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+        sparse-checkout: .github/beta
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: beta-*
+        path: out
+        merge-multiple: true
+
+    - name: Release notes
+      run: |
+        set -euo pipefail
+        if [ "$REPO" = "$PUBLIC_REPO" ]; then echo "TAG=ci-beta" >> "$GITHUB_ENV"; else echo "TAG=ci-beta-test" >> "$GITHUB_ENV"; fi
+        ls -la out
+        (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+        tar -xzf out/crystal-bots-beta-linux-x64.tar.gz -O crystal-bots-beta-linux-x64/BUILD_INFO > build_info
+        unzip -p out/crystal-bots-beta-sql.zip crystal-bots-beta-sql/upgrade-files.txt > upgrade_files
+        DATE=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.committer.date)
+        python3 .github/beta/beta_sql.py notes --repo "$REPO" --sha "$SHA" --date "$DATE" \
+          --baseline-tag "$BASELINE_TAG" --build-info build_info --upgrade-files upgrade_files > body.md
+        # beta_sql.py comes from the beta commit; its first line names the commit only. Replace it
+        # with a header that also says what the commit is and when this build was made, and fix
+        # the cadence wording (daily cron, not per push).
+        SUBJECT=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.message | split("\n")[0]')
+        BAR='\|'; SUBJECT=${SUBJECT//|/$BAR}   # a "|" in the subject would split the table cell
+        BUILT=$(date -u '+%Y-%m-%d %H:%M UTC')
+        RUN_URL="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+        {
+          echo "Automated build of the \`beta\` branch."
+          echo
+          echo "| | |"
+          echo "|---|---|"
+          echo "| **Commit** | [\`${SHA:0:9}\`](https://github.com/$REPO/commit/$SHA): $SUBJECT |"
+          echo "| **Committed** | $(date -u -d "$DATE" '+%Y-%m-%d %H:%M UTC') |"
+          echo "| **Built** | $BUILT ([run $GITHUB_RUN_ID]($RUN_URL)) |"
+          tail -n +2 body.md | sed 's/rebuilt on every push to `beta`/rebuilt once a day whenever `beta` has new commits/'
+        } > notes.md
+        cat notes.md
+
+    # Assets and notes first, the tag last: if anything fails, the tag still points at
+    # the previous build and the next run tries again.
+    - name: Update the pre-release
+      run: |
+        set -euo pipefail
+        TITLE="Latest beta CI build (beta branch)"
+        [ "$TAG" = ci-beta ] || TITLE="TEST - $TITLE"
+        # GITHUB_TOKEN may not move a ref across commits that change .github/workflows
+        # (HTTP 403, no "workflows" permission); creating a ref is allowed, so the tag is
+        # then deleted and created again at the new commit.
+        move_tag() {
+          if ! gh api "repos/$REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
+          elif ! gh api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null; then
+            echo "Moving the tag was refused; recreating it at $SHA."
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
+          fi
+        }
+        if gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
+          gh release upload "$TAG" -R "$REPO" --clobber out/*
+          keep=" $(cd out && echo *) "
+          for name in $(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name'); do
+            case "$keep" in *" $name "*) ;; *) gh release delete-asset "$TAG" "$name" -R "$REPO" --yes ;; esac
+          done
+          gh release edit "$TAG" -R "$REPO" --title "$TITLE" --notes-file notes.md --prerelease --latest=false
+          move_tag
+          # A release whose tag was deleted turns into a draft: publish it again.
+          # The release page shows published_at, which an edit never changes (it would keep the
+          # first publish date forever). Publishing a draft stamps it anew, so pass through draft
+          # once: a second or two in which the assets are not public.
+          if [ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)" != "true" ]; then
+            gh release edit "$TAG" -R "$REPO" --draft=true > /dev/null
+          fi
+          gh release edit "$TAG" -R "$REPO" --draft=false --prerelease --latest=false
+          echo "Release date now: $(gh release view "$TAG" -R "$REPO" --json publishedAt --jq .publishedAt)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          move_tag
+          gh release create "$TAG" -R "$REPO" --title "$TITLE" --notes-file notes.md --prerelease --latest=false out/*
+        fi
+        gh release view "$TAG" -R "$REPO" --json tagName,isPrerelease,isDraft,assets \
+          --jq '{tagName, isPrerelease, isDraft, assets: [.assets[] | "\(.name) \(.size)"]}'
+        TAG_SHA=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha)
+        LATEST=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || echo none)
+        echo "Tag $TAG -> $TAG_SHA; latest release: $LATEST" | tee -a "$GITHUB_STEP_SUMMARY"
+        [ "$TAG_SHA" = "$SHA" ] || { echo "::error::The tag did not move to $SHA"; exit 1; }
+        case "$LATEST" in ci-*) echo "::error::$LATEST became the latest release"; exit 1 ;; esac
