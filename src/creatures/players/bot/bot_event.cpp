@@ -8343,10 +8343,27 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					kiteLog("barrel", threats, kFtBarrel);
 					return true;
 				}
-				// One lurer (rank 1; alone: the lead) keeps the king on itself 2-3 off near the cauldron, where the beers
-				// roll out, and stands 2 beyond each beer; the lead only works the barrel; the rest keep 3 off at the station
-				// farthest from him (arm b1: the lead walked barrel -> lure -> barrel, 4-19 s a drink, chuck 79 s).
-				const bool chased = rank == std::min<size_t>(1, team.size() - 1);
+				// Between beers a baiter (rank 1; alone: the lead) keeps the king on itself 3 off by the cauldron, where the
+				// beers roll out, while the lead works the barrel; the rest keep 3 off at the station farthest from him
+				// (arm b1: the lead walked barrel -> lure -> barrel, 4-19 s a drink, chuck 79 s).
+				const bool baiter = rank == std::min<size_t>(1, team.size() - 1);
+				// with a beer out, the bot the king walks to (the nearest; arm b2: he kept after the lead while the
+				// lurer waited on its spot, 81 s for one drink) stands beyond it
+				bool chased = true;
+				if (king) {
+					const Position kp = king->getPosition();
+					const int32_t mineD = std::max(std::abs(here.x - kp.x), std::abs(here.y - kp.y));
+					for (const auto g : team) {
+						const auto mate = g != bot.guid ? g_game().getPlayerByGUID(g) : nullptr;
+						if (mate && kFtArena.contains(toPt(mate->getPosition()))) {
+							const Position mp = mate->getPosition();
+							const int32_t d = std::max(std::abs(mp.x - kp.x), std::abs(mp.y - kp.y));
+							if (d < mineD || (d == mineD && g < bot.guid)) {
+								chased = false;
+							}
+						}
+					}
+				}
 				if (king && beer && chased) {
 					const botevent::Pt spot = botevent::feast::lureSpot(grid, toPt(king->getPosition()), toPt(beer->getPosition()));
 					const Position lure = spot.x != 0 ? toPos(spot) : station;
@@ -8354,7 +8371,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					kiteLog("lure", threats, lure);
 					return true;
 				}
-				if (king && chased && !lead) {
+				if (king && !beer && baiter && !lead) {
 					arenaStep(kFtCauldron, threats, 3); // the king follows; the next beer rolls out 2-4 tiles from the cauldron
 					kiteLog("bait", threats, kFtCauldron);
 					return true;
