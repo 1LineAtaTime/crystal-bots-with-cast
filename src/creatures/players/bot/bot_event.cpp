@@ -8154,9 +8154,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			auto kiteLog = [&](const char* mode, const std::vector<botevent::Pt> &threats, const Position &goal) {
 				if (now - run.odKiteLogMs >= 10000) {
 					run.odKiteLogMs = now;
-					g_logger().info("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) steps={} lures={} rank={}/{} at=({},{})", bot.name,
-					                bot.guid, fv.stage, mode, botevent::feast::reachOf(threats, pos3), goal.x, goal.y, run.odTrap.x, run.odTrap.y, run.odKiteSteps, run.odLures,
-					                rank, team.size(), here.x, here.y);
+					g_logger().info("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) beer=({},{}) steps={} lures={} rank={}/{} at=({},{})",
+					                bot.name, bot.guid, fv.stage, mode, botevent::feast::reachOf(threats, pos3), goal.x, goal.y, run.odTrap.x, run.odTrap.y, run.odHerdBeer.x,
+					                run.odHerdBeer.y, run.odKiteSteps, run.odLures, rank, team.size(), here.x, here.y);
 				}
 			};
 			if (fv.kind == botevent::feast::Kind::BEER) {
@@ -8229,7 +8229,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					threats.push_back(toPt(c->getPosition()));
 				}
 				if (els.empty()) {
-					// out of the beers' way: the station farthest from every captured beer
+					// out of the beers' way and off their way in: far from every captured beer and from the casks (a beer
+					// runs from the nearest player: bots waiting at the north table turned the last beer back from the
+					// casks again and again, arm b3: 107 s for it)
 					Position spot = station;
 					int32_t farthest = -1;
 					for (const auto &st : kStations) {
@@ -8237,6 +8239,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						for (const auto &c : captured) {
 							d = std::min<int32_t>(d, std::max(std::abs(st.x - c->getPosition().x), std::abs(st.y - c->getPosition().y)));
 						}
+						d += 2 * std::max(std::abs(st.x - kFtCasksMid.x), std::abs(st.y - kFtCasksMid.y));
 						if (d > farthest) {
 							farthest = d;
 							spot = st;
