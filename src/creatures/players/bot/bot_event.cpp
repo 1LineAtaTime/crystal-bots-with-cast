@@ -1529,7 +1529,7 @@ namespace {
 		uint64_t herdSteps = 0, barrelUses = 0, treasureHits = 0, thrownOut = 0, joinFeastCool = 0, joinFeastReal = 0, feastPoints = 0, beerDodges = 0;
 		// the chasers' stages (feast::kiteStep): hastes cast, decisions spent on a lure spot, the core's hits as the
 		// mirror counts them per feast (summed at each feast end), the feasts whose end was seen
-		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0, casksInside = 0, pocketInside = 0, feastPockets = 0;
+		uint64_t feastHastes = 0, lureWaits = 0, feastHitsSeen = 0, feastEnds = 0, feastBestStage = 0, herdStuck = 0, slowKeeps = 0, kingFetches = 0, openRuns = 0, feastDecisions = 0, feastSlowDecisions = 0, casksInside = 0, pocketInside = 0, feastPockets = 0, feastEscapes = 0;
 		int64_t feastGridMs = 0;
 		int32_t feastHitsSeq = -1, feastCurHits = 0, feastCurStage = 0;
 		bool feastTrace = false;
@@ -1981,12 +1981,12 @@ namespace {
 			odFeast(OTSYS_TIME()); // the tally of a feast that ended with every bot gone (nobody else reads the mirror then)
 			return fmt::format("pulls={} starts={} won={} other={} busy={} stewFetch={} stewRight={} stewWrong={} trapsArmed={} herdSteps={} barrel={} treasureHits={} "
 			                   "thrownOut={} beerDodges={} points={} joinCool={} joinReal={} laneViolations={} hastes={} lureWaits={} feastEnds={} hits={} hitsPerFeast={:.1f} "
-			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={} casksInside={} pocketInside={} pockets={}",
+			                   "bestStage={} herdStuck={} slowKeeps={} kingFetches={} openRuns={} decisions={} slowDec={} casksInside={} pocketInside={} pockets={} escapes={}",
 			                   s_od.feastPulls, s_od.feastStarts, s_od.feastWon, s_od.feastOther, s_od.feastBusy, s_od.stewFetch, s_od.stewRight, s_od.stewWrong,
 			                   s_od.trapsArmed, s_od.herdSteps, s_od.barrelUses, s_od.treasureHits, s_od.thrownOut, s_od.beerDodges, s_od.feastPoints, s_od.joinFeastCool,
 			                   s_od.joinFeastReal, s_od.laneViolations, s_od.feastHastes, s_od.lureWaits, s_od.feastEnds, s_od.feastHitsSeen,
 			                   s_od.feastEnds > 0 ? static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds) : 0.0, s_od.feastBestStage, s_od.herdStuck, s_od.slowKeeps, s_od.kingFetches, s_od.openRuns,
-			                   s_od.feastDecisions, s_od.feastSlowDecisions, s_od.casksInside, s_od.pocketInside, s_od.feastPockets);
+			                   s_od.feastDecisions, s_od.feastSlowDecisions, s_od.casksInside, s_od.pocketInside, s_od.feastPockets, s_od.feastEscapes);
 		}
 		if (e == EventId::DEVO_GIRL) {
 			// closed loop: counted / greets >= 50% (the core counts one greeting per 60 s); gateFails / gateSteps <= 10%
@@ -8380,6 +8380,36 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						return true;
 					}
 				}
+				// #feast-wins: a work goal (trap to arm, lure spot) the bot does not reach before every elemental would lead it
+				// through or along the pack (debug 365275b9: a herder walking to a trap north of two chasers fled south into
+				// the barrel nook, 14 hits). Then it runs to its own escape region first (feast::safeGoal, mode=escape).
+				const int32_t meMs = std::max<int32_t>(50, player->getStepDuration(DIRECTION_NORTH));
+				int32_t elStepMs = 0;
+				for (const auto &c : els) {
+					const int32_t d = c->getStepDuration(DIRECTION_NORTH);
+					elStepMs = elStepMs == 0 ? d : std::min(elStepMs, d);
+				}
+				elStepMs = std::max<int32_t>(50, elStepMs);
+				auto escapeUnlessFirst = [&](const Position &workGoal) {
+					std::vector<botevent::Pt> close;
+					for (const auto &t : threats) {
+						if (botevent::feast::reach(t, pos3) <= 5) {
+							close.push_back(t);
+						}
+					}
+					if (close.empty() || botevent::feast::firstTo(grid, pos3, toPt(workGoal), close, meMs, elStepMs)) {
+						return false;
+					}
+					const botevent::Pt sg = botevent::feast::safeGoal(grid, pos3, threats, meMs, elStepMs);
+					if (sg.x == pos3.x && sg.y == pos3.y) {
+						return false;
+					}
+					const Position eg = toPos(sg);
+					arenaStep(eg, threats, 3);
+					s_od.feastEscapes++;
+					kiteLog("escape", threats, eg);
+					return true;
+				};
 				// the trap this bot works with: kept while it is a trap no chaser stands next to, else the cheapest
 				std::vector<botevent::feast::Trap> traps;
 				int32_t mine = -1;
@@ -8422,6 +8452,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.nextActMs = now + uniform_random(150, 300);
 						return true;
 					}
+					if (escapeUnlessFirst(trapPos)) {
+						return true;
+					}
 					arenaStep(trapPos, threats, 2);
 					kiteLog("arm", threats, trapPos);
 					return true;
@@ -8450,6 +8483,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				// 2 off the chasers even on the lure spot: the bot gives way along the line and the chaser walks over the
 				// trap after it (waiting at reach 1 cost hits: debug, a second elemental closed in; arm b1, a lvl-1397 bot
 				// hit 3 times in 4 s on a spot 1 beyond the trap)
+				if (here != lure && escapeUnlessFirst(lure)) {
+					return true;
+				}
 				arenaStep(lure, threats, 2);
 				kiteLog("lure", threats, lure);
 				return true;
