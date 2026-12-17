@@ -1929,7 +1929,16 @@ namespace botevent {
 					}
 					safe = std::min(safe, want);
 					const int32_t togo = g.in(p.x, p.y) && fld[g.idx(p.x, p.y)] != INT32_MAX ? fld[g.idx(p.x, p.y)] : 999;
-					const int64_t score = static_cast<int64_t>(safe) * 100000 - roomCost - static_cast<int64_t>(togo) * 10 - (diag ? 5 : 0) - (stay ? 0 : 1);
+					// In reach of a chaser every tile scores 0: then away from them (the summed distance, 8 at most each) and
+					// never stand (debug trace: a bot next to two elementals stayed 7 s on one tile, 9 hits).
+					int64_t away = 0;
+					if (safe <= 0) {
+						for (const auto &t : threats) {
+							away += std::min(8, std::abs(t.x - p.x) + std::abs(t.y - p.y));
+						}
+					}
+					const int64_t stuck = stay && !threats.empty() && reachOf(threats, me) == 0 ? 2000 : 0;
+					const int64_t score = static_cast<int64_t>(safe) * 100000 + away * 60 - stuck - roomCost - static_cast<int64_t>(togo) * 10 - (diag ? 5 : 0) - (stay ? 0 : 1);
 					if (score > bestScore) {
 						bestScore = score;
 						best = p;

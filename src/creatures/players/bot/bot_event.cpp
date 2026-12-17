@@ -7974,6 +7974,17 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			// One step of a walk inside the arena: the kernel's pick among here and the 8 neighbours (never next to a
 			// chaser when another tile is open, orthogonal before diagonal), queued straight to the server. Returns the
 			// tile chosen (here = stays).
+			// A walk of several steps that starts at once: Creature::startAutoWalk waits a whole step (3 after a diagonal)
+			// before the first of a list longer than one, but takes a single step right away and keeps walking while the
+			// list has more; so one step is started and the rest put behind it (debug trace: one step a decision, ~0.55 s,
+			// slower than the elementals; every decision "walk=0").
+			auto walkNow = [&](const std::vector<Direction> &dirs) {
+				player->startAutoWalk({ dirs.front() });
+				if (!player->listWalkDir.empty() && dirs.size() > 1) {
+					player->listWalkDir.assign(dirs.rbegin(), dirs.rend()); // the next step is taken from the back
+				}
+				run.odKiteSteps += static_cast<int32_t>(dirs.size());
+			};
 			auto arenaStep = [&](const Position &goal, const std::vector<botevent::Pt> &threats, int32_t want) -> Position {
 				std::vector<botevent::Pt> blocked;
 				for (const auto &cr : creaturesIn(kFtArena, [&](const std::shared_ptr<Creature> &c) { return c != player; })) {
@@ -8032,9 +8043,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (!player->listWalkDir.empty()) {
 						return np; // a walk down the field is under way: the next decision after it
 					}
-					std::reverse(dirs.begin(), dirs.end()); // startAutoWalk takes the first step from the back
-					player->startAutoWalk(dirs);
-					run.odKiteSteps += static_cast<int32_t>(dirs.size());
+					walkNow(dirs);
 					return np;
 				}
 				// Chasers near: the next ~0.7 s of steps (the engine decides again in ~0.5 s and replaces them), the
@@ -8067,12 +8076,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					player->listWalkDir.clear();
 					player->stopEventWalk();
 				}
-				if (dirs.size() > 1 && player->getWalkDelay() <= 0) {
-					dirs.resize(1); // standing: one step goes at once; the rest follows at the next decision
-				}
-				std::reverse(dirs.begin(), dirs.end()); // startAutoWalk takes the first step from the back
-				player->startAutoWalk(dirs);
-				run.odKiteSteps += static_cast<int32_t>(dirs.size());
+				walkNow(dirs);
 				return np;
 			};
 			if (fv.kind == botevent::feast::Kind::STEW) {
