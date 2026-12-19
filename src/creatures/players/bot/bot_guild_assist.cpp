@@ -838,7 +838,8 @@ bool BotEngine::tickGuildAssistAlly(BotState& bot, const std::shared_ptr<Player>
 				player->listWalkDir.clear();
 				player->stopEventWalk();
 			}
-			const bool justified = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos);
+			const bool justified = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos)
+				&& botcompat::preparePvp(player, ap, botpvp::Intent::Defence);
 			if (!justified) {
 				if (!a.holdLogged) {
 					a.holdLogged = true;

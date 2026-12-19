@@ -7196,6 +7196,9 @@ void BotEngine::processBot(BotState& bot) {
 		tryOpportunisticMount(bot, player);
 	}
 
+	if (bot.state != BotAIState::PK_ATTACK && bot.state != BotAIState::COMBAT && bot.state != BotAIState::PARTY)
+		botcompat::resetHand(player);
+
 	// Dispatch by state
 	// #120: give a walk that was issued off-screen its observed-tier pause roll on the first tick
 	// it is watched. Before the state handler so a pause it starts is seen by this tick's logic.
@@ -7337,7 +7340,12 @@ void BotEngine::doIdle(BotState& bot) {
 				if (dist <= 7 && bot.currentPos.z == tpos.z) {
 					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}",
 						reTarget->getName(), dist));
-					player->setSecureMode(false);  // Allow attacking unmarked players
+					if (!botcompat::preparePvp(player, reTarget, botpvp::Intent::Focus)) {
+						s_reengageTarget.erase(bot.guid);
+						s_reengageUntil.erase(bot.guid);
+						return;
+					}
+					if (!g_game().isExpertPvp()) player->setSecureMode(false);
 					bot.state = BotAIState::PK_ATTACK;
 					bot.pkTarget = reIt->second;
 					bot.combatStartTime = OTSYS_TIME();

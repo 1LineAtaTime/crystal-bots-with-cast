@@ -6332,6 +6332,14 @@ bool Player::setFollowCreature(const std::shared_ptr<Creature> &creature) {
 }
 
 bool Player::setAttackedCreature(const std::shared_ptr<Creature> &creature) {
+	// Bots select directly, bypassing Game::playerSetAttackedCreature. Use the same
+	// selection guard (including the explicit fist) before scheduling a swing.
+	if (isBotPlayer() && creature && creature->getPlayer() && g_game().isExpertPvp()
+	    && (creature->isRemoved() || !creature->getTile() || !getTile()
+	        || Combat::canTargetCreature(static_self_cast<Player>(), creature) != RETURNVALUE_NOERROR)) {
+		setAttackedCreature(nullptr);
+		return false;
+	}
 	if (!Creature::setAttackedCreature(creature)) {
 		sendCancelTarget();
 		return false;

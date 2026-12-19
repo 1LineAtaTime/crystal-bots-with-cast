@@ -4823,6 +4823,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			auto target = g_game().getPlayerByName(targetName);
 			if (!target) return fmt::format("Player '{}' not found or offline.", targetName);
 			if (target->getID() == player->getID()) return "Cannot PK self.";
+			if ((g_game().isExpertPvp() && inHumanLedParty(bot)) || !botcompat::preparePvp(player, target, botpvp::Intent::Focus))
+				return "PvP target refused.";
 
 			bot.pkTarget = target->getID();
 			bot.combatDecision = "fight";
@@ -4832,7 +4834,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			bot.combatHpBaseline = 0;
 			bot.combatStalemateCount = 0;
 			bot.pvpManaSpent = 0;
-			player->setSecureMode(false);  // Allow attacking unmarked players
+			if (!g_game().isExpertPvp()) player->setSecureMode(false);
 			bot.state = BotAIState::PK_ATTACK;
 			return fmt::format("Bot '{}' attacking player '{}'.", botName, target->getName());
 		}

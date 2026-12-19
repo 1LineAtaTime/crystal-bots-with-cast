@@ -1361,6 +1361,7 @@ void BotEngine::exitPartyMode(BotState& bot) {
 	if (player) {
 		auto secIt = s_partyPrevSecureMode.find(guid);
 		player->setSecureMode(secIt != s_partyPrevSecureMode.end() ? secIt->second : true);
+		botcompat::resetHand(player);
 	}
 
 	// Clear all party static maps for this bot
@@ -1412,6 +1413,10 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	// exactly as the gang / vigilante / random-PK paths already do before they engage.
 	// exitPartyMode restores the pre-party value from s_partyPrevSecureMode.
 	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature>& tgt) {
+		if (g_game().isExpertPvp()) {
+			botcompat::preparePvp(player, tgt, botpvp::Intent::Defence);
+			return;
+		}
 		const bool wantSecure = !(tgt && tgt->getPlayer());
 		if (player->hasSecureMode() != wantSecure) {
 			player->setSecureMode(wantSecure);

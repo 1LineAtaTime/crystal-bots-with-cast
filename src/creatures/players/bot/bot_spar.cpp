@@ -87,6 +87,8 @@ bool BotEngine::sparNearDepot(const BotState& bot) const {
 }
 
 bool BotEngine::sparEligible(const BotState& bot, bool forced) const {
+	// Sparring uses synthetic party damage outside the normal combat gates.
+	if (g_game().isExpertPvp()) return false;
 	if (!bot.active || bot.hibernated || bot.deathPauseUntil > 0 || bot.advStoneActive) return false;
 	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
 	if (bot.huntScriptId != 0 || bot.partyHuntId != 0) return false;
