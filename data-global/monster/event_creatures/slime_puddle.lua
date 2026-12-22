@@ -1,4 +1,4 @@
--- Last Creep Standing, spawned only by data/scripts/seasonal/events/last_creep_standing.lua
+-- Last Creep Standing, spawned only by data-global/scripts/annual_events/last_creep_standing/last_creep_standing.lua
 -- on Kurik's illusionist stage for a round.
 -- Slime Puddle: a trap; remains stationary; paralyzing berserk (an area around itself); "Don't step next
 -- to him". The paralysis is Crystal's own monster spell "slime puddle paralyze" (data-global/scripts/spells/monster/

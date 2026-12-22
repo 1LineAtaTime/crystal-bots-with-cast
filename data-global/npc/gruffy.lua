@@ -1,5 +1,5 @@
 -- Gruffy (Annual Autumn Vintage). Spawned only during the event by
--- data/scripts/seasonal/events/autumn_vintage.lua, in the Winterberry cellar (32569,31566,8).
+-- data-global/scripts/annual_events/autumn_vintage/autumn_vintage.lua, in the Winterberry cellar (32569,31566,8).
 -- Dialogue: the official Annual Autumn Vintage quest details transcripts and the s2ward/tibia NPC text dump
 -- (data/npcs/text/Various/Gruffy.txt); sounds: Gruffy. The outfit is our pick.
 local internalNpcName = "Gruffy"
@@ -16,7 +16,10 @@ npcConfig.walkRadius = 0
 
 npcConfig.outfit = {
 	lookType = 128,
-	lookHead = 78, lookBody = 87, lookLegs = 94, lookFeet = 114,
+	lookHead = 78,
+	lookBody = 87,
+	lookLegs = 94,
+	lookFeet = 114,
 }
 
 npcConfig.flags = {

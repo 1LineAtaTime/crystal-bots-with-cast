@@ -97,7 +97,7 @@ namespace {
 	inline bool isWerecreatureName(const std::string &lowerName) {
 		return lowerName == "werebadger" || lowerName == "wereboar" || lowerName == "werebear" || lowerName == "werewolf" || lowerName == "werefox";
 	}
-	// The Lightbearer (data/scripts/seasonal/events/lightbearer.lua). Site 0 is
+	// The Lightbearer (data-global/scripts/annual_events/lightbearer/lightbearer.lua). Site 0 is
 	// Lucius in Yalahar (the magical torch), 1..2 the basins bots go to; `core` = the core's basin
 	// index (0-based, BASINS in lightbearer.lua), `basin` = the basin item's tile. The other eight
 	// basins are left to players: no planner way in (Dwacatra, Tarpit Tomb), synthetic bridges in the
@@ -162,7 +162,7 @@ namespace {
 	constexpr int64_t MARK_STEP_WALK_MS = 45000; // a tile not reached in this long is given up (retry)
 	constexpr int32_t MARK_STEP_TRIES = 3; // steps that the core did not count, or tiles not reached
 	constexpr int64_t MARK_TILE_BUSY_MS = 30000; // every goal tile taken by someone else this long: fail
-	// Stampede (Mini World Change): data/scripts/seasonal/events/mini_world_changes.lua keeps 16 Terrified
+	// Stampede (Mini World Change): data-global/scripts/world_changes/stampede.lua keeps 16 Terrified
 	// Elephants on the old raid strip (32825-32888, 32667-32675, z7) east of Port Hope while the change is
 	// active (officially: near the Deeper Banuta shortcut, only during the change). Leg 2160: Port Hope temple
 	// -> the jungle road -> the strip; leg 2161 the way back. Every pair walked / zrouted in botnavsim.
@@ -327,8 +327,8 @@ namespace {
 		// telemetry, totals since load
 		std::array<uint64_t, EV_N> joins {}, arrives {}, leaves {}, aborts {};
 		std::array<std::array<uint64_t, 9>, EV_N> verdicts {};
-		// Full Moon (#43): the Lua calendar's public record (KV `seasonal` / `full_moon`, written by
-		// data/scripts/seasonal/lib/runtime.lua at boot and server save) and the live surface census.
+		// Full Moon: the scheduler's `full_moon` window (botcompat::eventView, data/XML/events.xml)
+		// and the live surface census.
 		int64_t nextMoonMs = 0;
 		bool moonKvFound = false, moonKvActive = false;
 		bool moonWeresSeen = false; // werecreatures seen on the surface during this full moon (latched until it ends)
@@ -365,8 +365,9 @@ namespace {
 		std::map<std::string, uint64_t> markFails;
 		uint64_t markJoinDone = 0, markJoinBrutus = 0, markJoinAsleep = 0;
 		std::vector<int32_t> markTripSec; // seconds from setting off to the core counting the step
-		// Mini World Change adapters: the calendar's public record (KV `seasonal` / `mwc_stampede`,
-		// `mwc_fury_gates`) and the live world (elephants on the strip; which gate tile carries aid 9710).
+		// Mini World Change adapters: the day's roll of each world change script (Stampede: KV `stampede` /
+		// `active`; Fury Gates: the gate its overlay put on the map) and the live world (elephants on the
+		// strip; which gate tile carries aid 9710).
 		int64_t nextMwcMs = 0;
 		bool stampKvFound = false, stampKvActive = false, stampSeen = false; // seen: latched for the occurrence
 		int64_t stampEndTs = 0;
@@ -378,7 +379,7 @@ namespace {
 		int32_t furyLive = 0; // monsters alive in the dungeon
 		uint64_t furyKills = 0, gateSteps = 0, gateBounces = 0, exitSteps = 0;
 		std::unordered_map<uint32_t, std::string> mwcTarget; // guid -> name of the creature it fights (kill line)
-		// The Lightbearer (#52): the calendar record (KV `seasonal`/`lightbearer`) and the core's world
+		// The Lightbearer: the scheduler's `lightbearer` window (botcompat::eventView) and the core's world
 		// state (KV `lightbearer`/`world`: result, each basin's last lighting), read every 10 s; each
 		// bot's torch / lit basins as last read from its player KV; the closed-loop counters.
 		int64_t nextLbMs = 0;
@@ -459,7 +460,7 @@ namespace {
 	constexpr int64_t FURY_FC_WALK_MS = 45000; // the walk to a tile beside the hole / stairs (<= 20 tiles)
 	constexpr int64_t CAKE_REACH_MS = 45000; // the stand is <= 10 tiles from every edible tile
 
-	// Christmas (#59): the calendar's public record (KV `seasonal` / `christmas`: active, occ), the live
+	// Christmas: the scheduler's `christmas` window (botcompat::eventView: active, occ = its start), the live
 	// goblins per raid city (3 s scan while the calendar is on or the raid forced), each city's raid episode
 	// (first wave seen -> last wave over, botevent::christmas::cityRaided), the Santas on the map (30 s scan),
 	// each bot's present claim as last read from its player KV, and the closed-loop counters.
@@ -1049,7 +1050,7 @@ namespace {
 		return l > 0 ? static_cast<int32_t>(std::max<int64_t>(0, (l + 10800 - nowTs) / 60)) : 180;
 	}
 	// The bot's torch and lit basins as the core keeps them: the magical torch in its inventory,
-	// Seasonal.claim's `lightbearer-torch` (= this occurrence: Lucius gave it its one torch) and the
+	// AnnualEvents.claim's player KV `lightbearer`/`claim-torch` (= this occurrence: Lucius gave it its one torch) and the
 	// player KV `lightbearer`/`lit` = { occ, mask }.
 	const LbPlayer &lbPlayerRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs) {
 		const int64_t now = OTSYS_TIME();
@@ -1066,7 +1067,7 @@ namespace {
 		if (s_ev.lbOcc == 0) {
 			return c;
 		}
-		if (const auto v = player->kv()->scoped("seasonal")->get("lightbearer-torch"); v) {
+		if (const auto v = player->kv()->scoped("lightbearer")->get("claim-torch"); v) {
 			c.s.torchGiven = std::llround(v->getNumber()) == s_ev.lbOcc;
 		}
 		const auto v = player->kv()->scoped("lightbearer")->get("lit");
@@ -1312,7 +1313,7 @@ namespace {
 
 	// =========================================================================================
 	// Orcsoberfest and Rise of Devovorga (#68): the strategy table (the core's own
-	// positions: data/scripts/seasonal/events/orcsoberfest*.lua, devovorga.lua), the world adapter's cache and
+	// positions: data-global/scripts/annual_events/orcsoberfest/orcsoberfest*.lua, devovorga.lua), the world adapter's cache and
 	// the closed-loop counters.
 	// =========================================================================================
 	// The island: the tent teleport south of Thais (placed only inside the window with the island loaded) and
@@ -1545,7 +1546,7 @@ namespace {
 
 	struct OdWorld {
 		int64_t nextMs = 0;
-		// Orcsoberfest: the calendar record (KV `seasonal`/`orcsoberfest`), the tent teleport, the cauldron
+		// Orcsoberfest: the schedule (botcompat::eventView), the tent teleport, the cauldron
 		bool orKvFound = false, orKvActive = false, tent = false;
 		int32_t cauldron = -1; // kOrTowns index of the cauldron on the map (-1 = none)
 		Position cauldronPos {};
@@ -1554,7 +1555,7 @@ namespace {
 		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
 		int32_t orgersZ11 = 0, orgersZ12 = 0;
 		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0, pushes = 0;
-		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
+		// Rise of Devovorga: the schedule (events.xml `devovorga`) and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
 		int64_t dvOcc = 0, dvRewardUntil = 0;
@@ -2092,8 +2093,8 @@ namespace {
 
 
 	// =========================================================================================
-	// Last Creep Standing: the core's own positions (data/scripts/seasonal/events/
-	// last_creep_standing.lua; the stage is data-global/world/annual_events/last_creep_standing/stage.otbm), the world
+	// Last Creep Standing: the core's own positions (data-global/scripts/annual_events/
+	// last_creep_standing/last_creep_standing.lua; the stage is data-global/world/annual_events/last_creep_standing/stage.otbm), the world
 	// adapter's cache and the closed-loop counters. Casper's room (z9) under the
 	// stairs north of Darashia, his carpet, Kurik's stage (z11) the round teleports onto, the eight side rooms behind
 	// the teleporters, the reward room (z10). The white start floor is read from the loaded map (ground 409 under the
@@ -2117,7 +2118,7 @@ namespace {
 
 	struct LcsWorld {
 		int64_t nextMs = 0;
-		// the calendar record, the core's world (KV last_creep_standing/world; nextTs / roundOn written by the round's
+		// the scheduler's window, the core's world (KV last_creep_standing/world; nextTs / roundOn written by the round's
 		// schedule), Casper, the stage map
 		bool kvFound = false, kvActive = false, world = false, roundOn = false, casper = false, built = false;
 		int64_t nextTs = 0;
@@ -2481,9 +2482,9 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Orcsoberfest (#85) / Rise of Devovorga (#68): calendar records, the tent, the cauldron, the core's world state.
+	// --- Orcsoberfest / Rise of Devovorga: the scheduler's windows, the tent, the cauldron, the core's world state.
 	eventOdWorldTick(nowMs);
-	// --- Last Creep Standing (#68): the calendar record, the core's round schedule, Casper, the stage map.
+	// --- Last Creep Standing: the schedule (events.xml), the core's round schedule, Casper, the stage map.
 	eventLcsWorldTick(nowMs);
 
 	// --- Winterlight Solstice: the schedule (events.xml) + both boats + the island census, every 10 s.
@@ -2514,14 +2515,16 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- The Lightbearer (#52): the calendar record + the core's world state, every 10 s. Both keys are
-	// written at boot (runtime.lua / lightbearer.lua), so they are in the KV cache (no DB read per get).
+	// --- The Lightbearer: the schedule (events.xml) + the core's world state, every 10 s. The world
+	// key is written at boot (lightbearer.lua), so it is in the KV cache (no DB read per get).
 	if (nowMs >= s_ev.nextLbMs) {
 		s_ev.nextLbMs = nowMs + 10000;
 		const bool wasActive = s_ev.lbKvActive;
 		const int32_t wasResult = s_ev.lbResult;
-		s_ev.lbKvActive = botcompat::kvMapBool("seasonal", "lightbearer", "active", false, &s_ev.lbKvFound);
-		s_ev.lbOcc = std::llround(botcompat::kvMapNumber("seasonal", "lightbearer", "occ", 0));
+		const auto lb = botcompat::eventView("lightbearer");
+		s_ev.lbKvFound = lb.found;
+		s_ev.lbKvActive = lb.active;
+		s_ev.lbOcc = lb.start;
 		s_ev.lbWorldFound = false;
 		s_ev.lbWorldOcc = 0;
 		s_ev.lbResult = -1;
@@ -6559,8 +6562,8 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 // Orcsoberfest (#85) + Rise of Devovorga (#68)
 // =============================================================================================
 
-// World adapter, every 10 s: the calendar records (KV `seasonal`), the tent teleport, the cauldron (a scan of
-// the 17 spots), the island census, the core's Devovorga world state (KV `devovorga`/`world`), and the tiles
+// World adapter, every 10 s: the scheduler's windows (botcompat::eventView), the tent teleport, the cauldron (a scan of
+// the 17 spots), the island census, the core's Devovorga world state (KV `devovorga`/`world`; the window from events.xml), and the tiles
 // bot pathfinding routes around while the island is open.
 void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	if (nowMs < s_od.nextMs) {
@@ -6571,7 +6574,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	const bool orWas = s_od.orKvActive, tentWas = s_od.tent;
 	const int32_t cauldronWas = s_od.cauldron;
 	const Position cauldronPosWas = s_od.cauldronPos;
-	s_od.orKvActive = botcompat::kvMapBool("seasonal", "orcsoberfest", "active", false, &s_od.orKvFound);
+	const auto orView = botcompat::eventView("orcsoberfest");
+	s_od.orKvFound = orView.found;
+	s_od.orKvActive = orView.active;
 	s_od.tent = tileHasItemId(kOrTent, kOrTentItem);
 	if (s_od.tent) {
 		// The cauldron: the last place first, else the 17 spots' free-tile rings (freeSpot: radius 4).
@@ -6665,7 +6670,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	// --- Rise of Devovorga
 	const bool dvWas = s_od.dvKvActive, openWas = odPortalsOpen(), rewardWas = odRewardOpen();
 	const int32_t stageWas = s_od.dvStage;
-	s_od.dvKvActive = botcompat::kvMapBool("seasonal", "devovorga", "active", false, &s_od.dvKvFound);
+	const auto dv = botcompat::eventView("devovorga");
+	s_od.dvKvFound = dv.found;
+	s_od.dvKvActive = dv.active;
 	const auto w = g_kv().scoped("devovorga")->get("world");
 	s_od.dvWorld = w && std::holds_alternative<MapType>(w->getVariant());
 	if (s_od.dvWorld) {
@@ -9644,7 +9651,7 @@ std::string BotEngine::eventOdStatus() const {
 // Last Creep Standing: the world adapter, the join gate, the round, the way out
 // =============================================================================================
 
-// Every 5 s: the calendar record, the core's world (nextTs / roundOn / wins, last_creep_standing.lua), Casper on the
+// Every 5 s: the scheduler's window, the core's world (nextTs / roundOn / wins, last_creep_standing.lua), Casper on the
 // map, the stage map loaded (the white floor at its centre). The eight teleporters go on the bots' avoid list while
 // the stage is there: a bot walking the chamber to its own gate never steps on a wrong one by the way.
 void BotEngine::eventLcsWorldTick(int64_t nowMs) {
@@ -9656,7 +9663,9 @@ void BotEngine::eventLcsWorldTick(int64_t nowMs) {
 	const bool kvWas = s_lcs.kvActive, worldWas = s_lcs.world, roundWas = s_lcs.roundOn, casperWas = s_lcs.casper, builtWas = s_lcs.built;
 	const int64_t nextWas = s_lcs.nextTs;
 	const int32_t winsWas = s_lcs.wins, heldWas = s_lcs.held;
-	s_lcs.kvActive = botcompat::kvMapBool("seasonal", "last_creep_standing", "active", false, &s_lcs.kvFound);
+	const auto lcsView = botcompat::eventView("last_creep_standing");
+	s_lcs.kvFound = lcsView.found;
+	s_lcs.kvActive = lcsView.active;
 	if (s_lcs.kvActive || forced) {
 		const auto w = g_kv().scoped("last_creep_standing")->get("world");
 		s_lcs.world = w && std::holds_alternative<MapType>(w->getVariant());
@@ -9879,7 +9888,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 				g_logger().info("[EVENT] lcs wand bot='{}' guid={} talks={} total={}", bot.name, bot.guid, run.lcsTalkTries + 1, s_lcs.wandsGot);
 				castLog(bot, "EVENT: got Casper's shapechanger");
 			} else if (++run.lcsTalkTries >= 3) {
-				lcsFail("wand_refused"); // the core gives one per character (player KV lcs-wand): this one lost it
+				lcsFail("wand_refused"); // the core gives one per character (player KV last_creep_standing/wand): this one lost it
 			}
 			return true;
 		}
@@ -11039,7 +11048,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	std::string sub, a1;
 	ss >> sub >> a1;
 	if (sub == "onrun") {
-		// #68: the core's Devovorga gates ask this (devovorga.lua botOnDevoRun): a bot passes them only on a run.
+		// the core's Devovorga gates ask this (data/scripts/bot_events/devovorga.lua turnBack): a bot passes them only on a run.
 		const auto it = eventRuns_.find(bot.guid);
 		return it == eventRuns_.end() ? std::string("onrun none") : fmt::format("onrun {}", botevent::eventName(it->second.ev));
 	}

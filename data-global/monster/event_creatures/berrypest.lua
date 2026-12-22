@@ -1,5 +1,5 @@
 -- Berrypest (Annual Autumn Vintage): spawned in the Winterberry cellar vat
--- by data/scripts/seasonal/events/autumn_vintage.lua. Berrypest: 500 hp, 0 exp, no
+-- by data-global/scripts/annual_events/autumn_vintage/autumn_vintage.lua. Berrypest: 500 hp, 0 exp, no
 -- attacks, follows players, looks like an Insect Swarm, speed 105, race 691, 5 bestiary kills.
 local mType = Game.createMonsterType("Berrypest")
 local monster = {}

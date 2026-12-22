@@ -150,10 +150,32 @@
 		<colors colordark="#6c3483" colorlight="#a569bd"/>
 		<details displaypriority="6" isseasonal="0" specialevent="0"/>
 	</event>
+	<!-- Kurik's Blessing: started by the Last Creep Standing script for 7 days when the world wins (never by date) -->
+	<event id="last_creep_standing_bonus" name="Kurik's Blessing" startdate="01/01/2000" enddate="01/02/2000" hidden="1">
+		<ingame spawnrate="120"/>
+		<description description="Last Creep Standing world reward: Kurik blessed the world with 20 % more respawn."/>
+		<colors colordark="#76448a" colorlight="#bb8fce"/>
+		<details displaypriority="6" isseasonal="0" specialevent="0"/>
+	</event>
 	<!-- the Chyllfroest area (Tinder Box quest) is open in this window; not a calendar event -->
 	<event id="mwc_chyllfroest" name="Chyllfroest" startdate="04/01" enddate="05/01" hidden="1"/>
 	<!-- disabled: its content does not exist yet (fork only, never upstream) -->
 	<event id="great_expedition" name="The Great Expedition" startdate="08/05" enddate="08/12" rewarddays="7" enabled="0"/>
+	<!-- disabled (fork only): the event maps do not match the real ones well enough yet. The real dates: Friday -> Monday
+	     when that Friday is the 18th-23rd, not in March, September or October (only the 18th-20th in February and June);
+	     the third Friday is the closest rule events.xml has -->
+	<event id="pirates_death" name="A Pirate's Death to Me" weekday="friday" week="3" days="3" months="1,2,4,5,6,7,8,11,12" rewarddays="5" enabled="0">
+		<description description="World Task: help the Ghost Captain find his crew. Ask Smaralda south of the Thais lighthouse for a soul seeing, catch spectral scum in the towns and sail the netherworld with three others of your soul mark."/>
+		<colors colordark="#2e4053" colorlight="#5d6d7e"/>
+		<details displaypriority="7" isseasonal="0" specialevent="0"/>
+	</event>
+	<!-- disabled (fork only): the event map does not match the real one well enough yet. The real dates: one day
+	     every 6 months, starting at a random time; events.xml has no such rule -->
+	<event id="nimmersatt" name="Nimmersatt's Lair" day="15" days="1" months="1,7" enabled="0">
+		<description description="World Quest: the dragon Nimmersatt is distracted. Join the heist at the coast north of Carlin and throw snowballs at the lava wall of its lair."/>
+		<colors colordark="#1b4f72" colorlight="#5dade2"/>
+		<details displaypriority="7" isseasonal="0" specialevent="0"/>
+	</event>
 	<!-- Bonus weekends: announced a few weeks ahead, one dated entry each (server save to server save) -->
 	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23/2026" enddate="12/28/2026" starthour="06:00" endhour="06:00">
 		<ingame exprate="200" skillrate="200"/>

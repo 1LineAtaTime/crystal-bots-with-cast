@@ -1,4 +1,4 @@
--- Nimmersatt's Lair, spawned only by data/scripts/seasonal/events/nimmersatt.lua.
+-- Nimmersatt's Lair, spawned only by data-global/scripts/annual_events/nimmersatt/nimmersatt.lua.
 -- the official Nimmersatt's Lair quest details: players throw snowballs at the Lava Wall near the entrance; each snowball
 -- does some damage; the raid is over when it is brought down. official lists the "Lava Wall" among the
 -- creatures of floor -1. Its loot goes to the reward chest of everyone who hit it; the top damage dealer's share

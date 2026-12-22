@@ -11,7 +11,8 @@ local dreamCourtsConfig = {
 local dreamCourtsEvent = GlobalEvent("DreamCourts")
 
 function dreamCourtsEvent.onStartup()
-	local currentDay = os.date("%A")
+	-- The champion changes at the server save.
+	local currentDay = os.date("%A", GetLastServerSave())
 	local dayConfig = dreamCourtsConfig[currentDay]
 	if not dayConfig then
 		logger.warn("[World Change] The Dream Courts map not defined for the current day: {}", currentDay)

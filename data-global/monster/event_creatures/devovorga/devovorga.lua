@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Devovorga: 500000 hp, exp "65000?", Bosstiary Nemesis race 645, light 113/6, melee 0-3000?, great life
 -- drain beam 0-1000?, Wrath of Nature 0-4000?, heals 5000-23000?, max damage 8000; the sounds. The final, vulnerable form.
 -- Look: RME creature list (Mateuzkl/RME-CLIENTID data/1098/creatures.xml); item looks mapped server -> client id

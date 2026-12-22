@@ -1,6 +1,6 @@
 -- A Beautiful Girl: Devovorga's soul in a human body, in her lair under Vengoth (Rise of Devovorga,
 -- ). Spawned only during the event's first stage by
--- data/scripts/seasonal/events/devovorga.lua; talking to her wakes Devovorga (Devovorga.onGirlGreet counts the
+-- data-global/scripts/annual_events/devovorga/devovorga.lua; talking to her wakes Devovorga (Devovorga.onGirlGreet counts the
 -- conversations). Dialogue: the official A Beautiful Girl dialogue.
 local internalNpcName = "A Beautiful Girl"
 local npcType = Game.createNpcType(internalNpcName)
@@ -77,7 +77,7 @@ say({ "enslavers" }, "My enslavers and creators formed and summoned my soul and 
 
 npcHandler:setMessage(MESSAGE_GREET, "So you have come, |PLAYERNAME|. I hoped you would not...")
 
--- every greeting may count towards her awakening (data/scripts/seasonal/events/devovorga.lua)
+-- every greeting may count towards her awakening (data-global/scripts/annual_events/devovorga/devovorga.lua)
 npcHandler:setCallback(CALLBACK_GREET, function(npc, creature)
 	local player = Player(creature)
 	if player and Devovorga and Devovorga.onGirlGreet then

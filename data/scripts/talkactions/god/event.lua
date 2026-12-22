@@ -218,11 +218,6 @@ end
 local eventCommand = TalkAction("/event")
 
 function eventCommand.onSay(player, words, param)
-	-- fork: until data/scripts/seasonal is gone, it answers /event for the events it still drives
-	if Seasonal and Seasonal.handlesEventCommand and Seasonal.handlesEventCommand(param) then
-		return Seasonal.onEventCommand(player, words, param)
-	end
-
 	-- create log
 	logCommand(player, words, param)
 

@@ -1,5 +1,5 @@
 -- Smaralda, the clairvoyant (A Pirate's Death to Me). Spawned only while the event runs by
--- data/scripts/seasonal/events/pirates_death.lua, south of the Thais lighthouse (Smaralda:
+-- data-global/scripts/annual_events/pirates_death/pirates_death.lua, south of the Thais lighthouse (Smaralda:
 -- 125.235,126.39,7 = 32235,32295,7).
 -- Lines: the official Smaralda dialogue and s2ward/tibia data/npcs/text/Thais/Smaralda.txt (hi, name, job, old stories,
 -- fate, fortuneteller, pirate, ship, mourning isles, curse, spirit, soul seeing, join, trade, journeys, bye).
@@ -41,7 +41,7 @@ npcConfig.shop = {
 }
 
 npcType.onBuyItem = function(npc, player, itemId, subType, amount, ignore, inBackpacks, totalCost)
-	if player:isBotPlayer() then
+	if PiratesDeath and PiratesDeath.staysOut and PiratesDeath.staysOut(player) then
 		return
 	end
 	npc:sellItem(player, itemId, amount, subType, 0, ignore, inBackpacks)

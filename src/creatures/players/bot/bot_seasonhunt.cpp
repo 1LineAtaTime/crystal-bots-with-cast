@@ -9,13 +9,13 @@
 
 // #67 Nightmare Isles: hunts whose only way in is a Mini World Change portal.
 // Not an event strategy. The isles are an ordinary hunt; Crystal's
-// data-global/scripts/world_changes/nightmare_isles.lua loads one of three portal overlays at boot, and
-// only on a day the calendar rolled `mwc_nightmare_isles`. Hunt scripts 2070 / 2182 / 2183 walk from
+// data-global/scripts/world_changes/nightmare_isles.lua loads one of three portal overlays at every boot (a
+// random pick, upstream's way). Hunt scripts 2070 / 2182 / 2183 walk from
 // Darashia / Ankrahmun to one portal each and step on it; the core's MoveEvent does the rest.
 //
 // This TU only READS the core's state:
 //   - which gate tile carries the portal item (its unique id 64001-64003), every 10 s;
-//   - the calendar's public record KV `seasonal` / `mwc_nightmare_isles` (`active`), for telemetry.
+//   - nothing else: the telemetry's `kv=` / `active=` follow the portal scan (there is no calendar record).
 // A hunt whose travel_to stands on a gate tile is offered only while that gate's portal is on the map
 // (`seasonHuntClosed`, every live / virtual / party pick: `why` reason `season_closed`). The kernel half
 // (portal table, verdicts) is botevent::nightmare in bot_eventcore.hpp, unit-tested.

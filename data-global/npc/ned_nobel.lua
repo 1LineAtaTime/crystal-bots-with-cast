@@ -1,5 +1,5 @@
 -- Ned Nobel: the New Year's season rocket seller (officially: Ned Nobel). Event-only: he has no
--- spawn in the world files; data/scripts/seasonal/events/new_year.lua places him in Ab'Dendriel
+-- spawn in the world files; data-global/scripts/annual_events/new_year/new_year.lua places him in Ab'Dendriel
 -- while the "new_year" window is active and removes him afterwards. He sells the cheapest
 -- Fireworks Rocket in Tibia (50 gp; Nienna asks 1000).
 local internalNpcName = "Ned Nobel"

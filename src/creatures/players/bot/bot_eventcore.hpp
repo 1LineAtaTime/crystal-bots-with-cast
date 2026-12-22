@@ -495,7 +495,7 @@ namespace botevent {
 		bool lcsFormKnown = false; // the wand's form is on it (outfit), the gate is known
 		bool lcsSafe = false; // in a side room (the gate took it this cycle)
 		bool lcsDone = false; // the round is over for this bot (kicked to Casper's room, or in the reward room)
-		// a pirate's death: the bot's own errand (player KV `seasonal` pd-*) and the town raid
+		// a pirate's death: the bot's own errand (player KV `pirates_death`: mark, scum, bag, joined) and the town raid
 		bool pdMark = false; // Smaralda revealed the soul mark this occurrence
 		bool pdBag = false; // a Scum Bag in the backpack
 		int32_t pdScum = 0; // scum caught this occurrence (5 = enough)
@@ -1013,7 +1013,7 @@ namespace botevent {
 
 	// The Lightbearer (the official The Lightbearer quest details): fetch a magical torch from Lucius in
 	// Yalahar, then travel to the basins and use the torch on each one once (the world's timer of that
-	// basin goes back to 180 minutes). The core (data/scripts/seasonal/events/lightbearer.lua) keeps the
+	// basin goes back to 180 minutes). The core (data-global/scripts/annual_events/lightbearer/lightbearer.lua) keeps the
 	// basins and each player's lit basins; the bot reads them and never writes them.
 	inline const Strategy &lightbearerBasins() {
 		static const Strategy s { "lightbearer:basins",
@@ -1072,8 +1072,8 @@ namespace botevent {
 
 	// Christmas, the Santa visit (Santa Claus, transcript: "hi" -> "present" -> "Here is your
 	// present!"): walk to Santa Claus in a city, greet him, ask for the present. Crystal's npc/santa_claus.lua
-	// hands one present bag per character per occurrence (Seasonal.claim, player KV `seasonal` /
-	// `christmas-present`); the bot only reads that claim.
+	// hands one present bag per character per occurrence (player KV `christmas` / `present` = the window's
+	// start); the bot only reads that claim.
 	inline const Strategy &santaVisit() {
 		static const Strategy s { "santa:visit",
 			                      {
@@ -1183,8 +1183,8 @@ namespace botevent {
 	}
 
 	// DISABLED (owner, 2026-12-16: the event's map): no eventTable row, no engine half; kept for when it comes back.
-	// Nimmersatt's Lair (#68; Nimmersatt's Lair, "Rascalio"; the core: data/scripts/seasonal/events/
-	// nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
+	// Nimmersatt's Lair (Nimmersatt's Lair, "Rascalio"; the core: data-global/scripts/annual_events/
+	// nimmersatt/nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
 	// frozen lake leads into the cave; a snowball from a snow heap (one at a time, it melts in 60 s) is "used with"
 	// the Lava Wall from 6 tiles in sight (100 damage). A snowball in hand is thrown first; the brides are passive
 	// (fear, drunkenness, root; the red one burns the snowball): the bot carries on through them, as players do.
@@ -2280,9 +2280,10 @@ namespace botevent {
 	} // namespace winterlight
 
 	// Nightmare Isles Mini World Change. Not an event strategy: the isles are an
-	// ordinary hunt (hunt scripts 2070 / 2182 / 2183, one per portal) whose only way in is seasonal. Crystal's
-	// data-global/scripts/world_changes/nightmare_isles.lua loads, at boot and only on a day the calendar
-	// rolled `mwc_nightmare_isles`, one of three overlays (`Seasonal.variant`, persisted for the day). Each
+	// ordinary hunt (hunt scripts 2070 / 2182 / 2183, one per portal) whose only way in is a world change portal. Crystal's
+	// data-global/scripts/world_changes/nightmare_isles.lua loads, at boot, one of three overlays (a random
+	// pick at every startup, as upstream does; the picked one sets its GlobalStorage.WorldBoard.NightmareIsle
+	// storage). Each
 	// puts a "dimensional portal" (item 10840/10842, a MoveEvent on its unique id, not a Teleport item) on
 	// the Darama mainland; stepping on it moves the player to LANDING. The isle exit (uid 35020) sends the
 	// player to the open portal's exit tile. The isle creatures are base-map spawns (all year).
@@ -2294,7 +2295,7 @@ namespace botevent {
 			Pt exit;         // where the isle exit (uid 35020) puts a player while this portal is open
 			uint32_t townId; // the hunt's town (13 Darashia, 10 Ankrahmun)
 		};
-		// Order = nightmareIsleConfig in nightmare_isles.lua (the Seasonal.variant index - 1).
+		// Order = nightmareIsleConfig in nightmare_isles.lua.
 		inline constexpr Portal PORTALS[3] = {
 			{ "Ankrahmun north", { 33255, 32676, 7 }, 64003, { 33255, 32678, 7 }, 10 },
 			{ "Darashia north", { 33215, 32271, 7 }, 64002, { 33215, 32273, 7 }, 13 },

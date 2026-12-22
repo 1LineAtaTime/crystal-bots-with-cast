@@ -1,5 +1,5 @@
 -- The Great Food Race creatures (Orcsoberfest stage 6). Created only by
--- data/scripts/seasonal/events/orcsoberfest_race.lua during a race; none of them is in a spawn file.
+-- data-global/scripts/annual_events/orcsoberfest/orcsoberfest_race.lua during a race; none of them is in a spawn file.
 --
 -- Food Wagon (follows you; looks like the Green Rolling Barrel mount = looktype 1259), "Used
 -- Food Wagon" (a Food Wagon that had some of its food removed; red, the Red Rolling Barrel = 1258),

@@ -1,6 +1,6 @@
 -- Nightslayer: the Hellgate basin's creature of The Lightbearer (Nightslayer: 400 hp,
 -- 250 exp, melee 0-130, Assassin Star 0-20, holy +25 %, earth/fire/death immune, bestiary very
--- rare, 5 kills). Spawned only by data/scripts/seasonal/events/lightbearer.lua. Outfit: an assassin
+-- rare, 5 kills). Spawned only by data-global/scripts/annual_events/lightbearer/lightbearer.lua. Outfit: an assassin
 -- in black (the official data has no look type).
 local mType = Game.createMonsterType("Nightslayer")
 local monster = {}

@@ -1,6 +1,6 @@
 -- Ghost Rat (A Pirate's Death to Me): Ghost Rat: looks like a Rat, no experience,
 -- makes you drunk, runs very fast, does not see invisible players, "Use a Ghost Duster on them"; the lowest deck. They
--- run away from players (the official quest details). data/scripts/seasonal/events/pirates_death.lua makes them gnaw the floor.
+-- run away from players (the official quest details). data-global/scripts/annual_events/pirates_death/pirates_death.lua makes them gnaw the floor.
 -- OWN DEFAULT: speed 300; only the ghost duster removes them (not attackable).
 local mType = Game.createMonsterType("Ghost Rat")
 local monster = {}

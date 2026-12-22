@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Irahsae (2024 revision): 35000 hp, 25000 exp, Bosstiary Nemesis race 650, light 180/4, melee 0-600,
 -- musical notes (0-100, slows), smoke wave 0-100, death strike 0-300, energy bomb (3x3 energy fields), very frequent
 -- self-healing; takes 0 % fire, 80 % ice, 120 % death. Fury incarnation, Drefia portal (levels 40-80).
