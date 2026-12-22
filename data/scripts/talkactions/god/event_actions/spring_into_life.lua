@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of spring_into_life for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported SpringIntoLife.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.spring_into_life.
 local startup = GlobalEvent("EventActions_spring_into_life")
 function startup.onStartup()
-	local E = SpringIntoLife
+	local E = AnnualEvents.internals.spring_into_life
 	local posOf = E.posOf
 	local occ = E.occ
 	local foundOf = E.foundOf

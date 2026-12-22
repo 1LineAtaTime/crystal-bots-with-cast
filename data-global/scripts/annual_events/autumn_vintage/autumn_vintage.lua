@@ -763,7 +763,7 @@ local function act(usage, run)
 end
 
 -- read by the GM test actions
-AutumnVintage = {
+AnnualEvents.internals.autumn_vintage = {
 	currentOcc = currentOcc,
 	getWorld = getWorld,
 	setWorld = setWorld,

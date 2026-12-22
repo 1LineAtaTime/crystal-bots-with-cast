@@ -632,7 +632,7 @@ local function act(usage, run)
 end
 
 -- read by the GM test actions
-DemonsLullaby = {
+AnnualEvents.internals.demons_lullaby = {
 	babyOf = babyOf,
 	saveBaby = saveBaby,
 	getWorld = getWorld,

@@ -897,7 +897,7 @@ local function act(usage, run)
 end
 
 -- read by the GM test actions
-ColoursOfMagic = {
+AnnualEvents.internals.colours_of_magic = {
 	currentOcc = currentOcc,
 	meOf = meOf,
 	saveMe = saveMe,

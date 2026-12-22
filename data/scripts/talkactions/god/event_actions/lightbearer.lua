@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of lightbearer for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported Lightbearer.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.lightbearer.
 local startup = GlobalEvent("EventActions_lightbearer")
 function startup.onStartup()
-	local E = Lightbearer
+	local E = AnnualEvents.internals.lightbearer
 	local getWorld = E.getWorld
 	local remaining = E.remaining
 	local playerLit = E.playerLit

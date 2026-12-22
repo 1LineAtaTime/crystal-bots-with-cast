@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of demons_lullaby for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported DemonsLullaby.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.demons_lullaby.
 local startup = GlobalEvent("EventActions_demons_lullaby")
 function startup.onStartup()
-	local E = DemonsLullaby
+	local E = AnnualEvents.internals.demons_lullaby
 	local babyOf = E.babyOf
 	local saveBaby = E.saveBaby
 	local getWorld = E.getWorld

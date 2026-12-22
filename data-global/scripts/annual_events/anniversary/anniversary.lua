@@ -452,7 +452,7 @@ local function infoLine()
 end
 
 -- read by the GM test actions
-Anniversary = {
+AnnualEvents.internals.anniversary = {
 	state = state,
 	saveState = saveState,
 	startParty = startParty,

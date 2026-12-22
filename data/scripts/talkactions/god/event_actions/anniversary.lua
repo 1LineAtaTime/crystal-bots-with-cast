@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of anniversary for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported Anniversary.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.anniversary.
 local startup = GlobalEvent("EventActions_anniversary")
 function startup.onStartup()
-	local E = Anniversary
+	local E = AnnualEvents.internals.anniversary
 	local state = E.state
 	local saveState = E.saveState
 	local startParty = E.startParty

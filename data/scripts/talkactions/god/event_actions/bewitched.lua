@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of bewitched for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported Bewitched.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.bewitched.
 local startup = GlobalEvent("EventActions_bewitched")
 function startup.onStartup()
-	local E = Bewitched
+	local E = AnnualEvents.internals.bewitched
 	local plural = E.plural
 	local currentOcc = E.currentOcc
 	local getWorld = E.getWorld

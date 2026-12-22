@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of colours_of_magic for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported ColoursOfMagic.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.colours_of_magic.
 local startup = GlobalEvent("EventActions_colours_of_magic")
 function startup.onStartup()
-	local E = ColoursOfMagic
+	local E = AnnualEvents.internals.colours_of_magic
 	local currentOcc = E.currentOcc
 	local meOf = E.meOf
 	local saveMe = E.saveMe

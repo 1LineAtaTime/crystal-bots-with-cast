@@ -36,6 +36,8 @@
 ]]
 
 AnnualEvents = AnnualEvents or { loaded = {}, areas = {}, tokens = {} }
+-- an event file's locals, for tools that inspect it (GM test commands)
+AnnualEvents.internals = AnnualEvents.internals or {}
 
 local RESPAWN_CHECK = 10 * 1000
 local POPULATE_DELAY = 5 * 1000

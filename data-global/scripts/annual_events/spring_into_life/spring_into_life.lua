@@ -316,7 +316,7 @@ AnnualEvents.register(ID, {
 -- -----------------------------------------------------------------------------------------
 
 -- read by the GM test actions
-SpringIntoLife = {
+AnnualEvents.internals.spring_into_life = {
 	posOf = posOf,
 	occ = occ,
 	foundOf = foundOf,

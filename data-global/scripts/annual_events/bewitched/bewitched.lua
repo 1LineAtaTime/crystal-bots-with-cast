@@ -734,7 +734,7 @@ local function act(usage, run)
 end
 
 -- read by the GM test actions
-Bewitched = {
+AnnualEvents.internals.bewitched = {
 	plural = plural,
 	currentOcc = currentOcc,
 	getWorld = getWorld,

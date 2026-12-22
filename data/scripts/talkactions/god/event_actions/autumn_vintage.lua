@@ -1,8 +1,8 @@
 -- Fork only: the GM test actions of autumn_vintage for /event (data/scripts/lib/event_actions.lua).
--- Registered at startup, once the event file has exported AutumnVintage.
+-- Registered at startup, once the event file has exported AnnualEvents.internals.autumn_vintage.
 local startup = GlobalEvent("EventActions_autumn_vintage")
 function startup.onStartup()
-	local E = AutumnVintage
+	local E = AnnualEvents.internals.autumn_vintage
 	local currentOcc = E.currentOcc
 	local getWorld = E.getWorld
 	local setWorld = E.setWorld

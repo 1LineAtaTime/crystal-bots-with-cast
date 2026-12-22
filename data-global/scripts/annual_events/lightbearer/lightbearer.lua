@@ -758,7 +758,7 @@ LIGHTBEARER.playerLit = playerLit
 -- -----------------------------------------------------------------------------------------------
 
 -- read by the GM test actions
-Lightbearer = {
+AnnualEvents.internals.lightbearer = {
 	getWorld = getWorld,
 	remaining = remaining,
 	playerLit = playerLit,
