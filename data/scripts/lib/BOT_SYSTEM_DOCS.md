@@ -781,6 +781,65 @@ only a genuinely lost connection forces.
 - This is a **C++ key, not a `bot*` key**: default **off**, and it needs a full
   rebuild + restart to change — NOT `/cavebot reload` (see §13).
 
+### 5y. Expert PvP (`expertPvp`, on by default)
+
+TinRulera's Expert PvP for Crystal (credits in `THIRD_PARTY_NOTICES.md`). It applies to worldType
+`pvp` and `pvp-enforced` (there everyone always fights with red fist) and is read once at start-up.
+
+**The hands** (`Combat::checkExpertPvpMode`, per attacker):
+
+| hand | may attack |
+|---|---|
+| Dove (green) | whoever attacked you |
+| White hand | also whoever attacked your party or guild |
+| Yellow hand | also every skulled player outside your party and guild |
+| Red fist | everyone outside your party and guild; not for a black skull |
+
+- **Secure mode** is its own button. On: unmarked players cannot be attacked with dove, white or
+  yellow hand (whoever attacked you is always marked). Off: you may also attack the one player you
+  target, with any hand (the "closed fist").
+- Hitting back with dove or white hand gives no skull and no new protection-zone lock, and does not
+  mark you for the aggressor: if he kills you, that stays unjustified.
+- **Walking**: players walk through each other, except the two sides of a PvP situation. Walking into
+  a red-fist player (or a yellow-hand player while you have a white skull), or into a tank's magic
+  wall, is an attack BY the tank: the step is refused and the tank gets the skull and the lock.
+- **Frags**: everyone who attacked the victim gets the frag; above 5 attackers each one counts 5/n
+  (`player_kills.weight`, migration 71).
+
+**What the bots do** (`botpvp::decide` in `bot_expert_pvp.hpp`, applied by `botcompat::preparePvp`):
+
+| fight | hand |
+|---|---|
+| self-defence, party follow | dove against its attacker, white hand for an ally's attacker |
+| guild-war enemy | closed fist (a war attack leaves no mark, so no hand would allow hitting back) |
+| guild assist | as self-defence, else yellow hand against any skulled attacker; never an unmarked player |
+| vigilante | yellow hand |
+| random PK | closed fist on its one target |
+| gang raid | red fist |
+| anything else | dove, secure mode on |
+
+A bot that is targeted but not hit yet walks away: hitting first would cost it a skull. Bots walk
+around tanks (`Player::isExpertPvpTankFor`). Members of one raid never open a fight by bumping into each
+other (`Player::isBotRaidMate`): they are in red fist and get white skulls, so tank contact would. Off with Expert PvP: sparring and `ignoreHitBack`, which
+do damage outside the rules. The engine asks only `botcompat::expertPvpOn()`. On a classic world a bot turns
+secure mode off against a guild-war attacker (`doCombat`), who has no skull.
+
+**Journal** (refusals and contacts at most once per pair every 10 s):
+```
+[EXPERTPVP] refuse attacker= target= mode= secure= via=target|combat|bot reason=
+[EXPERTPVP] contact aggressor= other= kind=red_fist|yellow_hand|tank_wall|moving_tank mode= secure=
+[EXPERTPVP] situation a= b= cause=attack|contact|rune a_mode= b_mode=
+[EXPERTPVP] hit bot= target= site=pk|gang|assist|war|vigilante|party|defence dmg= hits=
+```
+`hit` also comes with Expert PvP off, so both arms of a test can be compared. A bot fight that shows
+`refuse via=bot reason=hold` over and over, or a raid / assist without `hit`, is a bug.
+
+**Test drivers** (`bot_pvptest.cpp`, pinned bots only) and the scenario run that uses them:
+`pvpmatrix <A>;<T>;<L>` (every hand x secure x target case against the manual), `pvpmark <A>;<B>`,
+`pvparena <x,y,z>;<n>`; per bot `pvphand <hand> [open]`, `pvpskull <skull>`, `pvpstep <n|e|s|w>`,
+`pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpparty <player>`, `pvpstate`.
+the test harness runs every fight in debug mode.
+
 ### 5x. Spell coverage
 
 A maintainer script of the development repository lists every spell

@@ -385,6 +385,13 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command.rfind("gangtest ", 0) == 0) {
 		return gangForceRaid(command.substr(9));
 	}
+	// Expert PvP rule matrix on three pinned bots (bot_pvptest.cpp).
+	if (command.rfind("pvpmatrix ", 0) == 0) {
+		return pvpMatrixCommand(command.substr(10));
+	}
+	if (command.rfind("pvpmark ", 0) == 0 || command.rfind("pvpclear ", 0) == 0 || command.rfind("pvparena ", 0) == 0) {
+		return pvpGlobalCommand(command);
+	}
 	// #69/#70: trade window switch + per-bot price table (bot_trade.cpp):
 	// `trade [status|on|off|table <itemId,itemId,...> [bots]]`.
 	if (command == "trade" || command.rfind("trade ", 0) == 0) {
@@ -4324,6 +4331,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		    || command.rfind("testmonster ", 0) == 0 || command.rfind("testhp ", 0) == 0) {
 			return learningBotCommand(bot, player, botName, command);
 		}
+		// Expert PvP test drivers: pvphand / pvpskull / pvpstep / pvpstate (bot_pvptest.cpp).
+		if (command.rfind("pvp", 0) == 0) {
+			return pvpTestCommand(bot, player, command);
+		}
 
 		if (command.size() > 9 && command.substr(0, 9) == "teleport ") {
 			auto args = command.substr(9);
@@ -4823,6 +4834,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			auto target = g_game().getPlayerByName(targetName);
 			if (!target) return fmt::format("Player '{}' not found or offline.", targetName);
 			if (target->getID() == player->getID()) return "Cannot PK self.";
+			if ((botcompat::expertPvpOn() && inHumanLedParty(bot)) || !botcompat::preparePvp(player, target, botpvp::Intent::Focus))
+				return "PvP target refused.";
 
 			bot.pkTarget = target->getID();
 			bot.combatDecision = "fight";
@@ -4832,7 +4845,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			bot.combatHpBaseline = 0;
 			bot.combatStalemateCount = 0;
 			bot.pvpManaSpent = 0;
-			player->setSecureMode(false);  // Allow attacking unmarked players
+			if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 			bot.state = BotAIState::PK_ATTACK;
 			return fmt::format("Bot '{}' attacking player '{}'.", botName, target->getName());
 		}
