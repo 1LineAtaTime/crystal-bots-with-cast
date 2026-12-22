@@ -1,9 +1,7 @@
 --[[
 	Nimmersatt's Lair (a world-quest raid every 6 months).
 
-	Official behaviour (Nimmersatt's Lair, the official Nimmersatt's Lair quest details, "Rascalio", "Carlin Raids",
-	"Bottled Dragon Breath", the official Dragon Slayer Outfits Quest quest details; Invasoes em Carlin (Invasao
-	Nimmersatt), "Dragon Bride", "Nimmersatt's Lair"; a video "Nimmersatt's Lair - World event"):
+	Official behaviour:
 	  * twice a year, about 6 months apart; premium, no level; the dragon Nimmersatt is distracted and its lair on
 	    Banor's Eye (an Ice Island north-west of Carlin) can be breached.
 	  * "The dragon Nimmersatt is distracted! Help to breach its lair! Join the heist at the coast north of Carlin!"
@@ -17,48 +15,41 @@
 	    the raid is over when it falls.
 	  * The cave holds only Dragon Brides (immortal, no damage, no loot), every 6 seconds an effect around them:
 	    the green one (Dragon look) musical notes and fear, the red one (Dragon Lord look) fire, it burns the
-	    snowball you carry, the blue one (Frost Dragon look) ice and root (the English page lists
-	    fear, drunkenness and frozen). The island surface has Silver Rabbits.
+	    snowball you carry, the blue one (Frost Dragon look) ice and root (other sources list fear, drunkenness and
+	    frozen). The island surface has Silver Rabbits.
 	  * The loot (into the reward chest) goes to the players who damaged the wall; the Bottled Dragon Breath (for the
-	    Dragon Slayer outfit) went to the top damage dealer in the video, and the official data says the top attackers have
-	    the best chance. No achievements.
+	    Dragon Slayer outfit) goes to the top damage dealers. No achievements.
 
-	Crystal (the map: data-global/world/annual_events/nimmersatt/README.md):
-	  * Banor's Eye is on Crystal's world.otbm all year: it is Mifuno's map (the community, 2026-08-16),
-	    tile for tile (checked once by a tile comparison). Without Rascalio nobody reaches it.
-	  * The cave is in no map we found: it is the event map lair.otbm, rebuilt from footage, the tibia-map-data minimap
-	    and its walkability layer (README there), loaded at a server start on a day the event is on (Seasonal overlay)
-	    and never removed. Without that boot the hole stays shut (a live start has no cave).
-	  * The rewards use Crystal's reward-boss system: the Lava Wall is a reward boss whose `unique` loot (the bottle)
-	    only the top score rolls; everybody who hit it finds their share in the reward chest (any depot, or the one
-	    in Nimmersatt's lair once it is open).
+	The map (data-global/world/annual_events/nimmersatt/README.md):
+	  * Banor's Eye is on the world map all year (Mifuno's map). Without Rascalio nobody reaches it.
+	  * The cave is the event map lair.otbm (README there), loaded at a server start on a day the event is on and
+	    never removed. Without that boot the hole stays shut (a live start has no cave).
+	  * The rewards use the reward-boss system: the Lava Wall is a reward boss whose `unique` loot (the bottle) only
+	    the top score rolls; everybody who hit it finds their share in the reward chest (any depot, or the one in
+	    Nimmersatt's lair once it is open).
 
-	OWN DEFAULTS (no number in the official data, the video or the community):
-	  * WALL_HP 100000 and SNOWBALL_DAMAGE 100: the video's player dealt 5,300 damage with ~53 snowballs (100 each),
-	    and 20 players needed ~30 minutes (~20 x 5,000);
-	  * the wall stands at 32260,31586,8 (the minimap's blocked column x=32260, y 31582-31587; the official data gives
-	    32257,31586, three tiles west of it); the column's other tiles are lava wall items (5011), the lair beyond is
-	    the east room, opened when the wall falls, with a reward chest at 32266,31586,8 and two hoards of dragon gold;
+	Own defaults (not published):
+	  * WALL_HP 100000 and SNOWBALL_DAMAGE 100: a player deals about 5,300 damage with ~53 snowballs (100 each), and
+	    20 players need ~30 minutes (~20 x 5,000);
+	  * the wall stands at 32260,31586,8 (the blocked column x=32260, y 31582-31587; the published spot 32257,31586
+	    is three tiles west of it); the column's other tiles are lava wall items (5011), the lair beyond is the east
+	    room, opened when the wall falls, with a reward chest at 32266,31586,8 and two hoards of dragon gold;
 	  * THROW_RANGE 6 (the snowball's range) with a clear line of sight; the snowball is thrown by "use with" on the
 	    wall; only event snowballs (action id SNOWBALL_AID, from the heaps) count; every other damage to the wall is
 	    dropped;
 	  * BRIDES: 3 of each colour, passive (they walk around, never chase), BRIDE_RADIUS 2 around themselves;
-	    fear 2 s, drunkenness 6 s (the red one, merging the official sources), root 3 s;
+	    fear 2 s, drunkenness 6 s (the red one), root 3 s;
 	  * RABBITS: 4 Silver Rabbits on the island while the heist runs;
-	  * the window: 1 day (calendar interval rule, 180 days, random start time); Rascalio on the coast rows only
-	    during the heist, the one on the island rows back until the window ends; the ride is free; Rascalio's lines
-	    are own wording (the official data has no transcript); the island Rascalio stands at 32231,31584,7 (the official data
-	    125.231,123.98 = 32231,31586 is sea on this map);
+	  * the window: 1 day (data/XML/events.xml); Rascalio on the coast rows only during the heist, the one on the
+	    island rows back until the window ends; the ride is free; Rascalio's lines are own wording; the island
+	    Rascalio stands at 32231,31584,7 (the published 32231,31586 is sea on this map);
 	  * the brides vanish when the wall falls; the wall's remaining health is kept across a restart (the damage
 	    shares are not);
 	  * a player who logs in on the island or in the cave outside the event is moved to the coast north of Carlin;
-	  * bots never ride with Rascalio (no C++ EventId yet); nothing else leads to the island.
+	  * nothing else leads to the island.
 
 	State: world KV `nimmersatt`/`world` = { occ, result (0 heist, 1 breached), wallHp, breachedAt, announcedAt }.
 	Live creatures and NPCs are tracked in memory.
-
-	GM: /event info|start|stop nimmersatt; test actions `/event <action> nimmersatt [args]`: hp <n> | reset |
-	    snowball | bride <green|red|blue> | tile x,y,z.
 ]]
 
 local ID = "nimmersatt"
@@ -95,7 +86,6 @@ local ICE = 800
 local REWARD_CHEST = 19250
 local HOARD = 21964
 local WALL_CORPSE = 4285
-
 
 local function P(x, y, z)
 	return Position(x, y, z)
@@ -137,7 +127,13 @@ local MSG = {
 }
 
 local function log(fmt, ...)
-	Seasonal.log("nimmersatt: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("nimmersatt: " .. fmt, ...))
+end
+
+-- N.staysOut(player), optional: true for a player who does not take part (Rascalio does not row them, no raid
+-- message at login)
+local function staysOut(player)
+	return N.staysOut ~= nil and N.staysOut(player) == true
 end
 
 local function inBox(pos, b)
@@ -152,7 +148,7 @@ end
 -- World state
 -- -----------------------------------------------------------------------------------------
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -182,10 +178,10 @@ end
 local function runningWorld()
 	local w = getWorld()
 	local occ = currentOcc()
-	if occ ~= 0 and w.occ ~= occ and Seasonal.isActive(ID) then
+	if occ ~= 0 and w.occ ~= occ and EventsScheduler.isActive(ID) then
 		w = freshWorld(occ)
 		setWorld(w)
-		log("new occurrence %s: heist", Seasonal.fmtTs(occ))
+		log("new occurrence %s: heist", AnnualEvents.formatTime(occ))
 	end
 	return w
 end
@@ -203,7 +199,7 @@ local function scanCave()
 	if LIVE.built then
 		return true
 	end
-	if not Seasonal.helpers.overlayLoaded(ID) or not Tile(POS.ladder) then
+	if not AnnualEvents.overlayLoaded(ID) or not Tile(POS.ladder) then
 		return false
 	end
 	local walk, heaps = {}, 0
@@ -305,7 +301,7 @@ local function placeNpc(key, pos)
 		LIVE.npcs[key] = npc:getId()
 		log("Rascalio placed at %s (%s)", fmtPos(pos), key)
 	else
-		Seasonal.warn("nimmersatt: could not place Rascalio at %s", fmtPos(pos))
+		logger.warn("[Annual Events] {}", string.format("nimmersatt: could not place Rascalio at %s", fmtPos(pos)))
 	end
 end
 
@@ -411,7 +407,7 @@ local function spawnWall(w)
 	end
 	m = Game.createMonster("Lava Wall", POS.wall, false, true)
 	if not m then
-		Seasonal.warn("nimmersatt: could not place the Lava Wall at %s", fmtPos(POS.wall))
+		logger.warn("[Annual Events] {}", string.format("nimmersatt: could not place the Lava Wall at %s", fmtPos(POS.wall)))
 		return nil
 	end
 	if _G.GlobalBosses and not _G.GlobalBosses[m:getId()] then
@@ -511,7 +507,7 @@ local function giveSnowball(player)
 end
 
 local function heistRunning()
-	return Seasonal.isActive(ID) and getWorld().result == 0
+	return EventsScheduler.isActive(ID) and getWorld().result == 0
 end
 
 local heap = Action()
@@ -674,11 +670,11 @@ local function materialise(w, tries)
 		-- no cave in this process (no boot inside the window), or Game.loadMap still running on the dispatcher
 		closeHole()
 		removeNpc("carlin")
-		local loaded = Seasonal.helpers.overlayLoaded(ID)
+		local loaded = AnnualEvents.overlayLoaded(ID)
 		log("cave map %s: the hole stays shut", loaded and "still loading" or "not in this process (no boot on an event day)")
 		if loaded and (tries or 0) < 10 then
 			addEvent(function()
-				if Seasonal.isActive(ID) then
+				if EventsScheduler.isActive(ID) then
 					materialise(getWorld(), (tries or 0) + 1)
 				end
 			end, 3000)
@@ -766,7 +762,7 @@ end
 wallDeath:register()
 
 local function tick(gen)
-	if gen ~= LIVE.gen or not Seasonal.isActive(ID) then
+	if gen ~= LIVE.gen or not EventsScheduler.isActive(ID) then
 		return
 	end
 	local ok, err = pcall(function()
@@ -797,7 +793,7 @@ local function tick(gen)
 		end
 	end)
 	if not ok then
-		Seasonal.warn("nimmersatt: tick failed: %s", tostring(err))
+		logger.warn("[Annual Events] {}", string.format("nimmersatt: tick failed: %s", tostring(err)))
 	end
 	addEvent(tick, TICK_MS, gen)
 end
@@ -815,10 +811,10 @@ local function rascalioWhere(npc)
 end
 
 function N.rascalioOffer(npc, player)
-	if player:isBotPlayer() then
+	if staysOut(player) then
 		return "Sorry, my boat is full.", false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return "I'm not going anywhere right now.", false
 	end
 	if rascalioWhere(npc) == "carlin" then
@@ -837,7 +833,7 @@ function N.rascalioTravel(npc, player)
 	local where = rascalioWhere(npc)
 	local text, to, label
 	if where == "carlin" then
-		if player:isBotPlayer() or not heistRunning() then
+		if staysOut(player) or not heistRunning() then
 			return "Not now."
 		end
 		text, to, label = "Off we go! Down the hole in the frozen lake, and mind the brides.", POS.islandArrival, "to the island"
@@ -860,13 +856,13 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Login: stranded on the island or in the cave outside the event
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalNimmersattLogin")
+local login = CreatureEvent("NimmersattLogin")
 function login.onLogin(player)
 	local pos = player:getPosition()
-	if (inBox(pos, ISLAND_BOX) or inBox(pos, CAVE_BOX)) and not Seasonal.isActive(ID) then
+	if (inBox(pos, ISLAND_BOX) or inBox(pos, CAVE_BOX)) and not EventsScheduler.isActive(ID) then
 		player:teleportTo(POS.carlinArrival)
 		log("%s logged in at %s outside the event: moved to %s", player:getName(), fmtPos(pos), fmtPos(POS.carlinArrival))
-	elseif Seasonal.isActive(ID) and getWorld().result == 0 and not player:isBotPlayer() then
+	elseif EventsScheduler.isActive(ID) and getWorld().result == 0 and not staysOut(player) then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, MSG.raid)
 	end
 	return true
@@ -876,8 +872,8 @@ login:register()
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
-Seasonal.content(ID, {
-	-- the event map: loaded at a server start on a day the event is on, never removed (Seasonal overlay)
+AnnualEvents.register(ID, {
+	-- the event map: loaded at a server start on a day the event is on, never removed (AnnualEvents overlay)
 	overlay = {
 		area = "nimmersatt",
 		map = DIR .. "lair.otbm",
@@ -885,7 +881,7 @@ Seasonal.content(ID, {
 	onStart = function(ctx)
 		local w = freshWorld(ctx.occ)
 		setWorld(w)
-		log("started occurrence %s, ends %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs))
+		log("started occurrence %s, ends %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs))
 	end,
 	onActive = function(ctx)
 		local w = runningWorld()
@@ -906,117 +902,29 @@ Seasonal.content(ID, {
 	end,
 })
 
--- -----------------------------------------------------------------------------------------
--- /event (lib/command.lua): info, areas, test actions
--- -----------------------------------------------------------------------------------------
-local function infoLine(player)
-	local w = runningWorld()
-	local m = wallMonster()
-	local mine = "-"
-	if player then
-		mine = string.format("snowball=%s casts=%d pos=%s", tostring(findSnowball(player) ~= nil), LIVE.casts or 0, fmtPos(player:getPosition()))
-	end
-	return string.format("active=%s occ=%s result=%d wall=%s brides=%d rabbits=%d rascalio=%s/%s hole=%s built=%s lair=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.result, m and string.format("%d/%d", m:getHealth(), m:getMaxHealth()) or "none", #aliveList(LIVE.brides), #aliveList(LIVE.rabbits), npcUp("carlin") and "carlin" or "-", npcUp("island") and "island" or "-", holeOpen() and "open" or "shut", tostring(LIVE.built), lairOpen() and "open" or "closed", mine)
-end
-
-Seasonal.gm(ID, {
-	info = function(player)
-		return infoLine(player)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.nimmersatt = {
+	runningWorld = runningWorld,
+	wallMonster = wallMonster,
+	findSnowball = findSnowball,
+	LIVE = LIVE,
+	fmtPos = fmtPos,
+	aliveList = aliveList,
+	npcUp = npcUp,
+	holeOpen = holeOpen,
+	lairOpen = lairOpen,
+	POS = POS,
+	ISLAND_BOX = ISLAND_BOX,
+	caveWalk = function()
+		return CAVE_WALK
 	end,
-	areas = function()
-		local list = {
-			{ name = "Rascalio's pier north of Carlin", pos = POS.carlinArrival },
-			{ name = "Mifuno's island (Rascalio)", pos = POS.islandArrival },
-			{ name = "the ice hole", pos = POS.hole },
-			{ name = "cave arrival", pos = POS.caveArrival },
-			{ name = "the heap", pos = POS.heap },
-			{ name = "the lava wall", pos = POS.wall },
-			{ name = "the lair (chest)", pos = POS.lair },
-			{ name = "island box", box = ISLAND_BOX },
-		}
-		if #CAVE_WALK > 0 then
-			list[#list + 1] = { name = "cave floor", positions = CAVE_WALK }
-		end
-		return list
-	end,
-	actions = {
-		hp = {
-			usage = "<n>",
-			run = function(_, args)
-				if not tonumber(args[1]) then
-					return "usage: hp <n>"
-				end
-				local w = runningWorld()
-				local m = wallMonster()
-				if not m then
-					return "no wall"
-				end
-				local hp = math.max(1, math.min(m:getMaxHealth(), tonumber(args[1])))
-				LIVE.allowHit = true
-				m:addHealth(hp - m:getHealth())
-				LIVE.allowHit = false
-				w.wallHp = m:getHealth()
-				setWorld(w)
-				return string.format("wall %d/%d", m:getHealth(), m:getMaxHealth())
-			end,
-		},
-		reset = {
-			run = function()
-				local w = freshWorld(currentOcc())
-				setWorld(w)
-				if Seasonal.isActive(ID) then
-					removeWall()
-					materialise(w)
-				end
-				return "reset to the heist"
-			end,
-		},
-		snowball = {
-			run = function(player)
-				if not player then
-					return "needs a player"
-				end
-				return (not findSnowball(player) and giveSnowball(player)) and "snowball given" or "no snowball given (already carrying one?)"
-			end,
-		},
-		bride = {
-			usage = "<green|red|blue>",
-			-- one bride of a colour next to the GM, casting at once
-			run = function(player, args)
-				local kind = (args[1] or ""):lower()
-				if not player or kind == "" then
-					return "usage: bride <green|red|blue>"
-				end
-				local e
-				for _, b in ipairs(aliveList(LIVE.brides)) do
-					if b.kind == kind then
-						e = b
-						break
-					end
-				end
-				local m = e and Monster(e.cid)
-				if not m then
-					return "no " .. kind .. " bride"
-				end
-				local pp = player:getPosition()
-				m:teleportTo(P(pp.x + 1, pp.y, pp.z), true)
-				e.next = systemTime() + BRIDE_EVERY_MS
-				return string.format("%s bride cast on %d player(s)", kind, brideCast(e, m))
-			end,
-		},
-		tile = {
-			usage = "<x,y,z>",
-			run = function(_, args)
-				local spec = args[1] or ""
-				local x, y, z = spec:match("(%d+),(%d+),(%d+)")
-				local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
-				local ids = {}
-				for _, it in ipairs(tile and tile:getItems() or {}) do
-					ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
-				end
-				local ground = tile and tile:getGround()
-				return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-			end,
-		},
-	},
-})
+	setWorld = setWorld,
+	freshWorld = freshWorld,
+	currentOcc = currentOcc,
+	removeWall = removeWall,
+	materialise = materialise,
+	giveSnowball = giveSnowball,
+	P = P,
+	BRIDE_EVERY_MS = BRIDE_EVERY_MS,
+	brideCast = brideCast,
+}

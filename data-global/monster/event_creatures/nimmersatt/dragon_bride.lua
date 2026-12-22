@@ -1,4 +1,4 @@
--- Nimmersatt's Lair, spawned only by data/scripts/seasonal/events/nimmersatt.lua.
+-- Nimmersatt's Lair, spawned only by data-global/scripts/annual_events/nimmersatt/nimmersatt.lua.
 -- the official Nimmersatt's Lair quest details + Dragon Bride / Invasoes em Carlin: the green bride (the Dragon look): musical notes, fear.
 -- Immortal ("hp infinite"), no damage, no loot, no experience, immune to paralysis and invisibility, not pushable.
 -- The effect itself (every 6 seconds, around the bride) is cast by the event script, not by a monster spell.

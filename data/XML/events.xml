@@ -161,6 +161,13 @@
 	<event id="mwc_chyllfroest" name="Chyllfroest" startdate="04/01" enddate="05/01" hidden="1"/>
 	<!-- disabled: its content does not exist yet (fork only, never upstream) -->
 	<event id="great_expedition" name="The Great Expedition" startdate="08/05" enddate="08/12" rewarddays="7" enabled="0"/>
+	<!-- disabled (fork only): the event map does not match the real one well enough yet. The real dates: one day
+	     every 6 months, starting at a random time; events.xml has no such rule -->
+	<event id="nimmersatt" name="Nimmersatt's Lair" day="15" days="1" months="1,7" enabled="0">
+		<description description="World Quest: the dragon Nimmersatt is distracted. Join the heist at the coast north of Carlin and throw snowballs at the lava wall of its lair."/>
+		<colors colordark="#1b4f72" colorlight="#5dade2"/>
+		<details displaypriority="7" isseasonal="0" specialevent="0"/>
+	</event>
 	<!-- Bonus weekends: announced a few weeks ahead, one dated entry each (server save to server save) -->
 	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23/2026" enddate="12/28/2026" starthour="06:00" endhour="06:00">
 		<ingame exprate="200" skillrate="200"/>

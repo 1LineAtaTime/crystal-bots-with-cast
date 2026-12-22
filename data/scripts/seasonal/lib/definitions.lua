@@ -76,16 +76,5 @@ return function(Calendar)
 			rewardDays = 5,
 			display = disp("World Task: help the Ghost Captain find his crew. Ask Smaralda south of the Thais lighthouse for a soul seeing, catch spectral scum in the towns and sail the netherworld with three others of your soul mark.", "#5d6d7e", "#2e4053", 7),
 		},
-		{
-			-- events/nimmersatt.lua: the heist on Banor's Eye (Rascalio, the snowballs, the Lava Wall, the Dragon Brides,
-			-- the reward chest). Nimmersatt's Lair: "occurs every 6 months"; the raid lasts until the wall
-			-- falls. Own default: a 1-day window starting at a random time of its day, 180 days after the previous one.
-			id = "nimmersatt",
-			name = "Nimmersatt's Lair",
-			kind = "raid",
-			-- Disabled by the owner 2026-12-16: the maps do not match Global well enough. Calendar only until fixed.
-			planned = true,
-			rule = R.interval({ days = 180, duration = 1, randomTime = true }),
-		},
 	}
 end

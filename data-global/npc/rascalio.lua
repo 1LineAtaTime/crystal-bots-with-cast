@@ -1,5 +1,5 @@
 -- Rascalio, the Rascoohan ferryman (Nimmersatt's Lair). Spawned only while the event
--- runs by data/scripts/seasonal/events/nimmersatt.lua: one on the coast north of Carlin (32259,31642,7), one on
+-- runs by data-global/scripts/annual_events/nimmersatt/nimmersatt.lua: one on the coast north of Carlin (32259,31642,7), one on
 -- Banor's Eye. the official Nimmersatt's Lair quest details: "hi", "passage", "yes" brings players to the lair.
 -- the official data has no transcript: every line here is OWN wording. The ride is free (own default: the official data names no
 -- price). Nimmersatt.rascalioOffer / Nimmersatt.rascalioTravel decide where he rows to and who may go.

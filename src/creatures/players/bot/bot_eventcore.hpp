@@ -1183,8 +1183,8 @@ namespace botevent {
 	}
 
 	// DISABLED (owner, 2026-12-16: the event's map): no eventTable row, no engine half; kept for when it comes back.
-	// Nimmersatt's Lair (#68; Nimmersatt's Lair, "Rascalio"; the core: data/scripts/seasonal/events/
-	// nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
+	// Nimmersatt's Lair (Nimmersatt's Lair, "Rascalio"; the core: data-global/scripts/annual_events/
+	// nimmersatt/nimmersatt.lua): Rascalio rows premium characters from the coast north of Carlin to Banor's Eye, the hole in the
 	// frozen lake leads into the cave; a snowball from a snow heap (one at a time, it melts in 60 s) is "used with"
 	// the Lava Wall from 6 tiles in sight (100 damage). A snowball in hand is thrown first; the brides are passive
 	// (fear, drunkenness, root; the red one burns the snowball): the bot carries on through them, as players do.
