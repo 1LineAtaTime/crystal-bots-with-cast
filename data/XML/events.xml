@@ -21,11 +21,13 @@
 		<colors colordark="#7b241c" colorlight="#c0392b"/>
 		<details displaypriority="4" isseasonal="1" specialevent="0"/>
 	</event>
+	<event id="christmas_raids" name="Grynch Clan Raids" startdate="12/20" enddate="12/29" hidden="1"/>
 	<event id="halloween" name="Halloween" startdate="10/31" enddate="11/04">
 		<description description="The Halloween Hare and the Mutated Pumpkin west of Darashia."/>
 		<colors colordark="#9a5216" colorlight="#e67e22"/>
 		<details displaypriority="4" isseasonal="1" specialevent="0"/>
 	</event>
+	<event id="halloween_hare" name="Halloween Hare" startdate="10/31" enddate="11/01" hidden="1"/>
 	<event id="month_of_pranks" name="Month of Pranks" startdate="04/01" enddate="04/16">
 		<description description="Undead Jesters haunt the cities from Apr 1 to Apr 15."/>
 		<colors colordark="#5b2c6f" colorlight="#8e44ad"/>

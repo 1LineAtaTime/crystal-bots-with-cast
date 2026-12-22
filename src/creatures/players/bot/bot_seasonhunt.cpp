@@ -146,7 +146,9 @@ void BotEngine::seasonHuntTick(int64_t nowMs) {
 	if (nowMs >= s_sh.nextScanMs) {
 		s_sh.nextScanMs = nowMs + 10000;
 		s_sh.open = scanNightmarePortal();
-		s_sh.kvActive = botcompat::kvMapBool("seasonal", "mwc_nightmare_isles", "active", false, &s_sh.kvFound);
+		// nightmare_isles.lua loads the day's isle at startup: the isle is "on" when its portal is on the map
+		s_sh.kvFound = true;
+		s_sh.kvActive = s_sh.open >= 0;
 		if (s_sh.open != s_sh.loggedOpen || s_sh.kvActive != s_sh.loggedKv || s_sh.kvFound != s_sh.loggedKvFound) {
 			s_sh.loggedOpen = s_sh.open;
 			s_sh.loggedKv = s_sh.kvActive;

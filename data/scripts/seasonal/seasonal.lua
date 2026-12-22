@@ -118,9 +118,17 @@ end
 seasonalServerSave:time(configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME))
 seasonalServerSave:register()
 
--- /event: the one GM command for every event (lib/command.lua).
--- The TalkAction is data/scripts/talkactions/god/event.lua; until this folder is gone it hands every
--- /event to this function (overrides of events.xml events go to EventsScheduler, lib/runtime.lua).
+-- /event (data/scripts/talkactions/god/event.lua) comes here only for the events this folder still
+-- drives (their per-event actions, the Mini World Change rolls); every other /event is the
+-- scheduler's own. Goes with this folder once the port has moved every event out.
+function Seasonal.handlesEventCommand(param)
+	local verb, id = tostring(param or ""):lower():match("^%s*(%S+)%s*(%S*)")
+	if verb == "roll" or verb == "xml" then
+		return true
+	end
+	return id ~= nil and id ~= "" and Seasonal.resolveEvent(id) ~= nil
+end
+
 function Seasonal.onEventCommand(player, words, param)
 	logCommand(player, words, param)
 	local text, logId, logParam = Seasonal.eventCommand(player, param)

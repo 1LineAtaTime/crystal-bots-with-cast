@@ -39,24 +39,25 @@ npcConfig.shop = {
 	{ itemName = "valentines cake", clientId = 6392, buy = 30 },
 	{ itemName = "valentines card", clientId = 6538, buy = 5 },
 }
--- One Heart Backpack per character per Valentine's Day. With data/scripts/seasonal
--- loaded the claim is per occurrence of the "valentine" window (Seasonal.claimed/claim);
--- without it, per calendar year in the player's KV.
+-- One Heart Backpack per character per Valentine's Day: the player's "valentine" KV keeps the
+-- start of the window it was bought in ("valentine" in data/XML/events.xml).
 local HEART_BACKPACK = 10202
 
+local function valentineStart()
+	local event = EventsScheduler.getEvent("valentine")
+	return event and event.active and event.startTime or nil
+end
+
 local function heartBackpackTaken(player)
-	if Seasonal then
-		return Seasonal.claimed(player, "valentine", "heart-backpack")
-	end
-	return player:kv():scoped("seasonal"):get("valentine-heart-backpack-year") == tonumber(os.date("%Y"))
+	local start = valentineStart()
+	return start ~= nil and player:kv():scoped("valentine"):get("heart-backpack") == start
 end
 
 local function takeHeartBackpack(player)
-	if Seasonal then
-		Seasonal.claim(player, "valentine", "heart-backpack")
-		return
+	local start = valentineStart()
+	if start then
+		player:kv():scoped("valentine"):set("heart-backpack", start)
 	end
-	player:kv():scoped("seasonal"):set("valentine-heart-backpack-year", tonumber(os.date("%Y")))
 end
 
 -- On buy npc shop message
