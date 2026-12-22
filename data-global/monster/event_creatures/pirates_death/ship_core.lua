@@ -1,6 +1,6 @@
 -- Ship Core (A Pirate's Death to Me): "the soul of the Spectral Ship. When it dies, the ship
 -- dies with it" (Ship Core: looks like a Magic Forcefield, trapped by bone structures, stands still).
--- Spawned by data/scripts/seasonal/events/pirates_death.lua on the upper deck; the script hurts it at random times and
+-- Spawned by data-global/scripts/annual_events/pirates_death/pirates_death.lua on the upper deck; the script hurts it at random times and
 -- heals it while the Soul Spark is near (OWN DEFAULT: 1000 health); nobody can attack it.
 local mType = Game.createMonsterType("Ship Core")
 local monster = {}

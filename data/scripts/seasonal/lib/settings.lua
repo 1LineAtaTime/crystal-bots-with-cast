@@ -19,5 +19,4 @@ return {
 		"autumn_vintage",
 		"bewitched",
 	},
-	-- disabled 2026-12-16 (owner: maps do not match Global): "nimmersatt", "pirates_death"
 }

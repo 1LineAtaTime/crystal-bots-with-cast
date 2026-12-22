@@ -1,10 +1,7 @@
 --[[
 	A Pirate's Death to Me (the pirate world task, "the Ghost Captain's journeys").
 
-	Official behaviour (A Pirate's Death to Me, "A Pirate's Death to Me (Book)",
-	"Smaralda", the official Smaralda dialogue, "Ghost Captain", the official Ghost Captain dialogue, "Spectral Scum", "Scum Bag",
-	"Soul Spark", "Sloth Wraith", "Ghost Rat", "Ship Core", "Ghost Duster", "Emergency Kit", "Pirate's Surprise",
-	"Pirate Bag", "Glowing Switch", "Rock (Grate)", the four achievements; s2ward/tibia data/npcs/text/Thais/Smaralda.txt):
+	Official behaviour:
 	  * Friday -> Monday (server save to server save) when that Friday is the 18th-23rd of a month, not in March,
 	    September or October; in February and June only the 18th-20th (A Piece of Cake / Bewitched take the later
 	    Fridays); no premium, no level (8 recommended);
@@ -24,23 +21,20 @@
 	    sloth wraiths (paralyse, invulnerable, vanish on a vortex);
 	  * each success: 20 platinum coins and a Pirate's Surprise in a Pirate Bag; Ghost Sailor (1), Spectral Traveller
 	    (5), Nether Pirate (10), Scourge of Death (50 successes); 50 journeys of the world: 10 % more experience from
-	    23 undead creatures (CipSoft's list), "+5 days of rewards".
+	    23 undead creatures, "+5 days of rewards".
 
-	Crystal: no map, NPC, item script or monster for any of it (the Spectral Scum monster file only). The ship and the
-	Ghost Captain's cave are on no map we found (every "ghost ship" hit was the permanent ship near Darashia). They,
-	and Smaralda's tent (the red outline on the floor-7 minimap), are the event map
-	data-global/world/annual_events/pirates_death/pirates_death.otbm (README there: footage, minimap, credits), loaded
-	at a server start on a day the event is on (owner rule, Seasonal overlay) and never removed. Nothing leads to the
-	cave or the ship but the crystal ball and the lever. The script reads the event objects (switches, lever, exit,
-	vortices, grates, deck) from the loaded map.
+	The ship, the Ghost Captain's cave and Smaralda's tent are the event map
+	data-global/world/annual_events/pirates_death/pirates_death.otbm (README there), loaded at a server start on a day
+	the event is on and never removed. Nothing leads to the cave or the ship but the crystal ball and the lever. The
+	script reads the event objects (switches, lever, exit, vortices, grates, deck) from the loaded map.
 
-	OWN DEFAULTS (no number officially, the book, the transcripts, in the community):
+	Own defaults (not published):
 	  * RAID_PER_TOWN 8 scum within 12 tiles of each town's temple (not in a protection zone or a house); a raid
 	    replaces the previous one's scum; a raid also at the event's activation when none ran in the last 2 hours;
 	  * the soul mark lasts the occurrence ("the next cycle"); 5 scum are used up per journey; the Scum Bag counts per
-	    occurrence; arrow/rope/rune/torch mark texts (only ROCK's is officially);
-	  * one ship at a time ("the ship is already at sea"); CREW 4 (official), a GM hook changes it for tests;
-	  * the journey: PREP_S 120, RUN_S 300, health 40 (all the official data); bats every 14-22 s in one of four lanes north
+	    occurrence; arrow/rope/rune/torch mark texts (only ROCK's is published);
+	  * one ship at a time ("the ship is already at sea"); CREW 4 (official; LIVE.crew changes it for tests);
+	  * the journey: PREP_S 120, RUN_S 300, health 40 (official); bats every 14-22 s in one of four lanes north
 	    of the upper deck, one tile every 1.5 s, the collision at the north rail; the core: 1000 health, 60-140 damage
 	    every 3-6 s, the spark heals 45 a second within 2 tiles of it, a dead core costs 20-30 and is whole again; the
 	    flame burns 30 s per charge, out for 10 s ("for a while"); a charge lasts 20 s; a grate also makes you drunk
@@ -51,16 +45,10 @@
 	    telescopes on the north rail, the flame at the bow's west corner, the arrival on the upper deck, the way out of
 	    the cave (the yellow niche: a teleport to Smaralda), the cave's books;
 	  * the world bonus starts with the 50th journey and lasts until the window's reward end (event end + 5 days),
-	    stored in the world KV (Devovorga's pattern);
-	  * bots never take part (no C++ EventId yet): Smaralda, the crystal ball and the lever refuse bot players.
+	    stored in the world KV.
 
 	State: world KV `pirates_death`/`world` = { occ, journeys, raidK, raidAt, blessed, rewardUntil }.
-	Players: KV `seasonal` `pd-mark` { occ, mark }, `pd-scum` { occ, n }, `pd-joined` occ, `pd-journeys` (lifetime).
-
-	GM: /event info|start|stop pirates_death (alias pirates); test actions `/event <action> pirates_death [args]`:
-	    raid | scumhere | mark <arrow|rock|rope|rune|torch> | prep <mark> | crew <n> | hp <n> | journeys <n> | win |
-	    fail | run | bat [lane] | charge <fire|energy|earth> | rat | hole | reset | tile x,y,z; a trailing "@Name"
-	    acts on that player (the harness crew).
+	Players: KV `pirates_death` `mark` { occ, mark }, `scum` { occ, n }, `bag` occ, `joined` occ, `journeys` (lifetime).
 ]]
 
 local ID = "pirates_death"
@@ -127,11 +115,11 @@ local function P(x, y, z)
 end
 
 local POS = {
-	smaralda = P(32235, 32295, 7), -- the official data 125.235,126.39,7
+	smaralda = P(32235, 32295, 7),
 	tentOut = P(32235, 32297, 7),
 	ball = P(32230, 32293, 7),
-	captain = P(32169, 32305, 8), -- the official data 125.169,126.49,8
-	cabinCaptain = P(32214, 32312, 11), -- the official data 125.214,126.56,11
+	captain = P(32169, 32305, 8),
+	cabinCaptain = P(32214, 32312, 11),
 	caveArrive = P(32169, 32313, 8),
 	exitTo = P(32236, 32296, 7),
 	core = P(32205, 32312, 12),
@@ -174,7 +162,7 @@ local MARK_TEXT = {
 	torch = "You are marked by the TORCH. You will light the way through the darkness. Keep your flame alive, whatever the wind may bring.",
 }
 
--- CipSoft's list of the boosted creatures (the official A Pirate's Death to Me quest details, an official announcement)
+-- the official list of the boosted creatures
 local UNDEAD = {}
 for _, n in ipairs({ "Ghoul", "Skeleton", "Demon Skeleton", "Ghost", "Mummy", "Vampire", "Banshee", "Lich", "Crypt Shambler", "Bonebeast", "Pirate Skeleton", "Pirate Ghost", "Undead Dragon", "Lost Soul", "Betrayed Wraith", "Spectre", "Skeleton Warrior", "Grim Reaper", "Vampire Bride", "Zombie", "Undead Mine Worker", "Souleater", "Undead Cavebear" }) do
 	UNDEAD[n:lower()] = true
@@ -194,7 +182,13 @@ local MSG = {
 -- Helpers
 -- -----------------------------------------------------------------------------------------
 local function log(fmt, ...)
-	Seasonal.log("pirates_death: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("pirates_death: " .. fmt, ...))
+end
+
+-- PD.staysOut(player), optional: true for a player who does not take part (Smaralda, the crystal ball and the
+-- lever refuse them)
+local function staysOut(player)
+	return PD.staysOut ~= nil and PD.staysOut(player) == true
 end
 
 local function inBox(pos, b)
@@ -245,7 +239,7 @@ end
 -- World state
 -- -----------------------------------------------------------------------------------------
 local function currentWindow()
-	return Seasonal.window(ID)
+	return AnnualEvents.window(ID)
 end
 
 local function currentOcc()
@@ -279,7 +273,7 @@ end
 local function runningWorld()
 	local w = getWorld()
 	local occ = currentOcc()
-	if occ ~= 0 and w.occ ~= occ and Seasonal.isActive(ID) then
+	if occ ~= 0 and w.occ ~= occ and EventsScheduler.isActive(ID) then
 		local keep = w
 		w = freshWorld(occ)
 		-- a blessing of the previous occurrence runs out on its own; carry it over
@@ -287,7 +281,7 @@ local function runningWorld()
 			w.prevRewardUntil = keep.rewardUntil
 		end
 		setWorld(w)
-		log("new occurrence %s", Seasonal.fmtTs(occ))
+		log("new occurrence %s", AnnualEvents.formatTime(occ))
 	end
 	return w
 end
@@ -309,11 +303,11 @@ end
 -- Player state
 -- -----------------------------------------------------------------------------------------
 local function pkv(player)
-	return player:kv():scoped("seasonal")
+	return player:kv():scoped(ID)
 end
 
 local function getMark(player)
-	local v = pkv(player):get("pd-mark")
+	local v = pkv(player):get("mark")
 	if type(v) == "table" and v.occ == currentOcc() and v.mark then
 		return v.mark
 	end
@@ -321,11 +315,11 @@ local function getMark(player)
 end
 
 local function setMark(player, mark)
-	pkv(player):set("pd-mark", { occ = currentOcc(), mark = mark })
+	pkv(player):set("mark", { occ = currentOcc(), mark = mark })
 end
 
 local function getScum(player)
-	local v = pkv(player):get("pd-scum")
+	local v = pkv(player):get("scum")
 	if type(v) == "table" and v.occ == currentOcc() then
 		return tonumber(v.n) or 0
 	end
@@ -333,15 +327,15 @@ local function getScum(player)
 end
 
 local function setScum(player, n)
-	pkv(player):set("pd-scum", { occ = currentOcc(), n = n })
+	pkv(player):set("scum", { occ = currentOcc(), n = n })
 end
 
 local function joined(player)
-	return pkv(player):get("pd-joined") == currentOcc() and currentOcc() ~= 0
+	return pkv(player):get("joined") == currentOcc() and currentOcc() ~= 0
 end
 
 local function lifetimeJourneys(player)
-	return tonumber(pkv(player):get("pd-journeys")) or 0
+	return tonumber(pkv(player):get("journeys")) or 0
 end
 
 -- -----------------------------------------------------------------------------------------
@@ -362,7 +356,7 @@ local function scanMap()
 	if LIVE.built then
 		return true
 	end
-	if not Seasonal.helpers.overlayLoaded(ID) or not Tile(POS.caveArrive) then
+	if not AnnualEvents.overlayLoaded(ID) or not Tile(POS.caveArrive) then
 		return false
 	end
 	CAVE_SWITCHES, LEVER_POS, EXIT_POS = {}, nil, nil
@@ -439,7 +433,7 @@ local function placeNpcs()
 				LIVE.npcs[n.key] = npc:getId()
 				log("%s placed at %s", n.name, fmtPos(n.pos))
 			else
-				Seasonal.warn("pirates_death: could not place %s at %s", n.name, fmtPos(n.pos))
+				logger.warn("[Annual Events] {}", string.format("pirates_death: could not place %s at %s", n.name, fmtPos(n.pos)))
 			end
 		end
 	end
@@ -651,13 +645,13 @@ local function bless(w, why)
 	w.rewardUntil = (win and (tonumber(win.rewardUntil) or 0) > now()) and win.rewardUntil or (now() + 5 * 86400)
 	setWorld(w)
 	Game.broadcastMessage(MSG.blessed, MESSAGE_EVENT_ADVANCE)
-	log("world blessed (%s): %d journeys, undead +%d %% experience until %s", why, w.journeys, UNDEAD_EXP_PCT, Seasonal.fmtTs(w.rewardUntil))
+	log("world blessed (%s): %d journeys, undead +%d %% experience until %s", why, w.journeys, UNDEAD_EXP_PCT, AnnualEvents.formatTime(w.rewardUntil))
 	return true
 end
 
 local function reward(p)
 	local n = lifetimeJourneys(p) + 1
-	pkv(p):set("pd-journeys", n)
+	pkv(p):set("journeys", n)
 	p:addItem(PLATINUM, REWARD_PLATINUM)
 	local bag = p:addItem(PIRATE_BAG, 1)
 	local c = bag and Container(bag:getUniqueId())
@@ -969,7 +963,7 @@ end
 -- Tick
 -- -----------------------------------------------------------------------------------------
 local function tick(gen)
-	if gen ~= LIVE.gen or not Seasonal.isActive(ID) then
+	if gen ~= LIVE.gen or not EventsScheduler.isActive(ID) then
 		return
 	end
 	local ok, err = pcall(function()
@@ -980,7 +974,7 @@ local function tick(gen)
 		end
 	end)
 	if not ok then
-		Seasonal.warn("pirates_death: tick failed: %s", tostring(err))
+		logger.warn("[Annual Events] {}", string.format("pirates_death: tick failed: %s", tostring(err)))
 	end
 	addEvent(tick, TICK_MS, gen)
 end
@@ -994,7 +988,7 @@ end
 -- Smaralda (npc/smaralda.lua calls these)
 -- -----------------------------------------------------------------------------------------
 local function refused(player)
-	return player:isBotPlayer() or not Seasonal.isActive(ID)
+	return staysOut(player) or not EventsScheduler.isActive(ID)
 end
 
 function PD.smaraldaSoulSeeing(npc, player)
@@ -1025,7 +1019,7 @@ function PD.smaraldaJoin(npc, player)
 	if refused(player) then
 		return "The captain is not looking for a crew right now.", false
 	end
-	local bagGiven = pkv(player):get("pd-bag") == currentOcc()
+	local bagGiven = pkv(player):get("bag") == currentOcc()
 	if not bagGiven then
 		return "To join the crew of the captain on a journey you will have to prove you are worthy. ... You will have to catch some of the spectral scum for me. Are you willing to do that?", true
 	end
@@ -1034,7 +1028,7 @@ function PD.smaraldaJoin(npc, player)
 		log("%s asked to join with %d/%d scum", player:getName(), n, SCUM_NEEDED)
 		return string.format("You have caught %d of the spectral scum. Come back when you have caught %d of them.", n, SCUM_NEEDED), false
 	end
-	pkv(player):set("pd-joined", currentOcc())
+	pkv(player):set("joined", currentOcc())
 	log("%s joined the crew (%d scum, mark %s)", player:getName(), n, tostring(getMark(player)))
 	return "Now that you have captured enough of the spectral scum you may use my crystal ball to meet the captain. ... But keep in mind that you need three others with the same soul mark to proceed.", false
 end
@@ -1043,7 +1037,7 @@ function PD.smaraldaGiveBag(npc, player)
 	if refused(player) then
 		return "The captain is not looking for a crew right now."
 	end
-	pkv(player):set("pd-bag", currentOcc())
+	pkv(player):set("bag", currentOcc())
 	player:addItem(SCUM_BAG, 1)
 	log("%s got a scum bag", player:getName())
 	return "A wise decision. Take this scum bag and catch some of the spectral scum that haunts certain towns. ... If you have caught five of them AND know your spirit mark, you may use my crystal ball to reach the old pirate captain in the netherworld."
@@ -1068,7 +1062,7 @@ function bag.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	if not m or m:getName():lower() ~= "spectral scum" then
 		return false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		player:sendCancelMessage("Nothing happens.")
 		return true
 	end
@@ -1123,7 +1117,7 @@ local tentSwitch = MoveEvent()
 function tentSwitch.onStepIn(creature, item, position, fromPosition)
 	switchStep(true)(creature, item, position, fromPosition)
 	local player = creature:getPlayer()
-	if player and not player:isBotPlayer() and Seasonal.isActive(ID) then
+	if player and not staysOut(player) and EventsScheduler.isActive(ID) then
 		local m = getMark(player)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, m and ("You are marked by the " .. m:upper() .. ".") or "Smaralda has not looked into your soul yet.")
 	end
@@ -1168,8 +1162,8 @@ function PD.crewOnSwitches(puller)
 	end
 	local mark
 	for _, pl in ipairs(players) do
-		if pl:isBotPlayer() then
-			return nil, pl:getName() .. " is a bot", "The mechanism does not move."
+		if staysOut(pl) then
+			return nil, pl:getName() .. " stays out", "The mechanism does not move."
 		end
 		local m = getMark(pl)
 		if not m then
@@ -1420,7 +1414,7 @@ kit:register()
 -- -----------------------------------------------------------------------------------------
 -- World reward: +10 % experience from the 23 undead creatures
 -- -----------------------------------------------------------------------------------------
-local undeadExp = EventCallback("SeasonalPiratesDeathUndeadExp")
+local undeadExp = EventCallback("PiratesDeathUndeadExp")
 function undeadExp.playerOnGainExperience(player, target, gained, rawExp)
 	if not target then
 		return gained
@@ -1436,17 +1430,17 @@ undeadExp:register()
 -- -----------------------------------------------------------------------------------------
 -- Login on the ship / in the cave
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalPiratesDeathLogin")
+local login = CreatureEvent("PiratesDeathLogin")
 function login.onLogin(player)
 	local pos = player:getPosition()
 	local onShip = inBox(pos, SHIP_BOX)
 	local inCave = inBox(pos, CAVE_BOX)
-	if onShip or (inCave and not Seasonal.isActive(ID)) then
+	if onShip or (inCave and not EventsScheduler.isActive(ID)) then
 		local j = LIVE.journey
 		if onShip and j and j.crew[player:getId()] then
 			return true
 		end
-		local to = Seasonal.isActive(ID) and POS.caveArrive or POS.exitTo
+		local to = EventsScheduler.isActive(ID) and POS.caveArrive or POS.exitTo
 		player:teleportTo(to)
 		log("%s logged in at %s: moved to %s", player:getName(), fmtPos(pos), fmtPos(to))
 	end
@@ -1459,7 +1453,7 @@ login:register()
 -- -----------------------------------------------------------------------------------------
 -- Game.loadMap runs on the dispatcher: the map may be read a few seconds after the boot evaluation
 local function scanSoon(tries)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	if scanMap() then
@@ -1497,8 +1491,8 @@ local function teardown(why)
 	log("closed (%s): Smaralda, the Ghost Captains and %d scum removed, %d player(s) brought back to the lighthouse", why, scum, n)
 end
 
-Seasonal.content(ID, {
-	-- the event map: loaded at a server start on a day the event is on, never removed (Seasonal overlay)
+AnnualEvents.register(ID, {
+	-- the event map: loaded at a server start on a day the event is on, never removed (AnnualEvents overlay)
 	overlay = {
 		area = "pirates_death",
 		map = DIR .. "pirates_death.otbm",
@@ -1510,7 +1504,7 @@ Seasonal.content(ID, {
 			fresh.prevRewardUntil = w.rewardUntil
 		end
 		setWorld(fresh)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onActive = function(ctx)
 		local w = runningWorld()
@@ -1525,273 +1519,57 @@ Seasonal.content(ID, {
 	onEnd = function(ctx)
 		local w = getWorld()
 		teardown("end")
-		log("ended: %d/%d journeys: %s", w.journeys, JOURNEYS_TO_BLESS, w.blessed and ("the world is blessed until " .. Seasonal.fmtTs(w.rewardUntil)) or "no blessing")
+		log("ended: %d/%d journeys: %s", w.journeys, JOURNEYS_TO_BLESS, w.blessed and ("the world is blessed until " .. AnnualEvents.formatTime(w.rewardUntil)) or "no blessing")
 	end,
 })
 
--- -----------------------------------------------------------------------------------------
--- /event (lib/command.lua): info, areas, test actions
--- -----------------------------------------------------------------------------------------
--- "... @Name" acts on another online player (the harness drives a crew of four)
-local function target(gmPlayer, rest)
-	local who = (rest or ""):match("@%s*(.-)%s*$")
-	local main = (rest or ""):gsub("%s*@.*$", "")
-	local args = {}
-	for a in main:gmatch("%S+") do
-		args[#args + 1] = a
-	end
-	if who and who ~= "" then
-		local p = Player(who)
-		if not p then
-			return nil, args, "no player " .. who
-		end
-		return p, args
-	end
-	if not gmPlayer then
-		return nil, args, "needs a player"
-	end
-	return gmPlayer, args
-end
-
--- run(player, args, j, w) with the target player; nil player -> the error text
-local function act(usage, needJourney, fn)
-	return {
-		usage = usage,
-		run = function(gmPlayer, _, rest)
-			local player, args, err = target(gmPlayer, rest)
-			if not player then
-				return err
-			end
-			local j = LIVE.journey
-			if needJourney and not j then
-				return "no journey"
-			end
-			return fn(player, args, j, runningWorld())
-		end,
-	}
-end
-
-local function infoLine(player)
-	local w = runningWorld()
-	local j = LIVE.journey
-	local core = j and j.core and Monster(j.core)
-	local bats = 0
-	for _ in pairs(j and j.bats or {}) do
-		bats = bats + 1
-	end
-	local holes = 0
-	for _ in pairs(j and j.holes or {}) do
-		holes = holes + 1
-	end
-	local mine = "-"
-	if player then
-		mine = string.format("charge=%s mark=%s myscum=%d joined=%s myjourneys=%d pos=%s", j and j.charges[player:getId()] and j.charges[player:getId()].elem or "-", tostring(getMark(player)), getScum(player), tostring(joined(player)), lifetimeJourneys(player), fmtPos(player:getPosition()))
-	end
-	return string.format("active=%s occ=%s journeys=%d/%d blessed=%s bonus=%s raidK=%d scum=%d smaralda=%s captain=%s built=%s map=%s crew=%d journey=%s phase=%s hp=%s core=%s spark=%s flame=%s bats=%d holes=%d rats=%d wraiths=%d %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed), tostring(PD.bonusActive()), w.raidK, scumAlive(), tostring(npcUp("smaralda")), tostring(npcUp("captain")), tostring(LIVE.built), tostring(Seasonal.helpers.overlayLoaded(ID)), LIVE.crew or CREW_OFFICIAL, j and tostring(j.n) or "-", j and j.phase or "-", j and tostring(j.hp) or "-", core and string.format("%d/%d", core:getHealth(), core:getMaxHealth()) or "-", tostring(j and j.spark and Monster(j.spark) ~= nil or false), j and (j.flameOutUntil and "out" or (j.phase == "run" and "lit" or "-")) or "-", bats, holes, j and #aliveList(j.rats) or 0, j and #aliveList(j.wraiths) or 0, mine)
-end
-
-local function shrineSpot(elem)
-	for _, s in ipairs(SHRINES) do
-		if s.elem == elem then
-			return P(s.pos.x, s.pos.y - 1, s.pos.z)
-		end
-	end
-end
-
-Seasonal.gm(ID, {
-	aliases = { "pirates" },
-	info = function(player)
-		return infoLine(player)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.pirates_death = {
+	LIVE = LIVE,
+	runningWorld = runningWorld,
+	getMark = getMark,
+	getScum = getScum,
+	joined = joined,
+	lifetimeJourneys = lifetimeJourneys,
+	fmtPos = fmtPos,
+	JOURNEYS_TO_BLESS = JOURNEYS_TO_BLESS,
+	scumAlive = scumAlive,
+	npcUp = npcUp,
+	CREW_OFFICIAL = CREW_OFFICIAL,
+	aliveList = aliveList,
+	SHRINES = SHRINES,
+	P = P,
+	TENT = TENT,
+	POS = POS,
+	-- rebuilt when the map is read
+	scanned = function()
+		return { CAVE_SWITCHES = CAVE_SWITCHES, EXIT_POS = EXIT_POS, VORTICES = VORTICES, GRATES = GRATES, DECK_TILES = DECK_TILES }
 	end,
-	areas = function()
-		local list = {
-			{ name = "Smaralda's tent (crystal ball)", box = { x1 = TENT.x1, y1 = TENT.y1, z1 = TENT.z, x2 = TENT.x2, y2 = TENT.y2, z2 = TENT.z } },
-			{ name = "cave arrival (Ghost Captain's cave)", pos = POS.caveArrive },
-			{ name = "Ghost Captain (cave)", pos = POS.captain },
-			{ name = "cabin (Ghost Captain on board)", pos = POS.cabin },
-			{ name = "upper deck (core, telescopes)", pos = POS.upper },
-			{ name = "middle deck (flame, shrines)", pos = POS.middle },
-			{ name = "lowest deck (cracks, rats)", pos = POS.lower },
-			{ name = "fire shrine (stand)", pos = shrineSpot("fire") },
-		}
-		if CAVE_SWITCHES[1] then
-			list[#list + 1] = { name = "cave switches", positions = CAVE_SWITCHES }
-		end
-		if EXIT_POS then
-			list[#list + 1] = { name = "cave exit teleport", pos = EXIT_POS }
-		end
-		if VORTICES[1] then
-			list[#list + 1] = { name = "ship vortices", positions = VORTICES }
-		end
-		if GRATES[1] then
-			list[#list + 1] = { name = "ship grates", positions = GRATES }
-		end
-		for z = 11, 14 do
-			if DECK_TILES[z] and #DECK_TILES[z] > 0 then
-				list[#list + 1] = { name = "ship deck tiles z" .. z, positions = DECK_TILES[z] }
-			end
-		end
-		return list
-	end,
-	actions = {
-		raid = {
-			run = function()
-				if not Seasonal.isActive(ID) then
-					return "the event is not running"
-				end
-				raid("gm")
-				return string.format("raid: %d scum", scumAlive())
-			end,
-		},
-		scumhere = act("[@Name]", false, function(player)
-			local p = player:getPosition()
-			local m = Game.createMonster("Spectral Scum", P(p.x + 1, p.y, p.z), false, true)
-			if m then
-				LIVE.scums[#LIVE.scums + 1] = m:getId()
-			end
-			return m and ("scum at " .. fmtPos(m:getPosition())) or "no scum"
-		end),
-		mark = act("<arrow|rock|rope|rune|torch> [@Name]", false, function(player, args)
-			local m = args[1] and args[1]:lower()
-			if not (m and MARK_TEXT[m]) then
-				return "usage: mark <arrow|rock|rope|rune|torch>"
-			end
-			setMark(player, m)
-			return "mark " .. m
-		end),
-		prep = act("<mark> [@Name]", false, function(player, args)
-			local m = args[1] and args[1]:lower()
-			if not (m and MARK_TEXT[m]) then
-				return "usage: prep <arrow|rock|rope|rune|torch>"
-			end
-			setMark(player, m)
-			setScum(player, SCUM_NEEDED)
-			pkv(player):set("pd-bag", currentOcc())
-			pkv(player):set("pd-joined", currentOcc())
-			return string.format("%s prepared: mark %s, scum %d, joined", player:getName(), m, SCUM_NEEDED)
-		end),
-		crew = {
-			usage = "<n>",
-			run = function(_, args)
-				local n = tonumber(args[1])
-				if not n then
-					return "usage: crew <n>"
-				end
-				LIVE.crew = math.max(1, math.min(#CAVE_SWITCHES, n))
-				return "crew " .. LIVE.crew
-			end,
-		},
-		run = {
-			run = function()
-				local j = LIVE.journey
-				if j and j.phase == "prep" then
-					j.deadline = 0
-					return "the ship sails"
-				end
-				return "no journey in prep"
-			end,
-		},
-		hp = act("<n>", true, function(_, args, j)
-			if not tonumber(args[1]) then
-				return "usage: hp <n>"
-			end
-			j.hp = tonumber(args[1])
-			return "ship health " .. j.hp
-		end),
-		win = act("", true, function(_, _, j)
-			j.deadline = 0
-			if j.phase == "prep" then
-				startRun(j)
-				j.deadline = 0
-			end
-			return "the journey ends now"
-		end),
-		fail = act("", true, function(_, _, j)
-			j.hp = 0
-			if j.phase == "prep" then
-				startRun(j)
-			end
-			return "the ship sinks"
-		end),
-		journeys = act("<n>", false, function(_, args, _, w)
-			if not tonumber(args[1]) then
-				return "usage: journeys <n>"
-			end
-			w.journeys = tonumber(args[1])
-			setWorld(w)
-			if w.journeys >= JOURNEYS_TO_BLESS then
-				bless(w, "GM")
-			end
-			return string.format("journeys %d/%d blessed=%s", w.journeys, JOURNEYS_TO_BLESS, tostring(w.blessed))
-		end),
-		bat = act("[lane]", true, function(_, args, j)
-			local lane = tonumber(args[1]) or math.random(#LANES)
-			j.bats[lane] = { y = SKY.y1, at = nowMs() }
-			placeItem(P(LANES[lane], SKY.y1, SKY.z), BAT)
-			return "bat in lane " .. lane
-		end),
-		charge = act("<fire|energy|earth> [@Name]", true, function(player, args)
-			local e = args[1] and args[1]:lower()
-			if not (e and ELEM[e]) then
-				return "usage: charge <fire|energy|earth>"
-			end
-			setCharge(player, e)
-			return "charged " .. e
-		end),
-		rat = act("[@Name]", true, function(player, _, j)
-			local p = player:getPosition()
-			local m = Game.createMonster("Ghost Rat", P(p.x + 1, p.y, p.z), false, true)
-			if m then
-				j.rats[#j.rats + 1] = m:getId()
-			end
-			return m and "rat" or "no rat"
-		end),
-		hole = act("[@Name]", true, function(player, _, j)
-			local p = player:getPosition()
-			local tp = P(p.x + 1, p.y, p.z)
-			local tile = Tile(tp)
-			if tile and not tile:getItemById(CRACK1) and not tile:getItemById(CRACK2) then
-				Game.createItem(CRACK1, 1, tp)
-				j.holes[key(tp)] = 1
-			end
-			return "crack at " .. fmtPos(tp)
-		end),
-		reset = act("[@Name]", false, function(player)
-			if LIVE.journey then
-				endJourney("failure", "reset")
-			end
-			setWorld(freshWorld(currentOcc()))
-			local k = pkv(player)
-			for _, name in ipairs({ "pd-mark", "pd-scum", "pd-bag", "pd-joined", "pd-journeys" }) do
-				k:remove(name)
-			end
-			for _, a in ipairs({ "Ghost Sailor", "Spectral Traveller", "Nether Pirate", "Scourge of Death" }) do
-				player:removeAchievement(a)
-			end
-			-- the event's items from earlier test runs (a full backpack hides new ones from the harness)
-			local gone = 0
-			for _, id in ipairs({ SCUM_BAG, DUSTER, KIT, PIRATE_BAG, SURPRISE }) do
-				local c = player:getItemCount(id)
-				if c > 0 and player:removeItem(id, c) then
-					gone = gone + c
-				end
-			end
-			LIVE.crew = CREW_OFFICIAL
-			return string.format("reset (world, your own pd keys, the four achievements and %d event items)", gone)
-		end),
-		tile = {
-			usage = "<x,y,z>",
-			run = function(_, args)
-				local spec = args[1] or ""
-				local x, y, z = spec:match("(%d+),(%d+),(%d+)")
-				local tile = x and Tile(P(tonumber(x), tonumber(y), tonumber(z)))
-				local ids = {}
-				for _, it in ipairs(tile and tile:getItems() or {}) do
-					ids[#ids + 1] = tostring(it:getId()) .. (it:getActionId() > 0 and ("/aid" .. it:getActionId()) or "")
-				end
-				local ground = tile and tile:getGround()
-				return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId() .. (ground:getActionId() > 0 and ("/aid" .. ground:getActionId()) or "")) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
-			end,
-		},
-	},
-})
+	raid = raid,
+	MARK_TEXT = MARK_TEXT,
+	setMark = setMark,
+	setScum = setScum,
+	SCUM_NEEDED = SCUM_NEEDED,
+	pkv = pkv,
+	currentOcc = currentOcc,
+	startRun = startRun,
+	setWorld = setWorld,
+	bless = bless,
+	LANES = LANES,
+	SKY = SKY,
+	nowMs = nowMs,
+	placeItem = placeItem,
+	BAT = BAT,
+	ELEM = ELEM,
+	setCharge = setCharge,
+	CRACK1 = CRACK1,
+	CRACK2 = CRACK2,
+	key = key,
+	endJourney = endJourney,
+	freshWorld = freshWorld,
+	SCUM_BAG = SCUM_BAG,
+	DUSTER = DUSTER,
+	KIT = KIT,
+	PIRATE_BAG = PIRATE_BAG,
+	SURPRISE = SURPRISE,
+}

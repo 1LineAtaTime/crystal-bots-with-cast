@@ -56,25 +56,5 @@ return function(Calendar)
 
 		-- Mini World Changes: each is rolled by its own script at startup
 		-- (data-global/scripts/world_changes/), as upstream does; Chyllfroest is "mwc_chyllfroest" in events.xml.
-
-		-- -------------------------------------------------------------------------------------
-		-- Not in events.xml: started at runtime, or a rule events.xml has no form for (both disabled)
-		-- -------------------------------------------------------------------------------------
-		{
-			-- events/pirates_death.lua: Smaralda south of the Thais lighthouse, spectral scum raids every 2 hours, the
-			-- Ghost Captain's cave under Calcanea and the ghost ship (hand-mapped from the tibia-map-data minimap, floors 8
-			-- and 11-14, built at activation). A Pirate's Death to Me: Friday -> Monday when the
-			-- Friday is the 18th-23rd, not in March, September or October, only the 18th-20th in February and June (A
-			-- Piece of Cake / Bewitched); "+5 days of rewards" (50 journeys: undead creatures give 10 % more experience).
-			id = "pirates_death",
-			name = "A Pirate's Death to Me",
-			kind = "bar",
-			-- Disabled by the owner 2026-12-16: the maps do not match Global well enough. Calendar only until fixed.
-			planned = true,
-			official = true,
-			rule = R.weekdayInRange({ weekday = FRIDAY, fromDay = 18, toDay = 23, days = 3, except = { 3, 9, 10 }, toDayIn = { [2] = 20, [6] = 20 } }),
-			rewardDays = 5,
-			display = disp("World Task: help the Ghost Captain find his crew. Ask Smaralda south of the Thais lighthouse for a soul seeing, catch spectral scum in the towns and sail the netherworld with three others of your soul mark.", "#5d6d7e", "#2e4053", 7),
-		},
 	}
 end

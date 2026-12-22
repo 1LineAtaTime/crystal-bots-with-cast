@@ -8,6 +8,11 @@ local moved = {
 	{ from = "lcs-wand", scope = "last_creep_standing", key = "wand" },
 	{ from = "lcs-forms", scope = "last_creep_standing", key = "forms" },
 	{ from = "lcs-boxes", scope = "last_creep_standing", key = "boxes" },
+	{ from = "pd-mark", scope = "pirates_death", key = "mark" },
+	{ from = "pd-scum", scope = "pirates_death", key = "scum" },
+	{ from = "pd-bag", scope = "pirates_death", key = "bag" },
+	{ from = "pd-joined", scope = "pirates_death", key = "joined" },
+	{ from = "pd-journeys", scope = "pirates_death", key = "journeys" },
 }
 
 -- Events on AnnualEvents.claim: every old "<id>-<what>" claim becomes "claim-<what>" in the

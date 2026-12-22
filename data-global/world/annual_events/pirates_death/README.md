@@ -2,12 +2,12 @@
 
 The map of A Pirate's Death to Me, the Ghost Captain's world
 task (Friday -> Monday when the Friday is the 18th-23rd of a month). The script is
-`data/scripts/seasonal/events/pirates_death.lua`.
+`data-global/scripts/annual_events/pirates_death/pirates_death.lua`.
 
 ## The event map: `pirates_death.otbm`
 
 One standalone map, editable in RME, loaded like any other map (owner rule, 2026-12-16): **at a server start on a day
-the event is on** (`Seasonal.content` `overlay`), never at a live start, and never removed at the event's end: a later
+the event is on** (`AnnualEvents.register` `overlay`), never at a live start, and never removed at the event's end: a later
 server start outside the window simply does not load it.
 
 | place | where | in the map |
