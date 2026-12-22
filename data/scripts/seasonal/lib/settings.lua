@@ -12,7 +12,7 @@ return {
 		"new_year",
 		"winterlight",
 		"winterlight_percht",
-		"mini_world_changes",
+
 		"lightbearer",
 		"anniversary",
 		"spring_into_life",

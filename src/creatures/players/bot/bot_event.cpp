@@ -2418,14 +2418,17 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Mini World Changes (Stampede, Fury Gates): the calendar records + the live world, every 10 s.
+	// --- Mini World Changes (Stampede, Fury Gates), every 10 s. Each is rolled by its own script at startup
+	// (data-global/scripts/world_changes/): Stampede keeps the day's roll in KV `stampede` / `active`; a Fury
+	// Gate is "on" when its overlay put a gate on the map.
 	if (nowMs >= s_ev.nextMwcMs) {
 		s_ev.nextMwcMs = nowMs + 10000;
 		// Stampede: the calendar AND Terrified Elephants seen on the strip during this occurrence (latched:
 		// mini_world_changes.lua tops them up every 20 min, so a cleared strip does not end every run).
 		const bool stampWas = s_ev.stampKvActive;
-		s_ev.stampKvActive = botcompat::kvMapBool("seasonal", "mwc_stampede", "active", false, &s_ev.stampKvFound);
-		s_ev.stampEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_stampede", "endTs", 0));
+		s_ev.stampKvFound = g_kv().scoped("stampede")->get("active").has_value();
+		s_ev.stampKvActive = botcompat::kvBool("stampede", "active", false);
+		s_ev.stampEndTs = 0;
 		const int32_t elBefore = s_ev.elephantsLive;
 		s_ev.elephantsLive = 0;
 		const bool stampForced = s_ev.forcedUntil[evIdx(EventId::STAMPEDE)] > nowMs;
@@ -2444,14 +2447,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 			g_logger().info("[EVENT] stampede world kv={} active={} endTs={} elephantsLive={} seen={} forced={}", s_ev.stampKvFound ? 1 : 0,
 			                s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0, stampForced ? 1 : 0);
 		}
-		// Fury Gates: the calendar AND the gate on the map (fury_gates.lua loads the overlay at boot only;
-		// a live GM start puts no gate there until the next boot, so bots wait for it).
+		// Fury Gates: the gate on the map (fury_gates.lua loads the day's overlay at startup).
 		const bool furyWas = s_ev.furyKvActive;
 		const int32_t gateWas = s_ev.furyGate;
-		s_ev.furyKvActive = botcompat::kvMapBool("seasonal", "mwc_fury_gates", "active", false, &s_ev.furyKvFound);
-		s_ev.furyEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_fury_gates", "endTs", 0));
 		const bool furyForced = s_ev.forcedUntil[evIdx(EventId::FURY_GATES)] > nowMs;
-		s_ev.furyGate = (s_ev.furyKvActive || furyForced) ? scanFuryGate() : -1;
+		s_ev.furyGate = scanFuryGate();
+		s_ev.furyKvFound = true;
+		s_ev.furyKvActive = s_ev.furyGate >= 0;
+		s_ev.furyEndTs = 0;
 		s_ev.furyLive = 0;
 		if (s_ev.furyGate >= 0) {
 			const Position c(static_cast<uint16_t>((kFuryDungeon.x0 + kFuryDungeon.x1) / 2), static_cast<uint16_t>((kFuryDungeon.y0 + kFuryDungeon.y1) / 2), 14);

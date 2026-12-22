@@ -60,29 +60,8 @@ return function(Calendar)
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", rule = R.scheduler() },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },
 
-		-- Mini world changes: rolled once per event day at its server save, persisted (a restart
-		-- that is not a server save keeps the same set). The content is Crystal's
-		-- (data-global/scripts/world_changes/*.lua and events/mini_world_changes.lua); each script
-		-- asks Seasonal.isActive(id) at boot. Chances: Mini World Changes statistics
-		-- (World Board checks; after the 2015 update 33 checks, before it 465 checks).
-		--   Thawing          93/465 (20 %), not seen after 2015
-		--   Oriental Trader  6/33 (18 %), 69/465 (15 %)
-		--   Fury Gates       11/33 (33 %), 160/465 (34 %)
-		--   Nightmare Isles  33/33 (100 %)
-		--   Stampede         5/33 (15 %), 57/465 (12 %)
-		--   Their Master's Voice is a player-driven World Change in Tibia; Crystal has no
-		--   progress mechanic for it, so its old 20 % stand-in roll is kept.
-		{ id = "mwc_thawing", name = "Thawing", kind = "mwc", rule = R.dailyChance({ pct = 20 }) },
-		{ id = "mwc_oriental_trader", name = "Oriental Trader", kind = "mwc", rule = R.dailyChance({ pct = 18 }) },
-		{ id = "mwc_fury_gates", name = "Fury Gates", kind = "mwc", rule = R.dailyChance({ pct = 33 }) },
-		{ id = "mwc_nightmare_isles", name = "Nightmare Isles", kind = "mwc", rule = R.dailyChance({ pct = 100 }) },
-		{ id = "mwc_stampede", name = "Stampede", kind = "mwc", rule = R.dailyChance({ pct = 15 }) },
-		{ id = "mwc_their_masters_voice", name = "Their Master's Voice", kind = "mwc", rule = R.dailyChance({ pct = 20 }) },
-		-- Chyllfroest: not a roll, the area is open from the Apr 1 to the May 1 server save
-		-- (Chyllfroest Mini World Change: April 1st-May 1st). Crystal's Tinder Box
-		-- quest scripts gate on it (external: their own scripts do the work).
-		-- Chyllfroest: not a roll, the area is open from the Apr 1 to the May 1 server save; its window is a
-		-- hidden entry of data/XML/events.xml. Crystal's Tinder Box quest scripts gate on it.
+		-- Mini World Changes: each is rolled by its own script at startup
+		-- (data-global/scripts/world_changes/), as upstream does; Chyllfroest is "mwc_chyllfroest" in events.xml.
 
 		-- -------------------------------------------------------------------------------------
 		-- Not in events.xml: started at runtime, or a rule events.xml has no form for (both disabled)

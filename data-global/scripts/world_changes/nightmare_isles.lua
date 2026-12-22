@@ -15,13 +15,7 @@ function nightmareIsleEvent.onStartup()
 		Game.setStorageValue(config.storage, -1)
 	end
 
-	-- persisted daily isle (a restart never re-rolls) when the seasonal calendar is loaded
-	if Seasonal and not Seasonal.isActive("mwc_nightmare_isles") then
-		logger.info("[World Change] Nightmare Isle: not today")
-		return true
-	end
-	local isleIndex = Seasonal and Seasonal.variant("mwc_nightmare_isles", #nightmareIsleConfig) or math.random(#nightmareIsleConfig)
-	local randomMap = nightmareIsleConfig[isleIndex]
+	local randomMap = nightmareIsleConfig[math.random(#nightmareIsleConfig)]
 	Game.loadMap(DATA_DIRECTORY .. "/world/world_changes/nightmare_isle/" .. randomMap.mapName .. ".otbm")
 	Game.setStorageValue(randomMap.storage, 1)
 
