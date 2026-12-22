@@ -97,7 +97,8 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 	for (const auto& c : PVP_TEST_CASES) {
 		clear();
 		const auto party = Party::create(me);
-		if (!party || !party->joinParty(c.party ? target : ally)) {
+		const auto& mate = c.party ? target : ally;
+		if (!party || !party->invitePlayer(mate) || !party->joinParty(mate)) {
 			clear();
 			return "pvpmatrix: could not form the test party";
 		}
