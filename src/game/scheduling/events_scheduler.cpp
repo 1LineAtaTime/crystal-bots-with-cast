@@ -584,6 +584,23 @@ void EventsScheduler::recomputeRates() {
 	const auto now = getTimeNow();
 	applyRates(false, now, false);
 	applyRates(true, now, false);
+	applyDailyRewardRate(now);
+}
+
+void EventsScheduler::applyDailyRewardRate(std::time_t now) const {
+	// set while an event with a dailyrewardrate runs, removed otherwise (also at startup)
+	uint32_t rate = 100;
+	for (const auto &event : events) {
+		if (event.rates.dailyRewardRate != 100 && isEntryActive(event, now)) {
+			rate = rate * event.rates.dailyRewardRate / 100;
+		}
+	}
+	const auto scope = g_kv().scoped("eventscheduler");
+	if (rate == 100) {
+		scope->remove("daily-reward-multiplier");
+	} else {
+		scope->set("daily-reward-multiplier", static_cast<int>(std::max<uint32_t>(1, rate / 100)));
+	}
 }
 
 bool EventsScheduler::loadScheduleEventFromJson() {
@@ -649,6 +666,7 @@ bool EventsScheduler::loadScheduleEventFromJson() {
 				currentEventRates.forgeChance = static_cast<uint8_t>(ingame.value("forge-chance", 100));
 			}
 			currentEventRates.bosscooldown = static_cast<uint8_t>(ingame.value("bosscooldown", 100));
+			currentEventRates.dailyRewardRate = static_cast<uint16_t>(ingame.value("dailyrewardrate", 100));
 			currentEventRates.doubleBestiary = ingame.value("doublebestiary", false);
 			currentEventRates.doubleBossTiary = ingame.value("doublebosstiary", false);
 			if (ingame.contains("fastexercise")) {
@@ -685,6 +703,7 @@ bool EventsScheduler::loadScheduleEventFromJson() {
 	}
 
 	applyRates(true, now, true);
+	applyDailyRewardRate(now);
 	for (size_t i = firstNew; i < events.size(); ++i) {
 		if (isEntryActive(events[i], now)) {
 			g_logger().info("Active EventScheduler: {}", events[i].name);
@@ -759,6 +778,9 @@ bool EventsScheduler::loadScheduleEventFromXml() {
 			if (ingameNode.attribute("influencedrate")) {
 				currentEventRates.influencedrate = static_cast<uint16_t>(ingameNode.attribute("influencedrate").as_uint());
 			}
+			if (ingameNode.attribute("dailyrewardrate")) {
+				currentEventRates.dailyRewardRate = static_cast<uint16_t>(ingameNode.attribute("dailyrewardrate").as_uint());
+			}
 		}
 		events.emplace_back(std::move(entry));
 	}
@@ -783,6 +805,7 @@ bool EventsScheduler::loadScheduleEventFromXml() {
 	}
 
 	applyRates(false, now, true);
+	applyDailyRewardRate(now);
 	for (size_t i = firstNew; i < events.size(); ++i) {
 		if (isEntryActive(events[i], now)) {
 			g_logger().info("Active EventScheduler: {}", events[i].name);

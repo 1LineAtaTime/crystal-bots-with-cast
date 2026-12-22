@@ -42,6 +42,8 @@ struct EventRates {
 	bool doubleBestiary {};
 	bool doubleBossTiary {};
 	bool fastExercise {};
+	// Double Daily Reward: read by DailyRewards through KV eventscheduler/daily-reward-multiplier
+	uint16_t dailyRewardRate = 100;
 };
 
 // One <event> of events.xml or one entry of events.json. Entries sharing an id are one event
@@ -215,6 +217,7 @@ private:
 	[[nodiscard]] bool isEntryActive(const ScheduledEvent &entry, std::time_t now) const;
 	bool parseRule(ScheduledEvent &event, const std::string &startDate, const std::string &endDate, const std::string &day, const std::string &weekday, const std::string &week, const std::string &days, const std::string &months, const std::string &startHour, const std::string &endHour, const std::string &hour) const;
 	void applyRates(bool fromJson, std::time_t now, bool includeSpawn);
+	void applyDailyRewardRate(std::time_t now) const;
 	void loadOverrides();
 	void saveOverride(const std::string &id) const;
 
