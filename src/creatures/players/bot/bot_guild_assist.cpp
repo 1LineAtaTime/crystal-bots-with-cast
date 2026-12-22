@@ -838,14 +838,15 @@ bool BotEngine::tickGuildAssistAlly(BotState& bot, const std::shared_ptr<Player>
 				player->listWalkDir.clear();
 				player->stopEventWalk();
 			}
-			const bool justified = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos);
+			const bool lawful = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos);
+			const bool justified = lawful && botcompat::preparePvp(player, ap, botpvp::Intent::Assist);
 			if (!justified) {
 				if (!a.holdLogged) {
 					a.holdLogged = true;
 					assist60s_.holds++;
 					assistTotal_.holds++;
 					g_logger().info("[GUILD_ASSIST] hold id=#{} ally='{}' attacker='{}' reason={} (watching; no unjustified attack)", a.callId,
-						bot.name, ap->getName(), !skulled(ap) ? "unskulled" : !ap->isPzLocked() ? "not_pz_locked" : "attacker_in_pz");
+						bot.name, ap->getName(), !skulled(ap) ? "unskulled" : !ap->isPzLocked() ? "not_pz_locked" : lawful ? "expert_pvp" : "attacker_in_pz");
 				}
 				return true;
 			}

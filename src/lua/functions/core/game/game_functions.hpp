@@ -62,6 +62,7 @@ private:
 	static int luaGameForceNight(lua_State* L);
 	static int luaGameReleaseForcedLight(lua_State* L);
 	static int luaGameSetWorldTime(lua_State* L);
+	static int luaGameIsExpertPvp(lua_State* L);
 
 	static int luaGameGetReturnMessage(lua_State* L);
 

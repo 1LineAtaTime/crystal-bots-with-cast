@@ -1,0 +1,7 @@
+PR #813 integrado desde 813.diff (34 rutas).
+Adaptaciones: protocolo conserva fightMode condicional de TinRulera; migracion 70 para no reemplazar la 69 existente; expertPvp=true en config.lua.dist; colision entre adversarios y Magic Wall por situacion PvP.
+Fire Bomb: sin cambios adicionales al PR.
+Correccion: TibiaGoals denomina Red Fist Mode a la mano tanque. Se usa el modo 3 existente; contacto real con personaje o Magic Wall azul abre situacion mediante onAttackedCreature, respetando protecciones y aliados. El puno cerrado no debe enviar modo 3; verificar en ambos clientes, pues TibiaGoals no documenta bytes. No se altera Fire Bomb.
+No compilado ni probado en cliente. Revisar config.lua existente y activar expertPvp=true. Hacer copia de base de datos antes de migrar.
+Revision runas: Fire Bomb, Energy Bomb, Poison Bomb y campos/muros ofensivos ya usan Combat::combatTileEffects con conversion de campos por modo. Se conserva esa ruta. Las areas de dano sin campo ahora conservan la lista inicial de jugadores elegibles durante el lanzamiento, evitando adquirir objetivos adicionales por cambios de skull/situacion dentro del mismo ataque. No se alteran scripts de Fire Bomb ni protocolo. No se ha verificado la equivalencia completa del puno cerrado ni las runas en juego.
+Compilacion: CMake detenido por CURLConfig.cmake ausente; entorno Linux, sin compilador Windows. No se incluye ejecutable.
