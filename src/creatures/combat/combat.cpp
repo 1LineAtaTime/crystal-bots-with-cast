@@ -525,14 +525,6 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 
 	const PvpMode_t mode = attacker->getEffectivePvpMode();
 
-	// Green hand (dove): with secure mode enabled, only retaliate against a white skull
-	// that has personally attacked this player. The explicit closed-fist permission below
-	// remains additive when secure mode is disabled.
-	if (mode == PVP_MODE_DOVE && attacker->hasSecureMode()) {
-		return target->getSkull() == SKULL_WHITE && target->hasAttacked(attacker)
-			? RETURNVALUE_NOERROR : RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
-	}
-
 	// Yellow hand uses the actual white skull, regardless of the target's selected hand
 	// or the viewer-specific skull representation. Keep party/guild protections.
 	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
@@ -546,13 +538,8 @@ ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, 
 		return RETURNVALUE_NOERROR;
 	}
 
-	// White hand exclusively defends party/guild allies against actual white skulls.
-	// The independent explicit fist permission above remains available.
-	if (mode == PVP_MODE_WHITE_HAND) {
-		return target->getSkull() == SKULL_WHITE && !attacker->isPartner(target)
-			&& !attacker->isGuildMate(target) && target->hasAttackedAllyOf(attacker)
-			? RETURNVALUE_NOERROR : RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
-	}
+	// Dove and white hand follow the manual (3.5.2) through pvpModeAllows below: dove hits back at
+	// whoever attacked us, whatever his skull; white hand also at whoever attacked our party or guild.
 
 	// TinRulera: explicit red-hand selection authorizes neutral aggression, as for tank-wall contact.
 	// Other modes retain the secure-mode restriction.

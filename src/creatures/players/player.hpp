@@ -1905,6 +1905,8 @@ private:
 	void addBosstiaryKill(const std::shared_ptr<MonsterType> &mType);
 
 	phmap::flat_hash_set<uint32_t> attackedSet {};
+	// Expert PvP: the part of attackedSet we only hit back at (they had attacked us before)
+	phmap::flat_hash_set<uint32_t> retaliatedSet {};
 	phmap::flat_hash_set<uint32_t> whiteHandDefenceSet {};
 	// Open PvP: pairwise "PvP situation" state (guid -> expiry, OTSYS_TIME ms). Mutual aggression
 	// puts both players in a situation; fields/magic walls/boxes key off it. Runtime-only.
