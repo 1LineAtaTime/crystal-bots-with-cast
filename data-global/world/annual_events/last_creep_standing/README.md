@@ -2,12 +2,12 @@
 
 The map of Last Creep Standing, Kurik's monthly world task
 north of Darashia (the 20th to the 25th, not in March, September and October). The script is
-`data/scripts/seasonal/events/last_creep_standing.lua`.
+`data-global/scripts/annual_events/last_creep_standing/last_creep_standing.lua`.
 
 ## The event map: `stage.otbm`
 
 One standalone map, editable in RME, loaded like any other map (owner rule, 2026-12-16): **at a server start on a day
-the event is on** (`Seasonal.content` `overlay`, `data/scripts/seasonal/lib/helpers.lua`), never at a live start, and
+the event is on** (`AnnualEvents.register` `overlay`, `data-global/lib/others/annual_events.lua`), never at a live start, and
 never removed at the event's end: a later server start outside the window simply does not load it.
 
 | place | where | in `stage.otbm` |

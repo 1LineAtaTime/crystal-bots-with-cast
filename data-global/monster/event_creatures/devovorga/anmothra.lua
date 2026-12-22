@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Anmothra (2024 revision): 7000 hp, 15000 exp, Bosstiary Nemesis race 646, speed 100, melee 100-170,
 -- fire wave 100-250, great fireball 100-160, fire fields, heals 227-322; takes 0 % fire, 75 % energy, 90 % holy,
 -- 110 % earth/death. Soul incarnation, Plains of Havoc portal (levels 20-40).

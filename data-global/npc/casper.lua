@@ -1,5 +1,5 @@
 -- Casper, Kurik's apprentice (Last Creep Standing). Spawned only while the event runs by
--- data/scripts/seasonal/events/last_creep_standing.lua, in his room two floors under the stairs north of Darashia
+-- data-global/scripts/annual_events/last_creep_standing/last_creep_standing.lua, in his room two floors under the stairs north of Darashia
 -- (Casper: 129.237,126.108,9 = 33261,32364,9).
 -- Lines: the official Last Creep Standing quest details (hi, change, reward) and Casper (job, challenge,
 -- below, fastest, best, Kurik, name, rhyme, bye, the "not yet impressed" and "you've got your wand" answers).

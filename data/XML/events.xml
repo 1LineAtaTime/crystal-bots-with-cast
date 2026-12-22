@@ -150,6 +150,13 @@
 		<colors colordark="#6c3483" colorlight="#a569bd"/>
 		<details displaypriority="6" isseasonal="0" specialevent="0"/>
 	</event>
+	<!-- Kurik's Blessing: started by the Last Creep Standing script for 7 days when the world wins (never by date) -->
+	<event id="last_creep_standing_bonus" name="Kurik's Blessing" startdate="01/01/2000" enddate="01/02/2000" hidden="1">
+		<ingame spawnrate="120"/>
+		<description description="Last Creep Standing world reward: Kurik blessed the world with 20 % more respawn."/>
+		<colors colordark="#76448a" colorlight="#bb8fce"/>
+		<details displaypriority="6" isseasonal="0" specialevent="0"/>
+	</event>
 	<!-- the Chyllfroest area (Tinder Box quest) is open in this window; not a calendar event -->
 	<event id="mwc_chyllfroest" name="Chyllfroest" startdate="04/01" enddate="05/01" hidden="1"/>
 	<!-- disabled: its content does not exist yet (fork only, never upstream) -->

@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Devovorga (Invincible): shown as "Devovorga", immune to every element (0 % taken), melee 0-817,
 -- life drain strike 63-150?, heavy magic missile 75-150? (energy); the immortal-stage sounds. Stands in the lair from
 -- the awakening until stage 3.

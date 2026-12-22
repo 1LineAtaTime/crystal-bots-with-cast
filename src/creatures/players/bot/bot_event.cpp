@@ -2483,7 +2483,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 
 	// --- Orcsoberfest (#85) / Rise of Devovorga (#68): calendar records, the tent, the cauldron, the core's world state.
 	eventOdWorldTick(nowMs);
-	// --- Last Creep Standing (#68): the calendar record, the core's round schedule, Casper, the stage map.
+	// --- Last Creep Standing: the schedule (events.xml), the core's round schedule, Casper, the stage map.
 	eventLcsWorldTick(nowMs);
 
 	// --- Winterlight Solstice: the schedule (events.xml) + both boats + the island census, every 10 s.
@@ -9658,7 +9658,9 @@ void BotEngine::eventLcsWorldTick(int64_t nowMs) {
 	const bool kvWas = s_lcs.kvActive, worldWas = s_lcs.world, roundWas = s_lcs.roundOn, casperWas = s_lcs.casper, builtWas = s_lcs.built;
 	const int64_t nextWas = s_lcs.nextTs;
 	const int32_t winsWas = s_lcs.wins, heldWas = s_lcs.held;
-	s_lcs.kvActive = botcompat::kvMapBool("seasonal", "last_creep_standing", "active", false, &s_lcs.kvFound);
+	const auto lcsView = botcompat::eventView("last_creep_standing");
+	s_lcs.kvFound = lcsView.found;
+	s_lcs.kvActive = lcsView.active;
 	if (s_lcs.kvActive || forced) {
 		const auto w = g_kv().scoped("last_creep_standing")->get("world");
 		s_lcs.world = w && std::holds_alternative<MapType>(w->getVariant());
@@ -9881,7 +9883,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 				g_logger().info("[EVENT] lcs wand bot='{}' guid={} talks={} total={}", bot.name, bot.guid, run.lcsTalkTries + 1, s_lcs.wandsGot);
 				castLog(bot, "EVENT: got Casper's shapechanger");
 			} else if (++run.lcsTalkTries >= 3) {
-				lcsFail("wand_refused"); // the core gives one per character (player KV lcs-wand): this one lost it
+				lcsFail("wand_refused"); // the core gives one per character (player KV last_creep_standing/wand): this one lost it
 			}
 			return true;
 		}

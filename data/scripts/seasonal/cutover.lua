@@ -5,11 +5,15 @@ local moved = {
 	{ from = "christmas-present", scope = "christmas", key = "present" },
 	{ from = "valentine-heart-backpack", scope = "valentine", key = "heart-backpack" },
 	{ from = "winterlight-percht_queen", scope = "winterlight-percht", key = "participation" },
+	{ from = "lcs-wand", scope = "last_creep_standing", key = "wand" },
+	{ from = "lcs-forms", scope = "last_creep_standing", key = "forms" },
+	{ from = "lcs-boxes", scope = "last_creep_standing", key = "boxes" },
 }
 
 -- Events on AnnualEvents.claim: every old "<id>-<what>" claim becomes "claim-<what>" in the
 -- player KV scoped by the event id.
 local claimEvents = {}
+claimEvents.last_creep_standing = true
 
 local claimCutover = CreatureEvent("SeasonalClaimCutover")
 function claimCutover.onLogin(player)

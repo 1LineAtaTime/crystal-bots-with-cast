@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Teneshpar (2024 revision): 15000 hp, 20000 exp, Bosstiary Nemesis race 649, speed 170, light 119/4,
 -- melee 0-550, avalanche 0-300, drunkenness, invisibility, sudden death 0-400, drowning (45 x 20), heals 350-450;
 -- immune to physical and death, takes 80 % earth, 110 % fire/energy. Dark Knowledge incarnation, Folda portal

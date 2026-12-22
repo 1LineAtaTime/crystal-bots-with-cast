@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Spawn of Devovorga: 8900 hp, light 77/3, loot Tentacle Piece. Look 353 (RME creature list), corpse
 -- 11662 (dead spawn of Devovorga). Attacks and elements: community data on the spawn of devovorga (via the TFSALS-OTCV8 fork's
 -- monster file): melee 0-400, earth missile 0-350, slow -600 for 8 s, takes 80 % physical/energy/ice/fire, 110 % holy,

@@ -54,7 +54,6 @@ return function(Calendar)
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", rule = R.scheduler() },
 		{ id = "orcsoberfest_bonus", name = "Orcsoberfest Reward", kind = "bonus", rule = R.scheduler() },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
-		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", rule = R.scheduler() },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },
 
 		-- Mini World Changes: each is rolled by its own script at startup
@@ -63,17 +62,6 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Not in events.xml: started at runtime, or a rule events.xml has no form for (both disabled)
 		-- -------------------------------------------------------------------------------------
-		{
-			-- the Last Creep Standing world reward, started by events/last_creep_standing.lua when the world has won
-			-- enough rounds: 20 % more respawn (Last Creep Standing) for 7 days (own default, video
-			-- a video: "for a week"). The spawn rate reaches the spawns at the next server start.
-			id = "last_creep_standing_bonus",
-			name = "Kurik's Blessing",
-			kind = "bonus",
-			rule = R.manual(),
-			rates = { spawn = 120 },
-			display = disp("Last Creep Standing world reward: Kurik blessed the world with 20 % more respawn.", "#bb8fce", "#76448a", 6),
-		},
 		{
 			-- events/pirates_death.lua: Smaralda south of the Thais lighthouse, spectral scum raids every 2 hours, the
 			-- Ghost Captain's cave under Calcanea and the ghost ship (hand-mapped from the tibia-map-data minimap, floors 8
