@@ -40,8 +40,9 @@ namespace {
 
 	// Defence and vigilante never use the offensive red fist; a black skull never starts a fight.
 	constexpr bool neverRedOutsideRaids() {
+		constexpr Intent intents[] = { Intent::Defence, Intent::Vigilante, Intent::Focus, Intent::Assist };
 		for (int bits = 0; bits < 64; ++bits) {
-			for (const auto intent : { Intent::Defence, Intent::Vigilante, Intent::Focus, Intent::Assist }) {
+			for (const Intent intent : intents) {
 				if (decide(intent, false, bits & 1, bits & 2, bits & 4, (bits & 1) || (bits & 8), bits & 16, bits & 32) == Action::Red) {
 					return false;
 				}

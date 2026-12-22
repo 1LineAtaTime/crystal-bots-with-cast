@@ -6,6 +6,11 @@
 //   /cavebot "<bot>" pvpskull <none|white|red|black>
 //   /cavebot "<bot>" pvpstep <n|e|s|w> one step through Game::internalMoveCreature (contact rules)
 //   /cavebot "<bot>" pvpvigilante <player>    engage a skulled player as the 5% vigilante roll would
+//   /cavebot "<bot>" pvpclear          drop its marks, skull, situations and pz lock, back to dove
+//   /cavebot "<bot>" pvpfrags [reset]  how many unjustified kills it has, and the weight of the last
+//   /cavebot "<bot>" pvpwar            reload its guild-war list from the database
+//   /cavebot pvpmark <A>;<B>           as if A had attacked B: attack mark and pz lock, no damage, no skull
+//   /cavebot pvparena <x,y,z>;<n>      n open 15x11 areas (no protection zone, nobody there), 40+ tiles apart
 //   /cavebot "<bot>" pvpstate          hand, secure, skull, pz lock, target
 //
 // `pvphand` holds only while the bot's AI is paused (`aipause on`): a running bot picks its own hand.
@@ -163,6 +168,50 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 	return fmt::format("pvpmatrix {}: {} checks, {} failed", failed ? "FAIL" : "PASS", run, failed);
 }
 
+std::string BotEngine::pvpGlobalCommand(const std::string& command) {
+	const auto space = command.find(' ');
+	const auto args = explodeString(space == std::string::npos ? "" : command.substr(space + 1), ";");
+	if (command.rfind("pvpmark ", 0) == 0 && args.size() == 2) {
+		const auto a = g_game().getPlayerByName(args[0]), b = g_game().getPlayerByName(args[1]);
+		if (!a || !b || !a->isBotPlayer() || !s_debugPinned.count(a->getGUID())) return "pvpmark: both must be online, the first a pinned bot";
+		a->addAttacked(b);
+		a->addInFightTicks(true);
+		return fmt::format("pvpmark '{}' attacked '{}'", a->getName(), b->getName());
+	}
+	int x = 0, y = 0, z = 0;
+	if (command.rfind("pvparena ", 0) == 0 && args.size() == 2 && std::sscanf(args[0].c_str(), "%d,%d,%d", &x, &y, &z) == 3) {
+		const size_t wanted = std::clamp(std::atoi(args[1].c_str()), 1, 12);
+		const auto open = [](int cx, int cy, int cz) {
+			for (int dy = -5; dy <= 5; ++dy) {
+				for (int dx = -7; dx <= 7; ++dx) {
+					const auto tile = g_game().map.getTile(static_cast<uint16_t>(cx + dx), static_cast<uint16_t>(cy + dy), static_cast<uint8_t>(cz));
+					if (!tile || !tile->getGround() || tile->getCreatureCount() > 0 || !tile->getGround()->hasWalkStack()
+					    || tile->hasFlag(TILESTATE_PROTECTIONZONE | TILESTATE_NOPVPZONE | TILESTATE_PVPZONE | TILESTATE_BLOCKSOLID | TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		};
+		std::vector<Position> found;
+		for (int r = 0; r <= 400 && found.size() < wanted; r += 4) {
+			for (int dy = -r; dy <= r && found.size() < wanted; dy += 4) {
+				for (int dx = -r; dx <= r && found.size() < wanted; dx += (std::abs(dy) == r ? 4 : std::max(1, 2 * r))) {
+					const Position p(static_cast<uint16_t>(x + dx), static_cast<uint16_t>(y + dy), static_cast<uint8_t>(z));
+					const bool apart = std::ranges::all_of(found, [&](const Position& f) {
+						return std::max(std::abs(f.x - p.x), std::abs(f.y - p.y)) >= 40;
+					});
+					if (apart && open(p.x, p.y, p.z)) found.push_back(p);
+				}
+			}
+		}
+		std::string out = "pvparena";
+		for (const auto& p : found) out += fmt::format(" {},{},{}", p.x, p.y, p.z);
+		return out;
+	}
+	return "usage: pvpmark <A>;<B> | pvparena <x,y,z>;<n>";
+}
+
 std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& command) {
 	if (!player || player->isRemoved()) return fmt::format("Bot '{}' is not awake.", bot.name);
 	const auto args = explodeString(command, " ");
@@ -174,8 +223,38 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 			player->getPosition().x, player->getPosition().y, player->getPosition().z);
 	};
 	if (args[0] == "pvpstate") return state();
-	if (args.size() < 2) return fmt::format("usage: {} <value>", args[0]);
 	if (!s_debugPinned.count(bot.guid)) return fmt::format("Bot '{}' is not pinned (test drivers act on pinned bots only).", bot.name);
+	if (args[0] == "pvpwar") {
+		player->reloadGuildWarList();
+		return fmt::format("pvpwar bot='{}' wars={}", bot.name, player->guildWarVector.size());
+	}
+	if (args[0] == "pvpfrags") {
+		if (args.size() > 1 && args[1] == "reset") player->unjustifiedKills.clear();
+		const auto& kills = player->unjustifiedKills;
+		return kills.empty() ? "pvpfrags n=0" : fmt::format("pvpfrags n={} last={:.4f}", kills.size(), kills.back().weight);
+	}
+	if (args[0] == "pvpclear") {
+		if (s_gangByGuid.count(bot.guid)) leaveGang(bot.guid);
+		assistAllies_.erase(bot.guid);
+		if (bot.state == BotAIState::PK_ATTACK) exitPK(bot);
+		if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING) exitCombat(bot);
+		bot.state = BotAIState::IDLE;
+		bot.seenPKers.clear();
+		bot.ignoredAttackerId = 0;
+		s_reengageTarget.erase(bot.guid);
+		s_returnPos.erase(bot.guid);
+		player->setAttackedCreature(nullptr);
+		player->removeCondition(CONDITION_INFIGHT);
+		player->clearAttacked();
+		player->pvpSituations.clear();
+		player->clearExpertPvpAggressors();
+		player->damageMap.clear();
+		player->pzLocked = false;
+		player->setSkull(SKULL_NONE);
+		botcompat::resetHand(player);
+		return state();
+	}
+	if (args.size() < 2) return fmt::format("usage: {} <value>", args[0]);
 	if (args[0] == "pvpvigilante") {
 		const auto target = g_game().getPlayerByName(command.substr(args[0].size() + 1));
 		if (!target) return "pvpvigilante: target not online";

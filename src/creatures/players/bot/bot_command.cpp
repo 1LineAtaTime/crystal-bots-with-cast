@@ -389,6 +389,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command.rfind("pvpmatrix ", 0) == 0) {
 		return pvpMatrixCommand(command.substr(10));
 	}
+	if (command.rfind("pvpmark ", 0) == 0 || command.rfind("pvparena ", 0) == 0) {
+		return pvpGlobalCommand(command);
+	}
 	// #69/#70: trade window switch + per-bot price table (bot_trade.cpp):
 	// `trade [status|on|off|table <itemId,itemId,...> [bots]]`.
 	if (command == "trade" || command.rfind("trade ", 0) == 0) {
@@ -4329,8 +4332,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			return learningBotCommand(bot, player, botName, command);
 		}
 		// Expert PvP test drivers: pvphand / pvpskull / pvpstep / pvpstate (bot_pvptest.cpp).
-		if (command.rfind("pvphand", 0) == 0 || command.rfind("pvpskull", 0) == 0 || command.rfind("pvpst", 0) == 0
-		    || command.rfind("pvpvigilante", 0) == 0) {
+		if (command.rfind("pvp", 0) == 0) {
 			return pvpTestCommand(bot, player, command);
 		}
 
