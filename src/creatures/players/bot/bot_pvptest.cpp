@@ -10,6 +10,7 @@
 //   /cavebot "<bot>" pvpfrags [reset]  how many unjustified kills it has, and the weight of the last
 //   /cavebot "<bot>" pvpwar            reload its guild-war list from the database
 //   /cavebot pvpclear <Harness char>   the same for a test character with a real client
+//   /cavebot "<bot>" pvpparty <player> joins the player's party (a pinned bot declines every normal invite)
 //   /cavebot pvpmark <A>;<B>           as if A had attacked B: attack mark and pz lock, no damage, no skull
 //   /cavebot pvparena <x,y,z>;<n>      n open 15x11 areas (no protection zone, nobody there), 40+ tiles apart
 //   /cavebot "<bot>" pvpstate          hand, secure, skull, pz lock, target
@@ -270,6 +271,15 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 		const auto target = g_game().getPlayerByName(command.substr(args[0].size() + 1));
 		if (!target) return "pvpvigilante: target not online";
 		return fmt::format("pvpvigilante {} {}", startVigilante(bot, player, target) ? "engaged" : "refused", state());
+	}
+	if (args[0] == "pvpparty") {
+		const auto leader = g_game().getPlayerByName(command.substr(args[0].size() + 1));
+		if (!leader || leader == player) return "pvpparty: player not online";
+		auto party = leader->getParty();
+		if (!party) party = Party::create(leader);
+		if (!activateBotForParty(bot.guid, leader->getID(), player->getPosition())) return "pvpparty: refused";
+		party->invitePlayer(player);
+		return fmt::format("pvpparty {}", party->joinParty(player) ? "joined" : "refused");
 	}
 	if (args[0] == "pvphand") {
 		for (const auto& [name, mode] : PVP_TEST_HANDS) {

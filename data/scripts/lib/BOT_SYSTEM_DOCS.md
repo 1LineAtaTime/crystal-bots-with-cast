@@ -835,7 +835,7 @@ do damage outside the rules. The engine asks only `botcompat::expertPvpOn()`.
 **Test drivers** (`bot_pvptest.cpp`, pinned bots only) and the scenario run that uses them:
 `pvpmatrix <A>;<T>;<L>` (every hand x secure x target case against the manual), `pvpmark <A>;<B>`,
 `pvparena <x,y,z>;<n>`; per bot `pvphand <hand> [open]`, `pvpskull <skull>`, `pvpstep <n|e|s|w>`,
-`pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpstate`.
+`pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpparty <player>`, `pvpstate`.
 the test harness runs every fight in debug mode.
 
 ### 5x. Spell coverage
