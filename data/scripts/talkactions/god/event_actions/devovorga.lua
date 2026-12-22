@@ -11,11 +11,11 @@
 local ID = "devovorga"
 
 local function gmKill(player, what)
-	local D = Devovorga
+	local E = AnnualEvents.internals[ID]
 	what = (what or ""):lower()
 	local n = 0
-	for _, role in ipairs(D.ROLES) do
-		for _, cid in ipairs(D.LIVE.roles[role] or {}) do
+	for _, role in ipairs(E.ROLES) do
+		for _, cid in ipairs(E.LIVE.roles[role] or {}) do
 			local m = Monster(cid)
 			if m and (what == "all" or m:getName():lower():find(what, 1, true)) and role ~= "invincible" and role ~= "cocoon" then
 				-- damage from the GM, so the damage map counts it as a contribution
@@ -51,34 +51,36 @@ end
 EventActions.register(ID, {
 	info = function(player)
 		local D = Devovorga
+		local E = AnnualEvents.internals[ID]
 		local fmtTs = AnnualEvents.formatTime
-		local w = D.runningWorld()
+		local w = E.runningWorld()
 		local counts = {}
-		for _, r in ipairs(D.ROLES) do
-			counts[#counts + 1] = r .. "=" .. D.alive(r)
+		for _, r in ipairs(E.ROLES) do
+			counts[#counts + 1] = r .. "=" .. E.alive(r)
 		end
 		local exit = Tile(D.POS.exit)
 		return string.format(
 			"active=%s occ=%s stage=%s result=%d reward=%s until=%s eligible=%s girl=%s overlay=%s exit=%s %s",
 			tostring(EventsScheduler.isActive(ID)),
 			fmtTs(w.occ),
-			D.stageText(w),
+			E.stageText(w),
 			w.result,
 			tostring(D.rewardActive()),
 			fmtTs(tonumber(w.rewardUntil) or 0),
 			player and tostring(D.isEligible(player)) or "-",
-			tostring(D.LIVE.girl ~= nil and Npc(D.LIVE.girl) ~= nil),
+			tostring(E.LIVE.girl ~= nil and Npc(E.LIVE.girl) ~= nil),
 			tostring(D.mapLoaded()),
-			tostring(exit ~= nil and exit:getItemById(D.EXIT_ITEM) ~= nil),
+			tostring(exit ~= nil and exit:getItemById(E.EXIT_ITEM) ~= nil),
 			table.concat(counts, " ")
 		)
 	end,
 	areas = function()
 		local D = Devovorga
+		local E = AnnualEvents.internals[ID]
 		local list = {
 			{ name = "Vengoth gate", pos = D.POS.vengothGate },
-			{ name = "Devovorga's chamber", box = box(D.CHAMBER) },
-			{ name = "Vengoth lair + reward rooms", box = box(D.LAIR_BOX) },
+			{ name = "Devovorga's chamber", box = box(E.CHAMBER) },
+			{ name = "Vengoth lair + reward rooms", box = box(E.LAIR_BOX) },
 			{ name = "reward room", pos = D.POS.rewardA },
 		}
 		for _, inc in ipairs(D.INC) do
@@ -90,14 +92,16 @@ EventActions.register(ID, {
 	actions = {
 		wake = {
 			run = function()
-				local w = Devovorga.runningWorld()
-				return Devovorga.wake(w, "GM") and "awake" or ("not in stage 1: " .. Devovorga.stageText(w))
+				local E = AnnualEvents.internals[ID]
+				local w = E.runningWorld()
+				return Devovorga.wake(w, "GM") and "awake" or ("not in stage 1: " .. E.stageText(w))
 			end,
 		},
 		rumble = {
 			run = function()
-				local w = Devovorga.runningWorld()
-				return Devovorga.rumble(w, "GM") and "rumbled" or ("no rumble: " .. Devovorga.stageText(w))
+				local E = AnnualEvents.internals[ID]
+				local w = E.runningWorld()
+				return Devovorga.rumble(w, "GM") and "rumbled" or ("no rumble: " .. E.stageText(w))
 			end,
 		},
 		kill = {
@@ -108,32 +112,32 @@ EventActions.register(ID, {
 		},
 		stage3 = {
 			run = function()
-				local D = Devovorga
-				local w = D.runningWorld()
+				local E = AnnualEvents.internals[ID]
+				local w = E.runningWorld()
 				w.stage, w.s2done, w.s3At = 2, true, os.time()
-				D.setWorld(w)
-				D.startStage3(w, "GM")
-				return "stage 3: " .. D.stageText(D.getWorld())
+				E.setWorld(w)
+				E.startStage3(w, "GM")
+				return "stage 3: " .. E.stageText(E.getWorld())
 			end,
 		},
 		cocoon = {
 			run = function()
-				local D = Devovorga
-				local w = D.runningWorld()
+				local E = AnnualEvents.internals[ID]
+				local w = E.runningWorld()
 				if w.stage == 3 and w.sub == "cocoonWait" then
-					D.cocoonPhase(w, "GM")
+					E.cocoonPhase(w, "GM")
 					return "cocoon"
 				end
-				return "not waiting for the cocoon: " .. D.stageText(w)
+				return "not waiting for the cocoon: " .. E.stageText(w)
 			end,
 		},
 		reset = {
 			run = function()
-				local D = Devovorga
-				local w = D.freshWorld(D.currentOcc())
-				D.setWorld(w)
+				local E = AnnualEvents.internals[ID]
+				local w = E.freshWorld(E.currentOcc())
+				E.setWorld(w)
 				if EventsScheduler.isActive(ID) then
-					D.materialise(w)
+					E.materialise(w)
 				end
 				return "reset to stage 1"
 			end,
@@ -141,17 +145,17 @@ EventActions.register(ID, {
 		result = {
 			usage = "<0|1|2>",
 			run = function(player, args)
-				local D = Devovorga
-				local w = D.runningWorld()
+				local E = AnnualEvents.internals[ID]
+				local w = E.runningWorld()
 				local n = tonumber(args[1])
 				if not n then
 					return "usage: /event result devovorga <0|1|2>"
 				end
 				w.result = n
 				if w.result == 1 then
-					w.rewardUntil = D.rewardEnd()
+					w.rewardUntil = E.rewardEnd()
 				end
-				D.setWorld(w)
+				E.setWorld(w)
 				return "result " .. w.result
 			end,
 		},
@@ -159,14 +163,15 @@ EventActions.register(ID, {
 			usage = "[0|1]",
 			run = function(player, args)
 				local D = Devovorga
+				local E = AnnualEvents.internals[ID]
 				local store = player:kv():scoped(ID)
 				if args[1] == "0" then
 					store:remove("eligible")
-					for _, r in ipairs(D.REWARD_CHESTS) do
+					for _, r in ipairs(E.REWARD_CHESTS) do
 						store:remove("chest-" .. r.key)
 					end
 				elseif args[1] == "1" then
-					store:set("eligible", D.getWorld().occ)
+					store:set("eligible", E.getWorld().occ)
 				end
 				return "eligible=" .. tostring(D.isEligible(player))
 			end,

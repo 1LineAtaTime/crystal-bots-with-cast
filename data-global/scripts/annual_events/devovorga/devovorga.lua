@@ -592,9 +592,15 @@ local function applyRegen(player)
 end
 D.applyRegen = applyRegen
 
+-- the reward's end for a win now: the window's reward days, else 23 days
+local function rewardEnd()
+	local window = AnnualEvents.window(ID)
+	return (window and (tonumber(window.rewardUntil) or 0) > os.time()) and window.rewardUntil or (os.time() + 23 * 86400)
+end
+
 local function win(w)
 	w.result, w.killedAt = 1, os.time()
-	w.rewardUntil = D.rewardEnd()
+	w.rewardUntil = rewardEnd()
 	w.sub = "won"
 	setWorld(w)
 	clearAll()
@@ -1187,13 +1193,24 @@ AnnualEvents.register(ID, {
 	end,
 })
 
--- for the server's own tools (GM commands)
-D.getWorld, D.setWorld, D.runningWorld, D.freshWorld, D.currentOcc = getWorld, setWorld, runningWorld, freshWorld, currentOcc
-D.stageText, D.alive, D.materialise, D.startStage3, D.cocoonPhase = stageText, alive, materialise, startStage3, cocoonPhase
-D.LIVE, D.ROLES, D.CHAMBER, D.LAIR_BOX, D.REWARD_CHESTS, D.EXIT_ITEM = LIVE, ROLES, CHAMBER, LAIR_BOX, REWARD_CHESTS, EXIT_ITEM
-
--- the reward's end for a win now: the window's reward days, else 23 days
-function D.rewardEnd()
-	local window = AnnualEvents.window(ID)
-	return (window and (tonumber(window.rewardUntil) or 0) > os.time()) and window.rewardUntil or (os.time() + 23 * 86400)
-end
+-- the event's locals, for the server's own tools (GM commands)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals[ID] = {
+	LIVE = LIVE,
+	ROLES = ROLES,
+	CHAMBER = CHAMBER,
+	LAIR_BOX = LAIR_BOX,
+	REWARD_CHESTS = REWARD_CHESTS,
+	EXIT_ITEM = EXIT_ITEM,
+	getWorld = getWorld,
+	setWorld = setWorld,
+	runningWorld = runningWorld,
+	freshWorld = freshWorld,
+	currentOcc = currentOcc,
+	stageText = stageText,
+	alive = alive,
+	materialise = materialise,
+	startStage3 = startStage3,
+	cocoonPhase = cocoonPhase,
+	rewardEnd = rewardEnd,
+}
