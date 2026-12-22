@@ -21,6 +21,7 @@
 #include "account/account.hpp"
 #include "config/configmanager.hpp"
 #include "creatures/players/bot/bot_engine.hpp"
+#include "creatures/combat/expert_pvp_log.hpp"
 #include "creatures/players/cast/cast_publisher.hpp"
 #include "io/iobountytasks.hpp"
 #include "io/ioweeklytasks.hpp"
@@ -1458,6 +1459,19 @@ bool Player::canSeeCreature(const std::shared_ptr<Creature> &creature) const {
 	return true;
 }
 
+bool Player::isExpertPvpTankFor(const std::shared_ptr<Player> &tank) const {
+	if (g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN) {
+		return false;
+	}
+	const auto mode = tank->getPvpMode();
+	if (mode != PVP_MODE_RED_FIST && (mode != PVP_MODE_YELLOW_HAND || getSkull() != SKULL_WHITE)) {
+		return false;
+	}
+	const auto zone = tank->getZoneType();
+	return zone != ZONE_PROTECTION && zone != ZONE_NOPVP && zone != ZONE_PVP
+		&& !tank->isPartner(static_self_cast<Player>()) && !tank->isGuildMate(static_self_cast<Player>());
+}
+
 bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 	if (group->access || creature->isInGhostMode()) {
 		return true;
@@ -1485,6 +1499,11 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 		const auto &playerTile = player->getTile();
 		// TinRulera: active PvP opponents block each other.
 		if (g_game().isExpertPvp()) {
+			// A bot goes around a tank instead of into him: contact would open a fight
+			// (Game::internalMoveCreature), and the step would be refused anyway.
+			if (isBotPlayer() && isExpertPvpTankFor(player)) {
+				return false;
+			}
 			const auto &expertTileGround = playerTile ? playerTile->getGround() : nullptr;
 			return !isInPvpSituationWith(player) && expertTileGround && expertTileGround->hasWalkStack();
 		}
@@ -6790,6 +6809,9 @@ void Player::onAttackedCreatureDrainHealth(const std::shared_ptr<Creature> &targ
 	Creature::onAttackedCreatureDrainHealth(target, points);
 
 	if (target) {
+		if (isBotPlayer() && target->getPlayer()) {
+			g_botEngine().onBotPvpHit(static_self_cast<Player>(), target->getPlayer(), points);
+		}
 		if (m_party && !Combat::isPlayerCombat(target)) {
 			const auto &tmpMonster = target->getMonster();
 			if (tmpMonster && tmpMonster->isHostile()) {
@@ -7554,6 +7576,9 @@ void Player::addPvpSituationWith(const std::shared_ptr<Player> &other) {
 		return;
 	}
 
+	if (!isInPvpSituationWith(other)) {
+		expertpvp::noteSituation(*this, *other); // a new one, not a refresh
+	}
 	const int64_t expiry = OTSYS_TIME() + g_configManager().getNumber(PZ_LOCKED);
 	pvpSituations[other->getGUID()] = expiry;
 	other->pvpSituations[getGUID()] = expiry;
@@ -7645,7 +7670,8 @@ void Player::updatePvpSituationMarks() {
 }
 
 void Player::refreshPvpItemsInView() {
-	if (!client || !g_game().isExpertPvp()) {
+	// a bot has no client, but the players watching its cast see the walls and fields its way
+	if ((!client && castViewers.empty()) || !g_game().isExpertPvp()) {
 		return;
 	}
 

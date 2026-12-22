@@ -5395,6 +5395,7 @@ void BotEngine::tick() {
 	tickGuilds(OTSYS_TIME());
 	// #81 player guilds opting in: invite poll/decide/write + guild-channel lines (free while the switch is off).
 	tickGuildPlayers(OTSYS_TIME());
+	flushBotPvpHits(OTSYS_TIME());
 	// #452: real members of player guilds that have bots, hit by a player (self-throttled 500 ms; free
 	// without bots in player guilds or with the assist switch off).
 	scanPlayerGuildAssist(OTSYS_TIME());
@@ -7345,7 +7346,7 @@ void BotEngine::doIdle(BotState& bot) {
 						s_reengageUntil.erase(bot.guid);
 						return;
 					}
-					if (!g_game().isExpertPvp()) player->setSecureMode(false);
+					if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 					bot.state = BotAIState::PK_ATTACK;
 					bot.pkTarget = reIt->second;
 					bot.combatStartTime = OTSYS_TIME();

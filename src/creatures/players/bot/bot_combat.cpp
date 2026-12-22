@@ -252,7 +252,7 @@ bool BotEngine::getRetreatStep(BotState& bot, const Position& threatPos, Directi
 void BotEngine::ignoreHitBack(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& attacker) {
 	if (!player || !attacker) return;
 	// An ignored attack must not cause anonymous damage outside the Expert PvP ledger.
-	if (g_game().isExpertPvp()) return;
+	if (botcompat::expertPvpOn()) return;
 	// What Combat::canDoCombat would refuse anyway (#123 review): a raw combatChangeHealth skips
 	// those checks, so never touch staff, a ghost, or anyone flagged unattackable.
 	if (attacker->isInGhostMode()) return;
@@ -356,7 +356,7 @@ void BotEngine::doSelfDefense(BotState& bot) {
 		if (!p) continue;
 		if (!p->isPzLocked()) continue;  // Stale target — PZ-lock expired, not actively PvPing
 		auto target = creature->getAttackedCreature();
-		const bool personalHit = g_game().isExpertPvp() && p->getSkull() == SKULL_WHITE && p->hasAttacked(player);
+		const bool personalHit = botcompat::expertPvpOn() && p->hasAttacked(player);
 		if (!personalHit && (!target || target->getID() != player->getID())) continue;
 		// #79: a guild-ally BOT is never fought back (bot logic never starts PvP on an ally, so this is
 		// a stray hit). A real player always counts as an attacker.
@@ -439,10 +439,10 @@ void BotEngine::doSelfDefense(BotState& bot) {
 
 	bool outleveling = (attackerLevel > 0 && botLevel >= attackerLevel * 2);
 
-	if (g_game().isExpertPvp() && ap && ap->getZoneType() != ZONE_PVP
+	if (botcompat::expertPvpOn() && ap && ap->getZoneType() != ZONE_PVP
 	    && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPEN
-	    && (ap->getSkull() != SKULL_WHITE || !ap->hasAttacked(player))) {
-		// Avoid taking a skull when secure retaliation is unavailable.
+	    && !ap->hasAttacked(player) && !player->isInWar(ap)) {
+		// Avoid taking a skull when secure retaliation is unavailable (he only targets us so far).
 		bot.state = BotAIState::FLEEING;
 		bot.combatDecision = "flee";
 		bot.hasFleeTarget = false;
@@ -482,7 +482,7 @@ void BotEngine::doSelfDefense(BotState& bot) {
 		}
 	}
 
-	if (g_game().isExpertPvp()) {
+	if (botcompat::expertPvpOn()) {
 		player->setAttackedCreature(nullptr);
 		botcompat::resetHand(player);
 	}
@@ -527,8 +527,10 @@ void BotEngine::doCombat(BotState& bot) {
 		return;
 	}
 
-	if (!botcompat::preparePvp(player, attacker, player->getPvpMode() == PVP_MODE_YELLOW_HAND
-	    ? botpvp::Intent::Vigilante : botpvp::Intent::Defence)) {
+	const auto intent = isAssistFighting(bot.guid) ? botpvp::Intent::Assist
+		: player->getPvpMode() == PVP_MODE_YELLOW_HAND ? botpvp::Intent::Vigilante
+		: botpvp::Intent::Defence;
+	if (!botcompat::preparePvp(player, attacker, intent)) {
 		exitCombat(bot);
 		return;
 	}
@@ -594,7 +596,7 @@ void BotEngine::doCombat(BotState& bot) {
 	auto combatAtkPlayer = attacker->getPlayer();
 	bool combatAtkPzLocked = combatAtkPlayer && combatAtkPlayer->isPzLocked();
 	if (!combatAtkPzLocked) {
-		if (g_game().isExpertPvp() && player->getAttackedCreature()) player->setAttackedCreature(nullptr);
+		if (botcompat::expertPvpOn() && player->getAttackedCreature()) player->setAttackedCreature(nullptr);
 		// Attacker lost PZ-lock — 3s grace period then exit
 		auto ntIt = s_combatNoTargetSince.find(bot.guid);
 		if (ntIt == s_combatNoTargetSince.end()) {
@@ -4028,7 +4030,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 	}
 	{
 		double dayKills = 0, weekKills = 0, monthKills = 0;
-		const bool expert = g_game().isExpertPvp();
+		const bool expert = botcompat::expertPvpOn();
 		auto killTime = time(nullptr);
 		for (const auto& kill : player->unjustifiedKills) {
 			auto diff = killTime - kill.time;
@@ -4541,7 +4543,7 @@ bool BotEngine::handleGangStaging(BotState& bot) {
 		leaveGang(bot.guid);
 		return false;
 	}
-	if (!g_game().isExpertPvp()) player->setSecureMode(false);
+	if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 	bot.state = BotAIState::PK_ATTACK;
 	bot.pkTarget = sess.targetId;
 	bot.combatStartTime = now;
@@ -5640,7 +5642,7 @@ void BotEngine::checkVigilante(BotState& bot) {
 		// 5% vigilante roll
 		if (uniform_random(1, 20) == 1) {
 			if (!botcompat::preparePvp(player, p, botpvp::Intent::Vigilante)) continue;
-			if (!g_game().isExpertPvp()) player->setSecureMode(false);
+			if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 			s_fightJourney.erase(bot.guid); // #301: not a journey (IDLE/DWELLING only)
 			bot.state = BotAIState::COMBAT;
 			bot.combatDecision = "fight";
@@ -5742,7 +5744,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 	// Skip if bot is 1 kill away from red or black skull in any timeframe
 	{
 		double dayKills = 0, weekKills = 0, monthKills = 0;
-		const bool expert = g_game().isExpertPvp();
+		const bool expert = botcompat::expertPvpOn();
 		auto killTime = time(nullptr);
 		for (const auto& kill : player->unjustifiedKills) {
 			auto diff = killTime - kill.time;
@@ -5813,7 +5815,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 
 	// Enter PK_ATTACK
 	if (!botcompat::preparePvp(player, target, botpvp::Intent::Focus)) return;
-	if (!g_game().isExpertPvp()) player->setSecureMode(false);
+	if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 	bot.state = BotAIState::PK_ATTACK;
 	bot.pkTarget = target->getID();
 	bot.combatStartTime = now;
@@ -6132,4 +6134,47 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 			break;
 	}
 	return false;
+}
+
+// ============================================================================
+// Expert PvP telemetry: damage bots do to players
+// ============================================================================
+
+void BotEngine::onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) {
+	if (!self || !target || self == target || points <= 0) return;
+	const uint32_t guid = self->getGUID();
+	const auto idx = guidToIndex_.find(guid);
+	const BotAIState state = idx != guidToIndex_.end() ? bots_[idx->second].state : BotAIState::IDLE;
+	const char* site = s_gangByGuid.count(guid) > 0 ? "gang"
+		: isAssistFighting(guid) ? "assist"
+		: self->isInWar(target) ? "war"
+		: state == BotAIState::PK_ATTACK ? "pk"
+		: state == BotAIState::PARTY ? "party"
+		: self->getPvpMode() == PVP_MODE_YELLOW_HAND ? "vigilante" : "defence";
+	const int64_t now = OTSYS_TIME();
+	auto& tally = pvpHits_[(static_cast<uint64_t>(guid) << 32) | target->getGUID()];
+	if (tally.hits > 0 && std::string_view(tally.site) != site) {
+		g_logger().info("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
+		tally = {};
+	}
+	if (tally.hits == 0) {
+		tally.bot = self->getName();
+		tally.target = target->getName();
+		tally.site = site;
+		tally.sinceMs = now;
+	}
+	tally.damage += points;
+	tally.hits++;
+}
+
+void BotEngine::flushBotPvpHits(int64_t now) {
+	for (auto it = pvpHits_.begin(); it != pvpHits_.end();) {
+		const auto& tally = it->second;
+		if (now - tally.sinceMs < 10000) {
+			++it;
+			continue;
+		}
+		g_logger().info("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
+		it = pvpHits_.erase(it);
+	}
 }

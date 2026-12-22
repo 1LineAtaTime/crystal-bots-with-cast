@@ -7697,6 +7697,20 @@ private:
 		const std::shared_ptr<Creature>& target, const char* site);
 	std::shared_ptr<Item> pvpSafeAmmo(const std::shared_ptr<Player>& self, const std::shared_ptr<Item>& ammo,
 		const std::shared_ptr<Creature>& target) override;
+	void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) override;
+	void flushBotPvpHits(int64_t now);
+	bool isAssistFighting(uint32_t guid) const {
+		const auto it = assistAllies_.find(guid);
+		return it != assistAllies_.end() && it->second.phase == AssistPhase::FIGHT;
+	}
+	struct PvpHitTally {
+		std::string bot, target;
+		const char* site = "";
+		int64_t damage = 0;
+		uint32_t hits = 0;
+		int64_t sinceMs = 0;
+	};
+	std::unordered_map<uint64_t, PvpHitTally> pvpHits_; // (bot guid, target guid) -> damage not logged yet
 	std::shared_ptr<Item> pvpPlainArrow_; // pvpSafeAmmo: never in a container, shared by every bot
 	// Party members (and leader) inside this spell's area that the server spares ([AOE_PARTY]).
 	static int32_t countAoeSparedPartners(const std::shared_ptr<Player>& self, const ResolvedSpell& spell, Direction dir);

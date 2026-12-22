@@ -16,6 +16,7 @@
 ////////////////////////////////////////////////////////////////////////
 
 #include "creatures/combat/combat.hpp"
+#include "creatures/combat/expert_pvp_log.hpp"
 
 #include "config/configmanager.hpp"
 #include "creatures/combat/condition.hpp"
@@ -423,7 +424,7 @@ ReturnValue Combat::canTargetCreature(const std::shared_ptr<Player> &player, con
 			// checkExpertPvpMode (data/events/scripts/creature.lua skips its own secure check)
 			const ReturnValue modeRet = checkExpertPvpMode(player, target->getPlayer());
 			if (modeRet != RETURNVALUE_NOERROR) {
-				return modeRet;
+				return expertpvp::noteRefusal(modeRet, player, target, "target");
 			}
 		} else if (player->hasSecureMode() && !Combat::isInPvpZone(player, target) && player->getSkullClient(target->getPlayer()) == SKULL_NONE) {
 			return RETURNVALUE_TURNSECUREMODETOATTACKUNMARKEDPLAYERS;
@@ -769,7 +770,7 @@ ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const
 				// damage innocents, not even with area-spell splash.
 				const ReturnValue expertRet = checkExpertPvpMode(attackerPlayer, targetPlayer);
 				if (expertRet != RETURNVALUE_NOERROR) {
-					return expertRet;
+					return expertpvp::noteRefusal(expertRet, attackerPlayer, targetPlayer, "combat");
 				}
 
 				// nopvp-zone
@@ -1035,6 +1036,7 @@ static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster
 	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR) {
 		return;
 	}
+	const expertpvp::SituationCause cause("rune");
 	if (!owner->isInPvpSituationWith(victim) || (victim->getSkull() == SKULL_WHITE
 	    && (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND
 	        || (owner->getEffectivePvpMode() == PVP_MODE_WHITE_HAND && victim->hasAttackedAllyOf(owner))))) {

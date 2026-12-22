@@ -820,6 +820,8 @@ public:
 	bool canSeeCreature(const std::shared_ptr<Creature> &creature) const override;
 
 	bool canWalkthrough(const std::shared_ptr<Creature> &creature);
+	// Expert PvP: would walking into `tank` open a fight with him (red fist, or yellow hand while we are a PK)?
+	bool isExpertPvpTankFor(const std::shared_ptr<Player> &tank) const;
 	bool canWalkthroughEx(const std::shared_ptr<Creature> &creature) const;
 
 	RaceType_t getRace() const override;

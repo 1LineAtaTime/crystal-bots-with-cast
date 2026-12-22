@@ -583,4 +583,8 @@ public:
 	// `ammo` because its splash would hit an uninvolved player, or nullptr to fire `ammo` as usual.
 	virtual std::shared_ptr<Item> pvpSafeAmmo(const std::shared_ptr<Player>& self, const std::shared_ptr<Item>& ammo,
 		const std::shared_ptr<Creature>& target) = 0;
+
+	// Called by Player::onAttackedCreatureDrainHealth when a bot took health from a player: the
+	// `[EXPERTPVP] hit` journal line (one per bot and target every 10 s, with the reason of the fight).
+	virtual void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) = 0;
 };

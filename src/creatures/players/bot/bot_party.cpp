@@ -1413,7 +1413,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	// exactly as the gang / vigilante / random-PK paths already do before they engage.
 	// exitPartyMode restores the pre-party value from s_partyPrevSecureMode.
 	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature>& tgt) {
-		if (g_game().isExpertPvp()) {
+		if (botcompat::expertPvpOn()) {
 			botcompat::preparePvp(player, tgt, botpvp::Intent::Defence);
 			return;
 		}

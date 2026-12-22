@@ -21,6 +21,7 @@
 #include "creatures/appearance/mounts/mounts.hpp"
 #include "creatures/appearance/attached_effects/attached_effects.hpp"
 #include "creatures/combat/condition.hpp"
+#include "creatures/combat/expert_pvp_log.hpp"
 #include "creatures/combat/combat.hpp"
 #include "creatures/combat/spells.hpp"
 #include "creatures/creature.hpp"
@@ -1889,6 +1890,8 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 			    || safeZone(toTile->getZoneType()) || Combat::isProtected(owner, player)) {
 				return;
 			}
+			expertpvp::noteContact(owner, player, offensiveWall ? "tank_wall" : yellowTank ? "yellow_hand" : "red_fist");
+			const expertpvp::SituationCause cause("contact");
 			if (!owner->isInPvpSituationWith(player) || yellowTank) {
 				owner->onAttackedCreature(player);
 				player->onAttacked();
@@ -1915,6 +1918,8 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 				    && !target->hasFlag(PlayerFlags_t::CannotBeAttacked)
 				    && !safeZone(player->getZoneType()) && !safeZone(target->getZoneType())
 				    && !safeZone(toTile->getZoneType()) && !Combat::isProtected(player, target)) {
+					expertpvp::noteContact(player, target, "moving_tank");
+					const expertpvp::SituationCause cause("contact");
 					player->onAttackedCreature(target);
 					target->onAttacked();
 					player->addInFightTicks(true);

@@ -4,6 +4,7 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     appearance/attached_effects/attached_effects.cpp
     combat/combat.cpp
     combat/condition.cpp
+    combat/expert_pvp_log.cpp
     combat/spells.cpp
     creature.cpp
     interactions/chat.cpp
