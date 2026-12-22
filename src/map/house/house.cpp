@@ -672,40 +672,24 @@ void House::resetTransferItem() {
 }
 
 void House::calculateBidEndDate(uint8_t daysToEnd) {
-	auto currentTimeMs = std::chrono::system_clock::now().time_since_epoch();
+	// The auction ends at the server save `daysToEnd` days from today. Both the day and the save
+	// time are the server's local time, as the save itself runs on it.
+	const std::time_t now = getTimeNow();
+	std::tm endDate {};
+#if defined(_WIN32) || defined(_WIN64)
+	localtime_s(&endDate, &now);
+#else
+	localtime_r(&now, &endDate);
+#endif
 
-	auto now = std::chrono::system_clock::time_point(
-		std::chrono::duration_cast<std::chrono::milliseconds>(currentTimeMs)
-	);
+	const auto params = vectorAtoi(explodeString(g_configManager().getString(GLOBAL_SERVER_SAVE_TIME), ":"));
+	endDate.tm_mday += daysToEnd;
+	endDate.tm_hour = !params.empty() ? params[0] : 0;
+	endDate.tm_min = params.size() > 1 ? params[1] : 0;
+	endDate.tm_sec = params.size() > 2 ? params[2] : 0;
+	endDate.tm_isdst = -1;
 
-	// Truncate to whole days since epoch
-	days daysSinceEpoch = std::chrono::duration_cast<days>(now.time_since_epoch());
-
-	// Get today's date at 00:00:00 UTC
-	auto todayMidnight = std::chrono::system_clock::time_point(daysSinceEpoch);
-
-	std::chrono::system_clock::time_point targetDay = todayMidnight + days(daysToEnd);
-
-	const auto serverSaveTime = g_configManager().getString(GLOBAL_SERVER_SAVE_TIME);
-
-	std::vector<int32_t> params = vectorAtoi(explodeString(serverSaveTime, ":"));
-	int32_t hour = params.front();
-	int32_t min = 0;
-	int32_t sec = 0;
-	if (params.size() > 1) {
-		min = params[1];
-
-		if (params.size() > 2) {
-			sec = params[2];
-		}
-	}
-	std::chrono::system_clock::time_point targetTime = targetDay + std::chrono::hours(hour) + std::chrono::minutes(min) + std::chrono::seconds(sec);
-
-	std::time_t resultTime = std::chrono::system_clock::to_time_t(targetTime);
-	std::tm* localTime = std::localtime(&resultTime);
-	auto bidEndDate = static_cast<uint32_t>(std::mktime(localTime));
-
-	this->m_bidEndDate = bidEndDate;
+	this->m_bidEndDate = static_cast<uint32_t>(std::mktime(&endDate));
 }
 
 std::shared_ptr<HouseTransferItem> HouseTransferItem::createHouseTransferItem(const std::shared_ptr<House> &house) {
