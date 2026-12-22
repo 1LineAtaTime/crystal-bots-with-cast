@@ -819,8 +819,10 @@ TinRulera's Expert PvP for Crystal (credits in `THIRD_PARTY_NOTICES.md`). It app
 | anything else | dove, secure mode on |
 
 A bot that is targeted but not hit yet walks away: hitting first would cost it a skull. Bots walk
-around tanks (`Player::isExpertPvpTankFor`). Off with Expert PvP: sparring and `ignoreHitBack`, which
-do damage outside the rules. The engine asks only `botcompat::expertPvpOn()`.
+around tanks (`Player::isExpertPvpTankFor`). Members of one raid never open a fight by bumping into each
+other (`Player::isBotRaidMate`): they are in red fist and get white skulls, so tank contact would. Off with Expert PvP: sparring and `ignoreHitBack`, which
+do damage outside the rules. The engine asks only `botcompat::expertPvpOn()`. On a classic world a bot turns
+secure mode off against a guild-war attacker (`doCombat`), who has no skull.
 
 **Journal** (refusals and contacts at most once per pair every 10 s):
 ```
