@@ -1312,7 +1312,7 @@ namespace {
 
 	// =========================================================================================
 	// Orcsoberfest and Rise of Devovorga (#68): the strategy table (the core's own
-	// positions: data/scripts/seasonal/events/orcsoberfest*.lua, devovorga.lua), the world adapter's cache and
+	// positions: data-global/scripts/annual_events/orcsoberfest/orcsoberfest*.lua, devovorga.lua), the world adapter's cache and
 	// the closed-loop counters.
 	// =========================================================================================
 	// The island: the tent teleport south of Thais (placed only inside the window with the island loaded) and
@@ -1545,7 +1545,7 @@ namespace {
 
 	struct OdWorld {
 		int64_t nextMs = 0;
-		// Orcsoberfest: the calendar record (KV `seasonal`/`orcsoberfest`), the tent teleport, the cauldron
+		// Orcsoberfest: the schedule (botcompat::eventView), the tent teleport, the cauldron
 		bool orKvFound = false, orKvActive = false, tent = false;
 		int32_t cauldron = -1; // kOrTowns index of the cauldron on the map (-1 = none)
 		Position cauldronPos {};
@@ -6571,7 +6571,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	const bool orWas = s_od.orKvActive, tentWas = s_od.tent;
 	const int32_t cauldronWas = s_od.cauldron;
 	const Position cauldronPosWas = s_od.cauldronPos;
-	s_od.orKvActive = botcompat::kvMapBool("seasonal", "orcsoberfest", "active", false, &s_od.orKvFound);
+	const auto orView = botcompat::eventView("orcsoberfest");
+	s_od.orKvFound = orView.found;
+	s_od.orKvActive = orView.active;
 	s_od.tent = tileHasItemId(kOrTent, kOrTentItem);
 	if (s_od.tent) {
 		// The cauldron: the last place first, else the 17 spots' free-tile rings (freeSpot: radius 4).

@@ -18,17 +18,6 @@ return {
 		"colours_of_magic",
 		"autumn_vintage",
 		"bewitched",
-		"orcsoberfest",
-		"orcsoberfest_prizes",
-		"orcsoberfest_hammer",
-		"orcsoberfest_whack",
-		"orcsoberfest_sausage",
-		"orcsoberfest_race",
-		"orcsoberfest_rewards",
-		"orcsoberfest_porker",
-		"orcsoberfest_schnitzel",
-		"orcsoberfest_feast",
-		"orcsoberfest_feeding",
 	},
 	-- disabled 2026-12-16 (owner: maps do not match Global): "nimmersatt", "pirates_death"
 }

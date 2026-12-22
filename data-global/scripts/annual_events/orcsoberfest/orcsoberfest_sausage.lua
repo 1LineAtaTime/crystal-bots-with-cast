@@ -1,40 +1,35 @@
--- Orcsoberfest stage 5: the Sausage Eating Contest.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first.
+-- Orcsoberfest: the Sausage Eating Contest.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details: north-east of the games. At least 3 players, at most 5; once every
---     15 minutes; being hungry is highly recommended. After the lever each character is sent to one of the
---     tables with Competition Sausages; use the plate to eat the sausage, after a few seconds a new sausage
---     comes. Those who eat all their sausages during the contest (5 rounds) win. Each sausage adds a
---     different amount to the food timer; full before the end = lost. 6 / 8 / 10 festive points for 3 / 4 /
---     5 players.
---   * Competition Sausage (32015-32019): 5 kinds that look the same, each with a different
---     regeneration duration. The appearances give 32014 (not usable) as the empty plate.
---   * Orcsoberfest: a sausage not eaten in time -> disqualified and thrown out; an empty
---     plate in front of you at the end -> the points.
---   * Orcsoberfest Welcome: the eating contest counts "even if there's a tie".
---   * a video: "anywhere from one minute to seven minutes of regeneration time per
---     bite". Crystal's foods.lua refuses at 1200 s of regeneration ("You are full.").
+--   * North-east of the games. At least 3 players, at most 5; once every 15 minutes; being hungry is highly
+--     recommended. After the lever each character is sent to one of the tables with Competition Sausages;
+--     use the plate to eat the sausage, after a few seconds a new sausage comes. Those who eat all their
+--     sausages during the contest (5 rounds) win. Each sausage adds a different amount to the food timer;
+--     full before the end = lost. 6 / 8 / 10 festive points for 3 / 4 / 5 players.
+--   * Competition Sausage (32015-32019): 5 kinds that look the same, each with a different regeneration
+--     duration. The appearances give 32014 (not usable) as the empty plate.
+--   * A sausage not eaten in time -> disqualified and thrown out; an empty plate in front of you at the end
+--     -> the points.
+--   * Orcsoberfest Welcome: the eating contest counts even if there is a tie.
+--   * Anywhere from one to seven minutes of regeneration time per bite. foods.lua refuses at 1200 s of
+--     regeneration ("You are full.").
 --
--- Map (✶ LuN's island, Crystal coordinates): entry teleport 33876,31076 (west) -> the room 33878-33887 x
--- 31076-31078 with the lever 8911 at 33878,31076 and the exit teleport 33887,31078; five booths at
--- (33878/80/82/84/86, 31073), a counter north of each (x,31072), a teleport south of each (x,31074).
--- The map has All Knowing Sausages 32064 (a 100-point prize at Xaver) on the counters: replaced by empty
--- plates at island load.
+-- Map (✶ LuN's island): entry teleport 33876,31076 (west) -> the room 33878-33887 x 31076-31078 with the
+-- lever 8911 at 33878,31076 and the exit teleport 33887,31078; five booths at (33878/80/82/84/86, 31073), a
+-- counter north of each (x,31072), a teleport south of each (x,31074). The map has All Knowing Sausages 32064
+-- (a 100-point prize at Xaver) on the counters: replaced by empty plates at island load.
 --
--- OWN DEFAULTS (not published; searched as for stage 4): a round of 8 s (a video: about 40 s
--- for the five rounds), the five kinds 60 / 150 / 240 / 330 / 420 s of regeneration (the "1 to 7 minutes"
--- spread evenly), every player gets the same kind in a round (luck lies in the hunger and the kinds), the
--- winners' points by the number of players who started, the landings and the lines.
+-- Own defaults (not published): a round of 8 s (about 40 s for the five rounds), the five kinds 60 / 150 /
+-- 240 / 330 / 420 s of regeneration (the "1 to 7 minutes" spread evenly), every player gets the same kind in
+-- a round (luck lies in the hunger and the kinds), the winners' points by the number of players who started,
+-- the landings and the lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_sausage: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local PLATE = 32014
@@ -173,7 +168,7 @@ local function finish()
 					O.welcomeMark(player, "sausage")
 				end
 				player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You ate all your sausages. You are a winner of the Sausage Eating Contest!")
-				if Seasonal.isActive(ID) then
+				if EventsScheduler.isActive(ID) then
 					O.addPoints(player, pts, "sausage eating contest")
 					player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", pts))
 				end
@@ -370,7 +365,7 @@ plate:id(PLATE, (table.unpack or unpack)(SAUSAGE_IDS))
 plate:register()
 
 -- -----------------------------------------------------------------------------------------
--- The teleports (entry, exit, the booth doors) through events/orcsoberfest.lua's attraction hook
+-- The teleports (entry, exit, the booth doors) through orcsoberfest.lua's attraction hook
 -- -----------------------------------------------------------------------------------------
 local prevStep = O.attractionStep
 
@@ -402,7 +397,7 @@ function O.attractionStep(player, a, pos, fromPos)
 	return prevStep ~= nil and prevStep(player, a, pos, fromPos) or false
 end
 
--- the booth doors and the exit are inert teleports of the map that events/orcsoberfest.lua does not
+-- the booth doors and the exit are inert teleports of the map that orcsoberfest.lua does not
 -- watch: a move event of their own, into the same handler
 local doorStep = MoveEvent()
 
@@ -425,7 +420,7 @@ doorStep:register()
 -- -----------------------------------------------------------------------------------------
 -- Login in a booth without a contest -> the room
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalOrcsoberfestSausageLogin")
+local login = CreatureEvent("OrcsoberfestSausageLogin")
 
 function login.onLogin(player)
 	if not O.mapLoaded() then
@@ -453,62 +448,15 @@ function O.onIslandLoaded()
 	log("sausage: plates set on the %d tables", #BOOTHS)
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: sausagereset | sausagekind <id>|auto |
--- sausagelen <s> | sausagehungry | sausagestatus
--- -----------------------------------------------------------------------------------------
-O.gmAction("sausagereset", "", function(player)
-	if S.contest then
-		for i, s in pairs(S.contest.seats) do
-			throwOut(i, s, nil)
-		end
-		finish()
-	end
-	for _, c in ipairs(Game.getSpectators(Position(33882, 31076, 7), false, true, 7, 7, 5, 5)) do
-		local p = c:getPlayer()
-		if p then
-			kv(p):set("cooldown", 0)
-		end
-	end
-	kv(player):set("cooldown", 0)
-	return "sausage contest reset (cooldowns of the players around cleared)"
-end)
-O.gmAction("sausagekind", "<id>|auto", function(player, args)
-	local n = tonumber(args and args[2])
-	O.sausageKind = (n and SAUSAGES[n]) and function() return n end or nil
-	return "sausagekind " .. (O.sausageKind and tostring(n) or "auto")
-end)
-O.gmAction("sausagelen", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	if n and n >= 3 and n <= 120 then
-		SC.roundSeconds = n
-	end
-	return "sausagelen " .. SC.roundSeconds .. " s"
-end)
-O.gmAction("sausagehungry", "", function(player)
-	local n = 0
-	for _, c in ipairs(Game.getSpectators(Position(33882, 31076, 7), false, true, 7, 7, 5, 5)) do
-		local p = c:getPlayer()
-		if p then
-			p:removeCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)
-			n = n + 1
-		end
-	end
-	return string.format("sausagehungry: %d players hungry", n)
-end)
-O.gmAction("sausagestatus", "", function(player)
-	local c = S.contest
-	local seats = {}
-	if c then
-		for i, s in pairs(c.seats) do
-			seats[#seats + 1] = string.format("%d:%s%s", i, s.name, s.out and "(out)" or "")
-		end
-	end
-	local plates = {}
-	for i = 1, #BOOTHS do
-		local item = plateItem(BOOTHS[i].plate)
-		plates[#plates + 1] = item and tostring(item:getId()) or "-"
-	end
-	local cond = player:getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)
-	return string.format("sausage: contest=%s round=%d seats=%s plates=%s food=%ds cooldown=%ds wins=%d", c and "on" or "off", c and c.round or 0, #seats > 0 and table.concat(seats, " ") or "-", table.concat(plates, ","), cond and math.floor(cond:getTicks() / 1000) or 0, math.max(0, (tonumber(kv(player):get("cooldown")) or 0) - os.time()), tonumber(kv(player):get("wins")) or 0)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.sausage = {
+	SAUSAGES = SAUSAGES,
+	BOOTHS = BOOTHS,
+	SC = SC,
+	kv = kv,
+	S = S,
+	plateItem = plateItem,
+	throwOut = throwOut,
+	finish = finish,
+}

@@ -1,48 +1,40 @@
--- Orcsoberfest stage 10: The Great Schnitzel Hunt.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first; the creatures are
+-- Orcsoberfest: The Great Schnitzel Hunt.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time; the creatures are
 -- data-global/monster/event_creatures/the_great_schnitzel.lua and spawn_of_the_schnitzel.lua.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details, "The Great Schnitzel Hunt": the gate (an Omnious Cauldron) can be near
---     any of 17 towns; "The location of the gate changes every 2 hours". All Knowing Sausages (100 Festive
---     Points at Xaver, "not consumed so you can use it as many times as you need") reveal it. Step on the
---     cauldron to enter the lair; "the creatures there do not deal any damage". Kill the Spawns of the
---     Schnitzel, pick up the Schnitzel Meat Grinders they drop and use them on The Great Schnitzel: "Each
---     Meat Grinder you use will grant you 1 Schnitzel Point. You can stack up to 50 points at any time."
---     "The Meat Grinders disappear 10 minutes after their respective Spawns appear ... it's also possible
---     that the first few Spawns you kill will be empty." 10 Schnitzel Points open the Feeding Grounds for
---     2 hours (spent at the Feeding Grounds teleport: O.schnitzelSpend, stage 4).
---   * the official data talk the official Orcsoberfest quest details (Mathias, tibia-map-data) + the tibia-map-data Orcsoberfest marker
---     pack + Orcsoberfest: the 17 cauldron spots below (Farmine only on other-language sources).
---   * Orcsoberfest: the Great Schnitzel stands still in the middle of the room; the
---     grinder can be used from a distance ("pode ser jogado de longe"); each grinder takes 250 hp "until
---     its life is very low and it starts taking only 1 hp"; "after a certain amount of damage the Schnitzel
---     is defeated, all participants are thrown out of the room and the boss is relocated to another town.
---     This happens every 2 h from the moment its appearance was announced." The Welcome achievement counts
---     "defeating The Great Schnitzel" (Orcsoberfest Welcome).
---   * The Great Schnitzel: 110000 hp, "Do not attack him, doing so will cause Drunkenness"
---     (Lemon Juice of Doom), 250 hp per grinder, 1 hp once in the black health bar.
---   * Omnious Cauldron 32042 ("Get tasty! Jump in!"), "Schnitzel Meat Grinder" 32093, "All
---     Knowing Sausages" 32064.
+--   * The gate (an Omnious Cauldron) can be near any of 17 towns; its location changes every 2 hours. All
+--     Knowing Sausages (100 Festive Points at Xaver, not consumed, so they can be used as often as needed)
+--     reveal it. Step on the cauldron to enter the lair; the creatures there do not deal any damage. Kill
+--     the Spawns of the Schnitzel, pick up the Schnitzel Meat Grinders they drop and use them on The Great
+--     Schnitzel: each Meat Grinder used grants 1 Schnitzel Point, up to 50 points at any time. The Meat
+--     Grinders disappear 10 minutes after their Spawns appear, and the first few Spawns killed may be
+--     empty. 10 Schnitzel Points open the Feeding Grounds for 2 hours (spent at the Feeding Grounds
+--     teleport: O.schnitzelSpend, orcsoberfest_feeding.lua).
+--   * The 17 cauldron spots below.
+--   * The Great Schnitzel stands still in the middle of the room; the grinder can be used from a distance;
+--     each grinder takes 250 hp until its life is very low, then only 1 hp; after a certain amount of
+--     damage the Schnitzel is defeated, all participants are thrown out of the room and the boss is
+--     relocated to another town, every 2 h from the moment its appearance was announced. The Welcome
+--     achievement counts defeating The Great Schnitzel.
+--   * The Great Schnitzel: 110000 hp; attacking him directly causes Drunkenness (Lemon Juice of Doom); 250
+--     hp per grinder, 1 hp once in the black health bar.
+--   * Omnious Cauldron 32042 ("Get tasty! Jump in!"), Schnitzel Meat Grinder 32093, All Knowing Sausages
+--     32064.
 --
--- OWN DEFAULTS (not published; searched: the official sources, the tibia-map-data pack, the
--- OpenTibiaBR / Tibia Bosses / the community ("schnitzel": 0 hits); in the community's API
--- is closed): the lair (a 13x11 room on the empty z10 at 33830-33842 x 31090-31100, the event map
--- schnitzel_lair.otbm: the real lair is not in the tibiamaps pack), the arrival and the exit teleport; the next town is drawn at
--- random (never the same twice in a row); the round's defeat = the 2-hour end (the Portuguese-language data), and everyone who
--- used at least one grinder in that round gets the Welcome mark `schnitzel`; the black bar below 4 % hp;
--- the boss never dies (it stays at 1 hp at least); 8 spawns at a time, a new one 10 s after one dies; the
--- grinder is dropped on the spawn's tile with the rest of its 10 minutes; drunk for 10 s per direct hit;
--- the sausages name the town; the 50-point refusal keeps the grinder; the lines.
+-- Own defaults (not published): the lair (a 13x11 room on the empty z10 at 33830-33842 x 31090-31100, the
+-- event map schnitzel_lair.otbm), the arrival and the exit teleport; the next town is drawn at random (never
+-- the same twice in a row); the round's defeat = the 2-hour end, and everyone who used at least one grinder
+-- in that round gets the Welcome mark `schnitzel`; the black bar below 4 % hp; the boss never dies (it stays
+-- at 1 hp at least); 8 spawns at a time, a new one 10 s after one dies; the grinder is dropped on the spawn's
+-- tile with the rest of its 10 minutes; drunk for 10 s per direct hit; the sausages name the town; the
+-- 50-point refusal keeps the grinder; the lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_schnitzel: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local CAULDRON, GRINDER, SAUSAGES, EXIT_TP = 32042, 32093, 32064, 1949
@@ -103,7 +95,7 @@ local function setPoints(player, n)
 	kv(player):set("points", math.max(0, math.min(SZ.maxPoints, n)))
 end
 
--- spend n Schnitzel Points (the Feeding Grounds teleport, stage 4): true when the player had them
+-- spend n Schnitzel Points (the Feeding Grounds teleport, orcsoberfest_feeding.lua): true when the player had them
 function O.schnitzelSpend(player, n)
 	local have = O.schnitzelPoints(player)
 	if have < n then
@@ -332,7 +324,7 @@ startRound = function(townIdx, why)
 		spawnOne(S.round)
 	end
 	Game.broadcastMessage("The hunt for the Great Schnitzel is on! An omnious cauldron has appeared somewhere in Tibia.", MESSAGE_EVENT_ADVANCE)
-	log("schnitzel: round %d: the cauldron is near %s at %d,%d,%d (%s; the official data spot %d,%d)", S.round, t[1], spot.x, spot.y, spot.z, why or "?", t[2].x, t[2].y)
+	log("schnitzel: round %d: the cauldron is near %s at %d,%d,%d (%s; the listed spot %d,%d)", S.round, t[1], spot.x, spot.y, spot.z, why or "?", t[2].x, t[2].y)
 	return true
 end
 
@@ -457,7 +449,7 @@ local function lemon(boss, p)
 	log("schnitzel: %s attacked the Great Schnitzel: drunk", p:getName())
 end
 
-local hit = CreatureEvent("SeasonalOrcsoberfestSchnitzelHit")
+local hit = CreatureEvent("OrcsoberfestSchnitzelHit")
 
 function hit.onHealthChange(creature, attacker, primaryDamage, primaryType, secondaryDamage, secondaryType, origin)
 	if not attacker then
@@ -474,7 +466,7 @@ hit:register()
 
 -- targeting it is attacking it (a hit that misses or is blocked never reaches healthchange)
 local LEMON = {}
-local think = CreatureEvent("SeasonalOrcsoberfestSchnitzelThink")
+local think = CreatureEvent("OrcsoberfestSchnitzelThink")
 
 function think.onThink(creature, interval)
 	local now = os.time()
@@ -490,7 +482,7 @@ end
 
 think:register()
 
-local spawnDeath = CreatureEvent("SeasonalOrcsoberfestSpawnDeath")
+local spawnDeath = CreatureEvent("OrcsoberfestSpawnDeath")
 
 function spawnDeath.onDeath(creature)
 	local cid = creature:getId()
@@ -543,121 +535,15 @@ function O.onIslandClosed()
 	S.bossId = nil
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: schnitzelstatus [other] | schnitzelmove [town] |
--- schnitzelpoints <n> [other] | schnitzelgrinder [other] (a fresh grinder in the subject's backpack) | schnitzelhp <hp> |
--- schnitzelround <s> | schnitzelage <s> (every spawn born <s> seconds ago) | schnitzelkill (the spawn nearest to the
--- GM dies) | schnitzelspend <n> [other] | schnitzelgo other
--- -----------------------------------------------------------------------------------------
-local function subject(player, args)
-	return O.subjectOf and O.subjectOf(player, args) or player
-end
-
-O.gmAction("schnitzelstatus", "[other]", function(player, args)
-	local p = subject(player, args)
-	local boss = bossCreature()
-	local n = 0
-	for _ in pairs(S.spawns) do
-		n = n + 1
-	end
-	local c = S.cauldronPos
-	return string.format("schnitzel: round=%d town=%s cauldron=%s left=%ds hp=%s spawns=%d points(%s)=%d used=%d", S.round, S.town or "-", c and string.format("%d,%d,%d", c.x, c.y, c.z) or "-", S.endsAt and math.max(0, S.endsAt - os.time()) or 0, boss and string.format("%d/%d", boss:getHealth(), boss:getMaxHealth()) or "-", n, p:getName(), O.schnitzelPoints(p), S.used[p:getGuid()] or 0)
-end)
-O.gmAction("schnitzelmove", "[town]", function(player, args)
-	local want = args and args[2]
-	local idx
-	if want then
-		for i, t in ipairs(TOWNS) do
-			if t[1]:lower():gsub("[^%a]", "") == want:lower():gsub("[^%a]", "") then
-				idx = i
-			end
-		end
-	end
-	endRound("gm", false)
-	local ok = startRound(idx, "gm")
-	return string.format("schnitzelmove %s: %s", ok and "ok" or "failed", S.town or "-")
-end)
-O.gmAction("schnitzelpoints", "[n] [other]", function(player, args)
-	local p = subject(player, args)
-	local n = tonumber(args and args[2])
-	if n then
-		setPoints(p, n)
-	end
-	return string.format("schnitzelpoints %s=%d", p:getName(), O.schnitzelPoints(p))
-end)
-O.gmAction("schnitzelgrinder", "[other]", function(player, args)
-	local p = subject(player, args)
-	local it = p:addItem(GRINDER, 1)
-	if it then
-		it:decay()
-	end
-	return string.format("schnitzelgrinder %s: %s", p:getName(), it and "given" or "failed")
-end)
-O.gmAction("schnitzelhp", "<hp>", function(player, args)
-	local boss = bossCreature()
-	local n = tonumber(args and args[2])
-	if not boss then
-		return "schnitzelhp: no Great Schnitzel"
-	end
-	if n and n >= 1 then
-		boss:addHealth(math.floor(n) - boss:getHealth())
-	end
-	return string.format("schnitzelhp %d/%d", boss:getHealth(), boss:getMaxHealth())
-end)
-O.gmAction("schnitzelround", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	if n and n >= 10 and n <= 4 * 3600 then
-		SZ.round = n
-		if S.town then
-			if S.endEvent then
-				stopEvent(S.endEvent)
-			end
-			S.endsAt = os.time() + n
-			S.endEvent = addEvent(endRound, n * 1000, "relocation", true)
-		end
-	end
-	return "schnitzelround " .. SZ.round .. " s"
-end)
-O.gmAction("schnitzelage", "<s>", function(player, args)
-	local n = tonumber(args and args[2]) or 0
-	for cid in pairs(S.spawns) do
-		S.spawns[cid] = os.time() - n
-	end
-	return "schnitzelage " .. n .. " s"
-end)
--- schnitzelkill: the spawn nearest to the GM dies (its death event decides the grinder)
-O.gmAction("schnitzelkill", "", function(player)
-	local best, bestD
-	for cid in pairs(S.spawns) do
-		local m = Creature(cid)
-		if m then
-			local d = m:getPosition():getDistance(player:getPosition())
-			if not bestD or d < bestD then
-				best, bestD = m, d
-			end
-		end
-	end
-	if not best then
-		return "schnitzelkill: no spawn"
-	end
-	best:addHealth(-best:getHealth())
-	return "schnitzelkill done"
-end)
-O.gmAction("schnitzelspend", "<n> [other]", function(player, args)
-	local p = subject(player, args)
-	local n = tonumber(args and args[2]) or 10
-	local ok = O.schnitzelSpend(p, n)
-	return string.format("schnitzelspend %s %d: %s, %d left", p:getName(), n, ok and "spent" or "refused", O.schnitzelPoints(p))
-end)
--- schnitzelgo [other]: the subject stands just south of the cauldron, which moves town to town (the scenario
--- walks north into it)
-O.gmAction("schnitzelgo", "[other]", function(player, args)
-	local p = subject(player, args)
-	local c = S.cauldronPos
-	if not c then
-		return "schnitzelgo: no cauldron"
-	end
-	local to = Position(c.x, c.y + 1, c.z)
-	p:teleportTo(to)
-	return string.format("schnitzelgo %s to %d,%d,%d", p:getName(), to.x, to.y, to.z)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.schnitzel = {
+	GRINDER = GRINDER,
+	SZ = SZ,
+	TOWNS = TOWNS,
+	S = S,
+	setPoints = setPoints,
+	bossCreature = bossCreature,
+	startRound = startRound,
+	endRound = endRound,
+}

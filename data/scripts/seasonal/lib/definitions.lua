@@ -51,8 +51,6 @@ return function(Calendar)
 		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", rule = R.scheduler() },
 		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", rule = R.scheduler() },
 		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", rule = R.scheduler() },
-		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", rule = R.scheduler() },
-		{ id = "orcsoberfest_bonus", name = "Orcsoberfest Reward", kind = "bonus", rule = R.scheduler() },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },
 

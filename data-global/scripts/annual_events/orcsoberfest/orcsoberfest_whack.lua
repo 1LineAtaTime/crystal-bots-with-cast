@@ -1,39 +1,31 @@
--- Orcsoberfest stage 4: Whack the Orc.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first.
+-- Orcsoberfest: Whack the Orc.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details: a large fenced area in the middle of the games; south of it a
---     teleport to the platform with the lever. Solo, once every 15 minutes. After pulling the lever,
---     grab the Orc Hammer "in front of you" and use it on the orc heads that appear in the Armable Beer
---     Traps; "Do not hit the cats, or you'll be disqualified". Orcs hit -> points: 0-7: 0, 8-10: 5,
---     11-14: 10, 15+: 15. "it is probable you can not hit enough orcs in the short time you have during
---     the first attempt"; heads "sometimes appear a few sqm away from you".
---   * the official data items: Armable Beer Trap (Empty) 32039, (Cat) 32040, (Orc) 32041; Orc Hammer 32013.
---   * Orcsoberfest - Whack.png: "You hit him hard!" after a hit; many heads are up at once
---     (14 of the 33 traps in the shot, 5 of them cats).
---   * a community Q&A: hitting a cat -> "WRONG TARGET." in the server log, disqualified, no points even
---     with 8+ orcs, kicked out, 15 minutes until the next game.
---   * Orcsoberfest: one player at a time, 15 min, the hammer lies on the floor when
---     the game starts, "a limited time".
+--   * A large fenced area in the middle of the games; south of it a teleport to the platform with the
+--     lever. Solo, once every 15 minutes. After pulling the lever, grab the Orc Hammer in front of you and
+--     use it on the orc heads that appear in the Armable Beer Traps; do not hit the cats, or you are
+--     disqualified. Orcs hit -> points: 0-7: 0, 8-10: 5, 11-14: 10, 15+: 15. A first attempt rarely hits
+--     enough orcs in the short time; heads sometimes appear a few sqm away from you.
+--   * Items: Armable Beer Trap (Empty) 32039, (Cat) 32040, (Orc) 32041; Orc Hammer 32013.
+--   * "You hit him hard!" after a hit; many heads are up at once.
+--   * Hitting a cat -> "WRONG TARGET.", disqualified, no points even with 8+ orcs, kicked out, 15 minutes
+--     until the next game.
+--   * One player at a time, 15 min, the hammer lies on the floor when the game starts, a limited time.
 --
--- Map (✶ LuN's island, Crystal coordinates): entry teleport 33858,31117 (south of the fence) -> the
--- platform 33853-33861 x 31112-31115 with the lever 8911 at 33854,31112 and the exit teleport
--- 33861,31115; the field 33848-33860 x 31102-31110 with 33 traps and the hammer at 33849,31105.
+-- Map (✶ LuN's island): entry teleport 33858,31117 (south of the fence) -> the platform 33853-33861 x
+-- 31112-31115 with the lever 8911 at 33854,31112 and the exit teleport 33861,31115; the field 33848-33860 x
+-- 31102-31110 with 33 traps and the hammer at 33849,31105.
 --
--- OWN DEFAULTS (not published; searched: the official sources incl. the Spoiler's revisions since 2020, a community Q&A,
--- the OpenTibiaBR / Crystal / the community, web, video guides): a round of 30 s (video
--- a video: about 30 s between the lever and the 15-point line), 2 heads raised per second on free
--- traps, a head stays up 5 s (about 10 up at once, the official data shot has 14), 35 % of the heads are cats (5
--- of 14 officially shot), the start tile next to the hammer, the end / refusal lines, the exit landing.
+-- Own defaults (not published): a round of 30 s, 2 heads raised per second on free traps, a head stays up 5 s
+-- (about 10 up at once), 35 % of the heads are cats, the start tile next to the hammer, the end / refusal
+-- lines, the exit landing.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_whack: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local EMPTY, CAT, ORC = 32039, 32040, 32041
@@ -170,7 +162,7 @@ local function finish(reason)
 				if O.welcomeMark then
 					O.welcomeMark(player, "whack")
 				end
-				if Seasonal.isActive(ID) then
+				if EventsScheduler.isActive(ID) then
 					O.addPoints(player, pts, "whack the orc")
 					player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", pts))
 				end
@@ -335,7 +327,7 @@ hammer:id(HAMMER)
 hammer:register()
 
 -- -----------------------------------------------------------------------------------------
--- The teleports (through events/orcsoberfest.lua's attraction hook)
+-- The teleports (through orcsoberfest.lua's attraction hook)
 -- -----------------------------------------------------------------------------------------
 local prevStep = O.attractionStep
 
@@ -358,7 +350,7 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Login on the field without a game -> the platform
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalOrcsoberfestWhackLogin")
+local login = CreatureEvent("OrcsoberfestWhackLogin")
 
 function login.onLogin(player)
 	if O.mapLoaded() and inBox(player:getPosition(), FIELD) and not (S.game and S.game.guid == player:getGuid()) then
@@ -381,61 +373,16 @@ function O.onIslandLoaded()
 	resetHammer()
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: whackreset | whackspawn off|auto |
--- whackhead x,y,z orc|cat | whacklen <s> | whackpoints | whackend | whackstatus
--- -----------------------------------------------------------------------------------------
-O.gmAction("whackreset", "", function(player)
-	if S.game then
-		finish("gm")
-	end
-	kv(player):set("cooldown", 0)
-	return "whack the orc cooldown reset"
-end)
-O.gmAction("whackspawn", "on|off|auto", function(player, args)
-	local v = ((args and args[2]) or "auto"):lower()
-	O.whackSpawn = v == "off" and function() return false end or nil
-	return "whackspawn " .. v
-end)
-O.gmAction("whackhead", "<x,y,z> [orc|cat]", function(player, args)
-	local g = S.game
-	local x, y, z = ((args and args[2]) or ""):match("(%d+),(%d+),(%d+)")
-	if not g or not x then
-		return "whackhead: no game or no position"
-	end
-	local kind = ((args and args[3]) or "orc"):lower() == "cat" and CAT or ORC
-	local ok = raiseHead(g, Position(tonumber(x), tonumber(y), tonumber(z)), kind, 60)
-	return string.format("whackhead %s,%s,%s %s %s", x, y, z, kind == CAT and "cat" or "orc", ok and "up" or "no trap")
-end)
-O.gmAction("whacklen", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	if n and n >= 5 and n <= 600 then
-		WH.roundSeconds = n
-	end
-	return "whacklen " .. WH.roundSeconds .. " s"
-end)
-O.gmAction("whackpoints", "", function()
-	local out = {}
-	for _, n in ipairs({ 0, 7, 8, 10, 11, 14, 15, 30 }) do
-		out[#out + 1] = string.format("%d->%d", n, pointsFor(n))
-	end
-	return "whackpoints " .. table.concat(out, " ")
-end)
-O.gmAction("whackend", "", function()
-	if not S.game then
-		return "whackend: no game"
-	end
-	S.game.endTs = 0
-	return "whackend: the round ends at the next tick"
-end)
-O.gmAction("whackstatus", "", function(player)
-	local g = S.game
-	local up = 0
-	if g then
-		for _ in pairs(g.heads) do
-			up = up + 1
-		end
-	end
-	local untilTs = tonumber(kv(player):get("cooldown")) or 0
-	return string.format("whack: traps=%d game=%s hits=%d heads=%d left=%ds cooldown=%ds wins=%d", #TRAPS, g and g.name or "-", g and g.hits or 0, up, g and math.max(0, g.endTs - os.time()) or 0, math.max(0, untilTs - os.time()), tonumber(kv(player):get("wins")) or 0)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.whack = {
+	CAT = CAT,
+	ORC = ORC,
+	WH = WH,
+	TRAPS = TRAPS,
+	S = S,
+	kv = kv,
+	pointsFor = pointsFor,
+	finish = finish,
+	raiseHead = raiseHead,
+}

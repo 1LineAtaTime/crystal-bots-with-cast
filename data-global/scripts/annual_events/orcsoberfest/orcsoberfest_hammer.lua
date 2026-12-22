@@ -1,36 +1,29 @@
--- Orcsoberfest stage 3: Hammerschlagen, the Super Casks and the beer mug.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first.
+-- Orcsoberfest: Hammerschlagen, the Super Casks and the beer mug.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details: using Super Casks makes you drunk; enough casks in a short time
---     make you Superdrunk. Superdrunk, use one of the Nailing Beams: 5 festive points, 3 times, then a
---     30-minute cooldown. Superdrunkenness "only lasts for some seconds". Being pushed does not make
---     you misstep (engine behaviour).
---   * Super Cask (31929, 32007): a tap appears after use and the cask cannot be used for a
---     few seconds (Empty Super Cask 31957, 32008); an empty beer mug can be filled in it.
---     "Beer Mug" (32072): using it makes you drunk.
---   * Drunkenness: a Dwarven Ring does not remove Superdrunk; Orcsoberfest:
---     "O Dwarven Ring não tem efeito", and the message "Superdrunk!" when the casks have done their work.
---   * Orcsoberfest - Hammerschlagen.png: "Klonk! All in!" over the player and "Earned 5
---     festive points.". Nailing Beam (31958, 31959): "When the nails are down, it looks like
---     this" (31959).
+--   * Using Super Casks makes you drunk; enough casks in a short time make you Superdrunk. Superdrunk, use
+--     one of the Nailing Beams: 5 festive points, 3 times, then a 30-minute cooldown. Superdrunkenness only
+--     lasts for some seconds. Being pushed does not make you misstep (engine behaviour).
+--   * Super Cask (31929, 32007): a tap appears after use and the cask cannot be used for a few seconds
+--     (Empty Super Cask 31957, 32008); an empty beer mug can be filled in it. Beer Mug (32072): using it
+--     makes you drunk.
+--   * A Dwarven Ring does not remove Superdrunk; "Superdrunk!" when the casks have done their work.
+--   * "Klonk! All in!" over the player and "Earned 5 festive points.". Nailing Beam (31958, 31959): 31959
+--     is the beam with the nails down.
 --
--- Crystal: Superdrunk is kept by this script (a timestamp per player), with an ordinary drunk condition
--- for the stumbling; so a Dwarven Ring, which only blocks the condition, changes nothing in the game.
+-- Superdrunk is kept by this script (a timestamp per player), with an ordinary drunk condition for the
+-- stumbling; so a Dwarven Ring, which only blocks the condition, changes nothing in the game.
 --
--- OWN DEFAULTS (no source has the numbers; the official data, a community Q&A, the community were
--- searched): 3 sips within 20 s make you Superdrunk; Superdrunk lasts 20 s; one sip = drunk 30 s (a community Q&A
--- 20339: the Beer Barrel furniture gives 30 s); a cask is empty for 5 s; a beam stays nailed down for 10 s;
--- the sip / not-drunk-enough / cooldown lines.
+-- Own defaults (not published): 3 sips within 20 s make you Superdrunk; Superdrunk lasts 20 s; one sip =
+-- drunk 30 s (as the Beer Barrel furniture); a cask is empty for 5 s; a beam stays nailed down for 10 s; the
+-- sip / not-drunk-enough / cooldown lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_hammer: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local CASK = { [31929] = 31957, [32007] = 32008 } -- full -> empty
@@ -199,7 +192,7 @@ function beam.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	pos:sendMagicEffect(CONST_ME_HITAREA)
 	player:say("Klonk! All in!", TALKTYPE_MONSTER_SAY)
 	local round = (k:get("round") or 0) + 1
-	if Seasonal.isActive(ID) then
+	if EventsScheduler.isActive(ID) then
 		O.addPoints(player, H.points, "hammerschlagen")
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", H.points))
 	end
@@ -220,14 +213,9 @@ end
 beam:id(BEAM, BEAM_DOWN)
 beam:register()
 
--- GM test actions (god), /event <action> orcsoberfest: superdrunk | hammerreset
-O.gmAction("superdrunk", "", function(player)
-	O.makeSuperdrunk(player)
-	return "superdrunk for " .. H.superSeconds .. " s"
-end)
-O.gmAction("hammerreset", "", function(player)
-	local k = kv(player)
-	k:set("round", 0)
-	k:set("cooldown", 0)
-	return "hammerschlagen round and cooldown reset"
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.hammer = {
+	H = H,
+	kv = kv,
+}

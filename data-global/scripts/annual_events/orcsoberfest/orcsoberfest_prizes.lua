@@ -1,45 +1,36 @@
--- Orcsoberfest stage 2: bass fishing, festive points and Xaver's prizes.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first.
+-- Orcsoberfest: bass fishing, festive points and Xaver's prizes.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time.
 --
 -- Official behaviour:
---   * Bass fishing (the official Orcsoberfest quest details, "Simple/Stout/Advanced Fishing Rod", "Bass Fishing/
---     Statistics"; Orcsoberfest): the rods stand on the shore near the arrival. A simple
---     rod takes a worm and may give a tiny bass (33 %); a stout rod takes a tiny bass and may give a small
---     bass (23 %); an advanced rod takes a small bass and may give a bass (10 %) and 10 festive points. The
---     bait is used up even when nothing bites. A white piece of cloth hangs on a used rod for 15 s; it cannot
---     be used meanwhile. Success lines: "A bass bites! ..." (tiny/small) and "A large one! ..." (bass).
---     Simple Fishing Rod: the fishing skill does not rise.
---   * Xaver (Xaver selling list; Xaver transcript): furniture ("furniture",
---     then a colour, then the piece), treats ("treats"), gingerbread hearts ("gingerbread hearts": buy one
---     for 500 or have one inscribed), lots (10). Festive points are spent only while the event runs
---     (Festive Point).
---   * Lots (Lots, "Lots/Statistics", 970 opened): nothing 959, leberkassemmel 6, plushies of a
---     deepling 1 / a hydra 2 / King Tibianus 2, the other three 0.
---   * Unicorn weisswurst: cannot be eaten; use = trembling effect (effect 10) + "Weisswurst is
---     awesome!".
---   * Stockfish: a tiny bass, small bass or bass thrown on a campfire (1998-2000), also outside
---     the event.
+--   * Bass fishing: the rods stand on the shore near the arrival. A simple rod takes a worm and may give a
+--     tiny bass (33 %); a stout rod takes a tiny bass and may give a small bass (23 %); an advanced rod takes
+--     a small bass and may give a bass (10 %) and 10 festive points. The bait is used up even when nothing
+--     bites. A white piece of cloth hangs on a used rod for 15 s; it cannot be used meanwhile. Success lines:
+--     "A bass bites! ..." (tiny/small) and "A large one! ..." (bass). The fishing skill does not rise.
+--   * Xaver: furniture ("furniture", then a colour, then the piece), treats ("treats"), gingerbread hearts
+--     ("gingerbread hearts": buy one for 500 or have one inscribed), lots (10). Festive points are spent
+--     only while the event runs.
+--   * Lots (970 openings counted): nothing 959, leberkassemmel 6, plushies of a deepling 1 / a hydra 2 /
+--     King Tibianus 2, the other three 0.
+--   * Unicorn weisswurst: cannot be eaten; use = trembling effect (effect 10) + "Weisswurst is awesome!".
+--   * Stockfish: a tiny bass, small bass or bass thrown on a campfire (1998-2000), also outside the event.
 --
--- Crystal / item ids (12.20 assets): rods come as a handle (on the shore) and a line (in the water), 2 tiles
--- apart; the handle has a "with white cloth" twin. West-facing pairs: simple 32047/32046 (cloth 32052),
--- stout 32049/32048 (32053), advanced 32051/32050 (32054). South-facing pairs: simple 32056/32055 (32057),
--- stout 32059/32058 (32060), advanced 32062/32061 (32063). the official data gives 32046-32051; the south-facing and
--- cloth ids were identified in the client (the ids side by side in-game, the shore placement in ✶ LuN's map).
--- Furniture is handed out as a decoration kit (the item unwraps in a house), like the other furniture NPCs.
+-- Item ids (12.20 assets): rods come as a handle (on the shore) and a line (in the water), 2 tiles apart;
+-- the handle has a "with white cloth" twin. West-facing pairs: simple 32047/32046 (cloth 32052), stout
+-- 32049/32048 (32053), advanced 32051/32050 (32054). South-facing pairs: simple 32056/32055 (32057), stout
+-- 32059/32058 (32060), advanced 32062/32061 (32063). Furniture is handed out as a decoration kit (the item
+-- unwraps in a house), like the other furniture NPCs.
 --
--- OWN DEFAULTS: the "nothing bites" line and every refusal line; the dialog lines of furniture, treats and
--- lots (the official data has only the gingerbread transcript); inscribing a heart is free (the inscribed
--- hearts list "500 festive points", which is the heart's price); lots: one result per opening with the
--- statistics' rates (leberkassemmel 0.6 %, each plushie 0.09 %); one stockfish per fish.
+-- Own defaults: the "nothing bites" line and every refusal line; the dialog lines of furniture, treats and
+-- lots; inscribing a heart is free (the inscribed hearts list "500 festive points", which is the heart's
+-- price); lots: one result per opening with the counted rates (leberkassemmel 0.6 %, each plushie
+-- 0.09 %); one stockfish per fish.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_prizes: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local WORM, TINY, SMALL, BASS = 3492, 32045, 32044, 32043
@@ -56,12 +47,20 @@ O.FISHING = KIND
 
 -- handle id -> { kind, cloth id }; line id -> { kind, offset to the handle }
 local HANDLE = {
-	[32047] = { 1, 32052 }, [32049] = { 2, 32053 }, [32051] = { 3, 32054 },
-	[32056] = { 1, 32057 }, [32059] = { 2, 32060 }, [32062] = { 3, 32063 },
+	[32047] = { 1, 32052 },
+	[32049] = { 2, 32053 },
+	[32051] = { 3, 32054 },
+	[32056] = { 1, 32057 },
+	[32059] = { 2, 32060 },
+	[32062] = { 3, 32063 },
 }
 local LINE = {
-	[32046] = { 1, -2, 0 }, [32048] = { 2, -2, 0 }, [32050] = { 3, -2, 0 },
-	[32055] = { 1, 0, -2 }, [32058] = { 2, 0, -2 }, [32061] = { 3, 0, -2 },
+	[32046] = { 1, -2, 0 },
+	[32048] = { 2, -2, 0 },
+	[32050] = { 3, -2, 0 },
+	[32055] = { 1, 0, -2 },
+	[32058] = { 2, 0, -2 },
+	[32061] = { 3, 0, -2 },
 }
 local CLOTH = {}
 for handle, h in pairs(HANDLE) do
@@ -155,7 +154,7 @@ function fishing.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 		pos:sendMagicEffect(CONST_ME_WATERSPLASH)
 		if kind == 3 then
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "A large one! This one proves quite a challenge. Struggling but keeping up the pace. Finally you reel in your catch of the day!")
-			if Seasonal.isActive(ID) then
+			if EventsScheduler.isActive(ID) then
 				O.addPoints(player, BASS_POINTS, "bass")
 			end
 			if O.welcomeMark then
@@ -211,7 +210,7 @@ campfire:register()
 -- Lots and the unicorn weisswurst
 -- -----------------------------------------------------------------------------------------
 local LOTS = 32096
--- per 10000 openings (the official data "Lots/Statistics": 6 / 970 leberkassemmel, 5 / 970 plushies over six kinds)
+-- per 10000 openings (counted: 6 / 970 leberkassemmel, 5 / 970 plushies over six kinds)
 local LOTS_TABLE = {
 	{ 32068, 62 }, -- leberkassemmel
 	{ 32764, 9 }, -- plushie of a deepling
@@ -287,7 +286,7 @@ local HEARTS = { red = 31961, green = 32066, blue = 32067 }
 local INSCRIBED = { red = 32170, green = 32171, blue = 32172 }
 local HEART_PRICE = 500
 local LOTS_PRICE = 10
--- Xaver: the five inscriptions, keyword first
+-- Xaver's five inscriptions, keyword first
 local INSCRIPTIONS = {
 	{ "love", "For my love, %s" },
 	{ "survived", "%s survived the Orcsoberfest!" },
@@ -337,7 +336,7 @@ end
 
 local function confirm(npc, player, npcHandler, st)
 	local pid = player:getId()
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		talk[pid] = nil
 		say(npc, player, npcHandler, "The festival is over, I cannot trade festive points now.")
 		return true

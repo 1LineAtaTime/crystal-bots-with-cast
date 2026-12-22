@@ -14,6 +14,7 @@ local moved = {
 -- player KV scoped by the event id.
 local claimEvents = {}
 claimEvents.last_creep_standing = true
+claimEvents.orcsoberfest = true
 
 local claimCutover = CreatureEvent("SeasonalClaimCutover")
 function claimCutover.onLogin(player)

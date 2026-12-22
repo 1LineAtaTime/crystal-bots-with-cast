@@ -1,43 +1,37 @@
--- Orcsoberfest stage 12: The Feeding Grounds.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first. Uses Orcsoberfest.schnitzelPoints /
--- schnitzelSpend (events/orcsoberfest_schnitzel.lua), Orcsoberfest.welcomeMark (events/orcsoberfest_rewards.lua)
--- and Orcsoberfest.feastLobby (events/orcsoberfest_feast.lua), all at run time. The Orgers are
+-- Orcsoberfest: The Feeding Grounds.
+-- Uses the Orcsoberfest table of orcsoberfest.lua and Orcsoberfest.schnitzelPoints / schnitzelSpend
+-- (orcsoberfest_schnitzel.lua), Orcsoberfest.welcomeMark (orcsoberfest_rewards.lua) and
+-- Orcsoberfest.feastLobby (orcsoberfest_feast.lua), all at run time. The Orgers are
 -- data-global/monster/event_creatures/orger.lua, loricate_orger.lua, bellicose_orger.lua; their porker food
--- comes from events/orcsoberfest_porker.lua (an Orger think event).
+-- comes from orcsoberfest_porker.lua (an Orger think event).
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details: "10 Schnitzel Points open the Feeding Grounds for 2 hours"; the
---     Orgers inside drop the porker food; Mopping Up Vomit: "Requirements: A Broom. You can do this activity
---     once every 15 minutes. Reward: 1 Festive Points. Inside the Feeding Grounds you'll find several Vomit
---     Puddles that are spawned by Orgers. Use a regular Broom on it to get one Festive Point." The feast: "enter
---     the Feeding Grounds, go to the second floor and then find the teleport on the west side of the cave".
---     Orcsoberfest Island: the Feeding Grounds creatures are Orger, Loricate Orger, Bellicose Orger.
---     Orcsoberfest Welcome: "sweeping Orger vomit 1x".
---   * Orcsoberfest: the teleport just north of the island's entrance; "O jogador poderá
---     permanecer nessa área por 2h, após esse tempo o mesmo é kickado para fora, e só poderá entrar novamente
---     usando mais 10 Pontos Schnitzel"; vomit "pode ser repetido a cada 15 minutos".
---   * Orcsoberfest - Vomit.png: "Let's clean the scene! Earned 1 festive point."
+--   * 10 Schnitzel Points open the Feeding Grounds for 2 hours; the Orgers inside drop the porker food.
+--     Mopping Up Vomit: needs a Broom, once every 15 minutes, 1 festive point: the Orgers spawn Vomit
+--     Puddles inside the Feeding Grounds; use a regular Broom on one to get the point. The feast: enter the
+--     Feeding Grounds, go to the second floor and find the teleport on the west side of the cave. The
+--     Feeding Grounds creatures are Orger, Loricate Orger, Bellicose Orger. Orcsoberfest Welcome: sweeping
+--     Orger vomit once.
+--   * The teleport just north of the island's entrance; a player may stay 2 hours, then is kicked out and
+--     can only enter again with another 10 Schnitzel Points; the vomit can be repeated every 15 minutes.
+--   * "Let's clean the scene! Earned 1 festive point."
 --
--- Crystal: the cave is not in LuN's map. It is the event map data-global/world/annual_events/orcsoberfest/
--- feeding_grounds.otbm (the tibia-map-data minimap's walkable area + footage materials, README there; floor 8 ->
--- Crystal z11, floor 9 -> z12, real + 54,7), loaded with the island at a server start on an event day. The z7
--- teleport 33805,31081 (tibiamaps "Teleport to The Feeding Grounds") is the way in.
+-- The cave is not in LuN's map. It is the event map data-global/world/annual_events/orcsoberfest/
+-- feeding_grounds.otbm (README there; floor 8 -> z11, floor 9 -> z12, real + 54,7), loaded with the island at
+-- a server start on an event day. The z7 teleport 33805,31081 is the way in.
 --
--- OWN DEFAULTS (not published; searched as for the feast): the grounds by minimap colour (grass), the rock
--- walls, the holes over ladders, the way out and the arrival tile; the Vomit Puddle is item 32022 (the client's
--- unnamed 12.20 decal next to the Orcsoberfest foods; it matches the puddle in "Orcsoberfest - Vomit.png");
--- 26 Orgers, 9 Loricate and 5 Bellicose Orgers at random cave tiles, a new one 60 s after one dies, never within
--- 7 tiles of a player or 10 tiles of the arrival and the feast teleport's landing; every 30 s each Orger leaves a puddle with 15 % chance, at most 30 puddles, each for
--- 10 minutes; the access check every 30 s; the lines.
+-- Own defaults (not published): the grounds by minimap colour (grass), the rock walls, the holes over
+-- ladders, the way out and the arrival tile; the Vomit Puddle is item 32022 (the client's unnamed 12.20 decal
+-- next to the Orcsoberfest foods); 26 Orgers, 9 Loricate and 5 Bellicose Orgers at random cave tiles, a new
+-- one 60 s after one dies, never within 7 tiles of a player or 10 tiles of the arrival and the feast
+-- teleport's landing; every 30 s each Orger leaves a puddle with 15 % chance, at most 30 puddles, each for 10
+-- minutes; the access check every 30 s; the lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_feeding: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local VOMIT, BROOM, TELEPORT = 32022, 3454, 1949
@@ -69,7 +63,7 @@ local P = {
 	feast = Position(33822, 31107, 12),
 }
 -- the cave's boxes (feeding_grounds.otbm; Crystal z11/z12 hold nothing else there): the 2-hour check, the broom and
--- the closed-window login (events/orcsoberfest.lua) ask O.isFeedingTile
+-- the closed-window login (orcsoberfest.lua) ask O.isFeedingTile
 local BOXES = {
 	[11] = { x1 = 33756, y1 = 31003, x2 = 33867, y2 = 31109 },
 	[12] = { x1 = 33817, y1 = 31017, x2 = 33906, y2 = 31137 },
@@ -165,7 +159,7 @@ local function build()
 	S.walk = walk
 	S.ladders = ladders
 	if S.exit ~= P.exit or S.feast ~= P.feast then
-		Seasonal.warn("orcsoberfest: feeding_grounds.otbm teleports moved: update P.exit / P.feast")
+		logger.warn("[Annual Events] {}", "orcsoberfest: feeding_grounds.otbm teleports moved: update P.exit / P.feast")
 	end
 	S.arrive = S.exit and walkableNear(S.exit)
 	S.feastBack = S.feast and walkableNear(S.feast)
@@ -209,7 +203,7 @@ local function spawnOne(name, safe)
 		if tile and not tile:getTopCreature() and not nearEntry(pos) and (not safe or farFromPlayers(pos)) then
 			local m = Game.createMonster(name, pos, false, true)
 			if m then
-				m:registerEvent("SeasonalOrcsoberfestFeedingDeath")
+				m:registerEvent("OrcsoberfestFeedingDeath")
 				S.mobs[m:getId()] = name
 				return m
 			end
@@ -238,7 +232,7 @@ local function populate()
 	log("feeding: %d orgers placed", made)
 end
 
-local orgerDeath = CreatureEvent("SeasonalOrcsoberfestFeedingDeath")
+local orgerDeath = CreatureEvent("OrcsoberfestFeedingDeath")
 
 function orgerDeath.onDeath(creature)
 	local name = S.mobs[creature:getId()]
@@ -460,94 +454,17 @@ function O.onIslandClosed()
 	S.loop = S.loop + 1
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: feedingstatus [other] | feedingaccess <s> [other] |
--- feedingvomit (a puddle next to the subject) | feedingvomitcool <s> [other] | feedingcheck (the 2-hour check now) |
--- feedingto <outside|exit|feast|ladder|hole> [other] (outside = next to the entry teleport) | feedingwhere [other] |
--- feedingclear [r]
--- -----------------------------------------------------------------------------------------
-local function subject(player, args)
-	return O.subjectOf and O.subjectOf(player, args) or player
-end
-
-O.gmAction("feedingstatus", "[other]", function(player, args)
-	local p = subject(player, args)
-	local count = {}
-	for cid, name in pairs(S.mobs) do
-		if Creature(cid) then
-			count[name] = (count[name] or 0) + 1
-		end
-	end
-	return string.format("feeding: built=%s walk=%d orger=%d loricate=%d bellicose=%d vomit=%d access(%s)=%ds schnitzel=%d vomitcool=%ds", tostring(S.built == true), S.walk and #S.walk or 0, count["Orger"] or 0, count["Loricate Orger"] or 0, count["Bellicose Orger"] or 0, vomitCount(), p:getName(), accessLeft(p), O.schnitzelPoints and O.schnitzelPoints(p) or 0, math.max(0, (tonumber(kv(p):get("vomit")) or 0) - os.time()))
-end)
-O.gmAction("feedingaccess", "<s> [other]", function(player, args)
-	local p = subject(player, args)
-	local n = tonumber(args and args[2]) or 0
-	kv(p):set("until", os.time() + n)
-	return string.format("feedingaccess %s %d s", p:getName(), accessLeft(p))
-end)
-O.gmAction("feedingvomit", "[other]", function(player, args)
-	local pos = subject(player, args):getPosition()
-	for _, off in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
-		local p = Position(pos.x + off[1], pos.y + off[2], pos.z)
-		local tile = Tile(p)
-		if tile and tile:getGround() and not tile:hasProperty(CONST_PROP_BLOCKSOLID) and inCave(p) and placeVomit(p) then
-			return string.format("feedingvomit at %d,%d,%d", p.x, p.y, p.z)
-		end
-	end
-	return "feedingvomit: no room"
-end)
-O.gmAction("feedingvomitcool", "<s> [other]", function(player, args)
-	local p = subject(player, args)
-	kv(p):set("vomit", os.time() + (tonumber(args and args[2]) or 0))
-	return "feedingvomitcool " .. p:getName()
-end)
-O.gmAction("feedingclear", "[radius] [other]", function(player, args)
-	local pos = subject(player, args):getPosition()
-	local r = tonumber(args and args[2]) or FG.entrySafe
-	local n = 0
-	for cid in pairs(S.mobs) do
-		local m = Creature(cid)
-		if m then
-			local mp = m:getPosition()
-			if mp.z == pos.z and math.max(math.abs(mp.x - pos.x), math.abs(mp.y - pos.y)) <= r then
-				S.mobs[cid] = nil
-				m:remove()
-				n = n + 1
-			end
-		end
-	end
-	return string.format("feedingclear %d orgers within %d", n, r)
-end)
-O.gmAction("feedingcheck", "", function()
-	S.loop = S.loop + 1
-	checkLoop(S.loop)
-	return "feedingcheck done"
-end)
--- feedingto <spot> [other]: the subject on a cave spot whose tile is only known once the cave is built (a
--- test hook; /event info orcsoberfest lists the fixed areas for /pos)
-O.gmAction("feedingto", "<outside|exit|ladder|hole|feast> [other]", function(player, args)
-	local p = subject(player, args)
-	local what = args and args[2] or "exit"
-	local to = S.arrive
-	if what == "outside" then
-		to = P.outside
-	elseif what == "feast" then
-		to = S.feastBack
-	elseif what == "ladder" and S.ladders and S.ladders[1] then
-		to = walkableNear(S.ladders[1])
-	elseif what == "hole" and S.ladders and S.ladders[1] then
-		local l = S.ladders[1]
-		to = walkableNear(Position(l.x, l.y, l.z - 1))
-	end
-	if not to then
-		return "feedingto: not built"
-	end
-	p:teleportTo(to)
-	return string.format("feedingto %s %s %d,%d,%d", p:getName(), what, to.x, to.y, to.z)
-end)
-O.gmAction("feedingwhere", "[other]", function(player, args)
-	local p = subject(player, args)
-	local pos = p:getPosition()
-	return string.format("feedingwhere %s %d,%d,%d", p:getName(), pos.x, pos.y, pos.z)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.feeding = {
+	FG = FG,
+	P = P,
+	S = S,
+	inCave = inCave,
+	kv = kv,
+	accessLeft = accessLeft,
+	walkableNear = walkableNear,
+	vomitCount = vomitCount,
+	placeVomit = placeVomit,
+	checkLoop = checkLoop,
+}

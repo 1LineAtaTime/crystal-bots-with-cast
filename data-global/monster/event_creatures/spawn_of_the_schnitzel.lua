@@ -1,5 +1,5 @@
 -- Spawn of the Schnitzel (Orcsoberfest "The Great Schnitzel Hunt"). Created only by
--- data/scripts/seasonal/events/orcsoberfest_schnitzel.lua in the lair behind the Omnious Cauldron.
+-- data-global/scripts/annual_events/orcsoberfest/orcsoberfest_schnitzel.lua in the lair behind the Omnious Cauldron.
 -- Spawn of the Schnitzel: 1000 hp, 0 exp, every element 100 %, pushable, "They follow you but
 -- don't cause any damage", runs at 0 hp, loot a Schnitzel Meat Grinder (put by the event script: only while
 -- the spawn is younger than 10 minutes, the official Orcsoberfest quest details: "The Meat Grinders disappear 10
@@ -23,7 +23,7 @@ monster.speed = 200
 monster.manaCost = 0
 
 monster.events = {
-	"SeasonalOrcsoberfestSpawnDeath",
+	"OrcsoberfestSpawnDeath",
 }
 
 monster.changeTarget = {

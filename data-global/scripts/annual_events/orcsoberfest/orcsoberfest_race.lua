@@ -1,45 +1,41 @@
--- Orcsoberfest stage 6: The Great Food Race.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first; the creatures are in
+-- Orcsoberfest: The Great Food Race.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time; the creatures are in
 -- data-global/monster/event_creatures/orcsoberfest_race.lua.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details: north of the activities, the entrance to the Racing Tracks. Solo or
---     up to 3 players, once every 30 minutes, 15 to 45 festive points. Bring the Food Wagon to the other side
---     in less than 1 minute and 30 seconds; the wagon follows you. Floor tiles change the speed (cobblestone
---     fast, sand and tar slow). Slowing Slimes "attack" around them and greatly reduce the wagon's speed.
---     Annoying Dogs follow you and constantly slow the wagon near them; one appears shortly after the start,
---     one halfway to the finish line. The Orger Fork lies on the floor at the start: used on the wagon, meat
---     drops (a dog that walks over it becomes an Eating Dog and slows down for some seconds), the wagon
---     becomes a Used Food Wagon for some seconds, and the paralysis is removed. A Font of Refreshment removes
---     the paralysis around it. "The more winners, the more Festive Points everyone gets (even those who
---     failed)": 15 per wagon at the finish, to every participant.
---   * Orcsoberfest: the finish line is in the east; after the time is up every participant
---     is thrown out; each wagon over the line gives points to ALL participants.
---   * the official data creature pages: Food Wagon (Green Rolling Barrel look), Used Food Wagon, Annoying Dog, Eating
---     Dog, Slowing Slime (speed 39, does not move, "Paralyze Berserk"), Font of Refreshment.
---   * a video: "a minute and 30 seconds" to get the wagon to the finish; a video: every 30 min.
+--   * North of the activities, the entrance to the Racing Tracks. Solo or up to 3 players, once every 30
+--     minutes, 15 to 45 festive points. Bring the Food Wagon to the other side in less than 1 minute and 30
+--     seconds; the wagon follows you. Floor tiles change the speed (cobblestone fast, sand and tar slow).
+--     Slowing Slimes "attack" around them and greatly reduce the wagon's speed. Annoying Dogs follow you and
+--     constantly slow the wagon near them; one appears shortly after the start, one halfway to the finish
+--     line. The Orger Fork lies on the floor at the start: used on the wagon, meat drops (a dog that walks
+--     over it becomes an Eating Dog and slows down for some seconds), the wagon becomes a Used Food Wagon for
+--     some seconds, and the paralysis is removed. A Font of Refreshment removes the paralysis around it. The
+--     more winners, the more festive points everyone gets (even those who failed): 15 per wagon at the
+--     finish, to every participant.
+--   * The finish line is in the east; after the time is up every participant is thrown out; each wagon over
+--     the line gives points to ALL participants.
+--   * Creatures: Food Wagon (Green Rolling Barrel look), Used Food Wagon, Annoying Dog, Eating Dog, Slowing
+--     Slime (speed 39, does not move, paralyses around it), Font of Refreshment.
 --
--- Map (✶ LuN's island, Crystal coordinates): the z7 entrance 33858,31084 -> the lobby on z10 (33761-33773 x
--- 31075-31084) with the lever 8911 at 33766,31079 and the exit teleport 33770,31084; the track on z10, rows
--- 31061-31067, x 33761-33856, ovens on the west wall (start), the palisade at x 33857.
+-- Map (✶ LuN's island): the z7 entrance 33858,31084 -> the lobby on z10 (33761-33773 x 31075-31084) with the
+-- lever 8911 at 33766,31079 and the exit teleport 33770,31084; the track on z10, rows 31061-31067, x
+-- 33761-33856, ovens on the west wall (start), the palisade at x 33857.
 --
--- DEVIATIONS / OWN DEFAULTS (not published; searched as for stage 4):
+-- Deviations / own defaults (not published):
 --   * The real event gives each player a lane of their own; LuN's map has one track, so all racers share it.
---   * The finish line is x >= 33851 (the map has none; Race 3 shows "FINISH!" at the east end).
+--   * The finish line is x >= 33851 (the map has none; the real one is at the east end).
 --   * The wagon walks at 200; the dogs at 160 (slower than a walking player, faster than a slowed wagon).
 --   * Slowed = -60 % speed for 4 s, refreshed while a slime or a dog stays within 1 tile; a font within 1
 --     tile clears it. Dog 1 comes 6 s after the start at the ovens, dog 2 when the first wagon passes x 33800.
 --     An eating dog eats for 6 s; the wagon stays "used" for 10 s; the fork drops 3 meat.
 --   * Three slimes and two fonts at fixed places; the race ends early when every wagon is in or lost.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_race: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local LEVER_UP, LEVER_DOWN = 8911, 8912
@@ -212,7 +208,7 @@ local function finish(reason)
 				end
 			end
 			player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("The Great Food Race is over: %d of %d food wagon%s reached the finish line.", finished, r.n, r.n == 1 and "" or "s"))
-			if pts > 0 and Seasonal.isActive(ID) then
+			if pts > 0 and EventsScheduler.isActive(ID) then
 				O.addPoints(player, pts, "great food race")
 				player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Earned %d festive points.", pts))
 			end
@@ -540,7 +536,7 @@ fork:id(FORK)
 fork:register()
 
 -- -----------------------------------------------------------------------------------------
--- The teleports: the z7 entrance (events/orcsoberfest.lua's attraction hook) and the lobby exit
+-- The teleports: the z7 entrance (orcsoberfest.lua's attraction hook) and the lobby exit
 -- -----------------------------------------------------------------------------------------
 local prevStep = O.attractionStep
 
@@ -578,7 +574,7 @@ exitStep:register()
 -- -----------------------------------------------------------------------------------------
 -- Login on the track without a race -> the lobby
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalOrcsoberfestRaceLogin")
+local login = CreatureEvent("OrcsoberfestRaceLogin")
 
 function login.onLogin(player)
 	if not O.mapLoaded() then
@@ -602,93 +598,14 @@ function O.onIslandLoaded()
 	clearTrackItems()
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: racereset | racelen <s> | racedog |
--- racewagon <x> [y] | racestatus
--- -----------------------------------------------------------------------------------------
-O.gmAction("racereset", "", function(player)
-	if R.race then
-		finish("reset")
-	end
-	for _, c in ipairs(Game.getSpectators(Position(33767, 31079, 10), false, true, 9, 9, 7, 7)) do
-		local p = c:getPlayer()
-		if p then
-			kv(p):set("cooldown", 0)
-		end
-	end
-	kv(player):set("cooldown", 0)
-	return "race reset (cooldowns of the players in the lobby cleared)"
-end)
-O.gmAction("racelen", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	if n and n >= 5 and n <= 300 then
-		RC.seconds = n
-	end
-	return "racelen " .. RC.seconds .. " s"
-end)
--- a dog next to the GM's wagon (or the first running wagon)
-O.gmAction("racedog", "", function(player)
-	local r = R.race
-	if not r then
-		return "racedog: no race"
-	end
-	local _, s = seatOf(player)
-	if not s or s.state ~= "running" then
-		for _, seat in pairs(r.seats) do
-			if seat.state == "running" then
-				s = seat
-				break
-			end
-		end
-	end
-	local wagon = s and wagonOf(s)
-	if not wagon then
-		return "racedog: no wagon"
-	end
-	local wp = wagon:getPosition()
-	for _, off in ipairs({ { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }, { -1, -1 }, { 1, 1 } }) do
-		local m = Game.createMonster("Annoying Dog", Position(wp.x + off[1], wp.y + off[2], wp.z), false, false)
-		if m then
-			r.dogs[#r.dogs + 1] = { cid = m:getId(), eat = 0 }
-			return string.format("racedog: a dog at %d,%d next to %s's wagon", wp.x + off[1], wp.y + off[2], s.name)
-		end
-	end
-	return "racedog: no room"
-end)
--- move the GM's wagon to x[,y] (the GM one tile east of it): slime, font, dog and finish-line tests
-O.gmAction("racewagon", "<x> [y]", function(player, args)
-	local _, s = seatOf(player)
-	local wagon = s and wagonOf(s)
-	local x = tonumber(args and args[2])
-	if not wagon or not x then
-		return "racewagon: no wagon of yours, or no x"
-	end
-	local y = tonumber(args[3]) or wagon:getPosition().y
-	-- in hops of at most 20 tiles, the wagon first: a summon more than 30 tiles from its master is removed
-	local cx = wagon:getPosition().x
-	repeat
-		cx = cx + math.max(-20, math.min(20, x - cx))
-		wagon:teleportTo(Position(cx, y, TRACK.z))
-		player:teleportTo(Position(cx + 1, y, TRACK.z))
-	until cx == x
-	return string.format("racewagon: wagon at %d,%d", x, y)
-end)
-O.gmAction("racestatus", "", function(player)
-	local r = R.race
-	local seats = {}
-	if r then
-		for i, s in pairs(r.seats) do
-			local w = wagonOf(s)
-			local wp = w and w:getPosition()
-			seats[#seats + 1] = string.format("%d:%s:%s%s%s%s%s", i, s.name, s.state, wp and string.format("@%d,%d", wp.x, wp.y) or "", w and string.format(":spd%d", w:getSpeed()) or "", s.used > 0 and ":used" or "", s.slowDelta and ":slow" or "")
-		end
-	end
-	local dogs = {}
-	if r then
-		for _, d in ipairs(r.dogs) do
-			local m = Monster(d.cid)
-			dogs[#dogs + 1] = m and (m:getName() .. (d.eat > 0 and "(eating)" or "")) or "-"
-		end
-	end
-	return string.format("race: race=%s t=%ds seats=%s dogs=%s meat=%d cooldown=%ds wins=%d", r and "on" or "off", r and math.floor(r.tick * RC.tickMs / 1000) or 0, #seats > 0 and table.concat(seats, " ") or "-", #dogs > 0 and table.concat(dogs, ",") or "-", r and #r.meat or 0, math.max(0, (tonumber(kv(player):get("cooldown")) or 0) - os.time()), tonumber(kv(player):get("wins")) or 0)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.race = {
+	TRACK = TRACK,
+	RC = RC,
+	kv = kv,
+	R = R,
+	seatOf = seatOf,
+	wagonOf = wagonOf,
+	finish = finish,
+}

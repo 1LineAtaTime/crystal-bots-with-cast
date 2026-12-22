@@ -1,44 +1,36 @@
--- Orcsoberfest stage 9: Do not Feed the Porker.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first; the Fat Porker is
+-- Orcsoberfest: Do not Feed the Porker.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time; the Fat Porker is
 -- data-global/monster/event_creatures/fat_porker.lua.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details, "Do not Feed the Porker": the small pigsty in the centre of the games
---     area. Collect 300 items to feed the Meager Porker, make it fat and then a killable creature (Fat
---     Porker). The 300 are collective: everyone feeding counts. "Everyone who wants to win needs to feed the
---     pig and attack the creature as well." The festive points depend on how much food you fed it before
---     attacking: "Between 2 and 25 Festive Points". The items (Addled Egg, Bread Crust, Flaccid Salad, Old
---     Meat, Potato Peelings, Rotten Tomatoes) are spawned by Orgers inside the Feeding Grounds and "vanish
---     shortly after being picked up" (you can carry about 5-10 before they start disappearing).
---   * Orcsoberfest: repeatable every 30 minutes; three stages (the porker gets fatter at
---     each); 300 feedings to become a Fat Porker; only players who fed it enough get 25 points.
---   * Meager Porker (item 32023, not walkable): "Feed it by using 300 of the following".
---     "Fat Porker": 20000 hp, "It doesn't move nor attacks". "Orcsoberfest Welcome": help feeding before
---     killing the Fat Porker (Welcome key `porker`).
---   * a video (Orcsoberfest guide): "the amount of festive points you receive seems to vary
---     depending on how much food you feed it but the most you can receive is 25 points"; the items
---     "disappear if you hold them for too long".
+--   * The small pigsty in the centre of the games area. Collect 300 items to feed the Meager Porker, make it
+--     fat and then a killable creature (Fat Porker). The 300 are collective: everyone feeding counts.
+--     Everyone who wants to win needs to feed the pig and attack the creature as well. The festive points
+--     depend on how much food you fed it before attacking: between 2 and 25. The items (Addled Egg, Bread
+--     Crust, Flaccid Salad, Old Meat, Potato Peelings, Rotten Tomatoes) are spawned by Orgers inside the
+--     Feeding Grounds and vanish shortly after being picked up (you can carry about 5-10 before they start
+--     disappearing).
+--   * Repeatable every 30 minutes; three stages (the porker gets fatter at each); 300 feedings to become a
+--     Fat Porker; only players who fed it enough get 25 points.
+--   * Meager Porker (item 32023, not walkable): fed with 300 of the items above. Fat Porker: 20000 hp, does
+--     not move nor attack. Orcsoberfest Welcome: help feeding before killing the Fat Porker (Welcome key
+--     `porker`).
 --
--- Map (✶ LuN's island, Crystal coordinates): the sty 33871-33875 x 31101-31105 z7 (fence), the porker item
--- 32023 at 33873,31103; the sign "DO NOT FEED!" at 33874,31105.
+-- Map (✶ LuN's island): the sty 33871-33875 x 31101-31105 z7 (fence), the porker item 32023 at
+-- 33873,31103; the sign "DO NOT FEED!" at 33874,31105.
 --
--- OWN DEFAULTS (not published; searched: the official sources, a community Q&A, the OpenTibiaBR /
--- Crystal / Tibia Bosses / the community; in the community's API is
--- closed): the stage items at 100 (32024) and 200 (32025) feedings; points = 2 + 23 * (fed - 1) / 49,
--- capped at 25 from 50 items fed by you; the 30-minute cooldown starts when the Fat Porker dies; a Fat
--- Porker not killed in 10 minutes shrinks back (count reset); an Orger drops one of the six foods every
--- 20-40 s while it lives on the island; a food item vanishes 180 s after it appeared (items.xml
--- duration); the food is used on the porker from outside the fence (LuN's sty leaves no free tile next to
+-- Own defaults (not published): the stage items at 100 (32024) and 200 (32025) feedings; points = 2 + 23 *
+-- (fed - 1) / 49, capped at 25 from 50 items fed by you; the 30-minute cooldown starts when the Fat Porker
+-- dies; a Fat Porker not killed in 10 minutes shrinks back (count reset); an Orger drops one of the six
+-- foods every 20-40 s while it lives on the island; a food item vanishes 180 s after it appeared (items.xml
+-- duration); the food is used on the porker from outside the fence (the sty leaves no free tile next to
 -- it); an Orger drops only while it is awake (a player near it); the lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_porker: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local FOODS = { 32026, 32027, 32028, 32029, 32030, 32031 }
@@ -233,7 +225,7 @@ food:register()
 -- -----------------------------------------------------------------------------------------
 -- The slaughter: every player who fed it AND damaged the Fat Porker is rewarded
 -- -----------------------------------------------------------------------------------------
-local death = CreatureEvent("SeasonalOrcsoberfestFatPorkerDeath")
+local death = CreatureEvent("OrcsoberfestFatPorkerDeath")
 
 function death.onDeath(creature, corpse, killer, mostDamageKiller, lastHitUnjustified, mostDamageUnjustified)
 	if S.fatId ~= creature:getId() then
@@ -253,7 +245,7 @@ function death.onDeath(creature, corpse, killer, mostDamageKiller, lastHitUnjust
 				if O.welcomeMark then
 					O.welcomeMark(p, "porker")
 				end
-				if Seasonal.isActive(ID) then
+				if EventsScheduler.isActive(ID) then
 					O.addPoints(p, pts, "do not feed the porker")
 				end
 				rewarded[#rewarded + 1] = string.format("%s fed=%d points=%d", p:getName(), fed, pts)
@@ -277,7 +269,7 @@ death:register()
 ORCSOBERFEST_ORGER_DROP = ORCSOBERFEST_ORGER_DROP or {}
 local DROP = ORCSOBERFEST_ORGER_DROP
 
-local orgerThink = CreatureEvent("SeasonalOrcsoberfestOrgerThink")
+local orgerThink = CreatureEvent("OrcsoberfestOrgerThink")
 
 function orgerThink.onThink(creature, interval)
 	local here = creature:getPosition()
@@ -310,7 +302,7 @@ end
 
 orgerThink:register()
 
-local orgerDeath = CreatureEvent("SeasonalOrcsoberfestOrgerDropClear")
+local orgerDeath = CreatureEvent("OrcsoberfestOrgerDropClear")
 function orgerDeath.onDeath(creature)
 	DROP[creature:getId()] = nil
 	return true
@@ -326,68 +318,15 @@ function O.onIslandLoaded()
 	resetSty("island loaded")
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: porkerstatus | porkerreset | porkerfeed <n> [other] | porkerfood [id] [x,y,z] |
--- porkerpoints | porkerfat <s> | porkerhit <dmg> [other] (a physical hit on the Fat Porker from the subject)
--- -----------------------------------------------------------------------------------------
-local function subject(player, args)
-	return O.subjectOf and O.subjectOf(player, args) or player
-end
-
-O.gmAction("porkerstatus", "[other]", function(player, args)
-	local p = subject(player, args)
-	local it = porkerItem()
-	local untilTs = tonumber(kv(p):get("cooldown")) or 0
-	return string.format("porker: count=%d/%d item=%s fat=%s fed(%s)=%d cooldown=%ds wins=%d", S.count, PK.need, it and tostring(it:getId()) or "-", S.fatId and "yes" or "no", p:getName(), S.fed[p:getGuid()] or 0, math.max(0, untilTs - os.time()), tonumber(kv(p):get("wins")) or 0)
-end)
-O.gmAction("porkerreset", "[other]", function(player, args)
-	local p = subject(player, args)
-	kv(p):set("cooldown", 0)
-	resetSty("gm")
-	return "porker reset, cooldown cleared for " .. p:getName()
-end)
-O.gmAction("porkerfeed", "<n> [other]", function(player, args)
-	local p = subject(player, args)
-	local n = tonumber(args and args[2]) or 1
-	n = math.max(1, math.min(PK.need, n))
-	local ok = O.porkerFeed(p, n)
-	return string.format("porkerfeed %s +%d %s: count=%d/%d", p:getName(), n, ok and "eaten" or "refused", S.count, PK.need)
-end)
-O.gmAction("porkerfood", "[id] [x,y,z]", function(player, args)
-	local id = tonumber(args and args[2])
-	local where = id and args[3] or (args and args[2]) or ""
-	if not id or not FOOD_SET[id] then
-		id = FOODS[math.random(#FOODS)]
-	end
-	local x, y, z = where:match("(%d+),(%d+),(%d+)")
-	local pos = x and Position(tonumber(x), tonumber(y), tonumber(z)) or player:getPosition()
-	local it = Game.createItem(id, 1, pos)
-	if it then
-		it:decay()
-	end
-	return string.format("porkerfood %s at %d,%d,%d", it and ItemType(it:getId()):getName() or "none", pos.x, pos.y, pos.z)
-end)
-O.gmAction("porkerpoints", "", function()
-	local out = {}
-	for _, n in ipairs({ 0, 1, 2, 10, 25, 49, 50, 300 }) do
-		out[#out + 1] = string.format("%d->%d", n, pointsFor(n))
-	end
-	return "porkerpoints " .. table.concat(out, " ")
-end)
-O.gmAction("porkerfat", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	if n and n >= 10 and n <= 3600 then
-		PK.fatSeconds = n
-	end
-	return "porkerfat " .. PK.fatSeconds .. " s"
-end)
-O.gmAction("porkerhit", "<dmg> [other]", function(player, args)
-	local p = subject(player, args)
-	local n = tonumber(args and args[2]) or 1000
-	local fat = S.fatId and Creature(S.fatId)
-	if not fat then
-		return "porkerhit: no Fat Porker"
-	end
-	doTargetCombatHealth(p, fat, COMBAT_PHYSICALDAMAGE, -n, -n, CONST_ME_DRAWBLOOD)
-	return string.format("porkerhit %s -%d", p:getName(), n)
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.porker = {
+	FOODS = FOODS,
+	FOOD_SET = FOOD_SET,
+	PK = PK,
+	S = S,
+	kv = kv,
+	pointsFor = pointsFor,
+	porkerItem = porkerItem,
+	resetSty = resetSty,
+}

@@ -1,43 +1,40 @@
--- Orcsoberfest stage 11: King Chuck's feast.
--- Needs events/orcsoberfest.lua (the Orcsoberfest table) loaded first; the creatures are in
+-- Orcsoberfest: King Chuck's feast.
+-- Uses the Orcsoberfest table of orcsoberfest.lua at run time; the creatures are in
 -- data-global/monster/event_creatures/orcsoberfest_feast.lua. Calls Orcsoberfest.feastReward and
--- Orcsoberfest.welcomeMark(player, "chuck") (events/orcsoberfest_rewards.lua) when the Orger Treasure appears.
+-- Orcsoberfest.welcomeMark(player, "chuck") (orcsoberfest_rewards.lua) when the Orger Treasure appears.
 --
 -- Official behaviour:
---   * the official Orcsoberfest quest details, "The Feast": 1 to 5 players, "once every hour, up to 3 times in a 20 hour
---     span. The 20 hour cooldown starts counting after the day's last attempt" (Updates/12.20.9108: "King Chuck now
---     can only be fought every 20 hours", "It is no longer possible to feed King Chuck the same ingredient five
---     times in a row"). The way in is the teleport on the west side of the Feeding Grounds' second floor. Stages:
---     Stew -> Beer -> Stew -> Beer -> Angry King Chuck -> Stew -> Beer -> Stew -> Beer -> Angry King Chuck ->
---     Orger Treasure; 10 minutes for all of it, failures cost time.
---     Stew Time: the Orc Cook in the south-west yells which ingredient or wood the King wants in the cauldron in
---     the middle; the ingredients lie on four tables, one per side (Orcsoberfest - Ingredients.png:
---     north frog, mango, flour, cheese, fish; west garlic, vinegar, slime, ham, mushroom; east banana, boar meat,
---     peas, old boots; south herb, peanut, bone, egg, tomato; wood in the south-east corner by the teleport).
---     "You have a small time to use the required ingredient on the table and then use it on the Cauldron";
---     "The ingredients you take from the table are not the same as the regular items"; after 5 ingredients the
---     next stage. Beer Elementals: 4 Rampaging Beer Elementals; lured onto the floor traps they become Captured
---     Beers, which run away from you and must be herded to the barrels in the north-west; 3 hits by an elemental
---     cost 1 minute. Angry King Chuck: King Chuck leaves his place; the barrel near the Orc Cook makes a Strong
---     Orger Beer appear around the cauldron; lured to it he drinks it; after 5 he calms down and goes back. "Do
---     not let Angry King Chuck hit you, if he does it a few (3?) times you will get kicked out of the room."
---     Orger Treasure: after the second calm king, south of the cauldron; "quite a lot of health, but it does not
---     hit you back".
---   * Orcsoberfest, "The Feast": the wood is used from the south-east corner by the teleport;
---     "Apenas um item por vez" (one item at a time); a wrong or missing ingredient is a penalty for everyone; the
---     traps stay armed for a short time and stepping on an armed trap disarms it; the elemental's hit is a
---     penalty point; King Chuck rests in the north-east; past a penalty limit a participant is thrown out; the
---     Traditional Set piece comes "as soon as the Orger Treasure appears" (no need to destroy it); who took part
---     in destroying the chest gets 100 Festive Points.
+--   * 1 to 5 players, once every hour, up to 3 times in a 20 hour span; the 20 hour cooldown starts counting
+--     after the day's last attempt. King Chuck cannot be fed the same ingredient five times in a row. The way
+--     in is the teleport on the west side of the Feeding Grounds' second floor. Stages: Stew -> Beer -> Stew
+--     -> Beer -> Angry King Chuck -> Stew -> Beer -> Stew -> Beer -> Angry King Chuck -> Orger Treasure; 10
+--     minutes for all of it, failures cost time.
+--     Stew Time: the Orc Cook in the south-west yells which ingredient or wood the King wants in the cauldron
+--     in the middle; the ingredients lie on four tables, one per side (north frog, mango, flour, cheese, fish;
+--     west garlic, vinegar, slime, ham, mushroom; east banana, boar meat, peas, old boots; south herb, peanut,
+--     bone, egg, tomato; wood in the south-east corner by the teleport). There is little time to take the
+--     ingredient from the table and use it on the cauldron; the ingredients from the tables are not the
+--     regular items; after 5 ingredients the next stage. Beer Elementals: 4 Rampaging Beer Elementals; lured
+--     onto the floor traps they become Captured Beers, which run away from you and must be herded to the
+--     barrels in the north-west; 3 hits by an elemental cost 1 minute. Angry King Chuck: King Chuck leaves
+--     his place; the barrel near the Orc Cook makes a Strong Orger Beer appear around the cauldron; lured to
+--     it he drinks it; after 5 he calms down and goes back. A player he hits a few times is kicked out of
+--     the room. Orger Treasure: after the second calm king, south of the cauldron; a lot of health, but it
+--     does not hit back.
+--   * The wood is used from the south-east corner by the teleport; one item at a time; a wrong or missing
+--     ingredient is a penalty for everyone; the traps stay armed for a short time and stepping on an armed
+--     trap disarms it; the elemental's hit is a penalty point; King Chuck rests in the north-east; past a
+--     penalty limit a participant is thrown out; the Traditional Set piece comes as soon as the Orger
+--     Treasure appears (no need to destroy it); who took part in destroying the chest gets 100 Festive
+--     Points.
 --   * Orger Treasure: 50000 hp, immobile, loot violet gem always, six plushies rare.
 --
--- Map (LuN's island, Crystal coordinates, z10): the lever room 33759-33775 x 31105-31119 (lever 33766,31110, its
--- teleport 33768,31118 back to the Feeding Grounds); the arena 33788-33811 x 31100-31125 (14 floor traps, beer
--- casks in the north-west, the four counters, ovens in the south-west, the teleport 33807,31122). The cauldron,
--- King Chuck, the Orc Cook, the ingredients, the wood and the beer barrel are placed by this script at island load.
+-- Map (LuN's island, z10): the lever room 33759-33775 x 31105-31119 (lever 33766,31110, its teleport
+-- 33768,31118 back to the Feeding Grounds); the arena 33788-33811 x 31100-31125 (14 floor traps, beer casks in
+-- the north-west, the four counters, ovens in the south-west, the teleport 33807,31122). The cauldron, King
+-- Chuck, the Orc Cook, the ingredients, the wood and the beer barrel are placed by this script at island load.
 --
--- OWN DEFAULTS (not published; searched: the official sources, the update pages, the tibia-map-data
--- pack, the community, GitHub; the screenshot "Orcsoberfest - Ingredients.png" gave the layout):
+-- Own defaults (not published):
 --   * a wish lasts 30 s; a missed or wrong one costs 30 s of the feast; the next wish 3 s after a delivery;
 --   * every 3 elemental hits cost 60 s; an elemental or the angry king hits a player next to it every 2 s;
 --   * 3 hits by the angry king throw that player out; the traps stay armed 20 s;
@@ -48,14 +45,11 @@
 --     Traditional Set piece (when the treasure appears);
 --   * the pieces of wood are the same item as the wood pile's (32002); the lines.
 local ID = "orcsoberfest"
+Orcsoberfest = Orcsoberfest or {}
 local O = Orcsoberfest
-if not O then
-	Seasonal.warn("orcsoberfest_feast: events/orcsoberfest.lua is not loaded")
-	return
-end
 
 local function log(fmt, ...)
-	Seasonal.log("orcsoberfest: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("orcsoberfest: " .. fmt, ...))
 end
 
 local LEVER_UP, LEVER_DOWN = 8911, 8912
@@ -343,11 +337,13 @@ local function throwOut(player, why)
 	end
 end
 
--- The feast as bots read it (the engine's odFeast, bot_event.cpp): world KV `orcsoberfest`/`feastbot` =
--- { on, seq, stage, kind, wish (the item the cook wants, 0 none), pileX/Y/Z (its heap), hits (the participants'
--- elemental + angry-king hits so far: the engine's hitsPerFeast telemetry) }. Written on every change (start, stage,
--- wish, a use, a hit, the end); never read by this script.
-local function mirrorForBots()
+-- O.onFeastChange(view), optional: called on every change of the feast (start, stage, wish, a use, a hit, the end)
+-- with { on, seq, stage, kind, wish (the item the cook wants, 0 none), pileX/Y/Z (its heap), hits (the
+-- participants' elemental + angry-king hits so far) }.
+local function feastChanged()
+	if not O.onFeastChange then
+		return
+	end
 	local f = F.feast
 	local v = { on = false, seq = F.seq or 0, stage = 0, kind = "", wish = 0, pileX = 0, pileY = 0, pileZ = 0, hits = 0 }
 	if f then
@@ -360,7 +356,7 @@ local function mirrorForBots()
 			v.wish, v.pileX, v.pileY, v.pileZ = g.item, g.at.x, g.at.y, g.at.z
 		end
 	end
-	_G.kv.scoped(ID):set("feastbot", v)
+	O.onFeastChange(v)
 end
 
 local function finish(result)
@@ -376,7 +372,7 @@ local function finish(result)
 	removeMobs()
 	clearArenaFloor()
 	F.feast = nil
-	mirrorForBots()
+	feastChanged()
 	placeChuck()
 	log("feast: over (%s), stage %d/%d, players %s", result, f.stage, #STAGES, #names > 0 and table.concat(names, ",") or "-")
 end
@@ -401,7 +397,7 @@ local function pickWish(f)
 		f.forceWish = nil
 		return idx
 	end
-	-- never the same ingredient twice in a row (officially: not five times in a row)
+	-- never the same ingredient twice in a row (the real limit: not five times in a row)
 	local idx
 	repeat
 		idx = math.random(#INGREDIENTS)
@@ -414,7 +410,7 @@ local function newWish(f)
 	f.wish = { idx = idx, untilTs = os.time() + FT.wishSeconds }
 	f.lastWish = idx
 	cookSay(string.format("The King wants %s in his stew!", INGREDIENTS[idx].label))
-	mirrorForBots()
+	feastChanged()
 	log("feast: the cook wants %s (%d), %d/%d", INGREDIENTS[idx].label, INGREDIENTS[idx].item, f.made, FT.stewNeed)
 end
 
@@ -422,7 +418,7 @@ local function stewTick(f, now)
 	if f.wish then
 		if now >= f.wish.untilTs then
 			f.wish = nil
-			mirrorForBots()
+			feastChanged()
 			penalty(FT.wishPenalty, "Too slow! The King's stew is missing an ingredient.")
 			f.nextWish = now + FT.wishGap
 		end
@@ -463,7 +459,7 @@ local function hitPlayer(f, p, kind)
 	end
 	p:getPosition():sendMagicEffect(CONST_ME_DRAWBLOOD)
 	f.hits = (f.hits or 0) + 1
-	mirrorForBots()
+	feastChanged()
 	if kind == "elemental" then
 		s.hits = s.hits + 1
 		log("feast: an elemental hit %s (%d)", s.name, s.hits)
@@ -552,7 +548,7 @@ enterStage = function(n)
 	local kind = STAGES[n]
 	f.made, f.wish, f.nextWish = 0, nil, os.time() + FT.wishGap
 	log("feast: stage %d %s", n, kind or "?")
-	mirrorForBots()
+	feastChanged()
 	if kind == "stew" then
 		tell("Stew time! Listen to the Orc Cook and bring what the King wants to the cauldron.")
 	elseif kind == "beer" then
@@ -783,13 +779,13 @@ function ingredient.onUse(player, item, fromPosition, target, toPosition, isHotk
 		log("feast: %s added %d, the cook wanted %d", player:getName(), g.item, INGREDIENTS[f.wish.idx].item)
 		f.wish = nil
 		f.nextWish = os.time() + FT.wishGap
-		mirrorForBots()
+		feastChanged()
 		penalty(FT.wishPenalty, "Wrong ingredient! The King is not pleased.")
 		return true
 	end
 	f.wish = nil
 	f.made = f.made + 1
-	mirrorForBots()
+	feastChanged()
 	f.nextWish = os.time() + FT.wishGap
 	cookSay("Good! Good!")
 	log("feast: %s added %d, right (%d/%d)", player:getName(), g.item, f.made, FT.stewNeed)
@@ -898,7 +894,7 @@ barrel:register()
 -- -----------------------------------------------------------------------------------------
 -- The Orger Treasure: 100 points to everyone who damaged it
 -- -----------------------------------------------------------------------------------------
-local treasureDeath = CreatureEvent("SeasonalOrcsoberfestTreasureDeath")
+local treasureDeath = CreatureEvent("OrcsoberfestTreasureDeath")
 
 function treasureDeath.onDeath(creature, corpse, killer, mostDamageKiller)
 	local f = F.feast
@@ -973,7 +969,7 @@ lobbyExit:register()
 -- -----------------------------------------------------------------------------------------
 -- Login in the arena without a feast -> the lever room
 -- -----------------------------------------------------------------------------------------
-local login = CreatureEvent("SeasonalOrcsoberfestFeastLogin")
+local login = CreatureEvent("OrcsoberfestFeastLogin")
 
 function login.onLogin(player)
 	if not O.mapLoaded() then
@@ -1005,197 +1001,24 @@ function O.onIslandClosed()
 	finish("island closed")
 end
 
--- -----------------------------------------------------------------------------------------
--- GM test actions (god), /event <action> orcsoberfest [args]: feaststatus [other] | feastreset [other] (abort +
--- clear the cooldown) | feastcool <count> <secondsAgo> [other] | feastwant <item id> (the next wish) | feaststage <n> |
--- feastlen <s> | feastpush (the nearest elemental onto the nearest armed trap) | feastherd (the captured beers to the
--- casks) | feastchuck (the angry king next to the strong orger beer) | feasttreasurehp <hp> | feastfurnish |
--- feastat <x> <y> [other] | feastnohit on|off | feasthit <elemental|chuck> <n> [other]
--- -----------------------------------------------------------------------------------------
-local function subject(player, args)
-	return O.subjectOf and O.subjectOf(player, args) or player
-end
-
-O.gmAction("feaststatus", "[other]", function(player, args)
-	local p = subject(player, args)
-	local f = F.feast
-	local wait = cooldownOf(p)
-	local list = {}
-	if f then
-		for _, s in pairs(f.players) do
-			list[#list + 1] = string.format("%s(h%d/c%d)", s.name, s.hits, s.chuckHits)
-		end
-	end
-	local t = f and creature(f.treasure)
-	return string.format("feast: on=%s stage=%s(%s) left=%ds players=%s wish=%s made=%d elementals=%d captured=%d delivered=%d drinks=%d beer=%s treasure=%s count(%s)=%s cooldown=%ds", f and "yes" or "no", f and f.stage or 0, f and STAGES[f.stage] or "-", f and math.max(0, f.endsAt - os.time()) or 0, #list > 0 and table.concat(list, ",") or "-", f and f.wish and tostring(INGREDIENTS[f.wish.idx].item) or "-", f and f.made or 0, f and countMobs(f, "elemental") or 0, f and countMobs(f, "captured") or 0, f and f.delivered or 0, f and f.drinks or 0, f and creature(f.beer) and "yes" or "no", t and string.format("%d/%d", t:getHealth(), t:getMaxHealth()) or "-", p:getName(), tostring(kv(p):get("count") or 0), wait)
-end)
-O.gmAction("feastreset", "[other]", function(player, args)
-	local p = subject(player, args)
-	if F.feast then
-		finish("reset")
-	end
-	kv(p):set("count", 0)
-	kv(p):set("last", 0)
-	return "feastreset: " .. p:getName()
-end)
-O.gmAction("feastcool", "<count> <secondsAgo> [other]", function(player, args)
-	local p = subject(player, args)
-	local n, ago = tonumber(args and args[2]) or 0, tonumber(args and args[3]) or 0
-	kv(p):set("count", n)
-	kv(p):set("last", os.time() - ago)
-	return string.format("feastcool %s count=%d last=-%ds cooldown=%ds", p:getName(), n, ago, cooldownOf(p))
-end)
-O.gmAction("feastwant", "<item id>", function(player, args)
-	local f = F.feast
-	local id = tonumber(args and args[2])
-	local g = id and BY_ITEM[id]
-	if not f or not g then
-		return "feastwant: no feast or unknown item"
-	end
-	f.forceWish = g.idx
-	if f.wish then
-		f.wish = nil
-		f.nextWish = os.time()
-	end
-	return "feastwant " .. id
-end)
-O.gmAction("feaststage", "<n>", function(player, args)
-	local n = tonumber(args and args[2])
-	local f = F.feast
-	if not f or not n or not STAGES[n] then
-		return "feaststage: no feast or bad stage"
-	end
-	removeMobs()
-	placeChuck()
-	enterStage(n)
-	return "feaststage " .. n .. " " .. STAGES[n]
-end)
-O.gmAction("feastlen", "<s>", function(player, args)
-	local n = tonumber(args and args[2])
-	local f = F.feast
-	if n and n >= 5 then
-		if f then
-			f.endsAt = os.time() + n
-		else
-			FT.seconds = n
-		end
-	end
-	return string.format("feastlen %d s", f and (f.endsAt - os.time()) or FT.seconds)
-end)
--- the nearest elemental onto the nearest armed trap (a teleport onto it runs the trap's step-in)
-O.gmAction("feastpush", "", function(player)
-	local f = F.feast
-	if not f then
-		return "feastpush: no feast"
-	end
-	local me = player:getPosition()
-	local trapPos, bestT
-	for x = ARENA.fromX, ARENA.toX do
-		for y = ARENA.fromY, ARENA.toY do
-			local pos = Position(x, y, ARENA.z)
-			local tile = Tile(pos)
-			if tile and tile:getItemById(TRAP_ARMED) then
-				local d = pos:getDistance(me)
-				if not bestT or d < bestT then
-					trapPos, bestT = pos, d
-				end
-			end
-		end
-	end
-	local el, bestE
-	for cid, k in pairs(f.mobs) do
-		local c = creature(cid)
-		if c and k == "elemental" then
-			local d = c:getPosition():getDistance(me)
-			if not bestE or d < bestE then
-				el, bestE = c, d
-			end
-		end
-	end
-	if not trapPos or not el then
-		return "feastpush: no armed trap or no elemental"
-	end
-	el:teleportTo(trapPos)
-	return string.format("feastpush: elemental to %d,%d", trapPos.x, trapPos.y)
-end)
-O.gmAction("feastherd", "", function(player)
-	local f = F.feast
-	if not f then
-		return "feastherd: no feast"
-	end
-	local n = 0
-	for cid, k in pairs(f.mobs) do
-		local c = creature(cid)
-		if c and k == "captured" then
-			c:teleportTo(Position(33791 + n % 3, 31104 + math.floor(n / 3), 10))
-			n = n + 1
-		end
-	end
-	return "feastherd " .. n
-end)
-O.gmAction("feastchuck", "", function(player)
-	local f = F.feast
-	local a, b = f and creature(f.angry), f and creature(f.beer)
-	if not a or not b then
-		return "feastchuck: no angry king or no beer"
-	end
-	local bp = b:getPosition()
-	for _, off in ipairs({ { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }, { -1, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 } }) do
-		local pos = Position(bp.x + off[1], bp.y + off[2], bp.z)
-		local tile = Tile(pos)
-		if tile and not tile:getTopCreature() and not tile:hasProperty(CONST_PROP_BLOCKSOLID) then
-			a:teleportTo(pos)
-			return string.format("feastchuck: the king to %d,%d", pos.x, pos.y)
-		end
-	end
-	return "feastchuck: no room"
-end)
-O.gmAction("feasttreasurehp", "<hp>", function(player, args)
-	local f = F.feast
-	local t = f and creature(f.treasure)
-	local n = tonumber(args and args[2])
-	if not t then
-		return "feasttreasurehp: no treasure"
-	end
-	if n and n >= 1 then
-		t:addHealth(math.floor(n) - t:getHealth())
-	end
-	return string.format("feasttreasurehp %d/%d", t:getHealth(), t:getMaxHealth())
-end)
--- feastat <x> <y> [other]: the subject to x,y on z10 (the arena and the lever room)
-O.gmAction("feastat", "<x> <y> [other]", function(player, args)
-	local p = subject(player, args)
-	local x, y = tonumber(args and args[2]), tonumber(args and args[3])
-	if not x or not y then
-		return "feastat: no x y"
-	end
-	p:teleportTo(Position(x, y, 10))
-	return string.format("feastat %s %d,%d", p:getName(), x, y)
-end)
--- feastnohit on|off: the elementals' and the angry king's hits off (scenario steps stay deterministic)
-O.gmAction("feastnohit", "on|off", function(player, args)
-	local f = F.feast
-	if not f then
-		return "feastnohit: no feast"
-	end
-	f.noHits = (args and args[2]) ~= "off"
-	return "feastnohit " .. tostring(f.noHits)
-end)
--- feasthit <elemental|chuck> <n> [other]: n hits on the subject
-O.gmAction("feasthit", "<elemental|chuck> <n> [other]", function(player, args)
-	local p = subject(player, args)
-	local f = F.feast
-	local kind = args and args[2] == "chuck" and "chuck" or "elemental"
-	local n = tonumber(args and args[3]) or 1
-	if not f or not f.players[p:getGuid()] then
-		return "feasthit: no feast or not a participant"
-	end
-	for _ = 1, n do
-		hitPlayer(f, p, kind)
-	end
-	return string.format("feasthit %s %s x%d", p:getName(), kind, n)
-end)
-O.gmAction("feastfurnish", "", function()
-	furnish()
-	return "feastfurnish done"
-end)
+AnnualEvents.internals = AnnualEvents.internals or {}
+AnnualEvents.internals.orcsoberfest = AnnualEvents.internals.orcsoberfest or {}
+AnnualEvents.internals.orcsoberfest.feast = {
+	TRAP_ARMED = TRAP_ARMED,
+	FT = FT,
+	ARENA = ARENA,
+	INGREDIENTS = INGREDIENTS,
+	BY_ITEM = BY_ITEM,
+	STAGES = STAGES,
+	kv = kv,
+	F = F,
+	creature = creature,
+	placeChuck = placeChuck,
+	furnish = furnish,
+	removeMobs = removeMobs,
+	finish = finish,
+	enterStage = enterStage,
+	countMobs = countMobs,
+	hitPlayer = hitPlayer,
+	cooldownOf = cooldownOf,
+}
