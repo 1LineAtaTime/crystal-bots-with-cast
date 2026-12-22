@@ -47,7 +47,7 @@ end
 -- Skull buys each of the three sleighs; a second participation (in a later Winterlight) lets him
 -- upgrade one to its Variant for another skull, a third to the Finished sleigh. Upgrades need a
 -- sleigh obtained in an EARLIER Winterlight. Participation years are counted by
--- data/scripts/seasonal/events/winterlight_percht.lua (KV scope winterlight-percht).
+-- data-global/scripts/annual_events/winterlight/percht_queen.lua (KV scope winterlight-percht).
 local SKULL = 30192
 local sleighs = {
 	["bright percht sleigh"] = { mount = 133, years = 1, storageID = Storage.Percht1 },
@@ -66,9 +66,9 @@ local function perchtKv(player)
 	return player:kv():scoped("winterlight-percht")
 end
 
+-- the start of the running Winterlight (or the one still in its reward days), else 0
 local function currentOcc()
-	local w = Seasonal and Seasonal.window("winterlight")
-	return w and w.occ or 0
+	return PerchtQueen and PerchtQueen.occ and PerchtQueen.occ() or 0
 end
 
 local function hasSleigh(player, info)

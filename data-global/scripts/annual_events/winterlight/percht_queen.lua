@@ -1,11 +1,8 @@
 --[[
 	Winterlight Solstice: the Percht Queen quest.
 
-	Mechanics from the official Winterlight Solstice quest details and the item/creature pages (read
-	through the MediaWiki API). No upstream server ships these scripts (opentibiabr/canary,
-	zimbadev/crystalserver and the forks only have the monsters, items and Frosty), so this is
-	written officially. Positions are the Crystal island overlay's (island.otbm), which sits
-	about +45..55 x / +5..7 y from the coordinates officially maps.
+	The monsters, items and Frosty already exist in the datapack; this adds the quest itself.
+	Positions are the island overlay's (island.otbm).
 
 	Everything only works while the island overlay is loaded in this process (boot inside the
 	Winterlight window, see winterlight.lua); outside it the island's items are not on the map.
@@ -16,7 +13,7 @@
 	  -> bonfire room z8 (warm bonfire 33743,31061, vortex of nature 33745,31059)
 	  -> stairs 33746,31062 -> throne room z9 (frozen queen 33758,31050, bonfire 33758,31074)
 
-	Steps (official data):
+	Steps:
 	  disguise   Soft Hammer (Barrel Filled with Hammers) on a Bonny Bunny -> Stunned Bunny ->
 	             Frozen Carrot (may fail); Snowball on a Snowball (Snow Heaps give them) -> Large
 	             Snowball; Frozen Carrot on it -> Animated Snowman (island only, 1 per 5 min, may
@@ -31,14 +28,14 @@
 	             burning = frozen and expelled; away from a fire too long = "You are cold."
 	             Loot only for players who dealt elemental damage.
 	  rewards    Percht Raider outfit on the first kill, addon 1 at 2 participations, addon 2 +
-	             Raider in the Dark at 3. Participation counts once per Winterlight occurrence
-	             (Seasonal.claim, keyed by the occurrence, so it resets every year). Frosty's
-	             sleighs read the same count.
+	             Raider in the Dark at 3. Participation counts once per Winterlight (the player
+	             KV keeps the start of the Winterlight it was counted in, so it resets every
+	             year). Frosty's sleighs read the same count.
 
-	Not officially (it does not say; chosen here, change freely): the carrot chance (35 %),
+	Tunable (TUNE below): the carrot chance (35 %),
 	the snowman chance (70 %), Leaf Golem / Burning Man durations (60 s), when "cold" starts
 	(120 s away from a fire) and its damage, the ice-beam interval/damage, how many minions,
-	the wording of the status lines that have no official data text.
+	and the wording of the status lines.
 ]]
 
 local KV_SCOPE = "winterlight-percht"
@@ -97,8 +94,8 @@ local ITEM = {
 	vortex = 30223,
 	warmBonfireA = 30250,
 	warmBonfireB = 30251,
-	-- the official data ids, confirmed by the client's appearances.dat (30252 has no light and is not
-	-- usable; 30253/30254 give light and are usable). items.xml had the three names shifted.
+	-- ids from the client's appearances.dat (30252 has no light and is not usable; 30253/30254
+	-- give light and are usable). items.xml had the three names shifted.
 	burnOut = 30252,
 	smoldering = 30253,
 	blazing = 30254,
@@ -127,6 +124,7 @@ local TUNE = {
 }
 
 PQ.POS, PQ.ITEM, PQ.TUNE, PQ.KV_SCOPE = POS, ITEM, TUNE, KV_SCOPE
+PQ.ISLAND, PQ.ARENA, PQ.BONFIRE_ROOM = ISLAND, ARENA, BONFIRE_ROOM
 
 -- ---------------------------------------------------------------------------------------------
 -- Helpers
@@ -136,18 +134,24 @@ local function inBox(pos, box)
 end
 
 function PQ.islandLoaded()
-	local sp = SEASONAL_SPAWNED and SEASONAL_SPAWNED.winterlight
-	return Seasonal and Seasonal.isActive("winterlight") and sp ~= nil and sp.overlay ~= nil
+	return EventsScheduler.isActive("winterlight") and AnnualEvents.overlayLoaded("winterlight")
 end
 
 local function onIsland(pos)
 	return PQ.islandLoaded() and inBox(pos, ISLAND)
 end
 
+-- The start of the Winterlight that is running or still in its reward days, else 0: the
+-- per-player keys (disguise, participation) hold it, so they reset every Winterlight.
 local function occ()
-	local w = Seasonal and Seasonal.window("winterlight")
-	return w and w.occ or 0
+	local event = EventsScheduler.getEvent("winterlight")
+	local now = os.time()
+	if event and event.startTime > 0 and event.startTime <= now and now <= math.max(event.endTime, event.rewardUntil) then
+		return event.startTime
+	end
+	return 0
 end
+PQ.occ = occ
 
 local function pkv(player)
 	return player:kv():scoped(KV_SCOPE)
@@ -820,7 +824,7 @@ function PQ.startFight()
 		coldMsgAt = {},
 		elemental = {},
 	}
-	-- the disguise is spent by fighting (official data: "if you didn't fight ... you do not need a new disguise")
+	-- the disguise is spent by fighting (without a fight the disguise is kept)
 	for _, p in ipairs(LEVER_TILES) do
 		local tile = Tile(p)
 		local c = tile and tile:getTopCreature()
@@ -874,7 +878,9 @@ local OUTFIT = { male = 1161, female = 1162 }
 function PQ.grantParticipation(player)
 	local kv = pkv(player)
 	local counted = false
-	if Seasonal.claim(player, "winterlight", "percht_queen") then
+	local o = occ()
+	if o ~= 0 and kv:get("participation") ~= o then
+		kv:set("participation", o)
 		kv:set("years", (kv:get("years") or 0) + 1)
 		counted = true
 	end
@@ -979,79 +985,3 @@ local lever = BossLever({
 })
 lever:position(POS.lever)
 lever:register()
-
--- ---------------------------------------------------------------------------------------------
--- /event (lib/command.lua): the Percht Queen's info, areas and test actions live on the
--- winterlight event (alias percht). The player is the GM, or the one named after the event:
---   /event info winterlight [player]           the quest status line
---   /event perchtitems|perchtcooldown|perchtdisguise winterlight [player]
---   /event perchttune winterlight <key> <n>     TUNE keys, e.g. branchesPerFire, firesToThaw (resets at restart)
--- ---------------------------------------------------------------------------------------------
-local function who(player, rest)
-	rest = (rest or ""):gsub("^[%s,]+", ""):gsub("[%s,]+$", "")
-	if rest ~= "" then
-		return Player(rest)
-	end
-	return player
-end
-
-local function perchtAction(usage, fn)
-	return {
-		usage = usage,
-		run = function(player, args, rest)
-			local t = who(player, rest)
-			if not t then
-				return "no such player online"
-			end
-			return fn(t)
-		end,
-	}
-end
-
-Seasonal.gm("winterlight", {
-	aliases = { "percht" },
-	logPrefix = "winterlight",
-	info = function(player, args, rest)
-		local t = who(player, rest)
-		if not t then
-			return "percht: no such player online"
-		end
-		local f = PQ.fight
-		return string.format("percht %s: island=%s occ=%d disguise=%s years=%d claimed=%s | fight=%s%s", t:getName(), tostring(PQ.islandLoaded()), occ(), tostring(PQ.hasDisguise(t)), PQ.years(t), tostring(Seasonal.hasClaimed(t, "winterlight", "percht_queen")), tostring(f ~= nil), f and string.format(" branches=%d/%d thaw=%d/%d thawed=%s fires=%d minions=%d", f.branches, TUNE.branchesPerFire, f.thaw, TUNE.firesToThaw, tostring(f.thawed), #f.fires, #f.minions) or "")
-	end,
-	areas = {
-		{ name = "Percht Island", box = { from = ISLAND.from, to = { x = ISLAND.to.x, y = ISLAND.to.y, z = ISLAND.from.z } } },
-		{ name = "disguise teleport", pos = POS.disguiseTeleport },
-		{ name = "lever room", pos = POS.leverRoomEntry },
-		{ name = "bonfire room", box = BONFIRE_ROOM },
-		{ name = "Percht Queen arena", box = ARENA },
-	},
-	actions = {
-		perchtitems = perchtAction("[player]", function(t)
-			for _, id in ipairs({ ITEM.twigArms, ITEM.brokenBell, ITEM.perchtHorns }) do
-				t:addItem(id, 1)
-			end
-			return "added twig arms, broken bell, percht horns to " .. t:getName()
-		end),
-		perchtdisguise = perchtAction("[player]", function(t)
-			pkv(t):remove("disguise")
-			return "disguise cleared for " .. t:getName()
-		end),
-		perchtcooldown = perchtAction("[player]", function(t)
-			t:setBossCooldown("The Percht Queen", 0)
-			pkv(t):remove("snowman")
-			return "boss and snowman cooldowns cleared for " .. t:getName()
-		end),
-		perchttune = {
-			usage = "<key> <n>",
-			run = function(player, args)
-				local key, n = args[1], tonumber(args[2] or "")
-				if not key or TUNE[key] == nil or not n then
-					return "tune keys: branchesPerFire, firesToThaw, carrotChance, snowmanChance, snowmanCooldown, coldAfter, beamEvery, maxMinions, minionHit"
-				end
-				TUNE[key] = n
-				return string.format("TUNE.%s = %s", key, tostring(n))
-			end,
-		},
-	},
-})

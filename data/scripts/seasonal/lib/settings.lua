@@ -10,8 +10,6 @@ return {
 	-- per-event content files in ../events/, loaded in this order
 	eventFiles = {
 		"new_year",
-		"winterlight",
-		"winterlight_percht",
 
 		"lightbearer",
 		"anniversary",
