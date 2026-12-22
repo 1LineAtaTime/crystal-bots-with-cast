@@ -822,6 +822,8 @@ public:
 	bool canWalkthrough(const std::shared_ptr<Creature> &creature);
 	// Expert PvP: would walking into `tank` open a fight with him (red fist, or yellow hand while we are a PK)?
 	bool isExpertPvpTankFor(const std::shared_ptr<Player> &tank);
+	// Two bots of the same raid: tank contact between them starts no fight.
+	bool isBotRaidMate(const std::shared_ptr<Player> &other) const;
 	bool canWalkthroughEx(const std::shared_ptr<Creature> &creature) const;
 
 	RaceType_t getRace() const override;

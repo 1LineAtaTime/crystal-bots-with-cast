@@ -6174,6 +6174,12 @@ void BotEngine::onBotPvpHit(const std::shared_ptr<Player>& self, const std::shar
 	tally.hits++;
 }
 
+bool BotEngine::areRaidMates(uint32_t guidA, uint32_t guidB) const {
+	const auto a = s_gangByGuid.find(guidA);
+	const auto b = s_gangByGuid.find(guidB);
+	return a != s_gangByGuid.end() && b != s_gangByGuid.end() && a->second == b->second;
+}
+
 void BotEngine::flushBotPvpHits(int64_t now) {
 	for (auto it = pvpHits_.begin(); it != pvpHits_.end();) {
 		const auto& tally = it->second;

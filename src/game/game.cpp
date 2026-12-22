@@ -1881,7 +1881,7 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 			const bool yellowTank = owner && owner->getPvpMode() == PVP_MODE_YELLOW_HAND;
 			if (!owner || owner == player || (yellowTank && player->getSkull() != SKULL_WHITE) || (!offensiveWall && !yellowTank && owner->getPvpMode() != PVP_MODE_RED_FIST)
 			    || owner->isInGhostMode() || owner->isAccessPlayer()
-			    || owner->isPartner(player) || owner->isGuildMate(player)
+			    || owner->isPartner(player) || owner->isGuildMate(player) || owner->isBotRaidMate(player)
 			    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer)
 			    || owner->hasFlag(PlayerFlags_t::NotGainInFight)
 			    || player->hasFlag(PlayerFlags_t::NotGainInFight)
@@ -1911,7 +1911,7 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 				if (target && target != player && target->getSkull() == SKULL_WHITE
 				    && (player->getPvpMode() == PVP_MODE_YELLOW_HAND || player->getPvpMode() == PVP_MODE_RED_FIST)
 				    && !target->isInGhostMode() && !target->isAccessPlayer()
-				    && !player->isPartner(target) && !player->isGuildMate(target)
+				    && !player->isPartner(target) && !player->isGuildMate(target) && !player->isBotRaidMate(target)
 				    && !player->hasFlag(PlayerFlags_t::CannotAttackPlayer)
 				    && !player->hasFlag(PlayerFlags_t::NotGainInFight)
 				    && !target->hasFlag(PlayerFlags_t::NotGainInFight)

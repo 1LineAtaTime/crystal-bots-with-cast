@@ -587,4 +587,6 @@ public:
 	// Called by Player::onAttackedCreatureDrainHealth when a bot took health from a player: the
 	// `[EXPERTPVP] hit` journal line (one per bot and target every 10 s, with the reason of the fight).
 	virtual void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) = 0;
+	// Both bots are members of the same gang raid (they are not in a party, but fight as a team).
+	virtual bool areRaidMates(uint32_t guidA, uint32_t guidB) const = 0;
 };

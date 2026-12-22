@@ -1469,7 +1469,11 @@ bool Player::isExpertPvpTankFor(const std::shared_ptr<Player> &tank) {
 	}
 	const auto zone = tank->getZoneType();
 	return zone != ZONE_PROTECTION && zone != ZONE_NOPVP && zone != ZONE_PVP
-		&& !tank->isPartner(static_self_cast<Player>()) && !tank->isGuildMate(static_self_cast<Player>());
+		&& !tank->isPartner(static_self_cast<Player>()) && !tank->isGuildMate(static_self_cast<Player>()) && !isBotRaidMate(tank);
+}
+
+bool Player::isBotRaidMate(const std::shared_ptr<Player> &other) const {
+	return isBotPlayer() && other && other->isBotPlayer() && isBotEngineReady() && g_botEngine().areRaidMates(getGUID(), other->getGUID());
 }
 
 bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {

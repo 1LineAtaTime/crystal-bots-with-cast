@@ -7698,6 +7698,7 @@ private:
 	std::shared_ptr<Item> pvpSafeAmmo(const std::shared_ptr<Player>& self, const std::shared_ptr<Item>& ammo,
 		const std::shared_ptr<Creature>& target) override;
 	void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) override;
+	bool areRaidMates(uint32_t guidA, uint32_t guidB) const override;
 	void flushBotPvpHits(int64_t now);
 	bool isAssistFighting(uint32_t guid) const {
 		const auto it = assistAllies_.find(guid);
