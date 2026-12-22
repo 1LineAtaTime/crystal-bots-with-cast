@@ -1,6 +1,6 @@
--- New Year (Dec 31 -> Jan 4): a midnight broadcast on Jan 1 and fireworks over every temple.
--- Ned Nobel (data-global/npc/ned_nobel.lua, no world spawn) sells the cheapest Fireworks Rocket
--- (50 gp) north-east of the Ab'Dendriel entrance during the window (officially: Ned Nobel).
+-- New Year ("new_year" in data/XML/events.xml): a midnight broadcast on Jan 1 and fireworks over
+-- every temple. Ned Nobel (data-global/npc/ned_nobel.lua, no world spawn) sells the cheapest
+-- Fireworks Rocket (50 gp) north-east of the Ab'Dendriel entrance while the event is on.
 local FIREWORKS = { CONST_ME_FIREWORK_YELLOW, CONST_ME_FIREWORK_RED, CONST_ME_FIREWORK_BLUE }
 
 local function fireworks(rounds)
@@ -16,7 +16,7 @@ local function fireworks(rounds)
 end
 
 local function midnight()
-	if not Seasonal.isActive("new_year") then
+	if not EventsScheduler.isActive("new_year") then
 		return
 	end
 	local year = os.date("*t").year
@@ -24,7 +24,7 @@ local function midnight()
 	fireworks(150) -- five minutes
 end
 
-Seasonal.content("new_year", {
+AnnualEvents.register("new_year", {
 	npcs = {
 		{ name = "Ned Nobel", pos = { x = 32652, y = 31700, z = 7 } },
 	},
@@ -36,7 +36,7 @@ Seasonal.content("new_year", {
 		local jan1 = os.date("*t", nextMidnight)
 		if jan1.month == 1 and jan1.day == 1 and nextMidnight < ctx.endTs then
 			addEvent(midnight, (nextMidnight - now) * 1000)
-			Seasonal.log("new_year: midnight fireworks scheduled for %s", os.date("%Y-%m-%d %H:%M", nextMidnight))
+			logger.info("[New Year] midnight fireworks at {}", os.date("%Y-%m-%d %H:%M", nextMidnight))
 		end
 	end,
 })

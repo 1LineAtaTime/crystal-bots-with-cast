@@ -46,6 +46,14 @@
 	GM: /event info|start|stop lightbearer; test actions `/event <action> lightbearer`: fail [basin] | reward | mine.
 ]]
 
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "lightbearer"
 local BASIN_ID = 9043
 local TORCH_ID = 9042
@@ -94,7 +102,7 @@ LIGHTBEARER = LIGHTBEARER or { token = nil, npcIds = {}, rewardOn = false, spiri
 local L = LIGHTBEARER
 
 local function log(fmt, ...)
-	Seasonal.log("lightbearer: " .. fmt, ...)
+	eventLog("lightbearer: " .. fmt, ...)
 end
 
 local function store()
@@ -173,7 +181,7 @@ local function placeBasins(w)
 			if item then
 				made = made + 1
 			else
-				Seasonal.warn("lightbearer: could not place the basin at %s (%d,%d,%d)", b.name, b.pos.x, b.pos.y, b.pos.z)
+				eventWarn("lightbearer: could not place the basin at %s (%d,%d,%d)", b.name, b.pos.x, b.pos.y, b.pos.z)
 			end
 		end
 		describe(item, remaining(w, i, now))
@@ -283,7 +291,7 @@ end
 local function startRespawn(i)
 	for k = 1, #WAVES do
 		addEvent(function()
-			if Seasonal.isActive(ID) then
+			if EventsScheduler.isActive(ID) then
 				spawnWave(i, k)
 			end
 		end, (k - 1) * 60 * 1000)
@@ -304,7 +312,7 @@ end
 
 -- the state for the running occurrence (created if this is its first look)
 local function currentWorld()
-	local win = Seasonal.window(ID)
+	local win = AnnualEvents.window(ID)
 	if not win or win.occ == 0 then
 		return nil
 	end
@@ -312,7 +320,7 @@ local function currentWorld()
 	if not w or tonumber(w.occ) ~= win.occ then
 		w = newWorld(win.occ, math.min(os.time(), win.startTs > 0 and win.startTs or os.time()), win.rewardUntil)
 		setWorld(w)
-		log("new state for occurrence %s: all 10 basins lit at the start", Seasonal.fmtTs(win.occ))
+		log("new state for occurrence %s: all 10 basins lit at the start", AnnualEvents.formatTime(win.occ))
 	end
 	return w
 end
@@ -320,7 +328,7 @@ end
 local function fail(w, i, now)
 	w.result, w.failedBasin, w.failedAt = FAILED, i, now
 	setWorld(w)
-	log("FAILED basin=%d '%s' went out at %s (last lit %s, lightings=%d)", i, BASINS[i].name, Seasonal.fmtTs(now), Seasonal.fmtTs(tonumber(w["l" .. i]) or 0), tonumber(w["n" .. i]) or 0)
+	log("FAILED basin=%d '%s' went out at %s (last lit %s, lightings=%d)", i, BASINS[i].name, AnnualEvents.formatTime(now), AnnualEvents.formatTime(tonumber(w["l" .. i]) or 0), tonumber(w["n" .. i]) or 0)
 	removeBasins()
 	Game.broadcastMessage("The basin at " .. BASINS[i].name .. " has gone out! Strong demonic creatures have passed the border to our world and invade the Temple of Light! Run, as long as you still can - or fight them, if you dare!", MESSAGE_EVENT_ADVANCE)
 	cityRaid("Essence of Darkness", 4)
@@ -335,11 +343,11 @@ local function summary(w, now, tag)
 			minLeft, minI = left, i
 		end
 	end
-	log("60s %s result=%d occ=%s basins(minLeft/lightings)=[%s] lowest=%d(%dmin) totals lit=%d refused=%d spawned=%d raids=%d", tag, tonumber(w.result) or 0, Seasonal.fmtTs(tonumber(w.occ) or 0), table.concat(parts, " "), minI, math.max(0, math.ceil(minLeft / 60)), L.stats.lit, L.stats.refused, L.stats.spawned, L.stats.raids)
+	log("60s %s result=%d occ=%s basins(minLeft/lightings)=[%s] lowest=%d(%dmin) totals lit=%d refused=%d spawned=%d raids=%d", tag, tonumber(w.result) or 0, AnnualEvents.formatTime(tonumber(w.occ) or 0), table.concat(parts, " "), minI, math.max(0, math.ceil(minLeft / 60)), L.stats.lit, L.stats.refused, L.stats.spawned, L.stats.raids)
 end
 
 local function tick(token)
-	if L.token ~= token or not Seasonal.isActive(ID) then
+	if L.token ~= token or not EventsScheduler.isActive(ID) then
 		return
 	end
 	local w = currentWorld()
@@ -367,7 +375,7 @@ end
 local function rewardActive(now)
 	local w = getWorld()
 	now = now or os.time()
-	return w and tonumber(w.result) == WON and now < (tonumber(w.rewardUntil) or 0) and not Seasonal.isActive(ID), w
+	return w and tonumber(w.result) == WON and now < (tonumber(w.rewardUntil) or 0) and not EventsScheduler.isActive(ID), w
 end
 
 local LEECH_SUBID = 52202
@@ -430,18 +438,18 @@ local function enterRewardPhase(why)
 	for _, player in ipairs(Game.getPlayers()) do
 		n = n + (applyLeech(player, w) and 1 or 0)
 	end
-	log("reward phase (%s) until %s: Lucius in the reward room, wagon=%s, leech for %d online player(s)", why, Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), tostring(wagon), n)
+	log("reward phase (%s) until %s: Lucius in the reward room, wagon=%s, leech for %d online player(s)", why, AnnualEvents.formatTime(tonumber(w.rewardUntil) or 0), tostring(wagon), n)
 	return true
 end
 
 -- -----------------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------------
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	onStart = function(ctx)
 		setWorld(newWorld(ctx.occ, os.time(), ctx.rewardUntil))
 		Game.broadcastMessage("The Lightbearer has begun! Lucius in Yalahar's Magician Quarter calls for Lightbearers: keep all ten basins burning for four days, or darkness will break through.", MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, all 10 basins lit, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, all 10 basins lit, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onActive = function(ctx)
 		local w = currentWorld()
@@ -480,7 +488,7 @@ Seasonal.content(ID, {
 		removeNpcs()
 		removeBasins()
 		if not w or tonumber(w.occ) ~= ctx.occ then
-			log("ended with no state for occurrence %s", Seasonal.fmtTs(ctx.occ))
+			log("ended with no state for occurrence %s", AnnualEvents.formatTime(ctx.occ))
 			return
 		end
 		if tonumber(w.result) == RUNNING then
@@ -490,7 +498,7 @@ Seasonal.content(ID, {
 			Game.broadcastMessage("The Lightbearers have kept every basin burning! The veil between the worlds holds, and Spirits of Light walk the cities. Lucius awaits you in his reward room near Kazordoon until the end of November.", MESSAGE_EVENT_ADVANCE)
 			cityRaid("Spirit of Light", 3)
 			addEvent(spiritsHeal, 10000)
-			log("WON occurrence %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(w.rewardUntil))
+			log("WON occurrence %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(w.rewardUntil))
 			enterRewardPhase("end")
 		else
 			log("ended, the world had failed (basin %d)", tonumber(w.failedBasin) or 0)
@@ -500,12 +508,12 @@ Seasonal.content(ID, {
 
 -- Reward phase at boot (inside the reward days the event itself is no longer active, so no
 -- calendar hook runs): after the calendar's own boot evaluation.
-local rewardBoot = GlobalEvent("SeasonalLightbearerRewardBoot")
+local rewardBoot = GlobalEvent("AnnualLightbearerRewardBoot")
 function rewardBoot.onStartup()
 	addEvent(function()
 		if not enterRewardPhase("boot") then
 			local w = getWorld()
-			if w and not Seasonal.isActive(ID) then
+			if w and not EventsScheduler.isActive(ID) then
 				setRewardRoom(false)
 			end
 		end
@@ -514,7 +522,7 @@ function rewardBoot.onStartup()
 end
 rewardBoot:register()
 
-local rewardLogin = CreatureEvent("SeasonalLightbearerLogin")
+local rewardLogin = CreatureEvent("AnnualLightbearerLogin")
 function rewardLogin.onLogin(player)
 	local on, w = rewardActive()
 	if on and applyLeech(player, w) then
@@ -524,7 +532,7 @@ function rewardLogin.onLogin(player)
 end
 rewardLogin:register()
 
-local partyBonus = EventCallback("SeasonalLightbearerPartyExp")
+local partyBonus = EventCallback("AnnualLightbearerPartyExp")
 function partyBonus.playerOnGainExperience(player, target, exp, rawExp)
 	local party = player:getParty()
 	if party and party:isSharedExperienceActive() and rewardActive() then
@@ -546,7 +554,7 @@ function torch.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	if not i then
 		return false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		player:sendCancelMessage("The basin is cold. The Lightbearer is over.")
 		return true
 	end
@@ -667,7 +675,7 @@ function statue.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Bearer of Light, touch my feet to receive a fitting reward. You have not lit a single basin this year.")
 		return true
 	end
-	if not Seasonal.claim(player, ID, "statue") then
+	if not AnnualEvents.claim(player, ID, "statue") then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You already received your trophy.")
 		return true
 	end
@@ -691,7 +699,7 @@ statue:register()
 local chestOne = Action()
 function chestOne.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	local n = rewardBasins(player)
-	if n == 0 or not Seasonal.claim(player, ID, "chest1") then
+	if n == 0 or not AnnualEvents.claim(player, ID, "chest1") then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, n == 0 and "The chest is locked by a holy light." or "The chest is empty.")
 		return true
 	end
@@ -706,7 +714,7 @@ chestOne:register()
 local chestAll = Action()
 function chestAll.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	local n = rewardBasins(player)
-	if n < #BASINS or not Seasonal.claim(player, ID, "chest10") then
+	if n < #BASINS or not AnnualEvents.claim(player, ID, "chest10") then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, n < #BASINS and "Only those who lit every basin may open this chest." or "The chest is empty.")
 		return true
 	end
@@ -748,49 +756,17 @@ LIGHTBEARER.playerLit = playerLit
 -- -----------------------------------------------------------------------------------------------
 -- /event (lib/command.lua): info, areas (the ten basins), test actions
 -- -----------------------------------------------------------------------------------------------
-Seasonal.gm(ID, {
-	info = function()
-		local w = getWorld()
-		if not w then
-			return "no Lightbearer state"
-		end
-		local now = os.time()
-		local lines = { string.format("result=%d occ=%s active=%s reward=%s", tonumber(w.result) or 0, Seasonal.fmtTs(tonumber(w.occ) or 0), tostring(Seasonal.isActive(ID)), tostring(rewardActive() and true or false)) }
-		for i, b in ipairs(BASINS) do
-			lines[#lines + 1] = string.format("%d %s: %d min left, lit %d times", i, b.name, math.max(0, math.ceil(remaining(w, i, now) / 60)), tonumber(w["n" .. i]) or 0)
-		end
-		return lines
-	end,
-	areas = function()
-		local list = {}
-		for i, b in ipairs(BASINS) do
-			list[#list + 1] = { name = string.format("basin %d %s", i, b.name), pos = b.pos }
-		end
-		return list
-	end,
-	actions = {
-		fail = {
-			usage = "[basin]",
-			run = function(player, args)
-				local w = getWorld()
-				if not (w and tonumber(w.result) == RUNNING) then
-					return "the Lightbearer is not running"
-				end
-				fail(w, tonumber(args[1]) or 1, os.time())
-				return "the world failed"
-			end,
-		},
-		reward = {
-			run = function()
-				return "reward phase: " .. tostring(enterRewardPhase("gm"))
-			end,
-		},
-		mine = {
-			run = function(player)
-				local w = getWorld()
-				local mask = playerLit(player, tonumber(w and w.occ) or 0)
-				return string.format("you lit %d basins (mask %d)", bitCount(mask), mask)
-			end,
-		},
-	},
-})
+
+-- read by the GM test actions
+AnnualEvents.internals.lightbearer = {
+	getWorld = getWorld,
+	remaining = remaining,
+	playerLit = playerLit,
+	bitCount = bitCount,
+	fail = fail,
+	rewardActive = rewardActive,
+	enterRewardPhase = enterRewardPhase,
+	ID = ID,
+	RUNNING = RUNNING,
+	BASINS = BASINS,
+}

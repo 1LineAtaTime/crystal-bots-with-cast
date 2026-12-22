@@ -17,7 +17,7 @@ local moved = {
 
 -- Events on AnnualEvents.claim: every old "<id>-<what>" claim becomes "claim-<what>" in the
 -- player KV scoped by the event id.
-local claimEvents = {}
+local claimEvents = { lightbearer = true }
 claimEvents.last_creep_standing = true
 claimEvents.orcsoberfest = true
 

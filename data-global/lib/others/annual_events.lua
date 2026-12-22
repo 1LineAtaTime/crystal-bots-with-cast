@@ -27,6 +27,7 @@
 		overlay = { ... },                  -- AnnualEvents.loadOverlay, startup only
 		onStart = function(ctx) end,        -- once per occurrence (kept in the event's KV)
 		onEnd = function(ctx) end,          -- once per occurrence, at the first startup after it
+		                                    -- (within a week of the end or the reward days)
 		onActive = function(ctx) end,       -- every startup while on, and a GM start
 		onInactive = function(ctx) end,     -- a GM stop
 	}
@@ -35,6 +36,8 @@
 ]]
 
 AnnualEvents = AnnualEvents or { loaded = {}, areas = {}, tokens = {} }
+-- an event file's locals, for tools that inspect it (GM test commands)
+AnnualEvents.internals = AnnualEvents.internals or {}
 
 local RESPAWN_CHECK = 10 * 1000
 local POPULATE_DELAY = 5 * 1000
@@ -296,6 +299,8 @@ local function activate(id, content, event, reason)
 		store:set("started", ctx.occ)
 		callHook(id, content, "onStart", ctx)
 	end
+	-- the running window, for a GM stop (the scheduler forgets a stopped GM start)
+	store:set("window", { startTs = ctx.startTs, endTs = ctx.endTs, rewardUntil = ctx.rewardUntil })
 	if content.npcs then
 		AnnualEvents.placeNpcs(id, content.npcs)
 	end
@@ -308,9 +313,14 @@ local function activate(id, content, event, reason)
 	callHook(id, content, "onActive", ctx)
 end
 
+-- An occurrence that ended long ago (a server that was off for months, or the first start with
+-- this script) is not finished again: onEnd runs only up to a week after the end or until the
+-- end of the reward days, whichever is later.
+local END_GRACE = 7 * 24 * 60 * 60
+
 local function finishLast(id, content, event, reason)
 	local last = event.last
-	if not last or not content.onEnd then
+	if not last or not content.onEnd or os.time() > math.max(last.rewardUntil, last.endTime + END_GRACE) then
 		return
 	end
 	local store = kv.scoped(id)
@@ -328,6 +338,9 @@ function AnnualEvents.register(id, content)
 		local event = EventsScheduler.getEvent(id)
 		if not event then
 			logger.warn("[Annual Events] {}: no entry in the schedule", id)
+			return true
+		end
+		if not event.enabled then
 			return true
 		end
 		finishLast(id, content, event, "boot")
@@ -350,10 +363,19 @@ function AnnualEvents.register(id, content)
 		AnnualEvents.removeNpcs(id)
 		AnnualEvents.stopWaves(id)
 		AnnualEvents.stopOverlay(id)
-		local event = EventsScheduler.getEvent(id)
-		if event then
-			callHook(id, content, "onInactive", contextOf(id, event.last or event, "gm"))
-			finishLast(id, content, event, "gm")
+		-- the occurrence that was running ends now; its reward days count from now
+		local store = kv.scoped(id)
+		local window = store:get("window")
+		if type(window) ~= "table" or not window.startTs then
+			return
+		end
+		local now = os.time()
+		local rewardDays = math.max(0, (window.rewardUntil or 0) - (window.endTs or 0))
+		local ctx = { id = id, occ = window.startTs, startTs = window.startTs, endTs = now, rewardUntil = now + rewardDays, reason = "gm", boot = false }
+		callHook(id, content, "onInactive", ctx)
+		if content.onEnd and store:get("ended") ~= ctx.occ then
+			store:set("ended", ctx.occ)
+			callHook(id, content, "onEnd", ctx)
 		end
 	end
 	EventCommands[id] = hooks

@@ -32,6 +32,14 @@
 -- partyUntil (unix s), parties. Party time survives a restart (the piñatas come back at boot
 -- for the time left).
 -- GM: /event info|start|stop anniversary; test actions `/event <action> anniversary`: rags <n> | party [minutes] | partystop
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "anniversary"
 
 local OLD_RAG = 24415
@@ -52,28 +60,86 @@ local ISLANDS = { fromX = 33436, toX = 33692, fromY = 30948, toY = 31096, fromZ 
 -- Piñata Dragon location map: the 73 piñata marks (the 74th mark is a mountain
 -- marker on the same tile as the z6 spot).
 local SPOTS = {
-	{ 32276, 32280, 7 }, { 32240, 32277, 7 }, { 32264, 32306, 7 }, { 32263, 32325, 7 }, { 32238, 32332, 7 },
-	{ 32236, 32345, 7 }, { 32267, 32353, 7 }, { 32248, 32366, 7 }, { 32271, 32377, 7 }, { 32286, 32411, 7 },
-	{ 32319, 32402, 7 }, { 32333, 32383, 7 }, { 32361, 32385, 7 }, { 32321, 32411, 7 }, { 32349, 32411, 7 },
-	{ 32373, 32422, 7 }, { 32386, 32406, 7 }, { 32393, 32391, 7 }, { 32383, 32373, 7 }, { 32417, 32371, 7 },
-	{ 32429, 32394, 7 }, { 32302, 32378, 7 }, { 32292, 32358, 7 }, { 32328, 32353, 7 }, { 32368, 32346, 7 },
-	{ 32393, 32344, 7 }, { 32445, 32334, 7 }, { 32417, 32336, 7 }, { 32390, 32324, 7 }, { 32360, 32316, 7 },
-	{ 32353, 32332, 7 }, { 32328, 32341, 7 }, { 32333, 32315, 7 }, { 32300, 32326, 7 }, { 32445, 32290, 7 },
-	{ 32468, 32272, 7 }, { 32487, 32251, 7 }, { 32505, 32237, 7 }, { 32479, 32217, 7 }, { 32465, 32200, 7 },
-	{ 32454, 32188, 7 }, { 32453, 32158, 7 }, { 32481, 32174, 7 }, { 32503, 32194, 7 }, { 32515, 32181, 7 },
-	{ 32498, 32142, 7 }, { 32517, 32141, 7 }, { 32518, 32106, 7 }, { 32529, 32088, 6 }, { 32481, 32110, 7 },
-	{ 32467, 32107, 7 }, { 32430, 32136, 7 }, { 32439, 32114, 7 }, { 32424, 32100, 7 }, { 32400, 32106, 7 },
-	{ 32373, 32107, 7 }, { 32384, 32119, 7 }, { 32340, 32117, 7 }, { 32293, 32115, 7 }, { 32261, 32117, 7 },
-	{ 32243, 32113, 7 }, { 32232, 32124, 7 }, { 32224, 32114, 7 }, { 32277, 32139, 7 }, { 32269, 32156, 7 },
-	{ 32296, 32170, 7 }, { 32313, 32133, 7 }, { 32322, 32157, 7 }, { 32345, 32154, 7 }, { 32418, 32355, 7 },
-	{ 32292, 32277, 7 }, { 32389, 32302, 7 }, { 32413, 32272, 7 },
+	{ 32276, 32280, 7 },
+	{ 32240, 32277, 7 },
+	{ 32264, 32306, 7 },
+	{ 32263, 32325, 7 },
+	{ 32238, 32332, 7 },
+	{ 32236, 32345, 7 },
+	{ 32267, 32353, 7 },
+	{ 32248, 32366, 7 },
+	{ 32271, 32377, 7 },
+	{ 32286, 32411, 7 },
+	{ 32319, 32402, 7 },
+	{ 32333, 32383, 7 },
+	{ 32361, 32385, 7 },
+	{ 32321, 32411, 7 },
+	{ 32349, 32411, 7 },
+	{ 32373, 32422, 7 },
+	{ 32386, 32406, 7 },
+	{ 32393, 32391, 7 },
+	{ 32383, 32373, 7 },
+	{ 32417, 32371, 7 },
+	{ 32429, 32394, 7 },
+	{ 32302, 32378, 7 },
+	{ 32292, 32358, 7 },
+	{ 32328, 32353, 7 },
+	{ 32368, 32346, 7 },
+	{ 32393, 32344, 7 },
+	{ 32445, 32334, 7 },
+	{ 32417, 32336, 7 },
+	{ 32390, 32324, 7 },
+	{ 32360, 32316, 7 },
+	{ 32353, 32332, 7 },
+	{ 32328, 32341, 7 },
+	{ 32333, 32315, 7 },
+	{ 32300, 32326, 7 },
+	{ 32445, 32290, 7 },
+	{ 32468, 32272, 7 },
+	{ 32487, 32251, 7 },
+	{ 32505, 32237, 7 },
+	{ 32479, 32217, 7 },
+	{ 32465, 32200, 7 },
+	{ 32454, 32188, 7 },
+	{ 32453, 32158, 7 },
+	{ 32481, 32174, 7 },
+	{ 32503, 32194, 7 },
+	{ 32515, 32181, 7 },
+	{ 32498, 32142, 7 },
+	{ 32517, 32141, 7 },
+	{ 32518, 32106, 7 },
+	{ 32529, 32088, 6 },
+	{ 32481, 32110, 7 },
+	{ 32467, 32107, 7 },
+	{ 32430, 32136, 7 },
+	{ 32439, 32114, 7 },
+	{ 32424, 32100, 7 },
+	{ 32400, 32106, 7 },
+	{ 32373, 32107, 7 },
+	{ 32384, 32119, 7 },
+	{ 32340, 32117, 7 },
+	{ 32293, 32115, 7 },
+	{ 32261, 32117, 7 },
+	{ 32243, 32113, 7 },
+	{ 32232, 32124, 7 },
+	{ 32224, 32114, 7 },
+	{ 32277, 32139, 7 },
+	{ 32269, 32156, 7 },
+	{ 32296, 32170, 7 },
+	{ 32313, 32133, 7 },
+	{ 32322, 32157, 7 },
+	{ 32345, 32154, 7 },
+	{ 32418, 32355, 7 },
+	{ 32292, 32277, 7 },
+	{ 32389, 32302, 7 },
+	{ 32413, 32272, 7 },
 }
 
 ANNIVERSARY_STATE = ANNIVERSARY_STATE or { token = nil, pinatas = {}, tableUid = nil, stats = { rags = 0, kills = 0 } }
 local A = ANNIVERSARY_STATE
 
 local function log(fmt, ...)
-	Seasonal.log("anniversary: " .. fmt, ...)
+	eventLog("anniversary: " .. fmt, ...)
 end
 
 local function worldKv()
@@ -85,7 +151,7 @@ local function P(p)
 end
 
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -105,7 +171,7 @@ local function saveState(w)
 end
 
 local function partyActive(now)
-	return (A.partyUntil or 0) > (now or os.time()) and Seasonal.isActive(ID)
+	return (A.partyUntil or 0) > (now or os.time()) and EventsScheduler.isActive(ID)
 end
 
 function ANNIVERSARY_PARTY_ACTIVE()
@@ -126,7 +192,7 @@ local function placeTable()
 	end
 	local item = Game.createItem(SEWING_TABLE, 1, P(TABLE_POS))
 	if not item then
-		Seasonal.warn("anniversary: could not place the sewing table at %d,%d,%d", TABLE_POS.x, TABLE_POS.y, TABLE_POS.z)
+		eventWarn("anniversary: could not place the sewing table at %d,%d,%d", TABLE_POS.x, TABLE_POS.y, TABLE_POS.z)
 		return false
 	end
 	log("sewing table placed at %d,%d,%d", TABLE_POS.x, TABLE_POS.y, TABLE_POS.z)
@@ -195,7 +261,7 @@ local function partyLoop(token, first)
 		end
 	end
 	if first then
-		log("party time: %d/%d piñatas up (%d tile(s) refused), until %s", up, #A.pinatas, refused, Seasonal.fmtTs(tonumber(state().partyUntil) or 0))
+		log("party time: %d/%d piñatas up (%d tile(s) refused), until %s", up, #A.pinatas, refused, AnnualEvents.formatTime(tonumber(state().partyUntil) or 0))
 	end
 	addEvent(partyLoop, RESPAWN_CHECK_MS, token, false)
 end
@@ -218,7 +284,7 @@ local function startParty(seconds, why)
 	w.parties = (tonumber(w.parties) or 0) + 1
 	saveState(w)
 	Game.broadcastMessage("Strange cuddly dragons are seen all around Thais. Partytime!", MESSAGE_EVENT_ADVANCE)
-	log("party time #%d started (%s), +%d%% experience until %s", w.parties, why, EXP_BONUS_PCT, Seasonal.fmtTs(w.partyUntil))
+	log("party time #%d started (%s), +%d%% experience until %s", w.parties, why, EXP_BONUS_PCT, AnnualEvents.formatTime(w.partyUntil))
 	startPartyLoop()
 end
 
@@ -240,7 +306,7 @@ function rag.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	if not target or not target.isItem or not target:isItem() or target:getId() ~= SEWING_TABLE then
 		return false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return false
 	end
 	if partyActive() then
@@ -273,13 +339,13 @@ rag:register()
 -- -----------------------------------------------------------------------------------------
 -- Rag drops and the experience bonus
 -- -----------------------------------------------------------------------------------------
-local drop = EventCallback("SeasonalAnniversaryRagDrop")
+local drop = EventCallback("AnnualAnniversaryRagDrop")
 
 function drop.monsterOnDropLoot(monster, corpse)
 	if not monster or not corpse or not RAG_DROPPERS[monster:getName():lower()] then
 		return
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local player = Player(corpse:getCorpseOwner())
@@ -293,7 +359,7 @@ end
 
 drop:register()
 
-local exp = EventCallback("SeasonalAnniversaryPartyExp")
+local exp = EventCallback("AnnualAnniversaryPartyExp")
 
 function exp.playerOnGainExperience(player, target, gained, rawExp)
 	if target and not target:isPlayer() and partyActive() then
@@ -311,10 +377,10 @@ local function onIslands(pos)
 	return pos.x >= ISLANDS.fromX and pos.x <= ISLANDS.toX and pos.y >= ISLANDS.fromY and pos.y <= ISLANDS.toY and pos.z >= ISLANDS.fromZ and pos.z <= ISLANDS.toZ
 end
 
-local strand = CreatureEvent("SeasonalAnniversaryIslands")
+local strand = CreatureEvent("AnnualAnniversaryIslands")
 
 function strand.onLogin(player)
-	if not Seasonal.isActive(ID) and onIslands(player:getPosition()) then
+	if not EventsScheduler.isActive(ID) and onIslands(player:getPosition()) then
 		local from = player:getPosition()
 		player:teleportTo(P(THAIS_PIER))
 		P(THAIS_PIER):sendMagicEffect(CONST_ME_TELEPORT)
@@ -328,21 +394,21 @@ strand:register()
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	npcs = {
 		{ name = "Kendra (Thais)", pos = { x = 32261, y = 32262, z = 7 } },
 		{ name = "Kendra", pos = { x = 33494, y = 31057, z = 7 } },
 	},
 	onStart = function(ctx)
 		Game.broadcastMessage("Happy birthday, Tibia! Cyclopes, wolves, trolls and bears carry old rags: stuff the cuddly dragons on the sewing table in Thais. Kendra ferries you to Vigintia.", MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs))
+		log("started occurrence %s, ends %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs))
 	end,
 	onActive = function(ctx)
 		placeTable()
 		local w = state()
 		saveState(w)
 		if partyActive() then
-			log("party time still on after %s: piñatas back until %s", ctx.boot and "boot" or "live start", Seasonal.fmtTs(w.partyUntil))
+			log("party time still on after %s: piñatas back until %s", ctx.boot and "boot" or "live start", AnnualEvents.formatTime(w.partyUntil))
 			startPartyLoop()
 		end
 		log("active (%s): rags %d/%d, parties %d", ctx.boot and "boot" or tostring(ctx.reason), tonumber(w.rags) or 0, RAGS_NEEDED, tonumber(w.parties) or 0)
@@ -369,46 +435,33 @@ local function infoLine()
 			up = up + 1
 		end
 	end
-	return string.format("active=%s occ=%s rags=%d/%d party=%s until=%s parties=%d pinatasUp=%d/%d killsThisParty=%d table=%s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(tonumber(w.occ) or 0), tonumber(w.rags) or 0, RAGS_NEEDED, tostring(partyActive()), Seasonal.fmtTs(tonumber(w.partyUntil) or 0), tonumber(w.parties) or 0, up, #A.pinatas, A.stats.kills, tostring(findTable() ~= nil))
+	return string.format(
+		"active=%s occ=%s rags=%d/%d party=%s until=%s parties=%d pinatasUp=%d/%d killsThisParty=%d table=%s",
+		tostring(EventsScheduler.isActive(ID)),
+		AnnualEvents.formatTime(tonumber(w.occ) or 0),
+		tonumber(w.rags) or 0,
+		RAGS_NEEDED,
+		tostring(partyActive()),
+		AnnualEvents.formatTime(tonumber(w.partyUntil) or 0),
+		tonumber(w.parties) or 0,
+		up,
+		#A.pinatas,
+		A.stats.kills,
+		tostring(findTable() ~= nil)
+	)
 end
 
-Seasonal.gm(ID, {
-	info = infoLine,
-	areas = {
-		{ name = "sewing table (Thais)", pos = TABLE_POS },
-		{ name = "Kendra's Thais pier", pos = THAIS_PIER },
-		{ name = "pinata spots", positions = SPOTS },
-		{ name = "Vigintia + Nostalgia", box = ISLANDS },
-	},
-	actions = {
-		rags = {
-			usage = "<n>",
-			run = function(player, args)
-				local n = tonumber(args[1])
-				if not n then
-					return "usage: /event rags anniversary <n>"
-				end
-				local w = state()
-				w.rags = math.max(0, math.min(RAGS_NEEDED - 1, n))
-				saveState(w)
-				return string.format("rags set to %d/%d", w.rags, RAGS_NEEDED)
-			end,
-		},
-		party = {
-			usage = "[minutes]",
-			run = function(player, args)
-				if not Seasonal.isActive(ID) then
-					return "anniversary is not active (/event start anniversary first)"
-				end
-				startParty(math.floor((tonumber(args[1]) or 60) * 60), "GM " .. (player and player:getName() or "selftest"))
-				return "party time started"
-			end,
-		},
-		partystop = {
-			run = function()
-				stopParty()
-				return "party time stopped"
-			end,
-		},
-	},
-})
+-- read by the GM test actions
+AnnualEvents.internals.anniversary = {
+	state = state,
+	saveState = saveState,
+	startParty = startParty,
+	stopParty = stopParty,
+	infoLine = infoLine,
+	ID = ID,
+	TABLE_POS = TABLE_POS,
+	RAGS_NEEDED = RAGS_NEEDED,
+	THAIS_PIER = THAIS_PIER,
+	ISLANDS = ISLANDS,
+	SPOTS = SPOTS,
+}

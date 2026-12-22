@@ -51,6 +51,14 @@
 	    botnear <colour|none> | votes <c> <n> | win <c|none> | points <n> | reset
 ]]
 
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "colours_of_magic"
 
 local ENVELOPE, LETTER = 12204, 12205
@@ -105,13 +113,89 @@ local PRICE_LUCK, PRICE_SELECT, PRICE_QUEEN = 5, 20, 60
 
 -- Envelope from the Wizards, Dropped By
 local DROPPERS = {}
-for _, n in ipairs({ "azure frog", "badger", "bat", "blue djinn", "bonelord", "crystal spider", "dawn bat", "deepling guard", "deepling scout", "deepling spellsinger", "deepling worker", "dragon", "dragon hatchling", "dragon lord", "dragon lord hatchling", "elder bonelord", "frost dragon", "frost dragon hatchling", "frost giant", "frost giantess", "frost troll", "ice witch", "island troll", "killer caiman", "lancer beetle", "lizard chosen", "lizard high guard", "lizard legionnaire", "mutated bat", "orchid frog", "penguin", "polar bear", "quara constrictor", "quara mantassin", "quara mantassin scout", "sandcrawler", "squirrel", "terror bird", "the bloodweb", "tortoise", "winter wolf", "yeti" }) do
+for _, n in ipairs({
+	"azure frog",
+	"badger",
+	"bat",
+	"blue djinn",
+	"bonelord",
+	"crystal spider",
+	"dawn bat",
+	"deepling guard",
+	"deepling scout",
+	"deepling spellsinger",
+	"deepling worker",
+	"dragon",
+	"dragon hatchling",
+	"dragon lord",
+	"dragon lord hatchling",
+	"elder bonelord",
+	"frost dragon",
+	"frost dragon hatchling",
+	"frost giant",
+	"frost giantess",
+	"frost troll",
+	"ice witch",
+	"island troll",
+	"killer caiman",
+	"lancer beetle",
+	"lizard chosen",
+	"lizard high guard",
+	"lizard legionnaire",
+	"mutated bat",
+	"orchid frog",
+	"penguin",
+	"polar bear",
+	"quara constrictor",
+	"quara mantassin",
+	"quara mantassin scout",
+	"sandcrawler",
+	"squirrel",
+	"terror bird",
+	"the bloodweb",
+	"tortoise",
+	"winter wolf",
+	"yeti",
+}) do
 	DROPPERS[n] = true
 end
 
 -- violet: 25 % more experience (the official The Colours of Magic quest details, the Feiz list)
 local SPELLCASTERS = {}
-for _, n in ipairs({ "barbarian brutetamer", "blue djinn", "braindeath", "chakoya windcaller", "dark apprentice", "dark magician", "deepling spellsinger", "diabolic imp", "draken spellweaver", "dwarf geomancer", "dworc voodoomaster", "efreet", "elder bonelord", "elf arcanist", "green djinn", "ice witch", "infernalist", "lizard dragon priest", "lizard magistratus", "lizard snakecharmer", "mad mage", "marid", "merlkin", "minotaur mage", "necromancer", "orc shaman", "priestess", "quara hydromancer", "quara hydromancer scout", "raging mage", "warlock", "witch" }) do
+for _, n in ipairs({
+	"barbarian brutetamer",
+	"blue djinn",
+	"braindeath",
+	"chakoya windcaller",
+	"dark apprentice",
+	"dark magician",
+	"deepling spellsinger",
+	"diabolic imp",
+	"draken spellweaver",
+	"dwarf geomancer",
+	"dworc voodoomaster",
+	"efreet",
+	"elder bonelord",
+	"elf arcanist",
+	"green djinn",
+	"ice witch",
+	"infernalist",
+	"lizard dragon priest",
+	"lizard magistratus",
+	"lizard snakecharmer",
+	"mad mage",
+	"marid",
+	"merlkin",
+	"minotaur mage",
+	"necromancer",
+	"orc shaman",
+	"priestess",
+	"quara hydromancer",
+	"quara hydromancer scout",
+	"raging mage",
+	"warlock",
+	"witch",
+}) do
 	SPELLCASTERS[n] = true
 end
 
@@ -119,14 +203,14 @@ COLOURS_STATS = COLOURS_STATS or { envelopes = 0, marks = 0, joins = 0, festive 
 local STATS = COLOURS_STATS
 
 local function log(fmt, ...)
-	Seasonal.log("colours_of_magic: " .. fmt, ...)
+	eventLog("colours_of_magic: " .. fmt, ...)
 end
 
 -- -----------------------------------------------------------------------------------------
 -- State
 -- -----------------------------------------------------------------------------------------
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -175,7 +259,7 @@ end
 local function rewardWizard(now)
 	local w = getWorld()
 	now = now or os.time()
-	if w.winner ~= "" and WIZARDS[w.winner] and now < (tonumber(w.rewardUntil) or 0) and not Seasonal.isActive(ID) then
+	if w.winner ~= "" and WIZARDS[w.winner] and now < (tonumber(w.rewardUntil) or 0) and not EventsScheduler.isActive(ID) then
 		return w.winner, w
 	end
 	return nil, w
@@ -207,7 +291,8 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Envelope, letter, powders
 -- -----------------------------------------------------------------------------------------
-local LETTER_TEXT = "Be careful adventurer as you can use the magic powder in this envelope on your self only once!\nBy taking part in this event, you will also collect bonus points to exchange for personal rewards at each wizard's fan.\nUse this coloured powder if you made your decision and you will be marked with the colour you have chosen.\nCombine the remaining powder with another player who marked himself with a different colour to join one of the three wizards.\nYou can join the orange wizard Furb of fun, the violet wizard Feiz of power or the green wizard Fern of nature.\nEach wizard has a different character and will reward the world in his very own way."
+local LETTER_TEXT =
+	"Be careful adventurer as you can use the magic powder in this envelope on your self only once!\nBy taking part in this event, you will also collect bonus points to exchange for personal rewards at each wizard's fan.\nUse this coloured powder if you made your decision and you will be marked with the colour you have chosen.\nCombine the remaining powder with another player who marked himself with a different colour to join one of the three wizards.\nYou can join the orange wizard Furb of fun, the violet wizard Feiz of power or the green wizard Fern of nature.\nEach wizard has a different character and will reward the world in his very own way."
 
 local function faded(player, item)
 	log("%s used %d after the event: the magic faded", player:getName(), item:getId())
@@ -218,7 +303,7 @@ end
 
 local envelope = Action()
 function envelope.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return faded(player, item)
 	end
 	local colour = COLOURS[math.random(#COLOURS)]
@@ -243,7 +328,7 @@ letter:register()
 -- the full powder, used on yourself
 local fullPowder = Action()
 function fullPowder.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return faded(player, item)
 	end
 	local colour = COLOUR_OF[item:getId()]
@@ -280,7 +365,7 @@ fullPowder:register()
 -- the used powder, used on another player
 local usedPowder = Action()
 function usedPowder.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return faded(player, item)
 	end
 	local colour = COLOUR_OF[item:getId()]
@@ -349,7 +434,7 @@ usedPowder:register()
 -- -----------------------------------------------------------------------------------------
 -- Drops: envelopes while the event runs, festive items while orange rewards
 -- -----------------------------------------------------------------------------------------
-local drop = EventCallback("SeasonalColoursOfMagicDrop")
+local drop = EventCallback("AnnualColoursOfMagicDrop")
 function drop.monsterOnDropLoot(monster, corpse)
 	if not monster or not corpse or not DROPPERS[monster:getName():lower()] then
 		return
@@ -358,7 +443,7 @@ function drop.monsterOnDropLoot(monster, corpse)
 	if not player or not player:canReceiveLoot() then
 		return
 	end
-	if Seasonal.isActive(ID) then
+	if EventsScheduler.isActive(ID) then
 		if math.random(1, 100000) <= ENVELOPE_CHANCE then
 			corpse:addItem(ENVELOPE, 1)
 			STATS.envelopes = STATS.envelopes + 1
@@ -374,7 +459,7 @@ function drop.monsterOnDropLoot(monster, corpse)
 end
 drop:register()
 
-local exp = EventCallback("SeasonalColoursOfMagicExp")
+local exp = EventCallback("AnnualColoursOfMagicExp")
 function exp.playerOnGainExperience(player, target, gained, rawExp)
 	local wiz = rewardWizard()
 	if wiz == "violet" and target and not target:isPlayer() and SPELLCASTERS[target:getName():lower()] then
@@ -764,7 +849,7 @@ local function settle(ctx)
 	local until_ = ctx and ctx.rewardUntil or 0
 	w.rewardUntil = (until_ and until_ > os.time()) and until_ or (os.time() + 7 * 86400)
 	setWorld(w)
-	log("ended: orange=%d green=%d violet=%d -> %s until %s", tonumber(w.orange) or 0, tonumber(w.green) or 0, tonumber(w.violet) or 0, w.winner ~= "" and w.winner or "no winner", Seasonal.fmtTs(w.rewardUntil))
+	log("ended: orange=%d green=%d violet=%d -> %s until %s", tonumber(w.orange) or 0, tonumber(w.green) or 0, tonumber(w.violet) or 0, w.winner ~= "" and w.winner or "no winner", AnnualEvents.formatTime(w.rewardUntil))
 	if w.winner ~= "" then
 		Game.broadcastMessage(WIZARDS[w.winner].win, MESSAGE_EVENT_ADVANCE)
 	else
@@ -773,7 +858,7 @@ local function settle(ctx)
 	return w
 end
 
-local login = CreatureEvent("SeasonalColoursOfMagicLogin")
+local login = CreatureEvent("AnnualColoursOfMagicLogin")
 function login.onLogin(player)
 	local wiz, w = rewardWizard()
 	-- the win message on the first reward day only (CM, 24.09.2012)
@@ -788,7 +873,7 @@ login:register()
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	npcs = {
 		{ name = "Nathaniel", pos = { x = 32953, y = 32054, z = 6 } },
 		{ name = "Friedolin", pos = { x = 32342, y = 31794, z = 7 } },
@@ -797,7 +882,7 @@ Seasonal.content(ID, {
 	onStart = function(ctx)
 		setWorld({ occ = ctx.occ, orange = 0, green = 0, violet = 0, winner = "", endTs = 0, rewardUntil = 0 })
 		Game.broadcastMessage("The Three Wizards send their regards! You, the people of Tibia, have been chosen to take part in a unique magical contest.", MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onEnd = function(ctx)
 		settle(ctx)
@@ -811,90 +896,24 @@ local function act(usage, run)
 	return { usage = usage, run = run }
 end
 
-Seasonal.gm(ID, {
-	aliases = { "colours" },
-	info = function(player)
-		local w = getWorld()
-		local wiz = rewardWizard()
-		local r = player and meOf(player) or { points = 0, exchanged = 0, events = 0 }
-		return string.format("active=%s occ=%s mark=%s joined=%s wizard=%s points=%d exchanged=%d box=%s events=%d votes orange=%d green=%d violet=%d winner=%s reward=%s until=%s (envelopes=%d marks=%d joins=%d festive=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), tostring(r.mark), tostring(player and joinedNow(r) or false), tostring(r.wizard), r.points, r.exchanged, tostring(r.box == true), r.events, tonumber(w.orange) or 0, tonumber(w.green) or 0, tonumber(w.violet) or 0, w.winner ~= "" and w.winner or "-", tostring(wiz), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), STATS.envelopes, STATS.marks, STATS.joins, STATS.festive)
-	end,
-	actions = {
-		botnear = act("<red|yellow|blue|none>", function(player, args)
-			-- test aid: every playerbot within 3 tiles of the GM gets the mark (or "none"); if there is
-			-- none, one online bot is pulled next to the GM first
-			if not args[1] then
-				return "usage: /event botnear colours_of_magic <red|yellow|blue|none>"
-			end
-			local mark = FULL[args[1]] and args[1] or ""
-			local here, names = player:getPosition(), {}
-			local function near(p)
-				local pp = p:getPosition()
-				return pp.z == here.z and pp:getDistance(here) <= 3
-			end
-			local spare
-			for _, p in ipairs(Game.getPlayers()) do
-				if p:isBotPlayer() and p:getTile() then
-					if near(p) then
-						names[#names + 1] = p:getName()
-						p:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
-					else
-						spare = spare or p
-					end
-				end
-			end
-			if #names == 0 and spare then
-				local pos = spare:getClosestFreePosition(here, false)
-				if pos and pos.x ~= 0 and spare:teleportTo(pos) then
-					names[1] = spare:getName()
-					spare:kv():scoped(ID):set("botmark", { occ = currentOcc(), mark = mark })
-				end
-			end
-			return #names > 0 and string.format("bots near you marked %s: %s", args[1], table.concat(names, ", ")) or "no bot could be pulled"
-		end),
-		votes = act("<orange|green|violet> <n>", function(player, args)
-			if not (WIZARDS[args[1] or ""] and tonumber(args[2])) then
-				return "usage: /event votes colours_of_magic <orange|green|violet> <n>"
-			end
-			local w = runningWorld()
-			w[args[1]] = tonumber(args[2])
-			setWorld(w)
-			return string.format("votes %s = %d", args[1], w[args[1]])
-		end),
-		win = act("<orange|green|violet|none>", function(player, args)
-			-- test aid: a finished contest won by <colour|none>, rewards for 7 days from now
-			local w = getWorld()
-			w.winner = WIZARDS[args[1] or ""] and args[1] or ""
-			w.endTs, w.rewardUntil = os.time(), os.time() + 7 * 86400
-			setWorld(w)
-			return "winner set to " .. (w.winner ~= "" and w.winner or "none")
-		end),
-		points = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event points colours_of_magic <n>"
-			end
-			local r = meOf(player)
-			r.points = n
-			saveMe(player, r)
-			return "points " .. r.points
-		end),
-		reset = act("", function(player)
-			player:kv():scoped(ID):remove("me")
-			local removed = 0
-			for _, id in ipairs({ ENVELOPE, LETTER, FULL.red, FULL.yellow, FULL.blue, USED.red, USED.yellow, USED.blue, CHESS_BOX }) do
-				local n = player:getItemCount(id)
-				if n > 0 and player:removeItem(id, n) then
-					removed = removed + n
-				end
-			end
-			for _, p in ipairs(PIECES) do
-				local n = player:getItemCount(p[1])
-				if n > 0 and player:removeItem(p[1], n) then
-					removed = removed + n
-				end
-			end
-			return string.format("your Colours of Magic record was cleared (%d event items removed)", removed)
-		end),
-	},
-})
+-- read by the GM test actions
+AnnualEvents.internals.colours_of_magic = {
+	currentOcc = currentOcc,
+	meOf = meOf,
+	saveMe = saveMe,
+	joinedNow = joinedNow,
+	getWorld = getWorld,
+	setWorld = setWorld,
+	runningWorld = runningWorld,
+	rewardWizard = rewardWizard,
+	act = act,
+	ID = ID,
+	ENVELOPE = ENVELOPE,
+	LETTER = LETTER,
+	FULL = FULL,
+	USED = USED,
+	WIZARDS = WIZARDS,
+	CHESS_BOX = CHESS_BOX,
+	PIECES = PIECES,
+	STATS = STATS,
+}

@@ -44,14 +44,6 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Dates, rates, reward days and the client calendar text: data/XML/events.xml (by id)
 		-- -------------------------------------------------------------------------------------
-		{ id = "new_year", name = "New Year", kind = "season", rule = R.scheduler() },
-		{ id = "anniversary", name = "Tibia Anniversary", kind = "season", rule = R.scheduler() },
-		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", rule = R.scheduler() },
-		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", rule = R.scheduler() },
-		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", rule = R.scheduler() },
-		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", rule = R.scheduler() },
-		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", rule = R.scheduler() },
-		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
 
 		-- Mini World Changes: each is rolled by its own script at startup
 		-- (data-global/scripts/world_changes/), as upstream does; Chyllfroest is "mwc_chyllfroest" in events.xml.

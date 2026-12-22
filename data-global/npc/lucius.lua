@@ -86,7 +86,7 @@ local MISSION = {
 }
 
 local function eventRunning()
-	return Seasonal and Seasonal.isActive("lightbearer")
+	return EventsScheduler.isActive("lightbearer")
 end
 
 local function worldFailed()
@@ -122,9 +122,9 @@ local function creatureSayCallback(npc, creature, type, message)
 		npcHandler:setTopic(playerId, 1)
 	elseif MsgContains(message, "yes") and npcHandler:getTopic(playerId) == 1 then
 		npcHandler:setTopic(playerId, 0)
-		if Seasonal.hasClaimed(player, "lightbearer", "torch") then
+		if AnnualEvents.hasClaimed(player, "lightbearer", "torch") then
 			npcHandler:say("I can give you only one torch. You will have to make do with the one you got.", npc, creature)
-			Seasonal.log("lightbearer: torch refused player='%s' reason=already_given", player:getName())
+			logger.info("[Annual Events] {}", string.format("lightbearer: torch refused player='%s' reason=already_given", player:getName()))
 			return true
 		end
 		local torch = player:addItem(TORCH_ID, 1)
@@ -132,9 +132,9 @@ local function creatureSayCallback(npc, creature, type, message)
 			npcHandler:say("You have no room for the torch.", npc, creature)
 			return true
 		end
-		Seasonal.claim(player, "lightbearer", "torch")
+		AnnualEvents.claim(player, "lightbearer", "torch")
 		npcHandler:say({ "Here is your torch, " .. player:getName() .. ". Please try to keep all ten {spots} burning, and remember you can only use your torch ONCE on each spot. ...", "And be careful - evil might send its minions there from time to time to keep you from lighting the basin." }, npc, creature)
-		Seasonal.log("lightbearer: torch given player='%s' bot=%s", player:getName(), tostring(player:isBotPlayer()))
+		logger.info("[Annual Events] {}", string.format("lightbearer: torch given player='%s' bot=%s", player:getName(), tostring(player:isBotPlayer())))
 	elseif MsgContains(message, "no") and npcHandler:getTopic(playerId) == 1 then
 		npcHandler:setTopic(playerId, 0)
 		npcHandler:say("Then come back when your time to be a lightbearer has come.", npc, creature)
