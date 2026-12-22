@@ -82,6 +82,7 @@ struct DailyRewardDayConfig {
 class DailyRewards {
 public:
 	static constexpr uint8_t REWARD_COUNT = 7;
+	static constexpr uint8_t MAX_JOKER_TOKENS = 3;
 
 	DailyRewards() = default;
 
@@ -136,6 +137,7 @@ public:
 private:
 	bool isRewardTaken(const std::shared_ptr<Player> &player) const;
 	uint32_t getMissedPeriods(const std::shared_ptr<Player> &player, time_t now) const;
+	void grantMonthlyJokers(const std::shared_ptr<Player> &player) const;
 	void pickedReward(const std::shared_ptr<Player> &player);
 	void processReward(const std::shared_ptr<Player> &player, DailyRewardSource_t source);
 	void loadPlayerBonuses(const std::shared_ptr<Player> &player);

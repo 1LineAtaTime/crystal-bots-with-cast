@@ -418,6 +418,34 @@ uint32_t DailyRewards::getMissedPeriods(const std::shared_ptr<Player> &player, t
 	return static_cast<uint32_t>((periodStart - nextReward + 43200) / 86400);
 }
 
+void DailyRewards::grantMonthlyJokers(const std::shared_ptr<Player> &player) const {
+	// One joker at the first server save of each month, up to MAX_JOKER_TOKENS. Months are counted
+	// by the current server save period, so a player who was offline gets the ones missed.
+	const time_t periodStart = getLastServerSaveTime(std::time(nullptr));
+	std::tm local {};
+#if defined(_WIN32) || defined(_WIN64)
+	localtime_s(&local, &periodStart);
+#else
+	localtime_r(&periodStart, &local);
+#endif
+	const int32_t month = (local.tm_year + 1900) * 12 + local.tm_mon;
+	const int32_t lastMonth = player->getStorageValue(storages.avoidDoubleJoker);
+	if (lastMonth == month) {
+		return;
+	}
+
+	player->addStorageValue(storages.avoidDoubleJoker, month);
+	// A character without a month on record gets its first joker at the next month.
+	if (lastMonth <= 0 || lastMonth > month) {
+		return;
+	}
+
+	const uint32_t jokers = getJokerTokens(player);
+	if (jokers < MAX_JOKER_TOKENS) {
+		setJokerTokens(player, static_cast<int32_t>(std::min<uint32_t>(MAX_JOKER_TOKENS, jokers + static_cast<uint32_t>(month - lastMonth))));
+	}
+}
+
 void DailyRewards::insertHistory(uint32_t playerGuid, uint8_t dayStreak, const std::string &description) const {
 	const auto query = fmt::format(
 		"INSERT INTO `daily_reward_history`(`player_id`, `daystreak`, `timestamp`, `description`) VALUES ({}, {}, {}, {})",
@@ -538,6 +566,8 @@ void DailyRewards::loadPlayerBonuses(const std::shared_ptr<Player> &player) {
 }
 
 void DailyRewards::initPlayer(const std::shared_ptr<Player> &player) {
+	grantMonthlyJokers(player);
+
 	if (player->getDailyReward() == DAILY_REWARD_COLLECTED && getNextRewardTime(player) == 0) {
 		setNextRewardTime(player, static_cast<int32_t>(getNextServerSaveTime(std::time(nullptr))));
 	}
@@ -561,6 +591,8 @@ void DailyRewards::loadDailyReward(const std::shared_ptr<Player> &player, DailyR
 	if (!player) {
 		return;
 	}
+
+	grantMonthlyJokers(player);
 
 	const bool rewardTaken = isRewardTaken(player);
 	// The flag is otherwise only updated at login and on a claim, so it can be stale for players
@@ -598,6 +630,8 @@ void DailyRewards::playerOpenRewardHistory(const std::shared_ptr<Player> &player
 }
 
 void DailyRewards::pickedReward(const std::shared_ptr<Player> &player) {
+	grantMonthlyJokers(player);
+
 	const time_t now = std::time(nullptr);
 	uint32_t streakLevel = getStreakLevel(player);
 	// The streak is settled when the next reward is claimed: every period missed since the last
