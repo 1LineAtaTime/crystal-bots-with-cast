@@ -299,6 +299,8 @@ local function activate(id, content, event, reason)
 		store:set("started", ctx.occ)
 		callHook(id, content, "onStart", ctx)
 	end
+	-- the running window, for a GM stop (the scheduler forgets a stopped GM start)
+	store:set("window", { startTs = ctx.startTs, endTs = ctx.endTs, rewardUntil = ctx.rewardUntil })
 	if content.npcs then
 		AnnualEvents.placeNpcs(id, content.npcs)
 	end
@@ -358,10 +360,19 @@ function AnnualEvents.register(id, content)
 		AnnualEvents.removeNpcs(id)
 		AnnualEvents.stopWaves(id)
 		AnnualEvents.stopOverlay(id)
-		local event = EventsScheduler.getEvent(id)
-		if event then
-			callHook(id, content, "onInactive", contextOf(id, event.last or event, "gm"))
-			finishLast(id, content, event, "gm")
+		-- the occurrence that was running ends now; its reward days count from now
+		local store = kv.scoped(id)
+		local window = store:get("window")
+		if type(window) ~= "table" or not window.startTs then
+			return
+		end
+		local now = os.time()
+		local rewardDays = math.max(0, (window.rewardUntil or 0) - (window.endTs or 0))
+		local ctx = { id = id, occ = window.startTs, startTs = window.startTs, endTs = now, rewardUntil = now + rewardDays, reason = "gm", boot = false }
+		callHook(id, content, "onInactive", ctx)
+		if content.onEnd and store:get("ended") ~= ctx.occ then
+			store:set("ended", ctx.occ)
+			callHook(id, content, "onEnd", ctx)
 		end
 	end
 	EventCommands[id] = hooks
