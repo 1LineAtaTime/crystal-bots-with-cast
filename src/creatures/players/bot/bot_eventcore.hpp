@@ -2280,7 +2280,7 @@ namespace botevent {
 	} // namespace winterlight
 
 	// Nightmare Isles Mini World Change. Not an event strategy: the isles are an
-	// ordinary hunt (hunt scripts 2070 / 2182 / 2183, one per portal) whose only way in is seasonal. Crystal's
+	// ordinary hunt (hunt scripts 2070 / 2182 / 2183, one per portal) whose only way in is a world change portal. Crystal's
 	// data-global/scripts/world_changes/nightmare_isles.lua loads, at boot, one of three overlays (a random
 	// pick at every startup, as upstream does; the picked one sets its GlobalStorage.WorldBoard.NightmareIsle
 	// storage). Each
