@@ -159,6 +159,47 @@ function AnnualEvents.stopOverlay(id)
 end
 
 -- -------------------------------------------------------------------------------------------
+-- Occurrences and per-player claims
+-- -------------------------------------------------------------------------------------------
+-- The event's window: the running one, else the one whose reward days still run, else the next
+-- one. occ (= its start) identifies the occurrence; nil when the event is not in the schedule.
+function AnnualEvents.window(id)
+	local event = EventsScheduler.getEvent(id)
+	if not event or event.startTime <= 0 then
+		return nil
+	end
+	return { occ = event.startTime, startTs = event.startTime, endTs = event.endTime, rewardUntil = event.rewardUntil, active = event.active }
+end
+
+-- Has the player claimed `what` in this occurrence? (player KV scoped by the event id,
+-- key "claim-<what>" = the occurrence's start)
+function AnnualEvents.hasClaimed(player, id, what)
+	local window = AnnualEvents.window(id)
+	return window ~= nil and player:kv():scoped(id):get("claim-" .. what) == window.occ
+end
+
+-- Claims `what` once per occurrence: true the first time.
+function AnnualEvents.claim(player, id, what)
+	local window = AnnualEvents.window(id)
+	if not window then
+		return false
+	end
+	local store = player:kv():scoped(id)
+	if store:get("claim-" .. what) == window.occ then
+		return false
+	end
+	store:set("claim-" .. what, window.occ)
+	return true
+end
+
+function AnnualEvents.formatTime(timestamp)
+	if not timestamp or timestamp <= 0 then
+		return "-"
+	end
+	return os.date("%Y-%m-%d %H:%M", timestamp)
+end
+
+-- -------------------------------------------------------------------------------------------
 -- NPCs and city waves
 -- -------------------------------------------------------------------------------------------
 AnnualEvents.npcIds = AnnualEvents.npcIds or {}
