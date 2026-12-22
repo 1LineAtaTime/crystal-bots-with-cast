@@ -6330,7 +6330,9 @@ void BotEngine::tick() {
 			tickTrade(bot);
 		}
 
-		if (bot.aiPaused) continue; // skip AI state machine; heal above still runs
+		// Skip the AI state machine; the heal above still runs. A bot that died while paused still needs its
+		// re-login step in tickBot, or it stays offline for as long as the pause lasts.
+		if (bot.aiPaused && !dyingBots_.contains(bot.guid)) continue;
 
 		// #69: an open trade holds the bot in place (no walk, no reroll) until it ends; any damage,
 		// combat or PZ lock ends it first (driveTradeSession).

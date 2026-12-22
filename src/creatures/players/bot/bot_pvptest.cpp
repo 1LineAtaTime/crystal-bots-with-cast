@@ -230,6 +230,7 @@ std::string BotEngine::pvpGlobalCommand(const std::string& command) {
 
 std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& command) {
 	if (!player || player->isRemoved()) return fmt::format("Bot '{}' is not awake.", bot.name);
+	if (dyingBots_.contains(bot.guid)) return fmt::format("Bot '{}' is respawning.", bot.name);
 	const auto args = explodeString(command, " ");
 	const auto state = [&] {
 		const auto target = player->getAttackedCreature();
@@ -255,6 +256,7 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 		if (bot.state == BotAIState::PK_ATTACK) exitPK(bot);
 		if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING) exitCombat(bot);
 		bot.state = BotAIState::IDLE;
+		bot.deathPauseUntil = 0; // no rest at the temple after a death
 		bot.seenPKers.clear();
 		bot.ignoredAttackerId = 0;
 		s_reengageTarget.erase(bot.guid);
