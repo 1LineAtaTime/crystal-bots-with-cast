@@ -59,7 +59,7 @@ npcType.onCloseChannel = function(npc, creature)
 	npcHandler:onCloseChannel(npc, creature)
 end
 
--- The Lightbearer (data/scripts/seasonal/events/lightbearer.lua).
+-- The Lightbearer (data-global/scripts/annual_events/lightbearer/lightbearer.lua).
 -- Dialog: the official Lucius dialogue. Crystal's map has no Temple of Light island, so in Yalahar
 -- Lucius says what he says in the temple and hands out the torch himself. In the reward room
 -- (Kazordoon, reward days of a won event) he only talks about midnight shards.

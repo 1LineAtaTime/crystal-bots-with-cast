@@ -7,7 +7,7 @@
 	    bound to a player and vanish at the end of November.
 	  - 10 Lightbringer's Basins (item 9043) burn for 180 minutes. Using a torch on one resets it to
 	    180/180 ("<name> keeps the basin burning for another three hours."). Each character may light
-	    each basin once per year (here: per occurrence, the calendar's `occ`). A lighting may bring 5
+	    each basin once per year (here: per occurrence, the window's `occ`). A lighting may bring 5
 	    minutes of basin creatures (packs of 1-5, harder at the 3rd/4th wave, then easier), with the
 	    basin's very rare bestiary creature among them; killing them is not required.
 	  - All ten must burn for the whole event (96 h). One going out fails the world: Essences of
@@ -31,7 +31,8 @@
 
 	State
 	  KV `lightbearer` (global, public: the C++ player bots read it), key `world` (a map):
-	    occ          the calendar occurrence this state belongs to (seasonal/lightbearer occ)
+	    occ          the occurrence this state belongs to (AnnualEvents.window("lightbearer").occ =
+	                 the start of EventsScheduler's window)
 	    result       0 running, 1 won, 2 failed
 	    failedBasin  basin index that went out (0 = none), failedAt (unix)
 	    lastSeen     heartbeat (unix), for the downtime shift
@@ -40,9 +41,10 @@
 	    n1..n10      lightings of each basin this occurrence
 	  Player KV `lightbearer`: `lit` = { occ, mask } (bit i-1 = basin i lit this occurrence),
 	    `allTen` = occ of the last occurrence with all ten lit (Santa's Blazebringer),
-	    `moonBackpack` = true once given (once per character). Reward claims: Seasonal.claim.
+	    `moonBackpack` = true once given (once per character). Reward claims: AnnualEvents.claim
+	    (`claim-<what>` = occ).
 
-	Telemetry: `[Seasonal] lightbearer: ...` per action, a 60 s summary line while running.
+	Telemetry: `[Annual Events] lightbearer: ...` per action, a 60 s summary line while running.
 	GM: /event info|start|stop lightbearer; test actions `/event <action> lightbearer`: fail [basin] | reward | mine.
 ]]
 

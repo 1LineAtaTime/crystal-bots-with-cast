@@ -1,5 +1,5 @@
 -- Paulette, the violet fan of Feiz of Power (The Colours of Magic). Spawned only
--- during the event by data/scripts/seasonal/events/colours_of_magic.lua (Thais, next to the potion shop (32399,32215,7)).
+-- during the event by data-global/scripts/annual_events/colours_of_magic/colours_of_magic.lua (Thais, next to the potion shop (32399,32215,7)).
 -- Dialogue and sounds: Paulette, the official Paulette dialogue; the greeting is the official data's (own wording: the official data has none);
 -- the outfit colours are our pick (the official data has no outfit). Every keyword is answered by ColoursOfMagic.npcTalk.
 local internalNpcName = "Paulette"

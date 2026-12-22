@@ -103,7 +103,7 @@ end
 local function creatureSayCallback(npc, creature, type, message)
 	local talkUser = NPCHANDLER_CONVBEHAVIOR == CONVERSATION_DEFAULT and 0 or creature
 
-	-- The Lightbearer (data/scripts/seasonal/events/lightbearer.lua): a character who lit all ten
+	-- The Lightbearer (data-global/scripts/annual_events/lightbearer/lightbearer.lua): a character who lit all ten
 	-- basins on a successful world gets the Blazebringer mount (Blazebringer).
 	if MsgContains(message, "special") and MsgContains(message, "present") then
 		local player = Player(creature)

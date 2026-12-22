@@ -1,5 +1,5 @@
 -- Emilie (Annual Autumn Vintage). Spawned only during the event by
--- data/scripts/seasonal/events/autumn_vintage.lua, west of the Thais north gate (32358,32183,7).
+-- data-global/scripts/annual_events/autumn_vintage/autumn_vintage.lua, west of the Thais north gate (32358,32183,7).
 -- Dialogue: the official Annual Autumn Vintage quest details transcripts and the s2ward/tibia NPC text dump
 -- (data/npcs/text/Thais/Emilie.txt); sounds: Emilie. The outfit is our pick.
 local internalNpcName = "Emilie"

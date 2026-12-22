@@ -1,5 +1,5 @@
 -- Minzy, the swamp witch at the cauldron (Bewitched). Spawned only during the
--- event by data/scripts/seasonal/events/bewitched.lua (32743,31971,12, official coordinates).
+-- event by data-global/scripts/annual_events/bewitched/bewitched.lua (32743,31971,12, official coordinates).
 -- Dialogue: Minzy transcript (copy in .work/research/bewitched/Minzy.txt). Favour, the
 -- potion trade, the ravens and the brew state are answered by Bewitched.npcTalk; the witch look is
 -- our pick (the official data gives no outfit).

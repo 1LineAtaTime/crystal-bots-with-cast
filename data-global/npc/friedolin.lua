@@ -1,5 +1,5 @@
 -- Friedolin, the orange fan of Furb of Fun (The Colours of Magic). Spawned only
--- during the event by data/scripts/seasonal/events/colours_of_magic.lua (Carlin, just south of the depot (32342,31794,7)).
+-- during the event by data-global/scripts/annual_events/colours_of_magic/colours_of_magic.lua (Carlin, just south of the depot (32342,31794,7)).
 -- Dialogue and sounds: Friedolin, the official Friedolin dialogue; the greeting is the official data's;
 -- the outfit colours are our pick (the official data has no outfit). Every keyword is answered by ColoursOfMagic.npcTalk.
 local internalNpcName = "Friedolin"

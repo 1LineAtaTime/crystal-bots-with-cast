@@ -1,5 +1,5 @@
 -- Bane Lord (Bewitched): spawned with some Bane Bringer raids under the
--- witches' cauldron by data/scripts/seasonal/events/bewitched.lua. Bane Lord: boss
+-- witches' cauldron by data-global/scripts/annual_events/bewitched/bewitched.lua. Bane Lord: boss
 -- (Bosstiary Nemesis, race 768), 3000 hp, 500 exp, melee 0-50, heals 100-270, poisons, walks through
 -- fire / energy / poison, senses invisible, takes 50 % physical and 5 % of every element; loot 1-3
 -- dry pieces of wood and a sugar oat always, wooden trash, bag of apple slices, bamboo leaves,

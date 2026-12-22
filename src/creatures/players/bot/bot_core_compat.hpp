@@ -305,8 +305,8 @@ namespace botcompat {
 		}
 		return v->getNumber() != 0.0;
 	}
-	// One field of a KV value stored as a Lua table (a map), e.g. the seasonal calendar's public
-	// record `kv:scoped("seasonal"):set("full_moon", { active = true, endTs = ... })`. `found` tells
+	// One field of a KV value stored as a Lua table (a map), e.g. an event's world record
+	// `kv.scoped("lightbearer"):set("world", { occ = ..., result = ... })`. `found` tells
 	// a present key from a missing one (the field itself may still be absent: then `def`).
 	inline std::shared_ptr<ValueWrapper> kvMapField(const std::string &scope, const std::string &key, const std::string &field, bool* found = nullptr) {
 		const auto v = g_kv().scoped(scope)->get(key);
