@@ -7729,6 +7729,7 @@ private:
 	void exitCombat(BotState& bot);
 	void exitPK(BotState& bot);
 	void checkVigilante(BotState& bot);
+	bool startVigilante(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& pker);
 	void checkRandomPK(BotState& bot);
 
 	// Hunting handlers (Phase 4)

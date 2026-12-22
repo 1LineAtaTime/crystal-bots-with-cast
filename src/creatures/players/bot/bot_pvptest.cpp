@@ -5,6 +5,7 @@
 //   /cavebot "<bot>" pvphand <dove|white|yellow|red> [secure|open]
 //   /cavebot "<bot>" pvpskull <none|white|red|black>
 //   /cavebot "<bot>" pvpstep <n|e|s|w> one step through Game::internalMoveCreature (contact rules)
+//   /cavebot "<bot>" pvpvigilante <player>    engage a skulled player as the 5% vigilante roll would
 //   /cavebot "<bot>" pvpstate          hand, secure, skull, pz lock, target
 //
 // `pvphand` holds only while the bot's AI is paused (`aipause on`): a running bot picks its own hand.
@@ -175,6 +176,11 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 	if (args[0] == "pvpstate") return state();
 	if (args.size() < 2) return fmt::format("usage: {} <value>", args[0]);
 	if (!s_debugPinned.count(bot.guid)) return fmt::format("Bot '{}' is not pinned (test drivers act on pinned bots only).", bot.name);
+	if (args[0] == "pvpvigilante") {
+		const auto target = g_game().getPlayerByName(command.substr(args[0].size() + 1));
+		if (!target) return "pvpvigilante: target not online";
+		return fmt::format("pvpvigilante {} {}", startVigilante(bot, player, target) ? "engaged" : "refused", state());
+	}
 	if (args[0] == "pvphand") {
 		for (const auto& [name, mode] : PVP_TEST_HANDS) {
 			if (args[1] == name) {
@@ -200,5 +206,5 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 			}
 		}
 	}
-	return "usage: pvphand dove|white|yellow|red [secure|open] | pvpskull none|white|red|black | pvpstep n|e|s|w | pvpstate";
+	return "usage: pvphand dove|white|yellow|red [secure|open] | pvpskull none|white|red|black | pvpstep n|e|s|w | pvpvigilante <player> | pvpstate";
 }

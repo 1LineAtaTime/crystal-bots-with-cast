@@ -4329,7 +4329,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			return learningBotCommand(bot, player, botName, command);
 		}
 		// Expert PvP test drivers: pvphand / pvpskull / pvpstep / pvpstate (bot_pvptest.cpp).
-		if (command.rfind("pvphand", 0) == 0 || command.rfind("pvpskull", 0) == 0 || command.rfind("pvpst", 0) == 0) {
+		if (command.rfind("pvphand", 0) == 0 || command.rfind("pvpskull", 0) == 0 || command.rfind("pvpst", 0) == 0
+		    || command.rfind("pvpvigilante", 0) == 0) {
 			return pvpTestCommand(bot, player, command);
 		}
 

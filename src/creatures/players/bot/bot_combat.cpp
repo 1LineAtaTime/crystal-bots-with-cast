@@ -5542,6 +5542,32 @@ void BotEngine::exitPK(BotState& bot) {
 	bot.currentPOI = nullptr;
 }
 
+// Engage a skulled player as a vigilante (also the `pvpvigilante` test driver). False: the PvP rules refuse it.
+bool BotEngine::startVigilante(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& pker) {
+	if (!botcompat::preparePvp(player, pker, botpvp::Intent::Vigilante)) return false;
+	const int64_t now = OTSYS_TIME();
+	if (!botcompat::expertPvpOn()) player->setSecureMode(false);
+	s_fightJourney.erase(bot.guid); // not a journey (IDLE/DWELLING only)
+	bot.state = BotAIState::COMBAT;
+	bot.combatDecision = "fight";
+	bot.combatStartTime = now;
+	bot.lastCombatProgress = now;
+	bot.attackerId = pker->getID();
+	bot.hasWalkTarget = false;
+	bot.currentPOI = nullptr;
+	bot.preCombatPos = bot.currentPos;
+	bot.hasPCPos = true;
+	bot.pvpManaSpent = 0;
+
+	// Clear return walk on new combat entry
+	s_returnPos.erase(bot.guid);
+	s_returnStartTime.erase(bot.guid);
+
+	castLog(bot, fmt::format("VIGILANTE: Attacking PKer {} (skull={})",
+		pker->getName(), static_cast<int>(pker->getSkull())));
+	return true;
+}
+
 void BotEngine::checkVigilante(BotState& bot) {
 	if (inHumanLedParty(bot)) { // #91 follow-up: no self-initiated PvP in a human-led party
 		const int64_t now = OTSYS_TIME();
@@ -5641,26 +5667,7 @@ void BotEngine::checkVigilante(BotState& bot) {
 
 		// 5% vigilante roll
 		if (uniform_random(1, 20) == 1) {
-			if (!botcompat::preparePvp(player, p, botpvp::Intent::Vigilante)) continue;
-			if (!botcompat::expertPvpOn()) player->setSecureMode(false);
-			s_fightJourney.erase(bot.guid); // #301: not a journey (IDLE/DWELLING only)
-			bot.state = BotAIState::COMBAT;
-			bot.combatDecision = "fight";
-			bot.combatStartTime = now;
-			bot.lastCombatProgress = now;
-			bot.attackerId = cid;
-			bot.hasWalkTarget = false;
-			bot.currentPOI = nullptr;
-			bot.preCombatPos = bot.currentPos;
-			bot.hasPCPos = true;
-			bot.pvpManaSpent = 0;
-
-			// Clear return walk on new combat entry
-			s_returnPos.erase(bot.guid);
-			s_returnStartTime.erase(bot.guid);
-
-			castLog(bot, fmt::format("VIGILANTE: Attacking PKer {} (skull={})",
-				creature->getName(), static_cast<int>(creature->getSkull())));
+			if (!startVigilante(bot, player, p)) continue;
 			return;
 		} else {
 			bot.seenPKers[cid] = now;

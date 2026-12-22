@@ -1459,7 +1459,7 @@ bool Player::canSeeCreature(const std::shared_ptr<Creature> &creature) const {
 	return true;
 }
 
-bool Player::isExpertPvpTankFor(const std::shared_ptr<Player> &tank) const {
+bool Player::isExpertPvpTankFor(const std::shared_ptr<Player> &tank) {
 	if (g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN) {
 		return false;
 	}
