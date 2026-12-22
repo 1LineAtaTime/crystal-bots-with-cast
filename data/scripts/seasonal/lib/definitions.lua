@@ -52,7 +52,6 @@ return function(Calendar)
 		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", rule = R.scheduler() },
 		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", rule = R.scheduler() },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
-		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },
 
 		-- Mini World Changes: each is rolled by its own script at startup
 		-- (data-global/scripts/world_changes/), as upstream does; Chyllfroest is "mwc_chyllfroest" in events.xml.
