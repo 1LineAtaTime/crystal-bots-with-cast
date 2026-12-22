@@ -1,6 +1,5 @@
 local grimvaleConfig = {
 	position = { fromPosition = Position(33330, 31670, 7), toPosition = Position(33350, 31690, 7) },
-	spawnDay = 13,
 }
 
 local function createRandomMonster(position, availableMonsters)
@@ -32,13 +31,9 @@ end
 
 local grimvaleRespawnEvent = GlobalEvent("GrimvaleRespawnEvent")
 
--- Full moon = the seasonal calendar's `full_moon` (12th -> 15th monthly, server save to server
--- save) when it is loaded (data/scripts/seasonal); the single spawnDay is the fallback.
+-- The full moon's dates are in data/XML/events.xml ("full_moon").
 local function isFullMoon()
-	if Seasonal then
-		return Seasonal.isActive("full_moon")
-	end
-	return grimvaleConfig.spawnDay == tonumber(os.date("%d"))
+	return EventsScheduler.isActive("full_moon")
 end
 
 function grimvaleRespawnEvent.onStartup()

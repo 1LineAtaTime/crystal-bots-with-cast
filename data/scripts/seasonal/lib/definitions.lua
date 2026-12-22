@@ -7,6 +7,7 @@
 	WHEN: every event with a date rule has its window in data/XML/events.xml (same id), read by
 	the server's EventsScheduler (rule = R.scheduler()). Only the daily Mini World Change rolls,
 	Kurik's Blessing (started at runtime) and the two disabled events keep a rule here.
+	An event the port has moved out (its own script asks EventsScheduler) is no longer listed.
 
 	Fields
 	  id          stable key; also the KV key in scope `seasonal` (C++ bots read it, never rename)
@@ -43,28 +44,15 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Dates, rates, reward days and the client calendar text: data/XML/events.xml (by id)
 		-- -------------------------------------------------------------------------------------
-		{ id = "piece_of_cake", name = "A Piece of Cake", kind = "bar", external = true, rule = R.scheduler() },
-		{ id = "christmas", name = "Christmas", kind = "season", external = true, rule = R.scheduler() },
-		{ id = "halloween", name = "Halloween", kind = "season", external = true, rule = R.scheduler() },
-		{ id = "month_of_pranks", name = "Month of Pranks", kind = "season", external = true, rule = R.scheduler() },
-		{ id = "flower_month", name = "Flower Month", kind = "season", external = true, rule = R.scheduler() },
 		{ id = "new_year", name = "New Year", kind = "season", rule = R.scheduler() },
 		{ id = "anniversary", name = "Tibia Anniversary", kind = "season", rule = R.scheduler() },
-		{ id = "first_dragon", name = "The First Dragon", kind = "bar", rule = R.scheduler() },
-		{ id = "valentine", name = "Valentine's Day", kind = "season", rule = R.scheduler() },
-		{ id = "masquerade", name = "Masquerade Days", kind = "season", rule = R.scheduler() },
-		{ id = "double_daily_reward", name = "Double Daily Reward", kind = "season", rule = R.scheduler() },
 		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", rule = R.scheduler() },
 		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", rule = R.scheduler() },
 		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", rule = R.scheduler() },
 		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", rule = R.scheduler() },
-		{ id = "cooking_month", name = "Hot Cuisine", kind = "season", rule = R.scheduler() },
 		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", rule = R.scheduler() },
-		{ id = "full_moon", name = "Full Moon", kind = "bar", rule = R.scheduler() },
 		{ id = "winterlight", name = "Winterlight Solstice", kind = "bar", rule = R.scheduler() },
 		{ id = "winterlight_bonus", name = "Winterlight Bonus", kind = "bonus", rule = R.scheduler() },
-		{ id = "bonus_xp_skill", name = "XP/Skill Event", kind = "bonus", rule = R.scheduler() },
-		{ id = "bonus_rapid_respawn", name = "Rapid Respawn", kind = "bonus", rule = R.scheduler() },
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", rule = R.scheduler() },
 		{ id = "orcsoberfest_bonus", name = "Orcsoberfest Reward", kind = "bonus", rule = R.scheduler() },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
@@ -95,7 +83,6 @@ return function(Calendar)
 		-- quest scripts gate on it (external: their own scripts do the work).
 		-- Chyllfroest: not a roll, the area is open from the Apr 1 to the May 1 server save; its window is a
 		-- hidden entry of data/XML/events.xml. Crystal's Tinder Box quest scripts gate on it.
-		{ id = "mwc_chyllfroest", name = "Chyllfroest", kind = "mwc", external = true, rule = R.scheduler() },
 
 		-- -------------------------------------------------------------------------------------
 		-- Not in events.xml: started at runtime, or a rule events.xml has no form for (both disabled)

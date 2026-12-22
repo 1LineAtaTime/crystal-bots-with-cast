@@ -107,29 +107,20 @@ local function setLastInteractionDate(player, lastInteractionKey, value)
 	end
 end
 
--- A dish cooked before the running Hot Cuisine period may be cooked again. With the seasonal
--- calendar loaded (data/scripts/seasonal) the period is its running `cooking_month` occurrence
--- (Aug 1 -> Sep 1, server save to server save, or a GM /event start); without it, the calendar
--- month August as before.
-local function isNewCookingPeriod(currentDateTable, lastInteractionDate)
-	if Seasonal and Seasonal.isActive("cooking_month") then
-		local w = Seasonal.window("cooking_month")
-		if w and w.occ and w.occ > 0 then
-			return lastInteractionDate < w.occ
-		end
-	end
-	local lastDateTable = os.date("*t", lastInteractionDate)
-	return currentDateTable.month == 8 and (currentDateTable.year > lastDateTable.year or lastDateTable.month ~= 8)
+-- A dish cooked before the running Hot Cuisine window ("cooking_month" in data/XML/events.xml)
+-- may be cooked again.
+local function isNewCookingPeriod(lastInteractionDate)
+	local event = EventsScheduler.getEvent("cooking_month")
+	return event ~= nil and event.active and lastInteractionDate < event.startTime
 end
 
 local function registerDishCooked(player, lastInteractionKey, dishNumber)
 	local kv = hotCuisineKv(player)
 	local currentDate = os.time()
-	local currentDateTable = os.date("*t", currentDate)
 	local lastInteractionDate = getLastInteractionDate(player, lastInteractionKey)
 
 	if lastInteractionDate ~= -1 then
-		if not isNewCookingPeriod(currentDateTable, lastInteractionDate) then
+		if not isNewCookingPeriod(lastInteractionDate) then
 			kv:set("bonusused-" .. dishNumber, true)
 		end
 	end
@@ -158,7 +149,7 @@ local function canCookToday(player, lastInteractionKey, dishNumber)
 		return true
 	end
 
-	if isNewCookingPeriod(currentDateTable, lastInteractionDate) then
+	if isNewCookingPeriod(lastInteractionDate) then
 		return true
 	end
 
@@ -176,16 +167,8 @@ local function greetCallback(npc, creature)
 	local player = Player(creature)
 	local playerId = player:getId()
 
-	local currentDate = os.time()
-	local currentDateTable = os.date("*t", currentDate)
-	-- Hot Cuisine month (August, server save to server save) from the seasonal calendar when it
-	-- is loaded (data/scripts/seasonal); the yearly dish periods below keep their own check.
-	local atHome = currentDateTable.month == 8
-	if Seasonal then
-		atHome = Seasonal.isActive("cooking_month")
-	end
-
-	if atHome then
+	-- At home only during Hot Cuisine ("cooking_month" in data/XML/events.xml).
+	if EventsScheduler.isActive("cooking_month") then
 		npcHandler:setMessage(MESSAGE_GREET, "Greetings, |PLAYERNAME|. What are you doing out here?")
 	else
 		endConversationWithDelay(npcHandler, npc, creature)

@@ -506,8 +506,8 @@ namespace {
 	inline bool isGoblin(const std::shared_ptr<Creature> &c) {
 		return c && c->getMonster() && !c->isRemoved() && c->getHealth() > 0 && !c->getMaster() && strcasecmp(c->getName().c_str(), kGoblinName) == 0;
 	}
-	// The bot's present as the core keeps it: Seasonal.claim's player KV `seasonal` / `christmas-present` = the
-	// occurrence (npc/santa_claus.lua). A missing key costs KVStore a DB read, hence the cache.
+	// The bot's present as the core keeps it: player KV `christmas` / `present` = the start of the Christmas
+	// window it was handed out in (npc/santa_claus.lua). A missing key costs KVStore a DB read, hence the cache.
 	bool santaClaimRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs) {
 		const int64_t now = OTSYS_TIME();
 		auto &c = s_xmas.claims[guid];
@@ -518,7 +518,7 @@ namespace {
 		c.claimed = false;
 		s_xmas.reads++;
 		if (s_xmas.occ != 0) {
-			if (const auto v = player->kv()->scoped("seasonal")->get("christmas-present"); v) {
+			if (const auto v = player->kv()->scoped("christmas")->get("present"); v) {
 				c.claimed = std::llround(v->getNumber()) == s_xmas.occ;
 			}
 		}
@@ -2387,13 +2387,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Full Moon (#43): the calendar record + werecreatures alive on Grimvale's surface, every 10 s.
-	// The record is written for every id at boot, so the key is in the KV cache (no DB read per get).
+	// --- Full Moon: the scheduler's "full_moon" window + werecreatures alive on Grimvale's surface, every 10 s.
 	if (nowMs >= s_ev.nextMoonMs) {
 		s_ev.nextMoonMs = nowMs + 10000;
 		const bool wasActive = s_ev.moonKvActive;
-		s_ev.moonKvActive = botcompat::kvMapBool("seasonal", "full_moon", "active", false, &s_ev.moonKvFound);
-		s_ev.moonEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "full_moon", "endTs", 0));
+		const auto moon = botcompat::eventView("full_moon");
+		s_ev.moonKvFound = moon.found;
+		s_ev.moonKvActive = moon.active;
+		s_ev.moonEndTs = moon.end;
 		const int32_t before = s_ev.weresLive;
 		s_ev.weresLive = 0;
 		const bool moonForced = s_ev.forcedUntil[evIdx(EventId::FULL_MOON)] > nowMs;
@@ -2544,13 +2545,15 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Christmas (#59): the calendar record every 10 s (written at boot for every id: in the KV cache); the
-	// raid cities' goblins every 3 s while the calendar is on (10 s while no city is raided); the Santas every 30 s.
+	// --- Christmas: the scheduler's "christmas" window every 10 s (occ = the window's start); the
+	// raid cities' goblins every 3 s while it is on (10 s while no city is raided); the Santas every 30 s.
 	if (nowMs >= s_xmas.nextKvMs) {
 		s_xmas.nextKvMs = nowMs + 10000;
 		const bool was = s_xmas.kvActive;
-		s_xmas.kvActive = botcompat::kvMapBool("seasonal", "christmas", "active", false, &s_xmas.kvFound);
-		s_xmas.occ = std::llround(botcompat::kvMapNumber("seasonal", "christmas", "occ", 0));
+		const auto ev = botcompat::eventView("christmas");
+		s_xmas.kvFound = ev.found;
+		s_xmas.kvActive = ev.active;
+		s_xmas.occ = ev.active ? ev.start : 0;
 		if (was != s_xmas.kvActive) {
 			g_logger().info("[EVENT] christmas world kv={} active={} occ={} santas={}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas);
 			s_xmas.nextSantaMs = 0;

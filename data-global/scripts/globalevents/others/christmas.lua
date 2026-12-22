@@ -1,6 +1,3 @@
-local SANTA_FROM, SANTA_TO = { month = 12, day = 12 }, { month = 12, day = 31 }
-local RAID_FROM, RAID_TO = { month = 12, day = 20 }, { month = 12, day = 28 }
-
 local WAVE_SIZE = 25
 
 local santaCities = {
@@ -43,26 +40,14 @@ local raidWaves = {
 	{ delay = 3 * 60 * 1000, text = "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward." },
 }
 
--- With data/scripts/seasonal loaded, the event follows its Seasonal window ("christmas", server
--- save to server save) and the raid sub-window counts server-save days; without it, the calendar
--- day as before.
-local function inRange(from, to)
-	local d = os.date("*t")
-	if Seasonal then
-		if not Seasonal.isActive("christmas") then
-			return false
-		end
-		d = Seasonal.gameDate()
-	end
-	local value = d.month * 100 + d.day
-	return value >= from.month * 100 + from.day and value <= to.month * 100 + to.day
+-- The dates are in data/XML/events.xml: "christmas" (Santa) and the hidden "christmas_raids" (the
+-- Grynch Clan raids).
+local function santaActive()
+	return EventsScheduler.isActive("christmas")
 end
 
-local function santaActive()
-	if Seasonal then
-		return Seasonal.isActive("christmas")
-	end
-	return inRange(SANTA_FROM, SANTA_TO)
+local function raidActive()
+	return EventsScheduler.isActive("christmas_raids")
 end
 
 local function logInfo(text)
@@ -80,7 +65,7 @@ function santaStartup.onStartup()
 		logInfo("Christmas event is active.")
 	end
 
-	if inRange(RAID_FROM, RAID_TO) then
+	if raidActive() then
 		logInfo("Christmas raids event are active.")
 	end
 	return true
@@ -98,7 +83,7 @@ end
 
 local goblinRaid = GlobalEvent("GrynchGoblinRaid")
 function goblinRaid.onThink(interval)
-	if not inRange(RAID_FROM, RAID_TO) then
+	if not raidActive() then
 		return true
 	end
 
