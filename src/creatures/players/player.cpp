@@ -1187,7 +1187,7 @@ void Player::addSkillAdvance(skills_t skill, uint64_t count) {
 	}
 
 	if (sendUpdateSkills) {
-		sendSkills();
+		m_skillsDirty = true;
 		sendStats();
 	}
 }
@@ -1803,6 +1803,37 @@ void Player::updateInputAnalyzer(CombatType_t type, int32_t amount, const std::s
 		client->sendUpdateInputAnalyzer(type, amount, target);
 	}
 	forwardToCastViewers([type, amount, target](ProtocolGame* v) { v->sendUpdateInputAnalyzer(type, amount, target); });
+}
+
+void Player::markManagedItemActivity() {
+	m_lastManagedItemActivity = OTSYS_TIME();
+}
+
+bool Player::isManagedItemBatchActive() const {
+	return m_lastManagedItemActivity != 0 && (OTSYS_TIME() - m_lastManagedItemActivity) < 500;
+}
+
+void Player::scheduleBatchInventoryUpdate() {
+	m_batchInventoryUpdateScheduled = true;
+}
+
+void Player::executeBatchInventoryUpdate() {
+	if (!m_batchInventoryUpdateScheduled) {
+		return;
+	}
+	m_batchInventoryUpdateScheduled = false;
+
+	updateInventoryWeight();
+	updateItemsLight();
+	sendInventoryIds();
+	sendStats();
+
+	for (const auto &[containerId, containerInfo] : openContainers) {
+		const auto &container = containerInfo.container;
+		if (container && container->getTopParent() == getPlayer()) {
+			onSendContainer(container);
+		}
+	}
 }
 
 void Player::createLeaderTeamFinder(NetworkMessage &msg) const {
@@ -3701,7 +3732,7 @@ void Player::addManaSpent(uint64_t amount) {
 
 	if (sendUpdateStats) {
 		sendStats();
-		sendSkills();
+		m_skillsDirty = true;
 	}
 }
 
@@ -3716,7 +3747,7 @@ void Player::addExperience(const std::shared_ptr<Creature> &target, uint64_t exp
 		return;
 	}
 
-	g_callbacks().executeCallback(EventCallback_t::playerOnGainExperience, &EventCallback::playerOnGainExperience, getPlayer(), target, std::ref(exp), std::ref(rawExp));
+	g_callbacks().executeCallback<EventCallback_t::playerOnGainExperience>(getPlayer(), target, std::ref(exp), std::ref(rawExp));
 
 	g_events().eventPlayerOnGainExperience(static_self_cast<Player>(), target, exp, rawExp);
 	if (exp == 0) {
@@ -4023,6 +4054,9 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature> &attacker, const Co
 	}
 
 	if (damage > 0) {
+		const bool multiplyElementalProtection = g_configManager().getBoolean(MULTIPLY_ELEMENTAL_PROTECTION);
+		int32_t additiveAbsorbPercent = 0;
+
 		for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
 			if (!isItemAbilityEnabled(static_cast<Slots_t>(slot))) {
 				continue;
@@ -4042,7 +4076,11 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature> &attacker, const Co
 				const int16_t &imbuementAbsorbPercent = imbuementInfo.imbuement->absorbPercent[combatTypeToIndex(combatType)];
 
 				if (imbuementAbsorbPercent != 0) {
-					damage -= std::ceil(damage * (imbuementAbsorbPercent / 100.));
+					if (multiplyElementalProtection) {
+						damage -= std::ceil(damage * (imbuementAbsorbPercent / 100.));
+					} else {
+						additiveAbsorbPercent += imbuementAbsorbPercent;
+					}
 				}
 			}
 
@@ -4071,7 +4109,11 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature> &attacker, const Co
 				}
 
 				if (totalAbsorbPercent != 0) {
-					damage -= std::round(damage * (totalAbsorbPercent / 100.0));
+					if (multiplyElementalProtection) {
+						damage -= std::round(damage * (totalAbsorbPercent / 100.0));
+					} else {
+						additiveAbsorbPercent += totalAbsorbPercent;
+					}
 
 					const auto charges = item->getAttribute<uint16_t>(ItemAttribute_t::CHARGES);
 					if (charges != 0) {
@@ -4079,6 +4121,12 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature> &attacker, const Co
 					}
 				}
 			}
+		}
+
+		// Additive mode: items + imbuements are summed and applied once
+		if (!multiplyElementalProtection && additiveAbsorbPercent != 0) {
+			additiveAbsorbPercent = std::clamp<int32_t>(additiveAbsorbPercent, g_configManager().getNumber(MIN_ELEMENTAL_RESISTANCE), 100);
+			damage -= static_cast<int32_t>(std::round(damage * (additiveAbsorbPercent / 100.0)));
 		}
 
 		// Vocation absorb
@@ -5936,6 +5984,9 @@ void Player::updateDamageReductionFromItemAbility(
 }
 
 double_t Player::calculateDamageReduction(double_t currentTotal, int16_t resistance) const {
+	if (!g_configManager().getBoolean(MULTIPLY_ELEMENTAL_PROTECTION)) {
+		return currentTotal + resistance;
+	}
 	return (100 - currentTotal) / 100.0 * resistance + currentTotal;
 }
 
@@ -8817,6 +8868,15 @@ void Player::onThink(uint32_t interval) {
 			triggerTranscendence();
 			triggerMomentum();
 		}
+		// Upstream #1184 defers the inventory refresh and the skills packet to onThink. Bots return above the
+		// flush below, so flush here: the weight/light refresh matters to the bot, the skills packet to its cast viewers.
+		if (m_batchInventoryUpdateScheduled) {
+			executeBatchInventoryUpdate();
+		}
+		if (m_skillsDirty) {
+			m_skillsDirty = false;
+			sendSkills();
+		}
 		return;
 	}
 
@@ -8828,6 +8888,15 @@ void Player::onThink(uint32_t interval) {
 		setCastBroadcasting(false);
 		sendTextMessage(MESSAGE_STATUS, "Player cast has been disabled on this server.");
 		g_logger().info("[Cast] {}: cast stopped, allowPlayerCast is now false", getName());
+	}
+
+	if (m_batchInventoryUpdateScheduled) {
+		executeBatchInventoryUpdate();
+	}
+
+	if (m_skillsDirty) {
+		m_skillsDirty = false;
+		sendSkills();
 	}
 
 	MessageBufferTicks += interval;
@@ -8885,15 +8954,23 @@ void Player::postAddNotification(const std::shared_ptr<Thing> &thing, const std:
 			requireListUpdate = oldParent != getPlayer();
 		}
 
-		updateInventoryWeight();
-		updateItemsLight();
-		sendInventoryIds();
-		sendStats();
+		if (isManagedItemBatchActive()) {
+			scheduleBatchInventoryUpdate();
+		} else {
+			updateInventoryWeight();
+			updateItemsLight();
+			sendInventoryIds();
+			sendStats();
+		}
 	}
 
 	if (const auto &item = thing->getItem()) {
 		if (const auto &container = item->getContainer()) {
-			onSendContainer(container);
+			if (isManagedItemBatchActive()) {
+				scheduleBatchInventoryUpdate();
+			} else {
+				onSendContainer(container);
+			}
 		}
 
 		if (shopOwner && !scheduledSaleUpdate && requireListUpdate) {
@@ -8961,10 +9038,14 @@ void Player::postRemoveNotification(const std::shared_ptr<Thing> &thing, const s
 			requireListUpdate = copyNewParent != getPlayer();
 		}
 
-		updateInventoryWeight();
-		updateItemsLight();
-		sendInventoryIds();
-		sendStats();
+		if (isManagedItemBatchActive()) {
+			scheduleBatchInventoryUpdate();
+		} else {
+			updateInventoryWeight();
+			updateItemsLight();
+			sendInventoryIds();
+			sendStats();
+		}
 	}
 
 	if (const auto &item = copyThing->getItem()) {
@@ -8974,7 +9055,11 @@ void Player::postRemoveNotification(const std::shared_ptr<Thing> &thing, const s
 			if (container->isRemoved() || !Position::areInRange<1, 1, 0>(getPosition(), container->getPosition())) {
 				autoCloseContainers(container);
 			} else if (container->getTopParent() == getPlayer()) {
-				onSendContainer(container);
+				if (isManagedItemBatchActive()) {
+					scheduleBatchInventoryUpdate();
+				} else {
+					onSendContainer(container);
+				}
 			} else if (const auto &topContainer = std::dynamic_pointer_cast<Container>(container->getTopParent())) {
 				if (const auto &depotChest = std::dynamic_pointer_cast<DepotChest>(topContainer)) {
 					bool isOwner = false;

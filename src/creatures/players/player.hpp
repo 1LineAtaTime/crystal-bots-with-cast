@@ -1386,6 +1386,11 @@ public:
 
 	void updateInputAnalyzer(CombatType_t type, int32_t amount, const std::string &target) const;
 
+	void markManagedItemActivity();
+	bool isManagedItemBatchActive() const;
+	void scheduleBatchInventoryUpdate();
+	void executeBatchInventoryUpdate();
+
 	void createLeaderTeamFinder(NetworkMessage &msg) const;
 	void sendLeaderTeamFinder(bool reset) const;
 	void sendTeamFinderList() const;
@@ -1953,6 +1958,9 @@ private:
 	int64_t nextRingAction = 0;
 	int64_t nextMarketAction = 0;
 	int64_t lastQuickLootNotification = 0;
+	int64_t m_lastManagedItemActivity = 0;
+	bool m_batchInventoryUpdateScheduled = false;
+	bool m_skillsDirty = false;
 	int64_t lastWalking = 0;
 	uint64_t asyncOngoingTasks = 0;
 

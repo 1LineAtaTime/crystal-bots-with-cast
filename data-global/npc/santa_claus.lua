@@ -81,7 +81,8 @@ local veryRareItems = {
 }
 
 local function getReward()
-	local rewardTable = {}
+	-- Rolls above 90 fall back to a normal present.
+	local rewardTable = normalItems
 	local random = math.random(100)
 	-- Rarest first: checking <= 90 first left the other branches unreachable and
 	-- an empty table for rolls 91-100 (math.random(0) -> Lua error, no present).
