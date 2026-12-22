@@ -232,6 +232,12 @@ function rules.manual()
 	return { type = "manual" }
 end
 
+-- The window comes from the server's event schedule (data/XML/events.xml, by id): the runtime
+-- asks EventsScheduler; this module generates nothing for it.
+function rules.scheduler()
+	return { type = "scheduler" }
+end
+
 function rules.external(spec)
 	return { type = "external", rule = spec and spec.rule or nil }
 end

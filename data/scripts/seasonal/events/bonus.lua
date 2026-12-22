@@ -1,4 +1,4 @@
--- Bonus weekends: the rates come from definitions.lua (rates = {...}); this only announces.
+-- Bonus weekends: the dates and rates come from data/XML/events.xml; this only announces.
 local function announce(id, text, extra)
 	local spec = {
 		onStart = function()
@@ -12,7 +12,6 @@ local function announce(id, text, extra)
 end
 announce("bonus_xp_skill", "The XP/Skill Event has begun: double experience and skill progression until the next server save of its last day!")
 announce("bonus_rapid_respawn", "Rapid Respawn has begun: creatures respawn five times faster!")
-announce("bonus_double_loot", "Double Loot has begun: creatures drop twice the loot!")
 
 -- Double Daily Reward (March): the multiplier is the `dailyReward` rate (runtime applyRates ->
 -- KV eventscheduler/daily-reward-multiplier, read by the C++ DailyRewards for the claim and the
