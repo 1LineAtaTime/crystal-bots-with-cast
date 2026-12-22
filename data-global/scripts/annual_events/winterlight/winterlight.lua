@@ -17,7 +17,7 @@
 -- after a live end (GM stop / no restart) the Svargrond boat goes inert again, the island boat
 -- keeps bringing people back.
 -- Each teleport piece also carries a solid boat-hull item (30338/30339 on both boats), so the
--- tile refused every step onto it (#21). While a boat is open its solid items are taken off the
+-- tile refused every step onto it. While a boat is open its solid items are taken off the
 -- teleport pieces and put back when it closes. The tile keeps TILESTATE_TELEPORT, so bot and
 -- monster pathfinding still never step on it (Tile::queryAdd); only a deliberate step does.
 --
@@ -124,8 +124,8 @@ end
 
 -- The island boat lies on walkable sea (629, a swimming tile). Tile::postAddNotification runs
 -- the teleport before the tile's step-in scripts, so swimming.lua then dresses the player who
--- has already landed in Svargrond in the swimming outfit, which only a later swim takes off
--- (#21). This position step-in runs first; right after the step it takes the swimming outfit
+-- has already landed in Svargrond in the swimming outfit, which only a later swim takes off.
+-- This position step-in runs first; right after the step it takes the swimming outfit
 -- off again if the player no longer stands on a swimming tile.
 local SWIM_LOOKTYPE = 267
 local islandBoatStep = MoveEvent()

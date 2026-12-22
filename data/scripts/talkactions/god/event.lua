@@ -226,6 +226,32 @@ function eventCommand.onSay(player, words, param)
 	-- create log
 	logCommand(player, words, param)
 
+	-- fork: GM test actions and extra info lines (data/scripts/lib/event_actions.lua)
+	if EventActions then
+		local actionText = EventActions.run(player, param)
+		if actionText then
+			logger.info("[Event] {}: /event {} -> {}", player:getName(), param, (actionText:gsub("\n", " | ")))
+			reply(player, actionText)
+			return true
+		end
+		local verb, name, rest = tostring(param or ""):match("^%s*(%S+)%s+(%S+)%s*(.-)%s*$")
+		local id = verb and verb:lower() == "info" and EventActions.resolve(name)
+		if id then
+			local args = {}
+			for word in rest:gmatch("%S+") do
+				args[#args + 1] = word
+			end
+			local lines = { runEventCommand(player, "info " .. id) }
+			for _, line in ipairs(EventActions.infoLines(player, id, args, rest)) do
+				lines[#lines + 1] = line
+			end
+			local text = table.concat(lines, "\n")
+			logger.info("[Event] {}: /event {} -> {}", player:getName(), param, (text:gsub("\n", " | ")))
+			reply(player, text)
+			return true
+		end
+	end
+
 	local text = runEventCommand(player, param)
 	logger.info("[Event] {}: /event {} -> {}", player:getName(), param, (text:gsub("\n", " | ")))
 	reply(player, text)
