@@ -16,7 +16,10 @@ npcConfig.walkRadius = 0
 
 npcConfig.outfit = {
 	lookType = 128,
-	lookHead = 82, lookBody = 82, lookLegs = 101, lookFeet = 82,
+	lookHead = 82,
+	lookBody = 82,
+	lookLegs = 101,
+	lookFeet = 82,
 }
 
 npcConfig.flags = {
