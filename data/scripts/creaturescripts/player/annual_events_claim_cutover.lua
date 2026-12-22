@@ -1,6 +1,9 @@
--- Fork only; goes with data/scripts/seasonal at the end of the events port. Claims made under the old
--- event manager (player KV "seasonal", "<event>-<what>" = the start of the event's window) move to the
--- event's own KV the first time the player logs in, so nobody gets a second present this year.
+-- Fork only, one-time claims migration of the events port. The old event
+-- manager is gone; claims made under it (player KV scope "seasonal", "<event>-<what>" = the start of
+-- the event's window) move to the event's own KV the first time the player logs in, so nobody gets a
+-- second present this year. Each moved key is removed from the old scope, so the work is done once
+-- per player. Standalone: needs nothing but the player KV. Bots never log in (no onLogin), so a bot's
+-- old claims stay where they are.
 local moved = {
 	{ from = "christmas-present", scope = "christmas", key = "present" },
 	{ from = "valentine-heart-backpack", scope = "valentine", key = "heart-backpack" },
@@ -21,7 +24,7 @@ local claimEvents = { lightbearer = true }
 claimEvents.last_creep_standing = true
 claimEvents.orcsoberfest = true
 
-local claimCutover = CreatureEvent("SeasonalClaimCutover")
+local claimCutover = CreatureEvent("AnnualEventsClaimCutover")
 function claimCutover.onLogin(player)
 	local old = player:kv():scoped("seasonal")
 	if next(claimEvents) then
