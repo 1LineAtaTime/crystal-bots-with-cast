@@ -7,9 +7,26 @@ local moved = {
 	{ from = "winterlight-percht_queen", scope = "winterlight-percht", key = "participation" },
 }
 
+-- Events on AnnualEvents.claim: every old "<id>-<what>" claim becomes "claim-<what>" in the
+-- player KV scoped by the event id.
+local claimEvents = {}
+
 local claimCutover = CreatureEvent("SeasonalClaimCutover")
 function claimCutover.onLogin(player)
 	local old = player:kv():scoped("seasonal")
+	if next(claimEvents) then
+		for _, key in ipairs(old:keys() or {}) do
+			local id, what = key:match("^([%w_]+)%-(.+)$")
+			if id and claimEvents[id] then
+				local value = old:get(key)
+				local new = player:kv():scoped(id)
+				if value ~= nil and new:get("claim-" .. what) == nil then
+					new:set("claim-" .. what, value)
+				end
+				old:remove(key)
+			end
+		end
+	end
 	for _, m in ipairs(moved) do
 		local value = old:get(m.from)
 		if value ~= nil then
