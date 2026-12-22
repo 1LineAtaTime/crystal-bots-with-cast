@@ -16,7 +16,7 @@ function votingOramond.onStepIn(creature, item, position, fromPosition)
 		return true
 	end
 
-	local teleport = setting[os.date("%A")]
+	local teleport = setting[os.date("%A", GetLastServerSave())]
 	if teleport then
 		player:teleportTo(teleport)
 		fromPosition:sendMagicEffect(CONST_ME_TELEPORT)
