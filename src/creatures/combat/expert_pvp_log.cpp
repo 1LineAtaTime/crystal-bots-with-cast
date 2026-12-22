@@ -53,7 +53,8 @@ namespace expertpvp {
 		}
 		const auto attackerPlayer = attacker->getPlayer();
 		const auto targetPlayer = target->getPlayer();
-		if (!attackerPlayer || !targetPlayer || attackerPlayer == targetPlayer || !expertPvpPairDue('r', attackerPlayer->getGUID(), targetPlayer->getGUID())) {
+		if (!attackerPlayer || !targetPlayer || attackerPlayer == targetPlayer || attackerPlayer->isPartner(targetPlayer) // party area spells spare each other all the time
+		    || !expertPvpPairDue('r', attackerPlayer->getGUID(), targetPlayer->getGUID())) {
 			return result;
 		}
 		g_logger().info("[EXPERTPVP] refuse attacker={} target={} mode={} secure={} via={} reason=\"{}\"", attackerPlayer->getName(),
