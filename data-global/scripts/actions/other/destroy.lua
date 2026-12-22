@@ -247,7 +247,7 @@ local weaponIds = {
 	30398,
 	31580,
 	31614,
-	32093,
+	-- 32093 (schnitzel meat grinder): Orcsoberfest's grinder action owns it (used on the Great Schnitzel)
 	32616,
 	34155,
 	34253,
