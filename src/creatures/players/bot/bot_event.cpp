@@ -1554,7 +1554,7 @@ namespace {
 		std::vector<Position> orgerPos; // the census' live Orgers (10 s): a feeding bot with none in view walks to the nearest on its floor
 		int32_t orgersZ11 = 0, orgersZ12 = 0;
 		uint64_t orgerSeeks = 0, holeDowns = 0, ladderUps = 0, floorFails = 0, pickNoRoom = 0, pushes = 0;
-		// Rise of Devovorga: the calendar record and the core's world state (KV `devovorga`/`world`)
+		// Rise of Devovorga: the schedule (events.xml `devovorga`) and the core's world state (KV `devovorga`/`world`)
 		bool dvKvFound = false, dvKvActive = false, dvWorld = false, dvRumbled = false, dvS2done = false;
 		int32_t dvStage = 0, dvResult = -1;
 		int64_t dvOcc = 0, dvRewardUntil = 0;
@@ -6560,7 +6560,7 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 // =============================================================================================
 
 // World adapter, every 10 s: the calendar records (KV `seasonal`), the tent teleport, the cauldron (a scan of
-// the 17 spots), the island census, the core's Devovorga world state (KV `devovorga`/`world`), and the tiles
+// the 17 spots), the island census, the core's Devovorga world state (KV `devovorga`/`world`; the window from events.xml), and the tiles
 // bot pathfinding routes around while the island is open.
 void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	if (nowMs < s_od.nextMs) {
@@ -6665,7 +6665,9 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 	// --- Rise of Devovorga
 	const bool dvWas = s_od.dvKvActive, openWas = odPortalsOpen(), rewardWas = odRewardOpen();
 	const int32_t stageWas = s_od.dvStage;
-	s_od.dvKvActive = botcompat::kvMapBool("seasonal", "devovorga", "active", false, &s_od.dvKvFound);
+	const auto dv = botcompat::eventView("devovorga");
+	s_od.dvKvFound = dv.found;
+	s_od.dvKvActive = dv.active;
 	const auto w = g_kv().scoped("devovorga")->get("world");
 	s_od.dvWorld = w && std::holds_alternative<MapType>(w->getVariant());
 	if (s_od.dvWorld) {
@@ -11039,7 +11041,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 	std::string sub, a1;
 	ss >> sub >> a1;
 	if (sub == "onrun") {
-		// #68: the core's Devovorga gates ask this (devovorga.lua botOnDevoRun): a bot passes them only on a run.
+		// the core's Devovorga gates ask this (data/scripts/bot_events/devovorga.lua turnBack): a bot passes them only on a run.
 		const auto it = eventRuns_.find(bot.guid);
 		return it == eventRuns_.end() ? std::string("onrun none") : fmt::format("onrun {}", botevent::eventName(it->second.ev));
 	}

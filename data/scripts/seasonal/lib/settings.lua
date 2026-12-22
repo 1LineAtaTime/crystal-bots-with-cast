@@ -29,7 +29,6 @@ return {
 		"orcsoberfest_schnitzel",
 		"orcsoberfest_feast",
 		"orcsoberfest_feeding",
-		"devovorga",
 		"last_creep_standing",
 	},
 	-- disabled 2026-12-16 (owner: maps do not match Global): "nimmersatt", "pirates_death"

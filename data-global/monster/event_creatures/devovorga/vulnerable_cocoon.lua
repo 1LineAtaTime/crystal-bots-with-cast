@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Vulnerable Cocoon: 200000 hp, melee, stone shower on itself 200-350, heals 4500-5500, max damage 500+;
 -- the sounds. Killing it brings Devovorga.
 -- Look: RME creature list (Mateuzkl/RME-CLIENTID data/1098/creatures.xml); item looks mapped server -> client id

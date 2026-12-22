@@ -1,15 +1,12 @@
 --[[
-	Rise of Devovorga (September 1 -> 7, rewards until the end of September).
+	Rise of Devovorga ("devovorga" in data/XML/events.xml: September 1 -> 7, rewards until the end of September).
 
-	Official behaviour (Rise of Devovorga, the official Rise of Devovorga quest details, "Devovorga", "Devovorga
-	(Invincible)", "A Beautiful Girl" + transcript, the five incarnations, "Bloom of Doom", "Cocoon",
-	"Vulnerable Cocoon", "Spawn of Devovorga", the achievement pages; tibia-map-data extra/devovorga markers):
 	  * Stage 1: an energy gate on Vengoth (32948,31521,7) leads to Devovorga's lair. A Beautiful Girl (Devovorga
-	    in human form) waits there; talking to her "an uncertain amount of times with uncertain intervals" wakes
-	    her: "Devovorga has awoken.", the immortal Devovorga appears. 30 minutes later "Something is rumbling deep
-	    underground all over the world.": the five portals work and the five incarnations appear in their lairs:
-	    Anmothra (soul, Plains of Havoc, levels 20-40), Irahsae (fury, Drefia, 40-80), Teneshpar (dark knowledge,
-	    Folda, 40-160), Chikhaton (power, Edron, 160+), Phrodomo (hatred, Ghostlands, 160+).
+	    in human form) waits there; talking to her a few times, some time apart, wakes her: "Devovorga has
+	    awoken.", the immortal Devovorga appears. 30 minutes later "Something is rumbling deep underground all
+	    over the world.": the five portals work and the five incarnations appear in their lairs: Anmothra (soul,
+	    Plains of Havoc, levels 20-40), Irahsae (fury, Drefia, 40-80), Teneshpar (dark knowledge, Folda, 40-160),
+	    Chikhaton (power, Edron, 160+), Phrodomo (hatred, Ghostlands, 160+).
 	  * Stage 2: all five must be dead at the same time; each comes back 5 minutes after its death ("The <x> of
 	    Devovorga has risen again."). Done -> "The incarnations of Devovorga have been thrown back into their
 	    abyss! The threat ain't over yet. Watch out!". Not done by the server save -> back to stage 1.
@@ -31,42 +28,40 @@
 	  * Achievements: Daring Trespasser (enter Devovorga's lair), Teamplayer (enter an incarnation's lair), Slayer
 	    of <incarnation>, Cocoon of Doom (a Bloom of Doom), Devovorga's Nemesis, I Did My Part (reward room).
 
-	Crystal (the map: data-global/world/annual_events/devovorga/README.md):
-	  * Crystal's world.otbm already has all six lairs (the real map); Wangsta's 9.6 map ("[9.6] Devovorga All
-	    Areas", 2012), converted to Crystal's item ids, adds only the five surface portals (skull pillars
-	    and the energy gate). They are the boot-only overlay portals.otbm (area tag "devovorga"), loaded inside
-	    the window like the Orcsoberfest / Percht islands. The Vengoth gate and every in-lair gate are on the
-	    base map.
+	The map (data-global/world/annual_events/devovorga/README.md):
+	  * world.otbm already has all six lairs; portals.otbm adds only the five surface portals (skull pillars and
+	    the energy gate), loaded at startup while the event is on (area tag "devovorga"). The Vengoth gate and
+	    every in-lair gate are on the base map.
 	  * Every gate is a position step-in (the gates carry no destination).
 
-	OWN DEFAULTS (the official data gives none):
+	Tunable (chosen here):
 	  * the girl wakes after WAKE_TALKS greetings counted at least WAKE_GAP_S apart (any players);
-	  * where things stand in the lair: Crystal's lair (32911-32936 x 31509-31530, z10) is walled off from the east
+	  * where things stand in the lair: the lair (32911-32936 x 31509-31530, z10) is walled off from the east
 	    room the z9 hole drops into, so the Vengoth gate and that hole lead into the chamber, and a magic
-	    forcefield at its west end leads out; the girl and Devovorga stand by the cocoon (the girl's official tile,
-	    32936,31516, is the cocoon itself); the "previous area" is the z9 cave next to the hole;
+	    forcefield at its west end leads out; the girl and Devovorga stand by the cocoon; the "previous area" is
+	    the z9 cave next to the hole;
 	  * stage 3: 4 Blooms of Doom, 2 Spawns per bloom, then 6 Spawns "once more"; the Cocoon (immune) stands from
 	    stage 3 until the Vulnerable Cocoon replaces it; "Devovorga is raging!" at half health;
 	  * a restart in the middle of a stage brings that stage's creatures back at full health; the immortal
 	    Devovorga stays in the lair until stage 3;
 	  * "contributed enough": at least CONTRIB_PCT % of the creature's health in total and a hit in its last 60 s
 	    (the Creature damage map keeps the total and the last hit);
-	  * the portals refuse players outside their level range and bot players not on a Devovorga event run (#68); before the rumble they lead nowhere;
-	  * the reward room is Crystal's three treasure-chest rooms west of the lair (z10): the gate sends players to
+	  * the portals refuse players outside their level range; before the rumble they lead nowhere. A server may
+	    turn more players back at the Vengoth gate and the portals with Devovorga.turnBack(player) -> true
+	    (and keep players out of the login log line with Devovorga.quietLogin(player) -> true);
+	  * the reward room is the three treasure-chest rooms west of the lair (z10): the gate sends players to
 	    the first room, its 10840 gate leads level 40+ on into the second; chest -> reward:
 	    32879,31517 statue, 32891,31499 stone of insight, 32900,31511 the level 20 backpack (level 20+),
 	    32905,31497 the level 40 backpack (40+), 32909,31500 the level 70 backpack (70+); once per occurrence each;
-	  * the incarnations' corpse (11325, the 9.6 "slain incarnation"), no loot (Crystal's blob is no container);
+	  * the incarnations' corpse (11325, "slain incarnation"), no loot;
 	  * a failed event (no kill by the end of the window) has no message.
 
-	State: world KV `devovorga`/`world` = { occ, stage (1 asleep, 2 awake, 3 mutation), wakes, lastWake, wokeAt,
-	  day, rumbled, s2done, s2day, s3At, sub, cocoonAt, raged, result (0 running, 1 WON, 2 LOST), rewardUntil,
-	  killedAt }. Player KV `devovorga`/`eligible` = occ. Live creatures are tracked in memory.
+	State: world KV `devovorga`/`world` = { occ (the start of the event's window), stage (1 asleep, 2 awake,
+	  3 mutation), wakes, lastWake, wokeAt, dayEnds (the server save that ends stage 2), rumbled, s2done, s3At,
+	  sub, cocoonAt, raged, result (0 running, 1 WON, 2 LOST), rewardUntil, killedAt }. Player KV
+	  `devovorga`/`eligible` = occ, `devovorga`/`chest-<key>` = occ. Live creatures are tracked in memory.
 
-	GM: /event info|start|stop devovorga, and the test actions /event <action> devovorga [args]:
-	    wake | rumble | kill <name|all> | stage3 | cocoon | reset | result <0|1|2> |
-	    eligible [0|1] (0 also empties the chest claims) | tile x,y,z | xptest
-	    (/event info devovorga lists the map areas with their median x,y,z for /pos)
+	/event start|stop devovorga starts or ends it at once (the portals map loads only at startup).
 ]]
 
 local ID = "devovorga"
@@ -165,7 +160,26 @@ local MSG = {
 }
 
 local function log(fmt, ...)
-	Seasonal.log("devovorga: " .. fmt, ...)
+	logger.info("[Annual Events] {}", string.format("devovorga: " .. fmt, ...))
+end
+
+local function warn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format("devovorga: " .. fmt, ...))
+end
+
+local fmtTs = AnnualEvents.formatTime
+
+-- the first server save after ts
+local function nextServerSave(ts)
+	local hour, minute = configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME):match("^(%d+):(%d+)")
+	local date = os.date("*t", ts)
+	date.hour, date.min, date.sec, date.isdst = tonumber(hour) or 0, tonumber(minute) or 0, 0, nil
+	local save = os.time(date)
+	if save <= ts then
+		date.day = date.day + 1
+		save = os.time(date)
+	end
+	return save
 end
 
 local function inBox(pos, x1, y1, x2, y2, z1, z2)
@@ -175,13 +189,14 @@ end
 -- -----------------------------------------------------------------------------------------
 -- World state
 -- -----------------------------------------------------------------------------------------
+-- the start of the event's window (running, else in its reward days, else the next), 0 = none
 local function currentOcc()
-	local w = Seasonal.window(ID)
-	return w and w.occ or 0
+	local window = AnnualEvents.window(ID)
+	return window and window.occ or 0
 end
 
 local function freshWorld(occ)
-	return { occ = occ, stage = 1, wakes = 0, lastWake = 0, wokeAt = 0, day = 0, rumbled = false, s2done = false, s2day = 0, s3At = 0, sub = "", cocoonAt = 0, raged = false, result = 0, rewardUntil = 0, killedAt = 0 }
+	return { occ = occ, stage = 1, wakes = 0, lastWake = 0, wokeAt = 0, dayEnds = 0, rumbled = false, s2done = false, s3At = 0, sub = "", cocoonAt = 0, raged = false, result = 0, rewardUntil = 0, killedAt = 0 }
 end
 
 local function getWorld()
@@ -206,10 +221,10 @@ end
 local function runningWorld()
 	local w = getWorld()
 	local occ = currentOcc()
-	if occ ~= 0 and w.occ ~= occ and Seasonal.isActive(ID) then
+	if occ ~= 0 and w.occ ~= occ and EventsScheduler.isActive(ID) then
 		w = freshWorld(occ)
 		setWorld(w)
-		log("new occurrence %s: stage 1", Seasonal.fmtTs(occ))
+		log("new occurrence %s: stage 1", fmtTs(occ))
 	end
 	return w
 end
@@ -263,7 +278,7 @@ end
 local function spawn(role, name, pos)
 	local m = Game.createMonster(name, pos, true, true)
 	if not m then
-		Seasonal.warn("devovorga: could not spawn %s at %d,%d,%d", name, pos.x, pos.y, pos.z)
+		warn("could not spawn %s at %d,%d,%d", name, pos.x, pos.y, pos.z)
 		return nil
 	end
 	m:registerEvent("DevovorgaDeath")
@@ -386,9 +401,9 @@ local function stageText(w)
 		return string.format("1 asleep (wakes %d/%d)", w.wakes, WAKE_TALKS)
 	elseif w.stage == 2 then
 		if w.s2done then
-			return string.format("2 done, stage 3 at %s", Seasonal.fmtTs(w.s3At))
+			return string.format("2 done, stage 3 at %s", fmtTs(w.s3At))
 		end
-		return w.rumbled and "2 incarnations" or string.format("2 awake, rumble at %s", Seasonal.fmtTs(w.wokeAt + RUMBLE_S))
+		return w.rumbled and "2 incarnations" or string.format("2 awake, rumble at %s", fmtTs(w.wokeAt + RUMBLE_S))
 	end
 	return "3 (" .. tostring(w.sub) .. ")"
 end
@@ -437,12 +452,12 @@ function D.wake(w, why)
 	if w.stage ~= 1 or w.result ~= 0 then
 		return false
 	end
-	w.stage, w.wokeAt, w.day, w.rumbled = 2, os.time(), Seasonal.today(), false
+	w.stage, w.wokeAt, w.dayEnds, w.rumbled = 2, os.time(), nextServerSave(os.time()), false
 	setWorld(w)
 	removeGirl()
 	spawn("invincible", "Devovorga (Invincible)", POS.devovorga)
 	Game.broadcastMessage(MSG.awoken, MESSAGE_EVENT_ADVANCE)
-	log("Devovorga has awoken (%s); the rumble at %s", why or "?", Seasonal.fmtTs(w.wokeAt + RUMBLE_S))
+	log("Devovorga has awoken (%s); the rumble at %s", why or "?", fmtTs(w.wokeAt + RUMBLE_S))
 	return true
 end
 
@@ -496,18 +511,17 @@ end
 
 local function onIncarnationsDown(w)
 	if w.stage == 2 then
-		w.s2done, w.s2day = true, Seasonal.today()
-		local nextSS = Seasonal.Calendar.dayStartTs(w.s2day + 1, Seasonal.ssOffset)
-		w.s3At = nextSS + math.random(S3_MIN_H * 3600, S3_MAX_H * 3600)
+		w.s2done = true
+		w.s3At = nextServerSave(os.time()) + math.random(S3_MIN_H * 3600, S3_MAX_H * 3600)
 		setWorld(w)
 		Game.broadcastMessage(MSG.thrown2, MESSAGE_EVENT_ADVANCE)
-		log("stage 2 done: the incarnations fell together; stage 3 at %s", Seasonal.fmtTs(w.s3At))
+		log("stage 2 done: the incarnations fell together; stage 3 at %s", fmtTs(w.s3At))
 	elseif w.stage == 3 and w.sub == "incarn" then
 		w.sub, w.cocoonAt = "cocoonWait", os.time() + COCOON_DELAY_S
 		setWorld(w)
 		Game.broadcastMessage(MSG.thrown3, MESSAGE_EVENT_ADVANCE)
 		throwUp()
-		log("stage 3: the incarnations fell together again; the cocoon at %s", Seasonal.fmtTs(w.cocoonAt))
+		log("stage 3: the incarnations fell together again; the cocoon at %s", fmtTs(w.cocoonAt))
 	end
 end
 
@@ -580,8 +594,7 @@ D.applyRegen = applyRegen
 
 local function win(w)
 	w.result, w.killedAt = 1, os.time()
-	local win_ = Seasonal.window(ID)
-	w.rewardUntil = (win_ and (tonumber(win_.rewardUntil) or 0) > os.time()) and win_.rewardUntil or (os.time() + 23 * 86400)
+	w.rewardUntil = D.rewardEnd()
 	w.sub = "won"
 	setWorld(w)
 	clearAll()
@@ -594,7 +607,7 @@ local function win(w)
 			n = n + 1
 		end
 	end
-	log("Devovorga is dead: WON, rewards until %s (regeneration for %d online)", Seasonal.fmtTs(w.rewardUntil), n)
+	log("Devovorga is dead: WON, rewards until %s (regeneration for %d online)", fmtTs(w.rewardUntil), n)
 end
 
 -- -----------------------------------------------------------------------------------------
@@ -682,7 +695,7 @@ death:register()
 -- The tick: rumble, respawns, the day reset, stage 3, the cocoon, the rage
 -- -----------------------------------------------------------------------------------------
 local function tick()
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local w = runningWorld()
@@ -690,7 +703,7 @@ local function tick()
 	if w.result ~= 0 then
 		return
 	end
-	if w.stage == 2 and not w.s2done and w.day ~= 0 and Seasonal.today() > w.day then
+	if w.stage == 2 and not w.s2done and w.dayEnds ~= 0 and now >= w.dayEnds then
 		-- not done by the server save: back to stage 1
 		local old = w
 		w = freshWorld(old.occ)
@@ -739,7 +752,7 @@ local function startTick()
 		end
 		local ok, err = pcall(tick)
 		if not ok then
-			Seasonal.warn("devovorga: tick failed: %s", tostring(err))
+			warn("tick failed: %s", tostring(err))
 		end
 		addEvent(loop, TICK_MS)
 	end
@@ -750,7 +763,7 @@ end
 -- The girl
 -- -----------------------------------------------------------------------------------------
 function D.onGirlGreet(npc, player)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local w = runningWorld()
@@ -796,17 +809,13 @@ local function toRewardRoom(player)
 	travel(player, POS.rewardA, "entered the reward room")
 end
 
--- the reward room through any gate while the world reward runs; false = not handled
--- bot players pass the Vengoth gate and the portals only on a Rise of Devovorga event run (the bot engine's
--- strategy); any other bot walk is turned back as before
-local function botOnDevoRun(player)
-	if not Game.botCommand then
-		return false
-	end
-	local reply = Game.botCommand(player:getName(), "event onrun", "devovorga")
-	return type(reply) == "string" and reply:find("onrun devo_", 1, true) ~= nil
+-- Devovorga.turnBack(player) (optional, set by the server): true turns the player back at the Vengoth
+-- gate and the portals without a word
+local function turnedBack(player)
+	return D.turnBack ~= nil and D.turnBack(player) == true
 end
 
+-- the reward room through any gate while the world reward runs; false = not handled
 local function rewardGate(player, fromPosition)
 	if not D.rewardActive() then
 		return false
@@ -821,8 +830,8 @@ local function rewardGate(player, fromPosition)
 end
 
 -- a way OUT (a lair gate, the chamber exit) while the world reward runs: an eligible character goes on to the
--- reward room, anyone else leaves as usual. Only the ways IN refuse (rewardGate): refusing here trapped a
--- non-eligible character in a lair once the event was won (bot arm, Chikhaton's lair)
+-- reward room, anyone else leaves as usual. Only the ways IN refuse (rewardGate): refusing here would trap a
+-- non-eligible character in a lair once the event was won
 local function rewardExitGate(player)
 	if D.rewardActive() and D.isEligible(player) then
 		toRewardRoom(player)
@@ -837,14 +846,14 @@ function vengothGate.onStepIn(creature, item, position, fromPosition)
 	if not player then
 		return true
 	end
-	if player:isBotPlayer() and not botOnDevoRun(player) then
+	if turnedBack(player) then
 		pushBack(player, fromPosition)
 		return true
 	end
 	if rewardGate(player, fromPosition) then
 		return true
 	end
-	if not Seasonal.isActive(ID) or getWorld().result ~= 0 then
+	if not EventsScheduler.isActive(ID) or getWorld().result ~= 0 then
 		pushBack(player, fromPosition, MSG.portalAsleep)
 		return true
 	end
@@ -877,7 +886,7 @@ lairExit:register()
 local hole = MoveEvent()
 function hole.onStepIn(creature, item, position, fromPosition)
 	local player = creature:getPlayer()
-	if not player or not Seasonal.isActive(ID) then
+	if not player or not EventsScheduler.isActive(ID) then
 		return true
 	end
 	travel(player, POS.chamber, "dropped into Devovorga's lair")
@@ -903,7 +912,7 @@ function portal.onStepIn(creature, item, position, fromPosition)
 	if not inc then
 		return true
 	end
-	if player:isBotPlayer() and not botOnDevoRun(player) then
+	if turnedBack(player) then
 		pushBack(player, fromPosition)
 		return true
 	end
@@ -911,7 +920,7 @@ function portal.onStepIn(creature, item, position, fromPosition)
 		return true
 	end
 	local w = getWorld()
-	if not Seasonal.isActive(ID) or w.result ~= 0 or w.stage ~= 3 and not (w.stage == 2 and w.rumbled) then
+	if not EventsScheduler.isActive(ID) or w.result ~= 0 or w.stage ~= 3 and not (w.stage == 2 and w.rumbled) then
 		pushBack(player, fromPosition, MSG.portalAsleep)
 		log("%s at the %s portal: not working yet", player:getName(), inc.key)
 		return true
@@ -989,8 +998,8 @@ rewardInner:register()
 -- -----------------------------------------------------------------------------------------
 -- Reward chests
 -- -----------------------------------------------------------------------------------------
--- once per occurrence, keyed to the world's occurrence: Seasonal.claim keys to the public record, which
--- after the window describes the NEXT occurrence, while the reward room stays open until the month ends
+-- once per occurrence, keyed to the world's occurrence: the reward room stays open until the month ends,
+-- past the event's own reward days
 local function chestClaimed(player, key)
 	local occ = getWorld().occ
 	return occ ~= 0 and player:kv():scoped(ID):get("chest-" .. key) == occ
@@ -1065,7 +1074,7 @@ function D.expFor(target, gained)
 	return gained
 end
 
-local exp = EventCallback("SeasonalDevovorgaExperience")
+local exp = EventCallback("DevovorgaExperience")
 function exp.playerOnGainExperience(player, target, gained, rawExp)
 	return D.expFor(target, gained)
 end
@@ -1087,9 +1096,9 @@ local function inAnyLair(pos)
 	return nil
 end
 
-local login = CreatureEvent("SeasonalDevovorgaLogin")
+local login = CreatureEvent("DevovorgaLogin")
 function login.onLogin(player)
-	local active = Seasonal.isActive(ID)
+	local active = EventsScheduler.isActive(ID)
 	local rewardOn, w = D.rewardActive()
 	local texts = {}
 	if rewardOn then
@@ -1105,8 +1114,8 @@ function login.onLogin(player)
 			elseif w.stage == 2 then
 				texts[1] = MSG.rumble
 			else
-				local win_ = Seasonal.window(ID)
-				local first = win_ and Seasonal.today() == Seasonal.Calendar.eventDay(win_.startTs, Seasonal.ssOffset)
+				local win_ = AnnualEvents.window(ID)
+				local first = win_ and os.time() < nextServerSave(win_.startTs)
 				texts[1] = first and MSG.loginDay1 or MSG.loginLater
 			end
 		end
@@ -1114,7 +1123,7 @@ function login.onLogin(player)
 	for _, t in ipairs(texts) do
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, t)
 	end
-	if #texts > 0 and not player:isBotPlayer() then
+	if #texts > 0 and not (D.quietLogin and D.quietLogin(player)) then
 		log("login message to %s: %s", player:getName(), texts[1]:sub(1, 60))
 	end
 	-- in a lair with the event over (no reward room either): out to the portal
@@ -1129,13 +1138,25 @@ end
 login:register()
 
 -- -----------------------------------------------------------------------------------------
--- Calendar hooks
+-- The schedule
 -- -----------------------------------------------------------------------------------------
 function D.mapLoaded()
-	return SEASONAL_OVERLAY_AREAS ~= nil and SEASONAL_OVERLAY_AREAS.devovorga == ID
+	return AnnualEvents.overlayLoaded(ID)
 end
 
-Seasonal.content(ID, {
+-- the end of an occurrence (the startup after it, or a GM stop): a world not won by then has lost
+local function finish()
+	local w = getWorld()
+	if w.result == 0 then
+		w.result = 2
+		setWorld(w)
+	end
+	clearAll()
+	removeExit()
+	log("ended: %s", w.result == 1 and "WON" or "LOST")
+end
+
+AnnualEvents.register(ID, {
 	overlay = {
 		area = "devovorga",
 		map = DIR .. "portals.otbm",
@@ -1143,7 +1164,7 @@ Seasonal.content(ID, {
 	onStart = function(ctx)
 		setWorld(freshWorld(ctx.occ))
 		Game.broadcastMessage(MSG.loginDay1, MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", fmtTs(ctx.occ), fmtTs(ctx.endTs), fmtTs(ctx.rewardUntil))
 	end,
 	onActive = function(ctx)
 		local w = runningWorld()
@@ -1156,184 +1177,23 @@ Seasonal.content(ID, {
 	end,
 	onInactive = function()
 		LIVE.gen = LIVE.gen + 1
-		clearAll()
-		removeExit()
+		finish()
 	end,
-	onEnd = function(ctx)
-		local w = getWorld()
-		if w.result == 0 then
-			w.result = 2
-			setWorld(w)
+	onEnd = function()
+		-- a later occurrence may already run (its own onStart starts a fresh world)
+		if not EventsScheduler.isActive(ID) then
+			finish()
 		end
-		clearAll()
-		removeExit()
-		log("ended: %s", w.result == 1 and "WON" or "LOST")
 	end,
 })
 
--- -----------------------------------------------------------------------------------------
--- GM
--- -----------------------------------------------------------------------------------------
-local function gmKill(player, what)
-	what = (what or ""):lower()
-	local n = 0
-	for _, role in ipairs(ROLES) do
-		for _, cid in ipairs(LIVE.roles[role] or {}) do
-			local m = Monster(cid)
-			if m and (what == "all" or m:getName():lower():find(what, 1, true)) and role ~= "invincible" and role ~= "cocoon" then
-				-- damage from the GM, so the damage map counts it as a contribution
-				local hp = m:getHealth()
-				for _ = 1, 20 do
-					if not Monster(cid) then
-						break
-					end
-					doTargetCombatHealth(player, m, COMBAT_HOLYDAMAGE, -hp * 2, -hp * 2, CONST_ME_HOLYDAMAGE)
-				end
-				n = n + 1
-			end
-		end
-	end
-	return n
-end
+-- for the server's own tools (GM commands)
+D.getWorld, D.setWorld, D.runningWorld, D.freshWorld, D.currentOcc = getWorld, setWorld, runningWorld, freshWorld, currentOcc
+D.stageText, D.alive, D.materialise, D.startStage3, D.cocoonPhase = stageText, alive, materialise, startStage3, cocoonPhase
+D.LIVE, D.ROLES, D.CHAMBER, D.LAIR_BOX, D.REWARD_CHESTS, D.EXIT_ITEM = LIVE, ROLES, CHAMBER, LAIR_BOX, REWARD_CHESTS, EXIT_ITEM
 
--- -----------------------------------------------------------------------------------------
--- /event (lib/command.lua): info, areas, test actions
--- -----------------------------------------------------------------------------------------
-local function tileText(spec)
-	local x, y, z = (spec or ""):match("(%d+),(%d+),(%d+)")
-	local tile = x and Tile(Position(tonumber(x), tonumber(y), tonumber(z)))
-	local ids = {}
-	for _, it in ipairs(tile and tile:getItems() or {}) do
-		ids[#ids + 1] = tostring(it:getId())
-	end
-	local ground = tile and tile:getGround()
-	return string.format("tile %s: %s items %s", spec, ground and ("ground " .. ground:getId()) or "no ground", #ids > 0 and table.concat(ids, ",") or "-")
+-- the reward's end for a win now: the window's reward days, else 23 days
+function D.rewardEnd()
+	local window = AnnualEvents.window(ID)
+	return (window and (tonumber(window.rewardUntil) or 0) > os.time()) and window.rewardUntil or (os.time() + 23 * 86400)
 end
-
-local function areas()
-	local list = {
-		{ name = "Vengoth gate", pos = POS.vengothGate },
-		{ name = "Devovorga's chamber", box = CHAMBER },
-		{ name = "Vengoth lair + reward rooms", box = LAIR_BOX },
-		{ name = "reward room", pos = POS.rewardA },
-	}
-	for _, inc in ipairs(INC) do
-		list[#list + 1] = { name = inc.boss .. " portal (" .. inc.key .. ")", pos = inc.portal }
-		list[#list + 1] = { name = inc.boss .. " lair", box = { x1 = inc.box[1], y1 = inc.box[2], x2 = inc.box[3], y2 = inc.box[4], z = inc.box[5] } }
-	end
-	return list
-end
-
-Seasonal.gm(ID, {
-	info = function(player)
-		local w = runningWorld()
-		local counts = {}
-		for _, r in ipairs(ROLES) do
-			counts[#counts + 1] = r .. "=" .. alive(r)
-		end
-		return string.format("active=%s occ=%s stage=%s result=%d reward=%s until=%s eligible=%s girl=%s overlay=%s exit=%s %s", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(w.occ), stageText(w), w.result, tostring(D.rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), player and tostring(D.isEligible(player)) or "-", tostring(LIVE.girl ~= nil and Npc(LIVE.girl) ~= nil), tostring(D.mapLoaded()), tostring(Tile(POS.exit) ~= nil and Tile(POS.exit):getItemById(EXIT_ITEM) ~= nil), table.concat(counts, " "))
-	end,
-	areas = areas,
-	actions = {
-		wake = {
-			run = function()
-				local w = runningWorld()
-				return D.wake(w, "GM") and "awake" or ("not in stage 1: " .. stageText(w))
-			end,
-		},
-		rumble = {
-			run = function()
-				local w = runningWorld()
-				return D.rumble(w, "GM") and "rumbled" or ("no rumble: " .. stageText(w))
-			end,
-		},
-		kill = {
-			usage = "[all|<role>|<name>]",
-			run = function(player, args, rest)
-				return string.format("killed %d (%s)", gmKill(player, rest ~= "" and rest or "all"), rest)
-			end,
-		},
-		stage3 = {
-			run = function()
-				local w = runningWorld()
-				w.stage, w.s2done, w.s3At = 2, true, os.time()
-				setWorld(w)
-				startStage3(w, "GM")
-				return "stage 3: " .. stageText(getWorld())
-			end,
-		},
-		cocoon = {
-			run = function()
-				local w = runningWorld()
-				if w.stage == 3 and w.sub == "cocoonWait" then
-					cocoonPhase(w, "GM")
-					return "cocoon"
-				end
-				return "not waiting for the cocoon: " .. stageText(w)
-			end,
-		},
-		reset = {
-			run = function()
-				local w = freshWorld(currentOcc())
-				setWorld(w)
-				if Seasonal.isActive(ID) then
-					materialise(w)
-				end
-				return "reset to stage 1"
-			end,
-		},
-		result = {
-			usage = "<0|1|2>",
-			run = function(player, args)
-				local w = runningWorld()
-				local n = tonumber(args[1])
-				if not n then
-					return "usage: /event result devovorga <0|1|2>"
-				end
-				w.result = n
-				if w.result == 1 then
-					local win_ = Seasonal.window(ID)
-					w.rewardUntil = (win_ and (tonumber(win_.rewardUntil) or 0) > os.time()) and win_.rewardUntil or (os.time() + 23 * 86400)
-				end
-				setWorld(w)
-				return "result " .. w.result
-			end,
-		},
-		eligible = {
-			usage = "[0|1]",
-			run = function(player, args)
-				if args[1] == "0" then
-					player:kv():scoped(ID):remove("eligible")
-					for _, r in ipairs(REWARD_CHESTS) do
-						player:kv():scoped(ID):remove("chest-" .. r.key)
-					end
-				elseif args[1] == "1" then
-					player:kv():scoped(ID):set("eligible", getWorld().occ)
-				end
-				return "eligible=" .. tostring(D.isEligible(player))
-			end,
-		},
-		tile = {
-			usage = "<x,y,z>",
-			run = function(player, args)
-				return tileText(args[1])
-			end,
-		},
-		xptest = {
-			run = function()
-				local function fake(race)
-					return {
-						getMonster = function(self)
-							return { getType = function()
-								return { Bestiaryrace = function()
-									return race
-								end }
-							end }
-						end,
-					}
-				end
-				return string.format("xp extra-dimensional 1000 -> %d, demon 1000 -> %d", D.expFor(fake(BESTY_RACE_EXTRA_DIMENSIONAL), 1000), D.expFor(fake(BESTY_RACE_DEMON), 1000))
-			end,
-		},
-	},
-})

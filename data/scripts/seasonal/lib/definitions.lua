@@ -54,7 +54,6 @@ return function(Calendar)
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", rule = R.scheduler() },
 		{ id = "orcsoberfest_bonus", name = "Orcsoberfest Reward", kind = "bonus", rule = R.scheduler() },
 		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
-		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", rule = R.scheduler() },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", rule = R.scheduler() },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },
 
