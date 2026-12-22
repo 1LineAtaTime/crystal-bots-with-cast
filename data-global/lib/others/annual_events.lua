@@ -14,6 +14,24 @@
 
 	Call it from onStartup while the event is active. The maps stay until the next restart. The
 	state lives in globals, so /reload scripts keeps it.
+
+	AnnualEvents.register(id, content) wires an event's content to the schedule: at startup, and
+	for a GM's /event start|stop (EventCommands), it places and removes NPCs, runs city waves,
+	loads an overlay and calls the event's hooks.
+
+	content = {
+		npcs = { { name = "Ned Nobel", pos = Position(...) }, ... },  -- placed while the event is on
+		waves = { monster = "...", size = 25, interval = 3600, firstDelay = 60,
+		          cities = { { name = "Thais", from = Position(...), to = Position(...) }, ... },
+		          messages = { { delay = 0, text = "... %s ..." }, ... } },  -- %s = the city
+		overlay = { ... },                  -- AnnualEvents.loadOverlay, startup only
+		onStart = function(ctx) end,        -- once per occurrence (kept in the event's KV)
+		onEnd = function(ctx) end,          -- once per occurrence, at the first startup after it
+		onActive = function(ctx) end,       -- every startup while on, and a GM start
+		onInactive = function(ctx) end,     -- a GM stop
+	}
+	ctx = { id, occ, startTs, endTs, rewardUntil, reason = "boot" | "gm", boot = reason == "boot" }
+	occ is the start of the occurrence: per-player claims store it, so they reset every year.
 ]]
 
 AnnualEvents = AnnualEvents or { loaded = {}, areas = {}, tokens = {} }
@@ -138,4 +156,164 @@ end
 -- Stops the respawn of an event's monsters (a GM /event stop); the map stays until the restart.
 function AnnualEvents.stopOverlay(id)
 	AnnualEvents.tokens[id] = nil
+end
+
+-- -------------------------------------------------------------------------------------------
+-- NPCs and city waves
+-- -------------------------------------------------------------------------------------------
+AnnualEvents.npcIds = AnnualEvents.npcIds or {}
+AnnualEvents.waveTokens = AnnualEvents.waveTokens or {}
+
+function AnnualEvents.placeNpcs(id, list)
+	AnnualEvents.removeNpcs(id)
+	local ids = {}
+	for _, n in ipairs(list) do
+		local position = Position(n.pos.x, n.pos.y, n.pos.z)
+		local npc = Game.createNpc(n.name, position, false, true)
+		if npc then
+			npc:setMasterPos(position)
+			ids[#ids + 1] = npc:getId()
+		else
+			logger.warn("[Annual Events] {}: could not place NPC {} at {}", id, n.name, position:toString())
+		end
+	end
+	AnnualEvents.npcIds[id] = ids
+	return #ids
+end
+
+function AnnualEvents.removeNpcs(id)
+	for _, cid in ipairs(AnnualEvents.npcIds[id] or {}) do
+		local npc = Npc(cid)
+		if npc then
+			npc:getPosition():sendMagicEffect(CONST_ME_POFF)
+			npc:remove()
+		end
+	end
+	AnnualEvents.npcIds[id] = nil
+end
+
+local function spawnWave(wave, city)
+	local zMin, zMax = math.min(city.from.z, city.to.z), math.max(city.from.z, city.to.z)
+	local count = 0
+	for _ = 1, wave.size or 10 do
+		local position = Position(math.random(city.from.x, city.to.x), math.random(city.from.y, city.to.y), math.random(zMin, zMax))
+		if Game.createMonster(wave.monster, position, false, false) then
+			count = count + 1
+		end
+	end
+	return count
+end
+
+function AnnualEvents.startWaves(id, wave)
+	local token = os.time() .. ":" .. math.random(1, 1000000)
+	AnnualEvents.waveTokens[id] = token
+	local function tick()
+		if AnnualEvents.waveTokens[id] ~= token or not EventsScheduler.isActive(id) then
+			return
+		end
+		local city = wave.cities[math.random(#wave.cities)]
+		for _, message in ipairs(wave.messages or {}) do
+			addEvent(function()
+				if AnnualEvents.waveTokens[id] == token then
+					Game.broadcastMessage(string.format(message.text, city.name), MESSAGE_EVENT_ADVANCE)
+				end
+			end, (message.delay or 0) * 1000)
+		end
+		logger.info("[Annual Events] {}: wave of {} {} in {}", id, spawnWave(wave, city), wave.monster, city.name)
+		addEvent(tick, (wave.interval or 3600) * 1000)
+	end
+	addEvent(tick, (wave.firstDelay or 60) * 1000)
+end
+
+function AnnualEvents.stopWaves(id)
+	AnnualEvents.waveTokens[id] = nil
+end
+
+-- -------------------------------------------------------------------------------------------
+-- Content wired to the schedule
+-- -------------------------------------------------------------------------------------------
+AnnualEvents.contents = AnnualEvents.contents or {}
+
+local function callHook(id, content, name, ctx)
+	local hook = content[name]
+	if hook then
+		local ok, err = pcall(hook, ctx)
+		if not ok then
+			logger.error("[Annual Events] {} {} failed: {}", id, name, tostring(err))
+		end
+	end
+end
+
+local function contextOf(id, window, reason)
+	return { id = id, occ = window.startTime, startTs = window.startTime, endTs = window.endTime, rewardUntil = window.rewardUntil, reason = reason, boot = reason == "boot" }
+end
+
+local function activate(id, content, event, reason)
+	local ctx = contextOf(id, event.current or event, reason)
+	local store = kv.scoped(id)
+	if store:get("started") ~= ctx.occ then
+		store:set("started", ctx.occ)
+		callHook(id, content, "onStart", ctx)
+	end
+	if content.npcs then
+		AnnualEvents.placeNpcs(id, content.npcs)
+	end
+	if content.waves then
+		AnnualEvents.startWaves(id, content.waves)
+	end
+	if content.overlay and reason == "boot" then
+		AnnualEvents.loadOverlay(id, content.overlay)
+	end
+	callHook(id, content, "onActive", ctx)
+end
+
+local function finishLast(id, content, event, reason)
+	local last = event.last
+	if not last or not content.onEnd then
+		return
+	end
+	local store = kv.scoped(id)
+	if store:get("ended") ~= last.startTime then
+		store:set("ended", last.startTime)
+		callHook(id, content, "onEnd", contextOf(id, last, reason))
+	end
+end
+
+function AnnualEvents.register(id, content)
+	AnnualEvents.contents[id] = content
+
+	local startup = GlobalEvent("AnnualEventStartup_" .. id)
+	function startup.onStartup()
+		local event = EventsScheduler.getEvent(id)
+		if not event then
+			logger.warn("[Annual Events] {}: no entry in the schedule", id)
+			return true
+		end
+		finishLast(id, content, event, "boot")
+		if event.active then
+			activate(id, content, event, "boot")
+			logger.info("[Annual Events] {}: {} is active until {}", id, event.name, os.date("%Y-%m-%d %H:%M", event.endTime))
+		end
+		return true
+	end
+	startup:register()
+
+	local hooks = EventCommands[id] or {}
+	hooks.start = function()
+		local event = EventsScheduler.getEvent(id)
+		if event and event.active then
+			activate(id, content, event, "gm")
+		end
+	end
+	hooks.stop = function()
+		AnnualEvents.removeNpcs(id)
+		AnnualEvents.stopWaves(id)
+		AnnualEvents.stopOverlay(id)
+		local event = EventsScheduler.getEvent(id)
+		if event then
+			callHook(id, content, "onInactive", contextOf(id, event.last or event, "gm"))
+			finishLast(id, content, event, "gm")
+		end
+	end
+	EventCommands[id] = hooks
 end
