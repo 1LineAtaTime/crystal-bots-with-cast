@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<dailyrewards testMode="false" serverTimeThreshold="86400">
+<dailyrewards testMode="false">
 	<storages>
 		<storage name="currentDayStreak" key="14897" />
 		<storage name="nextRewardTime" key="14899" />
@@ -7,8 +7,6 @@
 		<storage name="staminaBonus" key="14902" />
 		<storage name="jokerTokens" key="14903" />
 		<storage name="lastServerSave" key="14110" />
-		<storage name="avoidDouble" key="13412" />
-		<storage name="notifyReset" key="13413" />
 		<storage name="avoidDoubleJoker" key="13414" />
 	</storages>
 

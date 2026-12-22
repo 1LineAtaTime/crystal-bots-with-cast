@@ -83,15 +83,13 @@ namespace {
 		uint32_t DailyRewardStorages::*member;
 	};
 
-	constexpr std::array<StorageFieldMapping, 9> STORAGE_FIELD_TABLE { {
+	constexpr std::array<StorageFieldMapping, 7> STORAGE_FIELD_TABLE { {
 		{ "currentDayStreak", &DailyRewardStorages::currentDayStreak },
 		{ "nextRewardTime", &DailyRewardStorages::nextRewardTime },
 		{ "collectionTokens", &DailyRewardStorages::collectionTokens },
 		{ "staminaBonus", &DailyRewardStorages::staminaBonus },
 		{ "jokerTokens", &DailyRewardStorages::jokerTokens },
 		{ "lastServerSave", &DailyRewardStorages::lastServerSave },
-		{ "avoidDouble", &DailyRewardStorages::avoidDouble },
-		{ "notifyReset", &DailyRewardStorages::notifyReset },
 		{ "avoidDoubleJoker", &DailyRewardStorages::avoidDoubleJoker },
 	} };
 
@@ -134,7 +132,6 @@ bool DailyRewards::loadFromXml(bool /*reloading*/) {
 	}
 
 	testMode = root.attribute("testMode").as_bool(false);
-	serverTimeThreshold = root.attribute("serverTimeThreshold").as_uint(86400);
 
 	storages = DailyRewardStorages {};
 	strikeBonuses.clear();
@@ -405,24 +402,20 @@ time_t DailyRewards::getLastServerSave() const {
 }
 
 bool DailyRewards::isRewardTaken(const std::shared_ptr<Player> &player) const {
-	const uint32_t nextReward = getNextRewardTime(player);
-	const time_t now = std::time(nullptr);
+	// One reward per server save period: a claim stores the server save that ends its period.
+	return getNextRewardTime(player) > static_cast<uint32_t>(std::time(nullptr));
+}
 
-	if (nextReward > static_cast<uint32_t>(now)) {
-		return true;
+uint32_t DailyRewards::getMissedPeriods(const std::shared_ptr<Player> &player, time_t now) const {
+	// The stored server save opened the period after the last claim; every server save after it
+	// started a period in which no reward was claimed.
+	const time_t nextReward = getNextRewardTime(player);
+	const time_t periodStart = getLastServerSaveTime(now);
+	if (nextReward == 0 || periodStart <= nextReward) {
+		return 0;
 	}
-
-	if (nextReward > 0 && now >= static_cast<time_t>(nextReward)) {
-		return false;
-	}
-
-	if (player->getDailyReward() == DAILY_REWARD_COLLECTED) {
-		return true;
-	}
-
-	const int32_t playerStorage = player->getStorageValue(storages.avoidDouble);
-	const time_t lastSave = getLastServerSave();
-	return playerStorage == static_cast<int32_t>(lastSave);
+	// Rounded to whole days, as a daylight saving change makes one of them 23 or 25 hours long.
+	return static_cast<uint32_t>((periodStart - nextReward + 43200) / 86400);
 }
 
 void DailyRewards::insertHistory(uint32_t playerGuid, uint8_t dayStreak, const std::string &description) const {
@@ -451,7 +444,6 @@ void DailyRewards::scheduleStaminaRegen(uint32_t playerId, uint32_t delayMs) {
 				return;
 			}
 
-			g_dailyRewards().refreshStreak(player);
 			if (g_dailyRewards().getStreakLevel(player) < DAILY_REWARD_STAMINA_REGENERATION) {
 				g_dailyRewards().stopPlayerBonuses(playerId);
 				return;
@@ -492,7 +484,6 @@ void DailyRewards::scheduleSoulRegen(uint32_t playerId, uint32_t delayMs) {
 				return;
 			}
 
-			g_dailyRewards().refreshStreak(player);
 			if (g_dailyRewards().getStreakLevel(player) < DAILY_REWARD_SOUL_REGENERATION) {
 				g_dailyRewards().stopPlayerBonuses(playerId);
 				return;
@@ -527,8 +518,6 @@ void DailyRewards::stopPlayerBonuses(uint32_t playerId) {
 }
 
 void DailyRewards::loadPlayerBonuses(const std::shared_ptr<Player> &player) {
-	refreshStreak(player);
-
 	const uint32_t streakLevel = getStreakLevel(player);
 	if (streakLevel >= DAILY_REWARD_STAMINA_REGENERATION) {
 		uint32_t delay = 3 * 60 * 1000;
@@ -537,8 +526,8 @@ void DailyRewards::loadPlayerBonuses(const std::shared_ptr<Player> &player) {
 		}
 		scheduleStaminaRegen(player->getID(), delay);
 	} else {
-		// The streak may have expired while the player stayed online, so the
-		// events scheduled with the old value must not keep running.
+		// The streak may have started over with this claim, so the events
+		// scheduled with the old value must not keep running.
 		stopPlayerBonuses(player->getID());
 	}
 
@@ -548,51 +537,10 @@ void DailyRewards::loadPlayerBonuses(const std::shared_ptr<Player> &player) {
 	}
 }
 
-void DailyRewards::refreshStreak(const std::shared_ptr<Player> &player) const {
-	const uint32_t nextReward = getNextRewardTime(player);
-	if (nextReward == 0 || serverTimeThreshold == 0) {
-		return;
-	}
-
-	const time_t now = std::time(nullptr);
-	// The claim stays open for serverTimeThreshold seconds after nextReward.
-	if (now < static_cast<time_t>(nextReward) + static_cast<time_t>(serverTimeThreshold)) {
-		return;
-	}
-
-	if (player->getStorageValue(storages.notifyReset) == static_cast<int32_t>(nextReward)) {
-		return; // the streak was already lost in this period
-	}
-
-	const auto missedDays = static_cast<uint32_t>((now - static_cast<time_t>(nextReward)) / serverTimeThreshold);
-	const uint32_t jokers = getJokerTokens(player);
-	if (jokers >= missedDays) {
-		setJokerTokens(player, static_cast<int32_t>(jokers - missedDays));
-		// The jokers stand in for the missed claims: move the open claim forward.
-		setNextRewardTime(player, static_cast<int32_t>(nextReward + missedDays * serverTimeThreshold));
-		player->sendTextMessage(MESSAGE_LOGIN, fmt::format("You used {} joker token(s) to keep your daily reward streak.", missedDays));
-		return;
-	}
-
-	player->addStorageValue(storages.notifyReset, static_cast<int32_t>(nextReward));
-	const bool hadStreak = getStreakLevel(player) > 0;
-	setStreakLevel(player, 0);
-	if (jokers > 0) {
-		setJokerTokens(player, 0);
-	}
-	if (hadStreak) {
-		player->sendTextMessage(MESSAGE_LOGIN, "You just lost your daily reward streak.");
-	}
-}
-
 void DailyRewards::initPlayer(const std::shared_ptr<Player> &player) {
-	const time_t now = std::time(nullptr);
-
 	if (player->getDailyReward() == DAILY_REWARD_COLLECTED && getNextRewardTime(player) == 0) {
-		setNextRewardTime(player, static_cast<int32_t>(now + serverTimeThreshold));
+		setNextRewardTime(player, static_cast<int32_t>(getNextServerSaveTime(std::time(nullptr))));
 	}
-
-	refreshStreak(player);
 
 	if (isRewardTaken(player)) {
 		player->sendDailyRewardCollectionState(DAILY_REWARD_COLLECTED);
@@ -614,16 +562,13 @@ void DailyRewards::loadDailyReward(const std::shared_ptr<Player> &player, DailyR
 		return;
 	}
 
-	refreshStreak(player);
-
 	const bool rewardTaken = isRewardTaken(player);
 	// The flag is otherwise only updated at login and on a claim, so it can be stale for players
 	// who stay online until the next reward is available.
 	player->setDailyReward(rewardTaken ? DAILY_REWARD_COLLECTED : DAILY_REWARD_NOTCOLLECTED);
-	uint32_t nextRewardTime = getNextRewardTime(player);
-	if (rewardTaken && nextRewardTime == 0) {
-		nextRewardTime = static_cast<uint32_t>(std::time(nullptr) + serverTimeThreshold);
-	}
+	// Collected: when the next reward unlocks. Not collected: until when it can be claimed
+	// without missing a period. Both are the next server save.
+	const uint32_t nextRewardTime = rewardTaken ? getNextRewardTime(player) : static_cast<uint32_t>(getNextServerSaveTime(std::time(nullptr)));
 
 	const uint8_t shrineFlag = source == DAILY_REWARD_FROM_SHRINE ? 1 : 0;
 	player->sendDailyRewardCollectionResource(0x15, getJokerTokens(player));
@@ -653,16 +598,35 @@ void DailyRewards::playerOpenRewardHistory(const std::shared_ptr<Player> &player
 }
 
 void DailyRewards::pickedReward(const std::shared_ptr<Player> &player) {
+	const time_t now = std::time(nullptr);
+	uint32_t streakLevel = getStreakLevel(player);
+	// The streak is settled when the next reward is claimed: every period missed since the last
+	// claim takes a joker, and without enough jokers the streak starts over.
+	if (const uint32_t missedPeriods = getMissedPeriods(player, now); missedPeriods > 0) {
+		const uint32_t jokers = getJokerTokens(player);
+		if (jokers >= missedPeriods) {
+			setJokerTokens(player, static_cast<int32_t>(jokers - missedPeriods));
+			player->sendTextMessage(MESSAGE_LOGIN, fmt::format("You used {} joker token(s) to keep your daily reward streak.", missedPeriods));
+		} else {
+			if (jokers > 0) {
+				setJokerTokens(player, 0);
+			}
+			if (streakLevel > 0) {
+				player->sendTextMessage(MESSAGE_LOGIN, "You just lost your daily reward streak.");
+			}
+			streakLevel = 0;
+		}
+	}
+
 	if (getDayStreak(player) != 6) {
 		setDayStreak(player, getDayStreak(player) + 1);
 	} else {
 		setDayStreak(player, 0);
 	}
 
-	setStreakLevel(player, getStreakLevel(player) + 1);
-	player->addStorageValue(storages.avoidDouble, static_cast<int32_t>(getLastServerSave()));
+	setStreakLevel(player, streakLevel + 1);
 	player->setDailyReward(DAILY_REWARD_COLLECTED);
-	setNextRewardTime(player, static_cast<int32_t>(std::time(nullptr) + serverTimeThreshold));
+	setNextRewardTime(player, static_cast<int32_t>(getNextServerSaveTime(now)));
 	g_game().addMagicEffect(player->getPosition(), CONST_ME_FIREWORK_YELLOW);
 }
 
@@ -676,8 +640,6 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 	if (!player) {
 		return;
 	}
-
-	refreshStreak(player);
 
 	if (isRewardTaken(player) && !testMode) {
 		player->sendMessageDialog("You have already collected your daily reward.");

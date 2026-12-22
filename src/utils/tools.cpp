@@ -576,6 +576,20 @@ std::time_t getLastServerSaveTime(std::time_t now) {
 	return saveTime;
 }
 
+// The server save that ends the current game day: the calendar day after the last one, same local time.
+std::time_t getNextServerSaveTime(std::time_t now) {
+	const std::time_t lastSave = getLastServerSaveTime(now);
+	std::tm save {};
+#if defined(_WIN32) || defined(_WIN64)
+	localtime_s(&save, &lastSave);
+#else
+	localtime_r(&lastSave, &save);
+#endif
+	save.tm_mday += 1;
+	save.tm_isdst = -1;
+	return std::mktime(&save);
+}
+
 int64_t getTimeMsNow() {
 	const auto duration = std::chrono::system_clock::now().time_since_epoch();
 	return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
