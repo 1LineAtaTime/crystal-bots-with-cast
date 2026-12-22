@@ -251,12 +251,7 @@ end
 -- Start of the current 2-hour period: server save, then every 2 hours.
 function M.periodStart(now)
 	now = now or os.time()
-	local h, m, s = configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME):match("(%d+):(%d+):?(%d*)")
-	local date = os.date("*t", now)
-	local save = os.time({ year = date.year, month = date.month, day = date.day, hour = tonumber(h) or 6, min = tonumber(m) or 0, sec = tonumber(s) or 0 })
-	if save > now then
-		save = save - 24 * 60 * 60
-	end
+	local save = GetLastServerSave(now)
 	return save + math.floor((now - save) / M.periodSeconds) * M.periodSeconds
 end
 
