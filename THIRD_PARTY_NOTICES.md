@@ -74,6 +74,14 @@ the world-map "Overview" background `map_big.jpg` is **CipSoft artwork** from
 tibia.com. It is self-hosted on the private server only and is not redistributed
 here.
 
+## Expert PvP
+
+The Expert PvP rules and the first bot integration are by **TinRulera**
+(https://github.com/TinRulera/crystalservertin, branches `tinrulera-expert-pvp` and
+`lineataTIN`), cherry-picked with their authorship. They build on Crystal Server
+pull request 813 by **jprzimba** and pull requests 1076, 1082 and 1094 by **Jattartajjar**.
+GPL-3.0, as the server itself.
+
 ## Acknowledgements
 
 Some bot routes and ideas were adapted from community forum posts, including the
