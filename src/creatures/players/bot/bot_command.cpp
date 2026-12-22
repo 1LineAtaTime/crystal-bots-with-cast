@@ -389,7 +389,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command.rfind("pvpmatrix ", 0) == 0) {
 		return pvpMatrixCommand(command.substr(10));
 	}
-	if (command.rfind("pvpmark ", 0) == 0 || command.rfind("pvparena ", 0) == 0) {
+	if (command.rfind("pvpmark ", 0) == 0 || command.rfind("pvpclear ", 0) == 0 || command.rfind("pvparena ", 0) == 0) {
 		return pvpGlobalCommand(command);
 	}
 	// #69/#70: trade window switch + per-bot price table (bot_trade.cpp):

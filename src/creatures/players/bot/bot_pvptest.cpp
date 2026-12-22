@@ -9,6 +9,7 @@
 //   /cavebot "<bot>" pvpclear          drop its marks, skull, situations and pz lock, back to dove
 //   /cavebot "<bot>" pvpfrags [reset]  how many unjustified kills it has, and the weight of the last
 //   /cavebot "<bot>" pvpwar            reload its guild-war list from the database
+//   /cavebot pvpclear <Harness char>   the same for a test character with a real client
 //   /cavebot pvpmark <A>;<B>           as if A had attacked B: attack mark and pz lock, no damage, no skull
 //   /cavebot pvparena <x,y,z>;<n>      n open 15x11 areas (no protection zone, nobody there), 40+ tiles apart
 //   /cavebot "<bot>" pvpstate          hand, secure, skull, pz lock, target
@@ -80,13 +81,7 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 
 	const auto clear = [&] {
 		for (const auto& p : cast) {
-			p->setAttackedCreature(nullptr);
-			p->clearAttacked();
-			p->pvpSituations.clear();
-			p->clearExpertPvpAggressors();
-			p->pzLocked = false;
-			p->removeCondition(CONDITION_INFIGHT);
-			p->setSkull(SKULL_NONE);
+			clearPvpMarks(p);
 		}
 	};
 
@@ -168,9 +163,29 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 	return fmt::format("pvpmatrix {}: {} checks, {} failed", failed ? "FAIL" : "PASS", run, failed);
 }
 
+void BotEngine::clearPvpMarks(const std::shared_ptr<Player>& player) {
+	player->setAttackedCreature(nullptr);
+	player->removeCondition(CONDITION_INFIGHT);
+	player->clearAttacked();
+	player->pvpSituations.clear();
+	player->clearExpertPvpAggressors();
+	player->damageMap.clear();
+	player->pzLocked = false;
+	player->unjustifiedKills.clear();
+	player->setSkull(SKULL_NONE);
+	player->sendIcons();
+}
+
 std::string BotEngine::pvpGlobalCommand(const std::string& command) {
+	if (command.rfind("pvpclear ", 0) == 0) {
+		const auto player = g_game().getPlayerByName(command.substr(9));
+		if (!player || player->getName().rfind("Harness ", 0) != 0) return "pvpclear: only a test character ('Harness ...') that is online";
+		clearPvpMarks(player);
+		player->changeHealth(player->getMaxHealth());
+		return fmt::format("pvpclear '{}' ok", player->getName());
+	}
 	const auto space = command.find(' ');
-	const auto args = explodeString(space == std::string::npos ? "" : command.substr(space + 1), ";");
+	const auto args = explodeString(space == std::string::npos ? "" : command.substr(space + 1), command.find('|') == std::string::npos ? ";" : "|");
 	if (command.rfind("pvpmark ", 0) == 0 && args.size() == 2) {
 		const auto a = g_game().getPlayerByName(args[0]), b = g_game().getPlayerByName(args[1]);
 		if (!a || !b || !a->isBotPlayer() || !s_debugPinned.count(a->getGUID())) return "pvpmark: both must be online, the first a pinned bot";
@@ -243,14 +258,7 @@ std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Playe
 		bot.ignoredAttackerId = 0;
 		s_reengageTarget.erase(bot.guid);
 		s_returnPos.erase(bot.guid);
-		player->setAttackedCreature(nullptr);
-		player->removeCondition(CONDITION_INFIGHT);
-		player->clearAttacked();
-		player->pvpSituations.clear();
-		player->clearExpertPvpAggressors();
-		player->damageMap.clear();
-		player->pzLocked = false;
-		player->setSkull(SKULL_NONE);
+		clearPvpMarks(player);
 		botcompat::resetHand(player);
 		return state();
 	}
