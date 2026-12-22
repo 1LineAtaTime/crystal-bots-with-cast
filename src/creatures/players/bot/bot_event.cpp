@@ -285,14 +285,14 @@ namespace {
 		return a;
 	}();
 	// Winterlight Solstice: Percht Island, a boot-time map overlay inside the
-	// window (data/scripts/seasonal/events/winterlight.lua). There is no ferry NPC: the small boat at
+	// window (data-global/scripts/annual_events/winterlight/winterlight.lua). There is no ferry NPC: the small boat at
 	// Svargrond's harbour and the one at the island's west shore are teleport pieces (1756/1757) that
 	// winterlight.lua points at the other side's landing while the event runs (officially: "use the small
 	// boat that is anchored nearby Svargrond's harbor"). The way in is a planner walk in Svargrond to the
 	// tile in front of the boat (Site::gateFront) and a step onto it (Leg::STEP, as a Fury Gate); the way
 	// out is a walk to the island landing and a step onto the island boat, which lands at `home`. The
 	// region is the overlay's island box; bots hunt its surface (z7) and never the quest rooms below
-	// (lever room z9, bonfire room z8, throne room z9: winterlight_percht.lua, players only).
+	// (lever room z9, bonfire room z8, throne room z9: percht_queen.lua, players only).
 	constexpr uint32_t TOWN_SVARGROND = 16;
 	const Position kWlBoatOut(32328, 31105, 7); // Svargrond boat piece -> the island landing
 	const Position kWlIslandLanding(33775, 31111, 7); // where the Svargrond boat puts you (east of the island boat)
@@ -392,7 +392,7 @@ namespace {
 		std::array<uint64_t, 10> lbByBasin {};
 		std::map<std::string, uint64_t> lbFails;
 		std::vector<int32_t> lbTripSec; // seconds from setting off to the core counting the lighting
-		// Winterlight Solstice (#58): the calendar record (KV `seasonal`/`winterlight`), both boats' teleport
+		// Winterlight Solstice: the schedule (events.xml `winterlight`), both boats' teleport
 		// destinations (winterlight.lua points them only with the island overlay loaded), the island census.
 		int64_t nextWlMs = 0;
 		bool wlKvFound = false, wlKvActive = false, wlBoat = false, wlBoatBack = false;
@@ -2486,13 +2486,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 	// --- Last Creep Standing (#68): the calendar record, the core's round schedule, Casper, the stage map.
 	eventLcsWorldTick(nowMs);
 
-	// --- Winterlight Solstice (#58): the calendar record + both boats + the island census, every 10 s.
-	// The record is written for every id at boot (runtime.lua), so the key is in the KV cache.
+	// --- Winterlight Solstice: the schedule (events.xml) + both boats + the island census, every 10 s.
 	if (nowMs >= s_ev.nextWlMs) {
 		s_ev.nextWlMs = nowMs + 10000;
 		const bool wasActive = s_ev.wlKvActive, boatWas = s_ev.wlBoat, backWas = s_ev.wlBoatBack;
-		s_ev.wlKvActive = botcompat::kvMapBool("seasonal", "winterlight", "active", false, &s_ev.wlKvFound);
-		s_ev.wlEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "winterlight", "endTs", 0));
+		const auto wl = botcompat::eventView("winterlight");
+		s_ev.wlKvFound = wl.found;
+		s_ev.wlKvActive = wl.active;
+		s_ev.wlEndTs = wl.end;
 		const bool wlForced = s_ev.forcedUntil[evIdx(EventId::WINTERLIGHT)] > nowMs;
 		// A force skips the calendar, never the boat: with the Svargrond boat inert there is no way over.
 		s_ev.wlBoat = (s_ev.wlKvActive || wlForced) && wlBoatPointsAt(kWlBoatOut, kWlIslandLanding);

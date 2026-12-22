@@ -4,6 +4,7 @@
 local moved = {
 	{ from = "christmas-present", scope = "christmas", key = "present" },
 	{ from = "valentine-heart-backpack", scope = "valentine", key = "heart-backpack" },
+	{ from = "winterlight-percht_queen", scope = "winterlight-percht", key = "participation" },
 }
 
 local claimCutover = CreatureEvent("SeasonalClaimCutover")
