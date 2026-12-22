@@ -9,15 +9,6 @@ return {
 	scheduleHorizonDays = 60,
 	-- per-event content files in ../events/, loaded in this order
 	eventFiles = {
-		"new_year",
-
-		"lightbearer",
-		"anniversary",
-		"spring_into_life",
-		"demons_lullaby",
-		"colours_of_magic",
-		"autumn_vintage",
-		"bewitched",
 		"orcsoberfest",
 		"orcsoberfest_prizes",
 		"orcsoberfest_hammer",

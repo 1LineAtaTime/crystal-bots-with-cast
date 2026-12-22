@@ -21,6 +21,14 @@
 -- State: the player's KV `spring_into_life`/`nests` = { occ, found } (found: a 70-character
 -- string, "1" = that nest used in this occurrence).
 -- GM: /event info|start|stop spring_into_life; test action `/event nestsreset spring_into_life`
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "spring_into_life"
 
 local HIDDEN_NEST = 14750
@@ -110,7 +118,7 @@ SPRING_STATE = SPRING_STATE or { placed = {}, stats = { nests = 0, eggs = 0 } }
 local S = SPRING_STATE
 
 local function log(fmt, ...)
-	Seasonal.log("spring_into_life: " .. fmt, ...)
+	eventLog("spring_into_life: " .. fmt, ...)
 end
 
 local function posOf(n)
@@ -158,7 +166,7 @@ local function removeNests()
 end
 
 local function occ()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -175,7 +183,7 @@ end
 -- Hidden nest: once per nest per occurrence -> a surprise nest
 -- -----------------------------------------------------------------------------------------
 local function useNest(player, item)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return false
 	end
 	local i = nestIndexAt(item:getPosition())
@@ -237,7 +245,7 @@ for _, n in ipairs(NESTS) do
 	tileUse:register()
 end
 
-local noMove = EventCallback("SeasonalSpringNestNoMove")
+local noMove = EventCallback("AnnualSpringNestNoMove")
 
 function noMove.playerOnMoveItem(player, item, count, fromPosition, toPosition, fromCylinder, toCylinder)
 	if item:getId() == HIDDEN_NEST and item:getActionId() == NEST_AID then
@@ -252,13 +260,13 @@ noMove:register()
 -- -----------------------------------------------------------------------------------------
 -- Coloured eggs and the hatchling bonus
 -- -----------------------------------------------------------------------------------------
-local drop = EventCallback("SeasonalSpringEggDrop")
+local drop = EventCallback("AnnualSpringEggDrop")
 
 function drop.monsterOnDropLoot(monster, corpse)
 	if not monster or not corpse or not EGG_DROPPERS[monster:getName():lower()] then
 		return
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local player = Player(corpse:getCorpseOwner())
@@ -273,10 +281,10 @@ end
 
 drop:register()
 
-local exp = EventCallback("SeasonalSpringHatchlingExp")
+local exp = EventCallback("AnnualSpringHatchlingExp")
 
 function exp.playerOnGainExperience(player, target, gained, rawExp)
-	if target and not target:isPlayer() and target:getName():lower() == HATCHLING and Seasonal.isActive(ID) then
+	if target and not target:isPlayer() and target:getName():lower() == HATCHLING and EventsScheduler.isActive(ID) then
 		return math.floor(gained * (100 + HATCHLING_BONUS_PCT) / 100)
 	end
 	return gained
@@ -287,10 +295,10 @@ exp:register()
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	onStart = function(ctx)
 		Game.broadcastMessage("Spring into Life! Hidden nests wait in every town, rabbits and chickens carry coloured eggs, and dragon hatchlings give 25% more experience.", MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs))
+		log("started occurrence %s, ends %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs))
 	end,
 	onActive = function()
 		placeNests()
@@ -306,48 +314,15 @@ Seasonal.content(ID, {
 -- -----------------------------------------------------------------------------------------
 -- /event (lib/command.lua): info, areas, test actions
 -- -----------------------------------------------------------------------------------------
-Seasonal.gm(ID, {
-	aliases = { "springlife" },
-	info = function(player)
-		local up = 0
-		for _, n in ipairs(NESTS) do
-			local tile = Tile(posOf(n))
-			local item = tile and tile:getItemById(HIDDEN_NEST)
-			if item and item:getActionId() == NEST_AID then
-				up = up + 1
-			end
-		end
-		local o, mine = occ(), 0
-		if player then
-			local found
-			o, found = foundOf(player)
-			_, mine = found:gsub("1", "")
-		end
-		return string.format("active=%s occ=%s nestsOnMap=%d/%d yourNests=%d nestsUsed=%d eggsDropped=%d (this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(o), up, #NESTS, mine, S.stats.nests, S.stats.eggs)
-	end,
-	areas = function()
-		-- one area per town (the nest name's prefix before the colon)
-		local byTown, order = {}, {}
-		for _, n in ipairs(NESTS) do
-			local town = tostring(n[4] or "?"):match("^([^:]+)") or "?"
-			if not byTown[town] then
-				byTown[town] = {}
-				order[#order + 1] = town
-			end
-			table.insert(byTown[town], { n[1], n[2], n[3] })
-		end
-		local list = {}
-		for _, town in ipairs(order) do
-			list[#list + 1] = { name = "hidden nests " .. town, positions = byTown[town] }
-		end
-		return list
-	end,
-	actions = {
-		nestsreset = {
-			run = function(player)
-				player:kv():scoped(ID):remove("nests")
-				return "your hidden-nest record was cleared"
-			end,
-		},
-	},
-})
+
+-- read by the GM test actions
+SpringIntoLife = {
+	posOf = posOf,
+	occ = occ,
+	foundOf = foundOf,
+	ID = ID,
+	HIDDEN_NEST = HIDDEN_NEST,
+	NEST_AID = NEST_AID,
+	NESTS = NESTS,
+	S = S,
+}

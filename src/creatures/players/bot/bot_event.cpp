@@ -1066,7 +1066,7 @@ namespace {
 		if (s_ev.lbOcc == 0) {
 			return c;
 		}
-		if (const auto v = player->kv()->scoped("seasonal")->get("lightbearer-torch"); v) {
+		if (const auto v = player->kv()->scoped("lightbearer")->get("claim-torch"); v) {
 			c.s.torchGiven = std::llround(v->getNumber()) == s_ev.lbOcc;
 		}
 		const auto v = player->kv()->scoped("lightbearer")->get("lit");
@@ -2514,14 +2514,16 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- The Lightbearer (#52): the calendar record + the core's world state, every 10 s. Both keys are
-	// written at boot (runtime.lua / lightbearer.lua), so they are in the KV cache (no DB read per get).
+	// --- The Lightbearer: the schedule (events.xml) + the core's world state, every 10 s. The world
+	// key is written at boot (lightbearer.lua), so it is in the KV cache (no DB read per get).
 	if (nowMs >= s_ev.nextLbMs) {
 		s_ev.nextLbMs = nowMs + 10000;
 		const bool wasActive = s_ev.lbKvActive;
 		const int32_t wasResult = s_ev.lbResult;
-		s_ev.lbKvActive = botcompat::kvMapBool("seasonal", "lightbearer", "active", false, &s_ev.lbKvFound);
-		s_ev.lbOcc = std::llround(botcompat::kvMapNumber("seasonal", "lightbearer", "occ", 0));
+		const auto lb = botcompat::eventView("lightbearer");
+		s_ev.lbKvFound = lb.found;
+		s_ev.lbKvActive = lb.active;
+		s_ev.lbOcc = lb.start;
 		s_ev.lbWorldFound = false;
 		s_ev.lbWorldOcc = 0;
 		s_ev.lbResult = -1;

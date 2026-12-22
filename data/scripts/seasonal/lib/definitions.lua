@@ -44,16 +44,8 @@ return function(Calendar)
 		-- -------------------------------------------------------------------------------------
 		-- Dates, rates, reward days and the client calendar text: data/XML/events.xml (by id)
 		-- -------------------------------------------------------------------------------------
-		{ id = "new_year", name = "New Year", kind = "season", rule = R.scheduler() },
-		{ id = "anniversary", name = "Tibia Anniversary", kind = "season", rule = R.scheduler() },
-		{ id = "colours_of_magic", name = "The Colours of Magic", kind = "bar", rule = R.scheduler() },
-		{ id = "spring_into_life", name = "Spring into Life", kind = "bar", rule = R.scheduler() },
-		{ id = "demons_lullaby", name = "Demon's Lullaby", kind = "bar", rule = R.scheduler() },
-		{ id = "autumn_vintage", name = "Annual Autumn Vintage", kind = "bar", rule = R.scheduler() },
-		{ id = "lightbearer", name = "The Lightbearer", kind = "bar", rule = R.scheduler() },
 		{ id = "orcsoberfest", name = "Orcsoberfest", kind = "bar", rule = R.scheduler() },
 		{ id = "orcsoberfest_bonus", name = "Orcsoberfest Reward", kind = "bonus", rule = R.scheduler() },
-		{ id = "bewitched", name = "Bewitched", kind = "bar", rule = R.scheduler() },
 		{ id = "devovorga", name = "Rise of Devovorga", kind = "bar", rule = R.scheduler() },
 		{ id = "last_creep_standing", name = "Last Creep Standing", kind = "bar", rule = R.scheduler() },
 		{ id = "great_expedition", name = "The Great Expedition", kind = "bar", planned = true, rule = R.scheduler() },

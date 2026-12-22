@@ -46,6 +46,14 @@
 	    wish <key|n> | left <n> | wake | returned <n>
 ]]
 
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "demons_lullaby"
 
 local AWAKE, GREEDY, SLEEPING, PLEASED, KISS = 12178, 12179, 12180, 12181, 12182
@@ -111,14 +119,14 @@ DEMONS_LULLABY_STATS = DEMONS_LULLABY_STATS or { given = 0, wishes = 0, returned
 local STATS = DEMONS_LULLABY_STATS
 
 local function log(fmt, ...)
-	Seasonal.log("demons_lullaby: " .. fmt, ...)
+	eventLog("demons_lullaby: " .. fmt, ...)
 end
 
 -- -----------------------------------------------------------------------------------------
 -- State
 -- -----------------------------------------------------------------------------------------
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -311,7 +319,7 @@ end
 
 -- returns the active wish when the player may act on it now, or nil after explaining why not
 local function readyWish(player, item, rec)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return nil
 	end
 	if ownerOf(item) ~= player:getGuid() then
@@ -400,7 +408,7 @@ end
 local infant = Action()
 
 function infant.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return returnedToMother(player, item)
 	end
 	-- a plain use passes a placeholder table as target (uid 0); use-with passes the thing
@@ -476,19 +484,19 @@ function DemonsLullaby.onToolUse(player, tool, target)
 	if not isItem(target) or not INFANTS[target:getId()] then
 		return false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return false
 	end
 	return useOn(player, target, tool)
 end
 
 function DemonsLullaby.active()
-	return Seasonal.isActive(ID)
+	return EventsScheduler.isActive(ID)
 end
 
 -- "challenge" -> "yes": ok, text
 function DemonsLullaby.give(player)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return false, "My darlings are fine without you."
 	end
 	local rec = babyOf(player)
@@ -512,7 +520,7 @@ end
 
 -- "baby" -> "yes": ok, text
 function DemonsLullaby.giveBack(player)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return false, "Too late, meatbag."
 	end
 	local item = player:getItemById(PLEASED, true)
@@ -545,7 +553,7 @@ end
 -- -----------------------------------------------------------------------------------------
 -- World reward: +50 % experience until May 21, login messages
 -- -----------------------------------------------------------------------------------------
-local exp = EventCallback("SeasonalDemonsLullabyExp")
+local exp = EventCallback("AnnualDemonsLullabyExp")
 
 function exp.playerOnGainExperience(player, target, gained, rawExp)
 	if target and not target:isPlayer() and rewardActive() then
@@ -563,7 +571,7 @@ local function resultMessage(w)
 	return "The demon mother is disappointed. You were not able to help her with all of her babies."
 end
 
-local login = CreatureEvent("SeasonalDemonsLullabyLogin")
+local login = CreatureEvent("AnnualDemonsLullabyLogin")
 
 function login.onLogin(player)
 	for _, id in ipairs({ GREEDY, KISS }) do
@@ -573,7 +581,7 @@ function login.onLogin(player)
 		end
 	end
 	local w = getWorld()
-	if (tonumber(w.result) or 0) ~= 0 and os.time() < (tonumber(w.rewardUntil) or 0) and not Seasonal.isActive(ID) then
+	if (tonumber(w.result) or 0) ~= 0 and os.time() < (tonumber(w.rewardUntil) or 0) and not EventsScheduler.isActive(ID) then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, resultMessage(w))
 		log("login message to %s: %s", player:getName(), resultMessage(w))
 	end
@@ -593,7 +601,7 @@ local function settle(ctx)
 	local until_ = ctx and ctx.rewardUntil or 0
 	w.rewardUntil = (until_ and until_ > os.time()) and until_ or (os.time() + 7 * 86400)
 	setWorld(w)
-	log("ended: %d/%d infants returned -> %s until %s", tonumber(w.returned) or 0, WORLD_GOAL, w.result == WON and "WON (+50 percent experience)" or "LOST", Seasonal.fmtTs(w.rewardUntil))
+	log("ended: %d/%d infants returned -> %s until %s", tonumber(w.returned) or 0, WORLD_GOAL, w.result == WON and "WON (+50 percent experience)" or "LOST", AnnualEvents.formatTime(w.rewardUntil))
 	Game.broadcastMessage(resultMessage(w), MESSAGE_EVENT_ADVANCE)
 	return w
 end
@@ -601,7 +609,7 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Calendar hooks
 -- -----------------------------------------------------------------------------------------
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	npcs = {
 		{ name = "Demon Mother", pos = MOTHER_POS },
 	},
@@ -609,7 +617,7 @@ Seasonal.content(ID, {
 		local w = { occ = ctx.occ, returned = 0, result = 0, rewardUntil = 0 }
 		setWorld(w)
 		Game.broadcastMessage("A demon mother has appeared in the Jakundaf Desert. She needs babysitters!", MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onEnd = function(ctx)
 		settle(ctx)
@@ -623,66 +631,22 @@ local function act(usage, run)
 	return { usage = usage, run = run }
 end
 
-Seasonal.gm(ID, {
-	aliases = { "lullaby" },
-	info = function(player)
-		local w = getWorld()
-		local rec = player and babyOf(player) or {}
-		local wish = WISHES[rec.wish]
-		return string.format("active=%s occ=%s got=%s returned=%s points=%d/%d wish=%s left=%d attentive=%s sleepLeft=%ds world=%d/%d result=%s reward=%s exp=%s (given=%d wishes=%d returned=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(tonumber(rec.occ) or 0), tostring(rec.got), tostring(rec.returned), tonumber(rec.points) or 0, WISHES_NEEDED, wish and wish.key or "-", tonumber(rec.left) or 0, tostring(player and attentive(rec) or false), math.max(0, (tonumber(rec.sleepUntil) or 0) - os.time()), tonumber(w.returned) or 0, WORLD_GOAL, tostring(w.result), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), tostring((rewardActive())), STATS.given, STATS.wishes, STATS.returned)
-	end,
-	areas = {
-		{ name = "the Demon Mother", pos = MOTHER_POS },
-	},
-	actions = {
-		wish = act("<key|n>", function(player, args)
-			local w = WISH_BY_KEY[args[1] or ""] or WISHES[tonumber(args[1]) or 0]
-			if not w then
-				return "unknown wish"
-			end
-			local rec = babyOf(player)
-			rec.wish, rec.left, rec.attentiveUntil = w.index, 0, 0
-			saveBaby(player, rec)
-			return "wish set to " .. w.key .. " (use the infant to hear it)"
-		end),
-		left = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event left demons_lullaby <n>"
-			end
-			local rec = babyOf(player)
-			rec.left = n
-			saveBaby(player, rec)
-			return "left set to " .. rec.left
-		end),
-		wake = act("", function(player)
-			local rec = babyOf(player)
-			rec.sleepUntil = 0
-			saveBaby(player, rec)
-			return "your infant can be woken now"
-		end),
-		returned = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event returned demons_lullaby <n>"
-			end
-			local w = runningWorld()
-			w.returned = n
-			setWorld(w)
-			return "world returned set to " .. w.returned
-		end),
-		reset = act("", function(player)
-			player:kv():scoped(ID):remove("baby")
-			local removed = 0
-			for id in pairs(INFANTS) do
-				local it = player:getItemById(id, true)
-				while it do
-					it:remove()
-					removed = removed + 1
-					it = player:getItemById(id, true)
-				end
-			end
-			return string.format("your Demon's Lullaby record was cleared (%d carried infant(s) removed)", removed)
-		end),
-	},
-})
+-- read by the GM test actions
+DemonsLullaby = {
+	babyOf = babyOf,
+	saveBaby = saveBaby,
+	getWorld = getWorld,
+	setWorld = setWorld,
+	runningWorld = runningWorld,
+	rewardActive = rewardActive,
+	attentive = attentive,
+	act = act,
+	ID = ID,
+	INFANTS = INFANTS,
+	WISHES_NEEDED = WISHES_NEEDED,
+	WORLD_GOAL = WORLD_GOAL,
+	MOTHER_POS = MOTHER_POS,
+	WISHES = WISHES,
+	WISH_BY_KEY = WISH_BY_KEY,
+	STATS = STATS,
+}

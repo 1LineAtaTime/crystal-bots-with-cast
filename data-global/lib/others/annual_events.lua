@@ -27,6 +27,7 @@
 		overlay = { ... },                  -- AnnualEvents.loadOverlay, startup only
 		onStart = function(ctx) end,        -- once per occurrence (kept in the event's KV)
 		onEnd = function(ctx) end,          -- once per occurrence, at the first startup after it
+		                                    -- (within a week of the end or the reward days)
 		onActive = function(ctx) end,       -- every startup while on, and a GM start
 		onInactive = function(ctx) end,     -- a GM stop
 	}
@@ -308,9 +309,14 @@ local function activate(id, content, event, reason)
 	callHook(id, content, "onActive", ctx)
 end
 
+-- An occurrence that ended long ago (a server that was off for months, or the first start with
+-- this script) is not finished again: onEnd runs only up to a week after the end or until the
+-- end of the reward days, whichever is later.
+local END_GRACE = 7 * 24 * 60 * 60
+
 local function finishLast(id, content, event, reason)
 	local last = event.last
-	if not last or not content.onEnd then
+	if not last or not content.onEnd or os.time() > math.max(last.rewardUntil, last.endTime + END_GRACE) then
 		return
 	end
 	local store = kv.scoped(id)

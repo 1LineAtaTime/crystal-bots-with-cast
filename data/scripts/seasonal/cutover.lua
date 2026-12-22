@@ -9,7 +9,7 @@ local moved = {
 
 -- Events on AnnualEvents.claim: every old "<id>-<what>" claim becomes "claim-<what>" in the
 -- player KV scoped by the event id.
-local claimEvents = {}
+local claimEvents = { lightbearer = true }
 
 local claimCutover = CreatureEvent("SeasonalClaimCutover")
 function claimCutover.onLogin(player)

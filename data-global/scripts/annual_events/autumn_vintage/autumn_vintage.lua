@@ -40,6 +40,14 @@
 	    berries <n> | loads <n> | need <sugar|water|pests> [n] | killpests | smooth | regress | daily | reset
 ]]
 
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "autumn_vintage"
 
 local BUNCH, SUGAR = 12252, 12275
@@ -67,7 +75,51 @@ local CELLAR_ARRIVAL = { x = 32570, y = 31570, z = 8 }
 local THAIS_ARRIVAL = { x = 32359, y = 32184, z = 7 }
 
 local DROPPERS = {}
-for _, n in ipairs({ "azure frog", "badger", "bat", "bonelord", "crystal spider", "deepling guard", "deepling scout", "deepling spellsinger", "deepling worker", "dragon lord", "dragon", "dragon hatchling", "elder bonelord", "frost dragon hatchling", "frost dragon", "frost troll", "frost giant", "frost giantess", "ice witch", "island troll", "killer caiman", "lancer beetle", "lizard chosen", "lizard high guard", "lizard legionnaire", "mutated bat", "blue djinn", "orchid frog", "penguin", "dire penguin", "polar bear", "quara constrictor", "renegade quara constrictor", "quara mantassin", "renegade quara mantassin", "quara mantassin scout", "sandcrawler", "squirrel", "terror bird", "thornback tortoise", "tortoise", "winter wolf", "yeti" }) do
+for _, n in ipairs({
+	"azure frog",
+	"badger",
+	"bat",
+	"bonelord",
+	"crystal spider",
+	"deepling guard",
+	"deepling scout",
+	"deepling spellsinger",
+	"deepling worker",
+	"dragon lord",
+	"dragon",
+	"dragon hatchling",
+	"elder bonelord",
+	"frost dragon hatchling",
+	"frost dragon",
+	"frost troll",
+	"frost giant",
+	"frost giantess",
+	"ice witch",
+	"island troll",
+	"killer caiman",
+	"lancer beetle",
+	"lizard chosen",
+	"lizard high guard",
+	"lizard legionnaire",
+	"mutated bat",
+	"blue djinn",
+	"orchid frog",
+	"penguin",
+	"dire penguin",
+	"polar bear",
+	"quara constrictor",
+	"renegade quara constrictor",
+	"quara mantassin",
+	"renegade quara mantassin",
+	"quara mantassin scout",
+	"sandcrawler",
+	"squirrel",
+	"terror bird",
+	"thornback tortoise",
+	"tortoise",
+	"winter wolf",
+	"yeti",
+}) do
 	DROPPERS[n] = true
 end
 
@@ -98,7 +150,7 @@ AUTUMN_VINTAGE_STATS = AUTUMN_VINTAGE_STATS or { bunches = 0, steps = 0 }
 local STATS = AUTUMN_VINTAGE_STATS
 
 local function log(fmt, ...)
-	Seasonal.log("autumn_vintage: " .. fmt, ...)
+	eventLog("autumn_vintage: " .. fmt, ...)
 end
 
 local function inBox(pos, b)
@@ -109,7 +161,7 @@ end
 -- World and player state
 -- -----------------------------------------------------------------------------------------
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -179,7 +231,7 @@ end
 
 local function rewardActive(now)
 	local w = getWorld()
-	return w.result == 1 and (now or os.time()) < (tonumber(w.rewardUntil) or 0) and not Seasonal.isActive(ID), w
+	return w.result == 1 and (now or os.time()) < (tonumber(w.rewardUntil) or 0) and not EventsScheduler.isActive(ID), w
 end
 
 -- -----------------------------------------------------------------------------------------
@@ -364,7 +416,7 @@ local function checkProgress()
 end
 
 local function tick()
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local now = os.time()
@@ -412,7 +464,7 @@ local function startTick()
 	vat.tickGen = (vat.tickGen or 0) + 1
 	local gen = vat.tickGen
 	local function loop()
-		if gen ~= vat.tickGen or not Seasonal.isActive(ID) then
+		if gen ~= vat.tickGen or not EventsScheduler.isActive(ID) then
 			return
 		end
 		tick()
@@ -426,7 +478,7 @@ end
 -- -----------------------------------------------------------------------------------------
 local bunch = Action()
 function bunch.onUse(player, item, fromPosition, target, toPosition, isHotkey)
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		item:remove()
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, MSG.faded)
 		log("%s used winterberries after the event: removed", player:getName())
@@ -478,7 +530,7 @@ function sugarHeap.onUse(player, item, fromPosition, target, toPosition, isHotke
 	if not inBox(item:getPosition(), SUGAR_BOX) then
 		return false
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return true
 	end
 	if player:getItemCount(SUGAR) > 0 then
@@ -495,7 +547,7 @@ end
 sugarHeap:register()
 
 -- sugar thrown into the vat (the sugar is not usable, so it is moved onto the vat)
-local sugarIn = EventCallback("SeasonalAutumnVintageSugar")
+local sugarIn = EventCallback("AnnualAutumnVintageSugar")
 function sugarIn.playerOnItemMoved(player, item, count, fromPosition, toPosition, fromCylinder, toCylinder)
 	if not item or item:getId() ~= SUGAR or not inBox(toPosition, VAT) then
 		return
@@ -544,7 +596,7 @@ AutumnVintage = AutumnVintage or {}
 
 -- fluids.lua: a fountain fills the bucket, the bucket waters the vat
 function AutumnVintage.onFluidUse(player, item, target, toPosition)
-	if not Seasonal.isActive(ID) or not inBox(toPosition, CELLAR) or type(target) ~= "userdata" then
+	if not EventsScheduler.isActive(ID) or not inBox(toPosition, CELLAR) or type(target) ~= "userdata" then
 		return false
 	end
 	if FOUNTAINS[target.itemid] and item.type == 0 then
@@ -587,7 +639,7 @@ end
 
 -- the NPCs
 function AutumnVintage.statusText()
-	local loads = Seasonal.isActive(ID) and runningWorld().loads or getWorld().loads
+	local loads = EventsScheduler.isActive(ID) and runningWorld().loads or getWorld().loads
 	if loads == 0 then
 		return "As of now, no berries have been processed. Try to find some winterberries and join the Winterberry Society in their everlasting struggle to provide even better potions for everyone!"
 	elseif loads >= WORLD_GOAL then
@@ -615,9 +667,9 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Drops, login
 -- -----------------------------------------------------------------------------------------
-local drop = EventCallback("SeasonalAutumnVintageDrop")
+local drop = EventCallback("AnnualAutumnVintageDrop")
 function drop.monsterOnDropLoot(monster, corpse)
-	if not monster or not corpse or not DROPPERS[monster:getName():lower()] or not Seasonal.isActive(ID) then
+	if not monster or not corpse or not DROPPERS[monster:getName():lower()] or not EventsScheduler.isActive(ID) then
 		return
 	end
 	local player = Player(corpse:getCorpseOwner())
@@ -630,9 +682,9 @@ function drop.monsterOnDropLoot(monster, corpse)
 end
 drop:register()
 
-local login = CreatureEvent("SeasonalAutumnVintageLogin")
+local login = CreatureEvent("AnnualAutumnVintageLogin")
 function login.onLogin(player)
-	if Seasonal.isActive(ID) then
+	if EventsScheduler.isActive(ID) then
 		player:sendTextMessage(MESSAGE_LOGIN, MSG.begun)
 	elseif inBox(player:getPosition(), CELLAR) then
 		AutumnVintage.toThais(player)
@@ -655,7 +707,7 @@ local function settle(ctx)
 	w.rewardUntil = (until_ and until_ > os.time()) and until_ or (os.time() + 7 * 86400)
 	setWorld(w)
 	Game.broadcastMessage(w.result == 1 and MSG.won or MSG.failed, MESSAGE_EVENT_ADVANCE)
-	log("ended: %d/%d loads -> %s until %s", w.loads, WORLD_GOAL, w.result == 1 and "WON (+33 percent potions)" or "LOST", Seasonal.fmtTs(w.rewardUntil))
+	log("ended: %d/%d loads -> %s until %s", w.loads, WORLD_GOAL, w.result == 1 and "WON (+33 percent potions)" or "LOST", AnnualEvents.formatTime(w.rewardUntil))
 	return w
 end
 
@@ -674,7 +726,7 @@ local function closeCellar()
 	vat.phase, vat.need = "fill", nil
 end
 
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	npcs = {
 		{ name = "Emilie", pos = { x = 32358, y = 32183, z = 7 } },
 		{ name = "Gruffy", pos = { x = 32569, y = 31566, z = 8 } },
@@ -682,7 +734,7 @@ Seasonal.content(ID, {
 	onStart = function(ctx)
 		setWorld({ occ = ctx.occ, loads = 0, berries = 0, result = 0, rewardUntil = 0 })
 		Game.broadcastMessage(MSG.begun, MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onActive = function(ctx)
 		local w = runningWorld()
@@ -710,105 +762,33 @@ local function act(usage, run)
 	return { usage = usage, run = run }
 end
 
-Seasonal.gm(ID, {
-	aliases = { "vintage" },
-	info = function(player)
-		local w = getWorld()
-		local smooth, total = smoothShare()
-		local dayCount, delivered, years = 0, 0, 0
-		if player then
-			local r = meOf(player)
-			dayCount, delivered = r.dayCount, r.delivered
-			for _ in pairs(r.years) do
-				years = years + 1
-			end
-		end
-		return string.format("active=%s occ=%s phase=%s need=%s left=%d smooth=%d/%d loads=%d/%d berries=%d/%d result=%d potions=%s until=%s today=%d delivered=%d years=%d (bunches=%d steps=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), vat.phase, tostring(vat.need), vat.needLeft or 0, smooth, total, w.loads, WORLD_GOAL, w.berries, LOAD_BERRIES, tonumber(w.result) or 0, tostring(rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), dayCount, delivered, years, STATS.bunches, STATS.steps)
-	end,
-	areas = {
-		{ name = "the vat (cellar)", box = { x1 = VAT.x1, y1 = VAT.y1, z1 = VAT.z, x2 = VAT.x2, y2 = VAT.y2, z2 = VAT.z } },
-		{ name = "the tub", pos = TUB_POS },
-		{ name = "cellar arrival", pos = CELLAR_ARRIVAL },
-		{ name = "Thais arrival", pos = THAIS_ARRIVAL },
-	},
-	actions = {
-		berries = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event berries autumn_vintage <n>"
-			end
-			local w = runningWorld()
-			w.berries = n
-			setWorld(w)
-			if w.berries >= LOAD_BERRIES and vat.phase ~= "tread" then
-				startTreading()
-			end
-			return "vat berries " .. w.berries
-		end),
-		loads = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event loads autumn_vintage <n>"
-			end
-			local w = runningWorld()
-			w.loads = n
-			setWorld(w)
-			setTub(w.loads)
-			return "world loads set to " .. w.loads
-		end),
-		need = act("<sugar|water|pests> [n]", function(player, args)
-			local what = args[1]
-			if not (what == "sugar" or what == "water" or what == "pests") or vat.phase ~= "tread" then
-				return "usage: /event need autumn_vintage <sugar|water|pests> [n] (while treading)"
-			end
-			startNeed(what)
-			if tonumber(args[2]) and what ~= "pests" then
-				vat.needLeft = tonumber(args[2])
-			end
-			return string.format("need %s (%d)", what, vat.needLeft)
-		end),
-		killpests = act("", function()
-			local n = #vat.pests
-			clearPests()
-			return string.format("%d berrypests removed", n)
-		end),
-		smooth = act("", function(player)
-			if vat.phase ~= "tread" then
-				return "the vat is not being trodden"
-			end
-			-- all but the tile under the GM smooth: one step finishes the load
-			local here = player:getPosition()
-			for _, pos in ipairs(scanVat()) do
-				local _, g = stageAt(pos)
-				local want = (pos.x == here.x and pos.y == here.y) and SMOOTH - 1 or SMOOTH
-				if g and g:getId() ~= want then
-					g:transform(want)
-				end
-			end
-			vat.needsDone = { true, true }
-			return "vat smooth except your tile"
-		end),
-		regress = act("", function()
-			for k in pairs(vat.last) do
-				vat.last[k] = 0
-			end
-			return "every tile slips on the next tick"
-		end),
-		daily = act("", function(player)
-			local r = meOf(player)
-			r.dayStart, r.dayCount = 0, 0
-			saveMe(player, r)
-			return "your daily count was reset"
-		end),
-		reset = act("", function(player)
-			player:kv():scoped(ID):remove("me")
-			for _, id in ipairs({ SUGAR, BUNCH }) do
-				local n = player:getItemCount(id)
-				if n > 0 then
-					player:removeItem(id, n)
-				end
-			end
-			return "your Autumn Vintage record was cleared"
-		end),
-	},
-})
+-- read by the GM test actions
+AutumnVintage = {
+	currentOcc = currentOcc,
+	getWorld = getWorld,
+	setWorld = setWorld,
+	runningWorld = runningWorld,
+	meOf = meOf,
+	saveMe = saveMe,
+	rewardActive = rewardActive,
+	scanVat = scanVat,
+	stageAt = stageAt,
+	smoothShare = smoothShare,
+	setTub = setTub,
+	clearPests = clearPests,
+	startNeed = startNeed,
+	startTreading = startTreading,
+	act = act,
+	ID = ID,
+	BUNCH = BUNCH,
+	SUGAR = SUGAR,
+	LOAD_BERRIES = LOAD_BERRIES,
+	WORLD_GOAL = WORLD_GOAL,
+	SMOOTH = SMOOTH,
+	VAT = VAT,
+	TUB_POS = TUB_POS,
+	CELLAR_ARRIVAL = CELLAR_ARRIVAL,
+	THAIS_ARRIVAL = THAIS_ARRIVAL,
+	STATS = STATS,
+	vat = vat,
+}

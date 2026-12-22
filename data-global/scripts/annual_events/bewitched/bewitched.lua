@@ -31,6 +31,14 @@
 	    ing <itemId> | raid [lord] | clearraid | favour <n> | reset | result <0|1|2> | xptest
 ]]
 
+local function eventLog(fmt, ...)
+	logger.info("[Annual Events] {}", string.format(fmt, ...))
+end
+
+local function eventWarn(fmt, ...)
+	logger.warn("[Annual Events] {}", string.format(fmt, ...))
+end
+
 local ID = "bewitched"
 
 local PHASE_SECS = 8 * 3600
@@ -116,7 +124,7 @@ BEWITCHED_STATS = BEWITCHED_STATS or { ingredients = 0, wood = 0, raids = 0, lor
 local STATS = BEWITCHED_STATS
 
 local function log(fmt, ...)
-	Seasonal.log("bewitched: " .. fmt, ...)
+	eventLog("bewitched: " .. fmt, ...)
 end
 
 local function inBox(pos, b)
@@ -133,7 +141,7 @@ end
 -- World and player state
 -- -----------------------------------------------------------------------------------------
 local function currentOcc()
-	local w = Seasonal.window(ID)
+	local w = AnnualEvents.window(ID)
 	return w and w.occ or 0
 end
 
@@ -169,7 +177,7 @@ end
 
 local function rewardActive(now)
 	local w = getWorld()
-	return w.result == 1 and (now or os.time()) < (tonumber(w.rewardUntil) or 0) and not Seasonal.isActive(ID), w
+	return w.result == 1 and (now or os.time()) < (tonumber(w.rewardUntil) or 0) and not EventsScheduler.isActive(ID), w
 end
 
 local function meOf(player)
@@ -230,7 +238,7 @@ local function showAltars(ing)
 	end
 end
 
-local noMove = EventCallback("SeasonalBewitchedAltarNoMove")
+local noMove = EventCallback("AnnualBewitchedAltarNoMove")
 function noMove.playerOnMoveItem(player, item, count, fromPosition, toPosition, fromCylinder, toCylinder)
 	if item:getActionId() == DISPLAY_AID and INGREDIENTS[item:getId()] then
 		player:sendCancelMessage(RETURNVALUE_NOTMOVABLE)
@@ -327,7 +335,7 @@ end
 -- Phases
 -- -----------------------------------------------------------------------------------------
 local function phaseAt(now)
-	local win = Seasonal.window(ID)
+	local win = AnnualEvents.window(ID)
 	if not win or not win.startTs or win.startTs == 0 then
 		return 1
 	end
@@ -361,7 +369,7 @@ local function nextPhase(w, toPhase, why)
 end
 
 local function tick()
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return
 	end
 	local w = runningWorld()
@@ -389,7 +397,7 @@ local function startTick()
 	raid.gen = raid.gen + 1
 	local gen = raid.gen
 	local function loop()
-		if gen ~= raid.gen or not Seasonal.isActive(ID) then
+		if gen ~= raid.gen or not EventsScheduler.isActive(ID) then
 			return
 		end
 		tick()
@@ -413,7 +421,7 @@ function Bewitched.contribute(player, target)
 	if type(target) ~= "userdata" or not target.isItem or not target:isItem() or target:getActionId() == DISPLAY_AID then
 		return refuse(player, MSG.notIng)
 	end
-	if not Seasonal.isActive(ID) then
+	if not EventsScheduler.isActive(ID) then
 		return refuse(player, MSG.notNow)
 	end
 	local w = runningWorld()
@@ -487,7 +495,7 @@ function wood.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	if r.wood >= 500 then
 		award(player, "Pyromaniac")
 	end
-	if Seasonal.isActive(ID) then
+	if EventsScheduler.isActive(ID) then
 		award(player, "I Did My Part")
 	end
 	STATS.wood = STATS.wood + 1
@@ -505,14 +513,14 @@ wood:register()
 local pending = {}
 
 function Bewitched.statusText()
-	local w = Seasonal.isActive(ID) and runningWorld() or getWorld()
-	if not Seasonal.isActive(ID) then
+	local w = EventsScheduler.isActive(ID) and runningWorld() or getWorld()
+	if not EventsScheduler.isActive(ID) then
 		return w.result == 1 and "The brew was completed." or "The ritual is not being held right now."
 	end
 	if w.result == 2 then
 		return "The ritual has failed."
 	end
-	local win = Seasonal.window(ID)
+	local win = AnnualEvents.window(ID)
 	local endsIn = win and win.startTs and (win.startTs + w.phase * PHASE_SECS - os.time()) or 0
 	return string.format("This is phase %d. The cauldron holds %d of %d %s. The phase ends in %d minutes.", w.phase, w.got, NEED, plural(w.ing), math.max(0, math.floor(endsIn / 60)))
 end
@@ -637,16 +645,16 @@ local function withBonus(gained)
 	return gained
 end
 
-local exp = EventCallback("SeasonalBewitchedExperience")
+local exp = EventCallback("AnnualBewitchedExperience")
 function exp.playerOnGainExperience(player, target, gained, rawExp)
 	return withBonus(gained)
 end
 exp:register()
 
-local login = CreatureEvent("SeasonalBewitchedLogin")
+local login = CreatureEvent("AnnualBewitchedLogin")
 function login.onLogin(player)
 	local text
-	if Seasonal.isActive(ID) then
+	if EventsScheduler.isActive(ID) then
 		text = runningWorld().result == 2 and MSG.curse or MSG.begun
 	else
 		local w = getWorld()
@@ -685,18 +693,18 @@ local function settle(ctx)
 	else
 		Game.broadcastMessage(MSG.curse, MESSAGE_EVENT_ADVANCE)
 	end
-	log("ended in phase %d: %d/%d %s -> %s until %s", w.phase, w.got, NEED, plural(w.ing), w.result == 1 and "WON (+50 percent experience)" or "LOST", Seasonal.fmtTs(w.rewardUntil))
+	log("ended in phase %d: %d/%d %s -> %s until %s", w.phase, w.got, NEED, plural(w.ing), w.result == 1 and "WON (+50 percent experience)" or "LOST", AnnualEvents.formatTime(w.rewardUntil))
 	return w
 end
 
-Seasonal.content(ID, {
+AnnualEvents.register(ID, {
 	npcs = {
 		{ name = "Minzy", pos = { x = 32743, y = 31971, z = 12 } },
 	},
 	onStart = function(ctx)
 		setWorld(freshWorld(ctx.occ))
 		Game.broadcastMessage(MSG.begun, MESSAGE_EVENT_ADVANCE)
-		log("started occurrence %s, ends %s, rewards until %s", Seasonal.fmtTs(ctx.occ), Seasonal.fmtTs(ctx.endTs), Seasonal.fmtTs(ctx.rewardUntil))
+		log("started occurrence %s, ends %s, rewards until %s", AnnualEvents.formatTime(ctx.occ), AnnualEvents.formatTime(ctx.endTs), AnnualEvents.formatTime(ctx.rewardUntil))
 	end,
 	onActive = function(ctx)
 		local w = runningWorld()
@@ -725,90 +733,29 @@ local function act(usage, run)
 	return { usage = usage, run = run }
 end
 
-Seasonal.gm(ID, {
-	info = function(player)
-		local w = getWorld()
-		local r = player and meOf(player) or { favour = 0, ingredients = 0, wood = 0, ravenYear = 0 }
-		return string.format("active=%s occ=%s phase=%d ing=%s got=%d/%d result=%d xp=%s until=%s raiders=%d nextRaid=%s favour=%d ingredients=%d wood=%d ravenYear=%d (ingredients=%d wood=%d raids=%d lords=%d this process)", tostring(Seasonal.isActive(ID)), Seasonal.fmtTs(currentOcc()), w.phase, plural(w.ing), w.got, NEED, w.result, tostring(rewardActive()), Seasonal.fmtTs(tonumber(w.rewardUntil) or 0), aliveRaid(), raid.nextTick > 0 and Seasonal.fmtTs(raid.nextTick) or "-", r.favour, r.ingredients, r.wood, r.ravenYear, STATS.ingredients, STATS.wood, STATS.raids, STATS.lords)
-	end,
-	areas = {
-		{ name = "the cauldron", pos = CAULDRON_POS },
-		{ name = "the altars", positions = ALTARS },
-		{ name = "raid area (floor below)", box = { x1 = RAID_BOX.x1, y1 = RAID_BOX.y1, z1 = RAID_BOX.z, x2 = RAID_BOX.x2, y2 = RAID_BOX.y2, z2 = RAID_BOX.z } },
-	},
-	actions = {
-		next = act("", function()
-			if not Seasonal.isActive(ID) then
-				return "bewitched is not active"
-			end
-			local w = runningWorld()
-			if w.result ~= 0 then
-				return "the event is over (result " .. w.result .. ")"
-			end
-			local ok = nextPhase(w, w.phase + 1, "GM")
-			w = getWorld()
-			return ok and string.format("phase %d: %s", w.phase, plural(w.ing)) or "phase short -> FAILED"
-		end),
-		got = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event got bewitched <n>"
-			end
-			local w = runningWorld()
-			w.got = n
-			setWorld(w)
-			return string.format("cauldron %d/%d %s", w.got, NEED, plural(w.ing))
-		end),
-		ing = act("<itemId>", function(player, args)
-			local n = tonumber(args[1]) or 0
-			if not INGREDIENTS[n] then
-				return "usage: /event ing bewitched <ingredient item id>"
-			end
-			local w = runningWorld()
-			w.ing = n
-			setWorld(w)
-			showAltars(w.ing)
-			return "ingredient " .. plural(w.ing)
-		end),
-		raid = act("[lord]", function(player, args)
-			local made, lord = spawnRaid(args[1] == "lord", "GM")
-			return string.format("raid: %d bane bringers%s", made, lord and " + the Bane Lord" or "")
-		end),
-		clearraid = act("", function()
-			local n = aliveRaid()
-			clearRaid()
-			return n .. " raiders removed"
-		end),
-		favour = act("<n>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event favour bewitched <n>"
-			end
-			local r = meOf(player)
-			r.favour = n
-			saveMe(player, r)
-			return "your favour is " .. r.favour
-		end),
-		reset = act("", function(player)
-			player:kv():scoped(ID):remove("me")
-			return "your Bewitched record was cleared"
-		end),
-		result = act("<0|1|2>", function(player, args)
-			local n = tonumber(args[1])
-			if not n then
-				return "usage: /event result bewitched <n>"
-			end
-			local w = runningWorld()
-			w.result = n
-			setWorld(w)
-			if w.result == 0 and Seasonal.isActive(ID) then
-				showAltars(w.ing)
-			end
-			return "result set to " .. w.result
-		end),
-		xptest = act("", function()
-			-- the experience hook's arithmetic (a god character gains no experience)
-			return string.format("xp 1000 -> %d", withBonus(1000))
-		end),
-	},
-})
+-- read by the GM test actions
+Bewitched = {
+	plural = plural,
+	currentOcc = currentOcc,
+	getWorld = getWorld,
+	setWorld = setWorld,
+	runningWorld = runningWorld,
+	rewardActive = rewardActive,
+	meOf = meOf,
+	saveMe = saveMe,
+	showAltars = showAltars,
+	aliveRaid = aliveRaid,
+	clearRaid = clearRaid,
+	spawnRaid = spawnRaid,
+	nextPhase = nextPhase,
+	withBonus = withBonus,
+	act = act,
+	ID = ID,
+	NEED = NEED,
+	INGREDIENTS = INGREDIENTS,
+	CAULDRON_POS = CAULDRON_POS,
+	ALTARS = ALTARS,
+	RAID_BOX = RAID_BOX,
+	STATS = STATS,
+	raid = raid,
+}

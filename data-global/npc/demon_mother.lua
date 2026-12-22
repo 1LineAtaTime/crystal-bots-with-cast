@@ -1,5 +1,5 @@
 -- Demon Mother (Demon's Lullaby). Spawned only during the event by
--- data/scripts/seasonal/events/demons_lullaby.lua (Seasonal npcs, Jakundaf Desert 32633,32121,7).
+-- data-global/scripts/annual_events/demons_lullaby/demons_lullaby.lua (placed in the Jakundaf Desert, 32633,32121,7).
 -- Dialogue: the official Demon's Lullaby quest details, Transcripts; sounds: Demon Mother.
 local internalNpcName = "Demon Mother"
 local npcType = Game.createNpcType(internalNpcName)
