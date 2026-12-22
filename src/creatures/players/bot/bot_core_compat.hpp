@@ -15,6 +15,9 @@
  */
 #pragma once
 
+#include "creatures/combat/combat.hpp"
+#include "creatures/combat/expert_pvp_log.hpp"
+#include "bot_expert_pvp.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -106,10 +109,70 @@ namespace botcompat {
 		return ", " + std::to_string(worldId());
 	}
 
-	// ---- 5. Expert PvP (Canary-only feature). Crystal has no Expert-PvP world, so the area-spell
-	// relation never blocks: identical to Canary with ExpertPvp::isEnabled() == false.
-	inline bool expertPvpBlocksArea(const std::shared_ptr<Player> & /*self*/, const std::shared_ptr<Player> & /*target*/) {
-		return false;
+	// ---- 5. Crystal Expert PvP. Use the same hand and field refresh as client mode changes.
+	inline bool expertPvpOn() {
+		return g_game().isExpertPvp();
+	}
+
+	inline bool expertPvpBlocksArea(const std::shared_ptr<Player> &self, const std::shared_ptr<Player> &target) {
+		return g_game().isExpertPvp() && !Combat::mayHitPlayerInArea(self, target);
+	}
+
+	inline void applyHand(const std::shared_ptr<Player> &self, PvpMode_t requested, bool secure) {
+		const auto mode = self->getAllowedPvpMode(requested);
+		if (self->getPvpMode() == mode && self->hasSecureMode() == secure) return;
+		self->setPvpMode(mode);
+		self->setSecureMode(secure);
+		Combat::refreshDynamicFields(self);
+	}
+
+	inline void resetHand(const std::shared_ptr<Player> &self) {
+		if (self && g_game().isExpertPvp()) applyHand(self, PVP_MODE_DOVE, true);
+	}
+
+	inline bool preparePvp(const std::shared_ptr<Player> &self, const std::shared_ptr<Creature> &target,
+	                       botpvp::Intent intent) {
+		if (!g_game().isExpertPvp()) return true;
+		const auto other = target ? target->getPlayer() : nullptr;
+		if (!other) {
+			resetHand(self);
+			return true;
+		}
+		const auto refuse = [&](const char* reason) {
+			expertpvp::noteBotRefusal(self, other, reason);
+			resetHand(self);
+			if (const auto current = self->getAttackedCreature(); current && current->getPlayer())
+				self->setAttackedCreature(nullptr);
+			return false;
+		};
+		if (other == self || other->isRemoved() || other->getHealth() <= 0 || !other->getTile()
+		    || !self->getTile()
+		    || other->isInGhostMode() || other->isAccessPlayer() || Combat::isProtected(self, other)
+		    || other->hasFlag(PlayerFlags_t::CannotBeAttacked) || self->hasFlag(PlayerFlags_t::CannotAttackPlayer)
+		    || other->getZoneType() == ZONE_NOPVP || self->getZoneType() == ZONE_NOPVP) return refuse("unattackable");
+
+		const auto skull = other->getSkull();
+		const bool white = skull == SKULL_WHITE;
+		const bool unrestricted = Combat::isInPvpZone(self, other)
+		    || g_game().worlds().getCurrentWorld()->type == WORLDTYPE_HARDCORE;
+		const bool friendly = self->isPartner(other) || self->isGuildMate(other);
+		if (unrestricted && friendly) return refuse("friendly");
+		const auto action = unrestricted ? botpvp::Action::Green : botpvp::decide(
+		    intent, friendly, white, other->hasAttacked(self), other->hasAttackedAllyOf(self),
+		    white || skull == SKULL_RED || skull == SKULL_BLACK, self->getSkull() == SKULL_BLACK, self->isInWar(other));
+		switch (action) {
+			case botpvp::Action::Green: applyHand(self, PVP_MODE_DOVE, true); break;
+			case botpvp::Action::White: applyHand(self, PVP_MODE_WHITE_HAND, true); break;
+			case botpvp::Action::Yellow: applyHand(self, PVP_MODE_YELLOW_HAND, true); break;
+			case botpvp::Action::Red: applyHand(self, PVP_MODE_RED_FIST, true); break;
+			case botpvp::Action::Fist: applyHand(self, PVP_MODE_DOVE, false); break;
+			default: return refuse(friendly ? "friendly" : "hold");
+		}
+		// During pursuit the existing AI waits at a protection zone boundary.
+		// The actual selection and each attack still pass through the server.
+		if (action != botpvp::Action::Fist && Combat::checkExpertPvpMode(self, other) != RETURNVALUE_NOERROR)
+			return refuse("mode");
+		return true;
 	}
 
 	// ---- 6. Wheel of Destiny: Canary `PlayerWheel &wheel()`, Crystal `unique_ptr<PlayerWheel> &` -

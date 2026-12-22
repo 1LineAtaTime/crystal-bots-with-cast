@@ -5395,6 +5395,7 @@ void BotEngine::tick() {
 	tickGuilds(OTSYS_TIME());
 	// #81 player guilds opting in: invite poll/decide/write + guild-channel lines (free while the switch is off).
 	tickGuildPlayers(OTSYS_TIME());
+	flushBotPvpHits(OTSYS_TIME());
 	// #452: real members of player guilds that have bots, hit by a player (self-throttled 500 ms; free
 	// without bots in player guilds or with the assist switch off).
 	scanPlayerGuildAssist(OTSYS_TIME());
@@ -6329,7 +6330,9 @@ void BotEngine::tick() {
 			tickTrade(bot);
 		}
 
-		if (bot.aiPaused) continue; // skip AI state machine; heal above still runs
+		// Skip the AI state machine; the heal above still runs. A bot that died while paused still needs its
+		// re-login step in tickBot, or it stays offline for as long as the pause lasts.
+		if (bot.aiPaused && !dyingBots_.contains(bot.guid)) continue;
 
 		// #69: an open trade holds the bot in place (no walk, no reroll) until it ends; any damage,
 		// combat or PZ lock ends it first (driveTradeSession).
@@ -7196,6 +7199,9 @@ void BotEngine::processBot(BotState& bot) {
 		tryOpportunisticMount(bot, player);
 	}
 
+	if (bot.state != BotAIState::PK_ATTACK && bot.state != BotAIState::COMBAT && bot.state != BotAIState::PARTY)
+		botcompat::resetHand(player);
+
 	// Dispatch by state
 	// #120: give a walk that was issued off-screen its observed-tier pause roll on the first tick
 	// it is watched. Before the state handler so a pause it starts is seen by this tick's logic.
@@ -7337,7 +7343,12 @@ void BotEngine::doIdle(BotState& bot) {
 				if (dist <= 7 && bot.currentPos.z == tpos.z) {
 					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}",
 						reTarget->getName(), dist));
-					player->setSecureMode(false);  // Allow attacking unmarked players
+					if (!botcompat::preparePvp(player, reTarget, botpvp::Intent::Focus)) {
+						s_reengageTarget.erase(bot.guid);
+						s_reengageUntil.erase(bot.guid);
+						return;
+					}
+					if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 					bot.state = BotAIState::PK_ATTACK;
 					bot.pkTarget = reIt->second;
 					bot.combatStartTime = OTSYS_TIME();
