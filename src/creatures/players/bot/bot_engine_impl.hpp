@@ -10828,6 +10828,8 @@ private:
 	void dangerPreferForParty(std::vector<const HuntScript*>& eligible, const char* path);
 	void dangerReport(int64_t nowMs);
 	std::string dangerCommand(const std::string& args);
+	std::string pvpMatrixCommand(const std::string& args); // bot_pvptest.cpp
+	std::string pvpTestCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& command);
 	std::string learningBotCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& botName, const std::string& command);
 
 	// Area matrix table (parsed from data/scripts/lib/register_spells.lua at engine init).

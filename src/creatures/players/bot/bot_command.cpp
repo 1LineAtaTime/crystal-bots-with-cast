@@ -385,6 +385,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command.rfind("gangtest ", 0) == 0) {
 		return gangForceRaid(command.substr(9));
 	}
+	// Expert PvP rule matrix on three pinned bots (bot_pvptest.cpp).
+	if (command.rfind("pvpmatrix ", 0) == 0) {
+		return pvpMatrixCommand(command.substr(10));
+	}
 	// #69/#70: trade window switch + per-bot price table (bot_trade.cpp):
 	// `trade [status|on|off|table <itemId,itemId,...> [bots]]`.
 	if (command == "trade" || command.rfind("trade ", 0) == 0) {
@@ -4323,6 +4327,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		if (command.rfind("huntpatrol ", 0) == 0 || command == "testdie" || command.rfind("aipause ", 0) == 0
 		    || command.rfind("testmonster ", 0) == 0 || command.rfind("testhp ", 0) == 0) {
 			return learningBotCommand(bot, player, botName, command);
+		}
+		// Expert PvP test drivers: pvphand / pvpskull / pvpstep / pvpstate (bot_pvptest.cpp).
+		if (command.rfind("pvphand", 0) == 0 || command.rfind("pvpskull", 0) == 0 || command.rfind("pvpst", 0) == 0) {
+			return pvpTestCommand(bot, player, command);
 		}
 
 		if (command.size() > 9 && command.substr(0, 9) == "teleport ") {
