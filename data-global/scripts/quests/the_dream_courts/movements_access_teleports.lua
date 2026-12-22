@@ -99,8 +99,10 @@ function movements_acessTeleports.onStepIn(creature, item, position, fromPositio
 	end
 
 	if iPos == dreamScarTeleport then
+		-- The same day as the lever and the arena map: it changes at the server save.
+		local today = os.date("%A", GetLastServerSave())
 		for i = 1, #dreamScar do
-			if os.date("%A") == dreamScar[i].day then
+			if today == dreamScar[i].day then
 				if player:getStorageValue(dreamScar[i].storageTimer) > os.time() then
 					player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You have to wait to challenge " .. dreamScar[i].bossName .. " again!")
 					player:teleportTo(fromPosition)

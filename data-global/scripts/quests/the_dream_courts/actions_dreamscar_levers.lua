@@ -79,7 +79,7 @@ local function configureLever()
 		["Saturday"] = "Plagueroot",
 		["Sunday"] = "Maxxenius",
 	}
-	local bossName = bossDate[os.date("%A")]
+	local bossName = bossDate[os.date("%A", GetLastServerSave())]
 	config.boss.name = bossName
 	config.monsters = config.monsters[bossName]
 	if bossName == "Maxxenius" then
