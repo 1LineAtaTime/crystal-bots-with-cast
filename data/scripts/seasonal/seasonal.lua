@@ -75,6 +75,19 @@ function seasonalStartup.onStartup()
 		end)() })
 	end, 0)
 
+	-- parity of the old date rules with data/XML/events.xml:
+	-- SEASONAL_PARITY="2026-12-22 400"
+	local parity = os.getenv and os.getenv("SEASONAL_PARITY")
+	if parity and parity ~= "" then
+		local from, days = parity:match("^(%S+)%s+(%d+)")
+		local ok, err = pcall(function()
+			dofile((os.getenv("SEASONAL_PARITY_DIR") or "a map-building script") .. "/scheduler_parity.lua")(Seasonal, from, tonumber(days))
+		end)
+		if not ok then
+			Seasonal.warn("parity check failed: %s", tostring(err))
+		end
+	end
+
 	-- headless test hook: SEASONAL_SELFTEST="list;date 2027-02-22;info winterlight;..." runs
 	-- /event commands at boot and logs their output (no game client needed)
 	local selftest = os.getenv and os.getenv("SEASONAL_SELFTEST")
@@ -105,9 +118,18 @@ end
 seasonalServerSave:time(configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME))
 seasonalServerSave:register()
 
--- /event: the one GM command for every event (lib/command.lua)
-local eventCommand = TalkAction("/event")
-function eventCommand.onSay(player, words, param)
+-- /event (data/scripts/talkactions/god/event.lua) comes here only for the events this folder still
+-- drives (their per-event actions, the Mini World Change rolls); every other /event is the
+-- scheduler's own. Goes with this folder once the port has moved every event out.
+function Seasonal.handlesEventCommand(param)
+	local verb, id = tostring(param or ""):lower():match("^%s*(%S+)%s*(%S*)")
+	if verb == "roll" or verb == "xml" then
+		return true
+	end
+	return id ~= nil and id ~= "" and Seasonal.resolveEvent(id) ~= nil
+end
+
+function Seasonal.onEventCommand(player, words, param)
 	logCommand(player, words, param)
 	local text, logId, logParam = Seasonal.eventCommand(player, param)
 	text = tostring(text or "")
@@ -130,6 +152,3 @@ function eventCommand.onSay(player, words, param)
 	end
 	return true
 end
-eventCommand:separator(" ")
-eventCommand:groupType("god")
-eventCommand:register()

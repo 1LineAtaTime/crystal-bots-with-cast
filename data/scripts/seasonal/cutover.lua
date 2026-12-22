@@ -1,0 +1,25 @@
+-- Fork only; goes with data/scripts/seasonal at the end of the events port. Claims made under the old
+-- event manager (player KV "seasonal", "<event>-<what>" = the start of the event's window) move to the
+-- event's own KV the first time the player logs in, so nobody gets a second present this year.
+local moved = {
+	{ from = "christmas-present", scope = "christmas", key = "present" },
+	{ from = "valentine-heart-backpack", scope = "valentine", key = "heart-backpack" },
+	{ from = "winterlight-percht_queen", scope = "winterlight-percht", key = "participation" },
+}
+
+local claimCutover = CreatureEvent("SeasonalClaimCutover")
+function claimCutover.onLogin(player)
+	local old = player:kv():scoped("seasonal")
+	for _, m in ipairs(moved) do
+		local value = old:get(m.from)
+		if value ~= nil then
+			local new = player:kv():scoped(m.scope)
+			if new:get(m.key) == nil then
+				new:set(m.key, value)
+			end
+			old:remove(m.from)
+		end
+	end
+	return true
+end
+claimCutover:register()

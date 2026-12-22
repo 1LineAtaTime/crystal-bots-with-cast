@@ -285,14 +285,14 @@ namespace {
 		return a;
 	}();
 	// Winterlight Solstice: Percht Island, a boot-time map overlay inside the
-	// window (data/scripts/seasonal/events/winterlight.lua). There is no ferry NPC: the small boat at
+	// window (data-global/scripts/annual_events/winterlight/winterlight.lua). There is no ferry NPC: the small boat at
 	// Svargrond's harbour and the one at the island's west shore are teleport pieces (1756/1757) that
 	// winterlight.lua points at the other side's landing while the event runs (officially: "use the small
 	// boat that is anchored nearby Svargrond's harbor"). The way in is a planner walk in Svargrond to the
 	// tile in front of the boat (Site::gateFront) and a step onto it (Leg::STEP, as a Fury Gate); the way
 	// out is a walk to the island landing and a step onto the island boat, which lands at `home`. The
 	// region is the overlay's island box; bots hunt its surface (z7) and never the quest rooms below
-	// (lever room z9, bonfire room z8, throne room z9: winterlight_percht.lua, players only).
+	// (lever room z9, bonfire room z8, throne room z9: percht_queen.lua, players only).
 	constexpr uint32_t TOWN_SVARGROND = 16;
 	const Position kWlBoatOut(32328, 31105, 7); // Svargrond boat piece -> the island landing
 	const Position kWlIslandLanding(33775, 31111, 7); // where the Svargrond boat puts you (east of the island boat)
@@ -392,7 +392,7 @@ namespace {
 		std::array<uint64_t, 10> lbByBasin {};
 		std::map<std::string, uint64_t> lbFails;
 		std::vector<int32_t> lbTripSec; // seconds from setting off to the core counting the lighting
-		// Winterlight Solstice (#58): the calendar record (KV `seasonal`/`winterlight`), both boats' teleport
+		// Winterlight Solstice: the schedule (events.xml `winterlight`), both boats' teleport
 		// destinations (winterlight.lua points them only with the island overlay loaded), the island census.
 		int64_t nextWlMs = 0;
 		bool wlKvFound = false, wlKvActive = false, wlBoat = false, wlBoatBack = false;
@@ -506,8 +506,8 @@ namespace {
 	inline bool isGoblin(const std::shared_ptr<Creature> &c) {
 		return c && c->getMonster() && !c->isRemoved() && c->getHealth() > 0 && !c->getMaster() && strcasecmp(c->getName().c_str(), kGoblinName) == 0;
 	}
-	// The bot's present as the core keeps it: Seasonal.claim's player KV `seasonal` / `christmas-present` = the
-	// occurrence (npc/santa_claus.lua). A missing key costs KVStore a DB read, hence the cache.
+	// The bot's present as the core keeps it: player KV `christmas` / `present` = the start of the Christmas
+	// window it was handed out in (npc/santa_claus.lua). A missing key costs KVStore a DB read, hence the cache.
 	bool santaClaimRead(uint32_t guid, const std::shared_ptr<Player> &player, int64_t maxAgeMs) {
 		const int64_t now = OTSYS_TIME();
 		auto &c = s_xmas.claims[guid];
@@ -518,7 +518,7 @@ namespace {
 		c.claimed = false;
 		s_xmas.reads++;
 		if (s_xmas.occ != 0) {
-			if (const auto v = player->kv()->scoped("seasonal")->get("christmas-present"); v) {
+			if (const auto v = player->kv()->scoped("christmas")->get("present"); v) {
 				c.claimed = std::llround(v->getNumber()) == s_xmas.occ;
 			}
 		}
@@ -2387,13 +2387,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Full Moon (#43): the calendar record + werecreatures alive on Grimvale's surface, every 10 s.
-	// The record is written for every id at boot, so the key is in the KV cache (no DB read per get).
+	// --- Full Moon: the scheduler's "full_moon" window + werecreatures alive on Grimvale's surface, every 10 s.
 	if (nowMs >= s_ev.nextMoonMs) {
 		s_ev.nextMoonMs = nowMs + 10000;
 		const bool wasActive = s_ev.moonKvActive;
-		s_ev.moonKvActive = botcompat::kvMapBool("seasonal", "full_moon", "active", false, &s_ev.moonKvFound);
-		s_ev.moonEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "full_moon", "endTs", 0));
+		const auto moon = botcompat::eventView("full_moon");
+		s_ev.moonKvFound = moon.found;
+		s_ev.moonKvActive = moon.active;
+		s_ev.moonEndTs = moon.end;
 		const int32_t before = s_ev.weresLive;
 		s_ev.weresLive = 0;
 		const bool moonForced = s_ev.forcedUntil[evIdx(EventId::FULL_MOON)] > nowMs;
@@ -2417,14 +2418,17 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Mini World Changes (Stampede, Fury Gates): the calendar records + the live world, every 10 s.
+	// --- Mini World Changes (Stampede, Fury Gates), every 10 s. Each is rolled by its own script at startup
+	// (data-global/scripts/world_changes/): Stampede keeps the day's roll in KV `stampede` / `active`; a Fury
+	// Gate is "on" when its overlay put a gate on the map.
 	if (nowMs >= s_ev.nextMwcMs) {
 		s_ev.nextMwcMs = nowMs + 10000;
 		// Stampede: the calendar AND Terrified Elephants seen on the strip during this occurrence (latched:
 		// mini_world_changes.lua tops them up every 20 min, so a cleared strip does not end every run).
 		const bool stampWas = s_ev.stampKvActive;
-		s_ev.stampKvActive = botcompat::kvMapBool("seasonal", "mwc_stampede", "active", false, &s_ev.stampKvFound);
-		s_ev.stampEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_stampede", "endTs", 0));
+		s_ev.stampKvFound = g_kv().scoped("stampede")->get("active").has_value();
+		s_ev.stampKvActive = botcompat::kvBool("stampede", "active", false);
+		s_ev.stampEndTs = 0;
 		const int32_t elBefore = s_ev.elephantsLive;
 		s_ev.elephantsLive = 0;
 		const bool stampForced = s_ev.forcedUntil[evIdx(EventId::STAMPEDE)] > nowMs;
@@ -2443,14 +2447,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 			g_logger().info("[EVENT] stampede world kv={} active={} endTs={} elephantsLive={} seen={} forced={}", s_ev.stampKvFound ? 1 : 0,
 			                s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0, stampForced ? 1 : 0);
 		}
-		// Fury Gates: the calendar AND the gate on the map (fury_gates.lua loads the overlay at boot only;
-		// a live GM start puts no gate there until the next boot, so bots wait for it).
+		// Fury Gates: the gate on the map (fury_gates.lua loads the day's overlay at startup).
 		const bool furyWas = s_ev.furyKvActive;
 		const int32_t gateWas = s_ev.furyGate;
-		s_ev.furyKvActive = botcompat::kvMapBool("seasonal", "mwc_fury_gates", "active", false, &s_ev.furyKvFound);
-		s_ev.furyEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "mwc_fury_gates", "endTs", 0));
 		const bool furyForced = s_ev.forcedUntil[evIdx(EventId::FURY_GATES)] > nowMs;
-		s_ev.furyGate = (s_ev.furyKvActive || furyForced) ? scanFuryGate() : -1;
+		s_ev.furyGate = scanFuryGate();
+		s_ev.furyKvFound = true;
+		s_ev.furyKvActive = s_ev.furyGate >= 0;
+		s_ev.furyEndTs = 0;
 		s_ev.furyLive = 0;
 		if (s_ev.furyGate >= 0) {
 			const Position c(static_cast<uint16_t>((kFuryDungeon.x0 + kFuryDungeon.x1) / 2), static_cast<uint16_t>((kFuryDungeon.y0 + kFuryDungeon.y1) / 2), 14);
@@ -2482,13 +2486,14 @@ void BotEngine::eventTick(int64_t nowMs) {
 	// --- Last Creep Standing (#68): the calendar record, the core's round schedule, Casper, the stage map.
 	eventLcsWorldTick(nowMs);
 
-	// --- Winterlight Solstice (#58): the calendar record + both boats + the island census, every 10 s.
-	// The record is written for every id at boot (runtime.lua), so the key is in the KV cache.
+	// --- Winterlight Solstice: the schedule (events.xml) + both boats + the island census, every 10 s.
 	if (nowMs >= s_ev.nextWlMs) {
 		s_ev.nextWlMs = nowMs + 10000;
 		const bool wasActive = s_ev.wlKvActive, boatWas = s_ev.wlBoat, backWas = s_ev.wlBoatBack;
-		s_ev.wlKvActive = botcompat::kvMapBool("seasonal", "winterlight", "active", false, &s_ev.wlKvFound);
-		s_ev.wlEndTs = static_cast<int64_t>(botcompat::kvMapNumber("seasonal", "winterlight", "endTs", 0));
+		const auto wl = botcompat::eventView("winterlight");
+		s_ev.wlKvFound = wl.found;
+		s_ev.wlKvActive = wl.active;
+		s_ev.wlEndTs = wl.end;
 		const bool wlForced = s_ev.forcedUntil[evIdx(EventId::WINTERLIGHT)] > nowMs;
 		// A force skips the calendar, never the boat: with the Svargrond boat inert there is no way over.
 		s_ev.wlBoat = (s_ev.wlKvActive || wlForced) && wlBoatPointsAt(kWlBoatOut, kWlIslandLanding);
@@ -2544,13 +2549,15 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 	}
 
-	// --- Christmas (#59): the calendar record every 10 s (written at boot for every id: in the KV cache); the
-	// raid cities' goblins every 3 s while the calendar is on (10 s while no city is raided); the Santas every 30 s.
+	// --- Christmas: the scheduler's "christmas" window every 10 s (occ = the window's start); the
+	// raid cities' goblins every 3 s while it is on (10 s while no city is raided); the Santas every 30 s.
 	if (nowMs >= s_xmas.nextKvMs) {
 		s_xmas.nextKvMs = nowMs + 10000;
 		const bool was = s_xmas.kvActive;
-		s_xmas.kvActive = botcompat::kvMapBool("seasonal", "christmas", "active", false, &s_xmas.kvFound);
-		s_xmas.occ = std::llround(botcompat::kvMapNumber("seasonal", "christmas", "occ", 0));
+		const auto ev = botcompat::eventView("christmas");
+		s_xmas.kvFound = ev.found;
+		s_xmas.kvActive = ev.active;
+		s_xmas.occ = ev.active ? ev.start : 0;
 		if (was != s_xmas.kvActive) {
 			g_logger().info("[EVENT] christmas world kv={} active={} occ={} santas={}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas);
 			s_xmas.nextSantaMs = 0;

@@ -1,5 +1,5 @@
 local ICE_FLOWER = 13842
-local CHANCE_PERCENT = 10
+local CHANCE_PERCENT = 20
 
 local POSITIONS = {
 	{ x = 32255, y = 31079, z = 5 },
@@ -29,14 +29,8 @@ end
 local thawingMiniWorldChange = GlobalEvent("ThawingMiniWorldChange")
 
 function thawingMiniWorldChange.onStartup()
-	-- persisted daily roll (a restart never re-rolls) when the seasonal calendar is loaded
-	local active
-	if Seasonal then
-		active = Seasonal.isActive("mwc_thawing")
-	else
-		active = math.random(1, 100) <= CHANCE_PERCENT
-	end
-	if active then
+	local eventChance = math.random(1, 100)
+	if eventChance <= CHANCE_PERCENT then
 		for _, pos in ipairs(POSITIONS) do
 			createThawingItem(pos)
 		end

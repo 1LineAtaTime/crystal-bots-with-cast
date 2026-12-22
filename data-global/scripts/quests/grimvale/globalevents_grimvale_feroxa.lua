@@ -1,14 +1,8 @@
 local spawnByDay = true
-local spawnDay = 13
-local currentDay = os.date("%d")
 
--- Feroxa can rise only during the full moon: the seasonal calendar's `full_moon` (12th -> 15th)
--- when it is loaded (data/scripts/seasonal), else the single spawnDay.
+-- Feroxa can rise only during the full moon ("full_moon" in data/XML/events.xml).
 local function isFullMoon()
-	if Seasonal then
-		return Seasonal.isActive("full_moon")
-	end
-	return spawnDay == tonumber(currentDay)
+	return EventsScheduler.isActive("full_moon")
 end
 
 local grimVale = GlobalEvent("grimvale")

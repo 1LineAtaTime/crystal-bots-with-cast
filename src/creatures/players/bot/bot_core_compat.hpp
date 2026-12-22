@@ -31,6 +31,7 @@
 #include "creatures/combat/spells.hpp"
 #include "creatures/npcs/npc.hpp"
 #include "game/game.hpp"
+#include "game/scheduling/events_scheduler.hpp"
 #include "game/worlds/gameworlds.hpp"
 #include "items/item.hpp"
 #include "kv/kv.hpp"
@@ -332,6 +333,29 @@ namespace botcompat {
 			return f->get<BooleanType>();
 		}
 		return f->getNumber() != 0.0;
+	}
+
+	// An event as the core's scheduler resolves it now (data/XML/events.xml plus GM overrides).
+	// `found` = the schedule has the id; start/end/rewardUntil = its current window, else the last
+	// one while its reward days run, else the next one. `active` = in a window now (or forced by a GM);
+	// the event's world content (NPCs, maps) is set up at boot and stays until the next restart.
+	struct EventView {
+		bool found = false;
+		bool active = false;
+		int64_t start = 0;
+		int64_t end = 0;
+		int64_t rewardUntil = 0;
+	};
+	inline EventView eventView(const std::string &id) {
+		EventView v;
+		if (const auto st = g_eventsScheduler().getEvent(id)) {
+			v.found = true;
+			v.active = st->active;
+			v.start = static_cast<int64_t>(st->window.start);
+			v.end = static_cast<int64_t>(st->window.end);
+			v.rewardUntil = static_cast<int64_t>(st->window.rewardUntil);
+		}
+		return v;
 	}
 
 } // namespace botcompat

@@ -150,7 +150,69 @@ return function(Calendar, defs, config)
 	-- Per-definition computation (no hooks). Draws and persists the roll of a running chance
 	-- occurrence unless opts.dryRun.
 	-- -----------------------------------------------------------------------------------------
+	-- An event whose window lives in data/XML/events.xml (rule = R.scheduler()): the server's
+	-- EventsScheduler gives its last / current / next window, GM overrides and reward period.
+	-- At (about) the present the live answer is used, so GM overrides count; for any other time
+	-- the schedule as written.
+	local function schedulerOcc(window, forced)
+		if not window or not window.endTime or window.endTime <= 0 then
+			return nil
+		end
+		local startDn = Calendar.eventDay(window.startTime, S.ssOffset)
+		return {
+			key = startDn,
+			startDn = startDn,
+			endDn = Calendar.eventDay(window.endTime - 1, S.ssOffset) + 1,
+			startTs = window.startTime,
+			endTs = window.endTime,
+			rewardUntil = window.rewardUntil,
+			ok = true,
+			forced = forced or nil,
+		}
+	end
+
+	function S.computeScheduled(def, now)
+		local res = { def = def, now = now, today = S.today(now), state = S.getState(def.id), occs = {} }
+		local live = math.abs(now - os.time()) <= 120
+		local ev = EventsScheduler and EventsScheduler.getEvent and (live and EventsScheduler.getEvent(def.id) or EventsScheduler.getEvent(def.id, now))
+		if not ev then
+			warn("%s: no entry with this id in data/XML/events.xml", def.id)
+		end
+		local current, last, nextOcc
+		if ev and ev.enabled then
+			current = ev.active and schedulerOcc(ev.current, ev.forced) or nil
+			last = schedulerOcc(ev.last)
+			nextOcc = schedulerOcc(ev.next)
+			res.stopped = ev.stopped or nil
+		end
+		for _, o in ipairs({ last or false, current or false, nextOcc or false }) do
+			if o then
+				res.occs[#res.occs + 1] = o
+			end
+		end
+		local rel = current
+		if not rel and last and last.rewardUntil and now < last.rewardUntil then
+			rel = last
+		end
+		if not rel and nextOcc then
+			rel, res.isNext = nextOcc, true
+		end
+		res.current, res.rel = current, rel
+		res.record = {
+			active = current ~= nil,
+			occ = rel and rel.startTs or 0,
+			startTs = rel and rel.startTs or 0,
+			endTs = rel and rel.endTs or 0,
+			rewardUntil = rel and (rel.rewardUntil or rel.endTs) or 0,
+			roll = -1,
+		}
+		return res
+	end
+
 	function S.compute(def, now, opts)
+		if def.rule and def.rule.type == "scheduler" then
+			return S.computeScheduled(def, now)
+		end
 		opts = opts or {}
 		local today = S.today(now)
 		local st = S.getState(def.id)
@@ -505,10 +567,10 @@ return function(Calendar, defs, config)
 			SCHEDULE_BOSS_LOOT_RATE = EventsScheduler.getEventSBossLoot() * f.bossloot / 100
 		end
 		S.applySpawnRate(f.spawn)
-		-- read live by DailyRewards (core change); 1 = normal
-		kv:scoped("eventscheduler"):set("daily-reward-multiplier", math.max(1, math.floor(f.dailyReward / 100)))
-		if f.exp ~= 100 or f.skill ~= 100 or f.loot ~= 100 or f.bossloot ~= 100 or f.dailyReward ~= 100 then
-			log("rates: exp %d%% skill %d%% loot %d%% bossloot %d%% daily reward x%d", SCHEDULE_EXP_RATE or 100, SCHEDULE_SKILL_RATE or 100, SCHEDULE_LOOT_RATE or 100, SCHEDULE_BOSS_LOOT_RATE or 100, math.floor(f.dailyReward / 100))
+		-- events.xml rates (and Double Daily Reward) are the scheduler's; only events defined
+		-- here (Kurik's Blessing) add a factor
+		if f.exp ~= 100 or f.skill ~= 100 or f.loot ~= 100 or f.bossloot ~= 100 then
+			log("rates: exp %d%% skill %d%% loot %d%% bossloot %d%%", SCHEDULE_EXP_RATE or 100, SCHEDULE_SKILL_RATE or 100, SCHEDULE_LOOT_RATE or 100, SCHEDULE_BOSS_LOOT_RATE or 100)
 		end
 		S.lastFactors = f
 	end
@@ -657,6 +719,22 @@ return function(Calendar, defs, config)
 	-- datapack script reads Seasonal.isActive(id), so the forced window is what it sees at its
 	-- next check (Cake's /event start also runs the quest's own start: events/piece_of_cake.lua).
 	-- -----------------------------------------------------------------------------------------
+	local function scheduled(def)
+		return def and def.rule and def.rule.type == "scheduler"
+	end
+
+	-- GM overrides of an events.xml event are the scheduler's (kept in KV, rates at once)
+	local function schedulerOverride(fn, ...)
+		local ok, reason = fn(...)
+		if updateEventRates then
+			updateEventRates()
+		end
+		if not ok then
+			return false, reason == "disabled" and "disabled in data/XML/events.xml" or "unknown event"
+		end
+		return true
+	end
+
 	function S.forceStart(id, days, now)
 		local def = S.byId[id]
 		if not def or def.planned then
@@ -664,6 +742,9 @@ return function(Calendar, defs, config)
 		end
 		now = now or os.time()
 		days = math.max(1, tonumber(days) or 1)
+		if scheduled(def) then
+			return schedulerOverride(EventsScheduler.forceStart, id, Calendar.dayStartTs(S.today(now) + days, S.ssOffset) - now)
+		end
 		local st = S.getState(id)
 		st.forced, st.forcedAt = "start", now
 		st.forcedUntil = Calendar.dayStartTs(S.today(now) + days, S.ssOffset)
@@ -677,6 +758,9 @@ return function(Calendar, defs, config)
 			return false, def and "planned (calendar only)" or "unknown event"
 		end
 		now = now or os.time()
+		if scheduled(def) then
+			return schedulerOverride(EventsScheduler.forceStop, id)
+		end
 		local st = S.getState(id)
 		if st.forced == "start" then
 			st.forced, st.forcedAt, st.forcedUntil = "", 0, 0
@@ -694,6 +778,9 @@ return function(Calendar, defs, config)
 	end
 
 	function S.clearForce(id)
+		if scheduled(S.byId[id]) then
+			return schedulerOverride(EventsScheduler.clearOverride, id)
+		end
 		local st = S.getState(id)
 		st.forced, st.forcedAt, st.forcedUntil, st.forcedOcc = "", 0, 0, 0
 		S.setState(id, st)
