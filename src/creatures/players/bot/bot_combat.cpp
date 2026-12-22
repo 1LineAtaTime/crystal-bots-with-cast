@@ -534,6 +534,11 @@ void BotEngine::doCombat(BotState& bot) {
 		exitCombat(bot);
 		return;
 	}
+	// Classic rules: a guild-war attack leaves no mark on the attacker, so with secure mode on the server
+	// refuses every hit back. exitCombat turns it on again.
+	if (const auto enemy = attacker->getPlayer(); !botcompat::expertPvpOn() && enemy && player->hasSecureMode() && player->isInWar(enemy)) {
+		player->setSecureMode(false);
+	}
 
 	// 120s no-progress timeout — extend if attacker still PVP-flagged
 	if (OTSYS_TIME() - bot.lastCombatProgress > 120000) {

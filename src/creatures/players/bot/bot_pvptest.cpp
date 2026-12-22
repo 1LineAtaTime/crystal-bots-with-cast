@@ -168,6 +168,10 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 void BotEngine::clearPvpMarks(const std::shared_ptr<Player>& player) {
 	player->setAttackedCreature(nullptr);
 	player->removeCondition(CONDITION_INFIGHT);
+	// a burn or bleed of the last fight would mark its caster again with the next tick
+	for (const auto type : { CONDITION_POISON, CONDITION_FIRE, CONDITION_ENERGY, CONDITION_BLEEDING, CONDITION_DROWN, CONDITION_FREEZING, CONDITION_DAZZLED, CONDITION_CURSED }) {
+		player->removeCondition(type);
+	}
 	player->clearAttacked();
 	player->pvpSituations.clear();
 	player->clearExpertPvpAggressors();
