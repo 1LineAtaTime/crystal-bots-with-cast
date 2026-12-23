@@ -3308,15 +3308,34 @@ inline bool botJitterPath(const std::shared_ptr<Player>& player, const Position&
 	return !dirList.empty();
 }
 
-// #197: the base vocations a bot can have. Monk is 9 (the server's getBaseId(), which
-// equipment.csv and equipBot already key on), NOT a compact 5. Per-voc tables are sized
-// BOT_VOC_SLOTS and indexed by base vocation; iterate kBotBaseVocs, never 1..4.
+// The base vocations a bot can have. The engine's base vocation is derived from the
+// VOCATION ID (botBaseVocOf below), never from the server's Vocation::getBaseId(): the vocation
+// ids are the same on both cores (monk 9, exalted monk 10), the server base ids are not (Crystal
+// gives both monks baseid 5, Canary 9). The monk's engine key is 9, the unpromoted monk's
+// vocation id, which equipment.csv, generate.py and bot_pool.lua also key on. Per-voc tables are
+// sized BOT_VOC_SLOTS and indexed by base vocation; iterate kBotBaseVocs, never 1..4.
 inline constexpr uint8_t BOT_BASE_VOC_MONK = 9;
 inline constexpr size_t BOT_VOC_SLOTS = 10;
 inline constexpr uint8_t kBotBaseVocs[] = { 1, 2, 3, 4, BOT_BASE_VOC_MONK };
 inline constexpr bool isBotBaseVoc(uint8_t b) {
 	return (b >= 1 && b <= 4) || b == BOT_BASE_VOC_MONK;
 }
+// The engine base vocation of a vocation id: 1-4 stay, 5-8 -> 1-4, monk 9 / exalted monk 10 -> 9,
+// anything else -> knight (4). The ONE mapping: BotEngine::getBaseVocation forwards here.
+inline constexpr uint8_t botBaseVocOf(uint16_t vocId) {
+	if (vocId >= 5 && vocId <= 8) {
+		return static_cast<uint8_t>(vocId - 4);
+	}
+	if (vocId >= 1 && vocId <= 4) {
+		return static_cast<uint8_t>(vocId);
+	}
+	if (vocId == 9 || vocId == 10) {
+		return BOT_BASE_VOC_MONK;
+	}
+	return 4;
+}
+static_assert(botBaseVocOf(9) == BOT_BASE_VOC_MONK && botBaseVocOf(10) == BOT_BASE_VOC_MONK);
+static_assert(botBaseVocOf(5) == 1 && botBaseVocOf(8) == 4 && botBaseVocOf(3) == 3);
 // Promoted vocation id of a base vocation: 1-4 -> 5-8, monk 9 -> exalted monk 10.
 inline constexpr uint16_t promotedVocId(uint8_t baseVoc) {
 	return baseVoc == BOT_BASE_VOC_MONK ? 10 : static_cast<uint16_t>(baseVoc + 4);

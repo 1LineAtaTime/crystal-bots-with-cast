@@ -1512,8 +1512,10 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 	// Only a bot that HAS a backpack keeps it; a missing one is created as on first activation.
 	const bool keepBag = preserveBackpack && player->getInventoryItem(CONST_SLOT_BACKPACK) != nullptr;
 
-	auto voc = player->getVocation();
-	uint32_t baseVoc = voc ? voc->getBaseId() : 4; // default to paladin if unknown
+	// The engine base vocation, from the vocation id. NOT voc->getBaseId(): Crystal gives the
+	// monk baseid 5, so every monk missed its equipment.csv rows (keyed 9), its supplies and its
+	// imbuements ("EQUIP: No equipment data ... baseVoc=5").
+	const uint32_t baseVoc = getBaseVocation(static_cast<uint8_t>(player->getVocationId()));
 	// #197: the row is the HIGHEST one at or below the bot's level (clamp 2000), so a vocation can
 	// be authored as level bands (monks: one row per band) instead of 500 dense rows. Vocations
 	// 1-4 have a row for every level 1..500 plus endgame band rows at 900 and 1300 (#476), so a
@@ -3810,9 +3812,11 @@ TalkActionResult_t botSaySpell(const std::shared_ptr<Player>& player, std::strin
 	for (auto& ch : key) {
 		if (ch == ' ') ch = '_'; // one token per spell in the journal line
 	}
-	const auto voc = player->getVocation();
-	++s_spellCastCounts[fmt::format("{}:{}", vocTag(voc ? voc->getBaseId() : 0), key)];
-	if (voc && voc->getBaseId() == BOT_BASE_VOC_MONK) {
+	// engine base vocation from the vocation id (Crystal's monk baseid is 5, not 9).
+	const uint16_t vocId = player->getVocationId();
+	const uint8_t baseVoc = vocId == 0 ? 0 : botBaseVocOf(vocId);
+	++s_spellCastCounts[fmt::format("{}:{}", vocTag(baseVoc), key)];
+	if (baseVoc == BOT_BASE_VOC_MONK) {
 		++s_monkSpellCounts[key]; // #378: [MONK_STATS] casts=
 	}
 	++s_spellCastTotal;
