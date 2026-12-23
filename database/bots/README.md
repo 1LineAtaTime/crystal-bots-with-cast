@@ -113,6 +113,11 @@ ALTER TABLE `players`  AUTO_INCREMENT = 66100;
   bid data. Houses left unowned (owner `0`) simply won't render their stored
   items until a bot claims them.
 - **Bot count at runtime** is controlled by `botPlayersOnline` in `config.lua`
-  (default 200, capped at the ~997 seeded). You do not need all of them online.
+  (capped at the pool). You do not need all of them online.
+- **The pool itself** (how many bot characters, their level range) follows `botPoolSize` /
+  `botMinLevel` / `botMaxLevel` in `config.lua`: the server reconciles it at startup
+  (`data/scripts/lib/bot_pool.lua`; retires bots on shrink, restores or creates on grow, re-levels
+  on a range change). The defaults (997, 8, 1800) are the seeded pool and change nothing. A seeded
+  DB needs no extra file: the server creates `bot_pool_retired` (also in `00_bot_schema.sql`).
 - To regenerate the bot population at a different size/name-set, see
   `tools/bot_population_generator/`.
