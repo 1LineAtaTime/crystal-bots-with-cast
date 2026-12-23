@@ -817,7 +817,9 @@ bool EventsScheduler::writeCalendar() const {
 	const auto now = getTimeNow();
 	const int year = event_rules::toLocal(now).tm_year + 1900;
 	const auto yearStart = event_rules::makeLocal(year, 1, 1, 0);
-	const auto yearEnd = event_rules::makeLocal(year + 1, 1, 1, 0);
+	// Through the end of next year: our client add-on (deployment/otclient_mods/client_calendarfix) draws
+	// next year's windows on next year's pages. Stock CrystalOTC would paint them onto this year's.
+	const auto feedEnd = event_rules::makeLocal(year + 2, 1, 1, 0);
 
 	struct Entry {
 		const ScheduledEvent* event;
@@ -828,10 +830,9 @@ bool EventsScheduler::writeCalendar() const {
 		if (event.hidden || !event.enabled) {
 			continue;
 		}
-		// This year's windows, including one still running from last year. A window that starts
-		// next year is left out: the client would draw it on this year's pages.
-		for (const auto &window : event_rules::occurrences(event.rule, year - 1, year)) {
-			if (window.end >= yearStart && window.start < yearEnd) {
+		// This year's and next year's windows, including one still running from last year.
+		for (const auto &window : event_rules::occurrences(event.rule, year - 1, year + 1)) {
+			if (window.end >= yearStart && window.start < feedEnd) {
 				candidates.push_back(Entry { &event, window });
 			}
 		}
@@ -882,7 +883,7 @@ bool EventsScheduler::writeCalendar() const {
 	auto declaration = doc.append_child(pugi::node_declaration);
 	declaration.append_attribute("version") = "1.0";
 	declaration.append_attribute("encoding") = "UTF-8";
-	doc.append_child(pugi::node_comment).set_value(" Written by the server at startup from events.xml and events.json: this year's windows as dates. Do not edit. ");
+	doc.append_child(pugi::node_comment).set_value(" Written by the server at startup from events.xml and events.json: this year's and next year's windows as dates. Do not edit. ");
 	auto root = doc.append_child("events");
 	for (const auto &[event, window] : shown) {
 		auto node = root.append_child("event");
