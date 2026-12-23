@@ -10,7 +10,6 @@ without an account.
   themselves. You choose how many are online, and how big the bot pool is (997 by default).
 - **Cast** lets spectators log in with the account name `@cast` and watch any bot;
   bots broadcast automatically and wake on click.
-- **Expert PvP** (by TinRulera) is on by default, and the bots play by its rules.
 - Speaks **protocol 15.30**: connect with [CrystalOTC](https://github.com/zimbadev/CrystalOTC)
   (Windows; it has no Linux build, so on Linux use [OTClient Redemption](https://github.com/opentibiabr/otclient)).
 
@@ -92,13 +91,6 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Vocation-appropriate spell ladders (monks included), healing, support spells and runes.
 - Self-defense, retaliation, and a party that joins its leader's fight.
 - Occasional **gang raids** and random PK, all observer-gated and rate-limited.
-- **Expert PvP** by **TinRulera** (`expertPvp = true`, on "pvp" and "pvp-enforced" worlds): the
-  Dove / White Hand / Yellow Hand / Red Fist modes, secure mode as its own button, PvP situations,
-  and players walking through each other except the two sides of a fight. Bots pick the mode their
-  activity calls for: Dove with secure mode on while idle, hunting or defending themselves;
-  secure mode off against the one player they PK; Red Fist in a gang raid; White Hand to defend a
-  guild ally or party member; Yellow Hand against a PK they see. A bot walks around a Red Fist
-  player instead of starting a fight by contact. `expertPvp = false` keeps the classic rules.
 
 **Market: an Auction-House bot, like AHbot on WoW emulators**
 - Ships with a **pre-populated market**, so the board is never empty on a fresh server.
