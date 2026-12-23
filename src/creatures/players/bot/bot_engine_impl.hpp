@@ -828,61 +828,99 @@ struct RealHealSpell {
 };
 
 // ============================================================================
-// Time-of-day population schedule — breakpoints and interpolation
+// Time-of-day population curve: config.lua botPopulationTimeOfDay / botPopulationHourlyPct /
+// botPopulationMinOnline / botPopulationStepPerMin (BOT_POPULATION_CONFIG_KEYS). Off by default, and
+// off is the scheduler as it always was: every loaded bot active.
 // ============================================================================
 
-// Master switch for the time-of-day percentage curve. When false (default),
-// getSchedulePercent always returns 100, so the population scheduler treats
-// TARGET_ONLINE as the desired active count regardless of wall-clock hour.
-// Flip to true to re-enable the SCHEDULE_POINTS interpolation. The on/off
-// scheduler mechanism (debug-mode "schedule off") is independent of this flag.
-static constexpr bool TIME_OF_DAY_SCHEDULE_ENABLED = false;
+// Each of the 24 entries is a percent of the loaded bots for that hour (server local time). An hour
+// holds its value; its last BOT_POP_RAMP_MINUTES ramp linearly into the next hour's value, so the
+// online count never steps on the hour. A malformed curve (not 24 numbers 0..100) reads as 100 %
+// everywhere and is reported once per distinct string.
+inline constexpr int BOT_POP_RAMP_MINUTES = 30;
+// `/cavebot schedule hour <0-23>` test hook: a fake hour instead of the wall clock (-1 = wall clock).
+inline int32_t s_popFakeHour = -1;
 
-struct SchedulePoint { int hour; int percent; };
-static constexpr SchedulePoint SCHEDULE_POINTS[] = {
-	{ 0, 60 },   // 0-5: night
-	{ 6, 30 },   // 6-8: early morning
-	{ 9, 40 },   // 9-11: morning
-	{12, 60 },   // 12-15: afternoon
-	{16, 75 },   // 16-19: evening
-	{20, 100 },  // 20-23: prime time
+struct BotPopulationCurve {
+	std::array<int32_t, 24> pct {};
+	bool ok = false;
 };
-static constexpr int NUM_SCHEDULE_POINTS = 6;
-static constexpr int RAMP_MINUTES = 30;
 
-// Returns target percent for a given hour:minute, with 30-min ramps between brackets
-static int getSchedulePercent(int hour, int minute) {
-	if constexpr (!TIME_OF_DAY_SCHEDULE_ENABLED) {
-		return 100; // always-100% bypass: scheduler activates all bots up to TARGET_ONLINE
-	}
-	int minuteOfDay = hour * 60 + minute;
-
-	// Find current bracket (largest start time <= minuteOfDay)
-	int currentIdx = NUM_SCHEDULE_POINTS - 1;
-	for (int i = NUM_SCHEDULE_POINTS - 1; i >= 0; i--) {
-		if (minuteOfDay >= SCHEDULE_POINTS[i].hour * 60) {
-			currentIdx = i;
+inline BotPopulationCurve parseBotPopulationCurve(const std::string &csv) {
+	BotPopulationCurve curve;
+	size_t n = 0;
+	size_t pos = 0;
+	while (pos <= csv.size()) {
+		const size_t comma = csv.find(',', pos);
+		const std::string tok = csv.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+		const auto first = tok.find_first_not_of(" \t");
+		if (first == std::string::npos || n >= 24) {
+			return curve;
+		}
+		const auto last = tok.find_last_not_of(" \t");
+		const std::string num = tok.substr(first, last - first + 1);
+		if (num.empty() || num.find_first_not_of("0123456789") != std::string::npos || num.size() > 3) {
+			return curve;
+		}
+		const int32_t v = std::stoi(num);
+		if (v > 100) {
+			return curve;
+		}
+		curve.pct[n++] = v;
+		if (comma == std::string::npos) {
 			break;
 		}
+		pos = comma + 1;
 	}
+	curve.ok = (n == 24);
+	return curve;
+}
 
-	// Next bracket (wraps around to 0)
-	int nextIdx = (currentIdx + 1) % NUM_SCHEDULE_POINTS;
-	int nextStartMinute = SCHEDULE_POINTS[nextIdx].hour * 60;
-	if (nextIdx <= currentIdx) nextStartMinute += 24 * 60; // wrap past midnight
-
-	int minutesUntilNext = nextStartMinute - minuteOfDay;
-
-	int currentPercent = SCHEDULE_POINTS[currentIdx].percent;
-	int nextPercent = SCHEDULE_POINTS[nextIdx].percent;
-
-	// Within 30-min ramp zone? Linearly interpolate.
-	if (minutesUntilNext <= RAMP_MINUTES && minutesUntilNext > 0) {
-		float progress = 1.0f - static_cast<float>(minutesUntilNext) / RAMP_MINUTES;
-		return currentPercent + static_cast<int>((nextPercent - currentPercent) * progress);
+// Percent of the loaded bots wanted at hour:minute.
+inline int32_t botPopulationPercent(const BotPopulationCurve &curve, int hour, int minute) {
+	if (!curve.ok) {
+		return 100;
 	}
+	hour = ((hour % 24) + 24) % 24;
+	const int32_t cur = curve.pct[hour];
+	const int32_t next = curve.pct[(hour + 1) % 24];
+	const int32_t intoRamp = minute - (60 - BOT_POP_RAMP_MINUTES);
+	if (intoRamp <= 0) {
+		return cur;
+	}
+	return cur + (next - cur) * intoRamp / BOT_POP_RAMP_MINUTES;
+}
 
-	return currentPercent;
+// The time-of-day target for `loaded` registered bots: max(floor, loaded * percent / 100), capped at
+// `loaded`. Shared by doPopulationManagement and `/cavebot schedule status`.
+struct BotPopulationTarget {
+	int hour = 0;
+	int minute = 0;
+	bool fakeHour = false;
+	bool curveOk = false;
+	int32_t pct = 100;
+	int32_t floor = 0;
+	int32_t target = 0;
+};
+
+inline BotPopulationTarget botPopulationTarget(uint32_t loaded) {
+	BotPopulationTarget t;
+	const time_t rawTime = std::time(nullptr);
+	const struct tm* timeInfo = std::localtime(&rawTime);
+	t.hour = timeInfo ? timeInfo->tm_hour : 0;
+	t.minute = timeInfo ? timeInfo->tm_min : 0;
+	if (s_popFakeHour >= 0) {
+		t.hour = s_popFakeHour;
+		t.minute = 0;
+		t.fakeHour = true;
+	}
+	const BotPopulationCurve curve = parseBotPopulationCurve(g_configManager().getString(BOT_POPULATION_HOURLY_PCT));
+	t.curveOk = curve.ok;
+	t.pct = botPopulationPercent(curve, t.hour, t.minute);
+	const int32_t total = static_cast<int32_t>(loaded);
+	t.floor = std::clamp(static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_MIN_ONLINE)), 0, total);
+	t.target = std::clamp(std::max(t.floor, total * t.pct / 100), 0, total);
+	return t;
 }
 
 // #341: the door classes of getDoorTable() (data/libs/tables/doors.lua), by what each one's door
@@ -10270,6 +10308,7 @@ private:
 
 	// Population scheduling
 	void doPopulationManagement();
+	void doTimeOfDayPopulation(int64_t now); // bot_engine.cpp
 
 	// Autonomous activity reroll
 	void doActivityReroll(BotState& bot);
@@ -10394,8 +10433,11 @@ private:
 
 	// Population scheduling state
 	int64_t lastPopulationTick_ = 0;
-	int32_t populationJitter_ = 0;
-	int32_t lastJitterHour_ = -1;
+	// time-of-day curve: the last [BOT_POP] target line (logged on change and every 5 min) and
+	// the curve string last reported malformed (reported once per distinct string).
+	int32_t popLastLoggedTarget_ = -1;
+	int64_t popLastLogMs_ = 0;
+	std::string popBadCurveReported_;
 	bool schedulerEnabled_ = true;
 	int64_t engineStartTime_ = 0;
 
@@ -11453,7 +11495,7 @@ private:
 	static constexpr int32_t POI_DWELL_MAX = 180;
 	static constexpr int32_t CHAT_CHANCE = 300;
 	// ---- Population Scheduler Toggles ----
-	static constexpr bool POPULATION_TIME_OF_DAY_ENABLED = false;  // false = 100% target always (ignore hour-based %)
+	// The time-of-day curve is config.lua's botPopulationTimeOfDay (was a constexpr here).
 	static constexpr bool POPULATION_RAMP_ENABLED = false;         // false = activate/deactivate all at once (no 2-per-tick limit)
 
 	static constexpr int32_t LOG_INTERVAL = 300;

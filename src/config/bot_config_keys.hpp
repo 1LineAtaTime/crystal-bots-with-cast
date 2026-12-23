@@ -1132,6 +1132,38 @@
 	BOOL(BOT_AMBIENT_CITIES_ONLY,          "botAmbientCitiesOnly",          true)
 
 // ============================================================================
+// Bot population (pool size + level range, time-of-day online count).
+//
+// data/scripts/lib/bot_pool.lua reconciles the bot characters in the DB with botPoolSize /
+// botMinLevel / botMaxLevel at startup (BotStartup), before any bot loads. The defaults describe
+// the shipped 997-bot pool (tools/bot_population_generator/generate.py LEVEL_TIERS), and an
+// unchanged config writes nothing. Read by Lua only.
+// doPopulationManagement (bot_engine.cpp) scales the active bots by a 24-hour curve. Off by
+// default: off = every loaded bot active, exactly as before. Read by the engine only.
+// Expanded at the very END of ConfigKey_t (after WORLD_AREA_CONFIG_KEYS): no ordinal moves.
+// Needs a FULL rebuild.
+// ============================================================================
+#define BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)                                   \
+	/* Bot characters in the DB (the pool botPlayersOnline draws from); a       \
+	   smaller value retires bots (kept, never loaded), a bigger one restores         \
+	   retired bots first, then creates new ones */                                   \
+	INT (BOT_POOL_SIZE,                    "botPoolSize",                   997)      \
+	/* Level range of the pool; the level shape of LEVEL_TIERS is scaled into   \
+	   it (min clamped to >= 8, max to <= 5000) */                                    \
+	INT (BOT_MIN_LEVEL,                    "botMinLevel",                   8)        \
+	INT (BOT_MAX_LEVEL,                    "botMaxLevel",                   1800)     \
+	/* Master switch for the hourly online curve (off = every loaded bot on) */ \
+	BOOL(BOT_POPULATION_TIME_OF_DAY,       "botPopulationTimeOfDay",        false)    \
+	/* 24 percentages of the loaded bots, hour 0..23 (server local time); an    \
+	   hour holds its value and its last 30 minutes ramp into the next one */         \
+	STR (BOT_POPULATION_HOURLY_PCT,        "botPopulationHourlyPct",                  \
+		"60,45,32,22,17,15,17,22,30,38,46,54,60,64,68,72,78,85,93,100,100,92,82,72")   \
+	/* Hard floor of online bots (capped at the loaded count; 0 = none) */      \
+	INT (BOT_POPULATION_MIN_ONLINE,        "botPopulationMinOnline",        0)        \
+	/* Most bots logged in or out per minute after the boot window */           \
+	INT (BOT_POPULATION_STEP_PER_MIN,      "botPopulationStepPerMin",       60)
+
+// ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table
 // is expanded in ConfigKey_t (the order here is NOT the enum order and must not be used as one).
 //
@@ -1173,4 +1205,5 @@
 	BOT_BOOT_WARM_CONFIG_KEYS(INT, BOOL, STR)                                \
 	BOT_CHAT_CORPUS_CONFIG_KEYS(INT, BOOL, STR)          \
 	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)                \
-	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)
+	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)               \
+	BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)
