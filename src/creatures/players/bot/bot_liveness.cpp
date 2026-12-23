@@ -1084,7 +1084,7 @@ void BotEngine::tickLivenessBehaviors(BotState& bot) {
 			};
 			Direction newDir = kDirs[uniform_random(0, 3)];
 			if (newDir != player->getDirection()) {
-				g_game().internalCreatureTurn(player, newDir);
+				botTurn(player, newDir);
 			}
 			// Schedule next eligible turn (lightweight cooldown to avoid back-to-back).
 			bot.nextTurnInPlaceTime = now + uniform_random(3000, 10000);

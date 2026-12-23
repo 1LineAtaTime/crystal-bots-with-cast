@@ -221,6 +221,36 @@ inline void botSayLocal(const std::shared_ptr<Player>& p, const std::string& tex
 	g_game().internalCreatureSay(p, TALKTYPE_SAY, text, /*ghostMode=*/false);
 }
 
+// Every bot turn goes through botTurn. A creature has four facings only. A turn packet (0x6B)
+// with a diagonal (4-7) leaves the official 15.x client without a sprite for that creature, and it
+// crashes the next time it draws the map (null sprite info; OTClient ignores it). Stock code never
+// turns to a diagonal (Game::internalMoveItem checks DIRECTION_DIAGONAL_MASK), but getDirectionTo
+// returns one, so a diagonal becomes east / west the way a diagonal step faces (Map::moveCreature)
+// and DIRECTION_NONE is no turn. [MOVE] 60s turnDiag= counts the remapped turns.
+inline uint32_t s_move60sTurnDiag = 0;
+inline Direction botFacing(Direction dir) {
+	switch (dir) {
+		case DIRECTION_NORTHEAST:
+		case DIRECTION_SOUTHEAST:
+			return DIRECTION_EAST;
+		case DIRECTION_NORTHWEST:
+		case DIRECTION_SOUTHWEST:
+			return DIRECTION_WEST;
+		default:
+			return dir;
+	}
+}
+inline bool botTurn(const std::shared_ptr<Creature> &c, Direction dir) {
+	if (!c || dir > DIRECTION_LAST) {
+		return false; // DIRECTION_NONE: same tile, nothing to face
+	}
+	const Direction face = botFacing(dir);
+	if (face != dir) {
+		++s_move60sTurnDiag;
+	}
+	return g_game().internalCreatureTurn(c, face);
+}
+
 struct ParsedRuneMeta {
 	uint16_t runeId = 0;
 	CombatType_t combatType = COMBAT_NONE;

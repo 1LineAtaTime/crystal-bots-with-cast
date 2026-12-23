@@ -299,7 +299,7 @@ void BotEngine::ignoreHitBack(BotState& bot, const std::shared_ptr<Player>& play
 		g_game().addDistanceEffect(from, to, CONST_ANI_ENERGY);
 		type = COMBAT_ENERGYDAMAGE;
 	}
-	g_game().internalCreatureTurn(player, getDirectionTo(from, to));
+	botTurn(player, getDirectionTo(from, to));
 
 	CombatDamage damage;
 	damage.primary.type = type;
@@ -2238,7 +2238,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 						dir = dy > 0 ? DIRECTION_NORTH : DIRECTION_SOUTH;
 					}
 				}
-				g_game().internalCreatureTurn(player, dir);
+				botTurn(player, dir);
 			}
 
 			// Cast via server spell system
@@ -3336,7 +3336,7 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 	if (!player || !spell) return false;
 
 	// Turn bot to face optimal direction (instant, same tick)
-	g_game().internalCreatureTurn(player, bestDir);
+	botTurn(player, bestDir);
 
 	// Check mana cost before casting — restore if needed
 	const auto& instantSpellAoe = g_spells().getInstantSpell(spell->words);
@@ -6134,7 +6134,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 					dir = std::abs(dx) >= std::abs(dy) ? (dx < 0 ? DIRECTION_EAST : DIRECTION_WEST)
 					                                   : (dy > 0 ? DIRECTION_NORTH : DIRECTION_SOUTH);
 				}
-				g_game().internalCreatureTurn(player, dir);
+				botTurn(player, dir);
 				if (cast("exori mas res", "ranged")) {
 					st.pullUntilMs = now + 16000;
 					return true;

@@ -2025,7 +2025,9 @@ void BotEngine::processCorpusReplies(int64_t now) {
 		// A standing bot answering often turns to the one it answers.
 		if (player->listWalkDir.empty() && uniform_random(1, 100) <= 50) {
 			const Direction face = getDirectionTo(player->getPosition(), speakerAt);
-			if (face != player->getDirection() && face <= DIRECTION_WEST) g_game().internalCreatureTurn(player, face);
+			if (face != player->getDirection() && face <= DIRECTION_WEST) {
+				botTurn(player, face);
+			}
 		}
 		if (!corpusSayLine(*bot, player, cb, idx, true, r.speakerId, why)) {
 			corpusWin_.replyDropped++;
