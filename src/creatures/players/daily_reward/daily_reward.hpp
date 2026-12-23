@@ -61,8 +61,6 @@ struct DailyRewardStorages {
 	uint32_t staminaBonus = 14902;
 	uint32_t jokerTokens = 14903;
 	uint32_t lastServerSave = 14110;
-	uint32_t avoidDouble = 13412;
-	uint32_t notifyReset = 13413;
 	uint32_t avoidDoubleJoker = 13414;
 };
 
@@ -84,6 +82,7 @@ struct DailyRewardDayConfig {
 class DailyRewards {
 public:
 	static constexpr uint8_t REWARD_COUNT = 7;
+	static constexpr uint8_t MAX_JOKER_TOKENS = 3;
 
 	DailyRewards() = default;
 
@@ -135,13 +134,10 @@ public:
 		return testMode;
 	}
 
-	uint32_t getServerTimeThreshold() const {
-		return serverTimeThreshold;
-	}
-
 private:
 	bool isRewardTaken(const std::shared_ptr<Player> &player) const;
-	void refreshStreak(const std::shared_ptr<Player> &player) const;
+	uint32_t getMissedPeriods(const std::shared_ptr<Player> &player, time_t now) const;
+	void grantMonthlyJokers(const std::shared_ptr<Player> &player) const;
 	void pickedReward(const std::shared_ptr<Player> &player);
 	void processReward(const std::shared_ptr<Player> &player, DailyRewardSource_t source);
 	void loadPlayerBonuses(const std::shared_ptr<Player> &player);
@@ -163,7 +159,6 @@ private:
 
 	bool loaded = false;
 	bool testMode = false;
-	uint32_t serverTimeThreshold = 86400;
 
 	DailyRewardStorages storages;
 	std::map<uint8_t, DailyRewardStrikeBonus> strikeBonuses;

@@ -70,16 +70,7 @@ local config = {
 }
 
 local function configureLever()
-	local bossDate = {
-		["Monday"] = "Alptramun",
-		["Tuesday"] = "Izcandar the Banished",
-		["Wednesday"] = "Malofur Mangrinder",
-		["Thursday"] = "Maxxenius",
-		["Friday"] = "Izcandar the Banished",
-		["Saturday"] = "Plagueroot",
-		["Sunday"] = "Maxxenius",
-	}
-	local bossName = bossDate[os.date("%A", GetLastServerSave())]
+	local bossName = DreamScar.getBoss().name
 	config.boss.name = bossName
 	config.monsters = config.monsters[bossName]
 	if bossName == "Maxxenius" then

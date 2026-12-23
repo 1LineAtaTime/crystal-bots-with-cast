@@ -10717,8 +10717,9 @@ void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_
 		return;
 	}
 
-	const uint32_t now = static_cast<uint32_t>(std::time(nullptr));
-	const bool collected = rewardTaken || nextRewardTime > now || (player && player->getDailyReward() == DAILY_REWARD_COLLECTED);
+	// nextRewardTime: when the next reward unlocks if collected, else until when it can be claimed
+	// without losing the streak
+	const bool collected = rewardTaken || player->getDailyReward() == DAILY_REWARD_COLLECTED;
 
 	NetworkMessage msg;
 	msg.addByte(0xE2);
@@ -10741,11 +10742,7 @@ void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_
 	} else {
 		msg.addByte(0);
 		msg.addByte(2);
-		uint32_t availableAt = nextRewardTime;
-		if (availableAt <= 0) {
-			availableAt = static_cast<uint32_t>(g_dailyRewards().getLastServerSave() + g_dailyRewards().getServerTimeThreshold());
-		}
-		msg.add<uint32_t>(availableAt);
+		msg.add<uint32_t>(nextRewardTime);
 		msg.add<uint16_t>(jokerTokens);
 	}
 	msg.add<uint16_t>(streakLevel);
