@@ -1,9 +1,12 @@
 local lastTeleport = MoveEvent()
 
--- The First Dragon's dates are in data/XML/events.xml ("first_dragon").
+-- The First Dragon's dates are in data/XML/events.xml ("the_first_dragon").
 local function isDateWithinEvent()
-	return EventsScheduler.isActive("first_dragon")
+	return EventsScheduler.isActive("the_first_dragon")
 end
+
+-- Tamoril and this teleport check the schedule whenever they are used.
+EventCommands["the_first_dragon"] = { live = true }
 
 function lastTeleport.onStepIn(creature, item, position, fromPosition)
 	local player = creature:getPlayer()

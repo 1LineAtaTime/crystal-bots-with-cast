@@ -6,7 +6,7 @@
 	Try to covers the scenario where you change the date to "today" and restart the server.
 	
 	
-	To test it outside its window, use `/event start piece_of_cake` (the check runs at once) or `/cakequest`.
+	To test it outside the official window, use `/cakequest start` or `/event start a_piece_of_cake`.
 ]]
 local function checkSchedule()
 	local withinWindow = CakeQuest.isWithinEventWindow()
@@ -29,8 +29,8 @@ local function checkSchedule()
 	end
 end
 
--- /event start|stop piece_of_cake runs the check at once
-EventCommands.piece_of_cake = {
+-- /event start|stop a_piece_of_cake runs the check at once
+EventCommands.a_piece_of_cake = {
 	start = checkSchedule,
 	stop = checkSchedule,
 }

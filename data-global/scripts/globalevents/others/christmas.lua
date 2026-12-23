@@ -55,13 +55,39 @@ local function logInfo(text)
 	print(string.format("[%04d-%02d-%02d %02d:%02d:%02d.000] [info] [World Change] %s", d.year, d.month, d.day, d.hour, d.min, d.sec, text))
 end
 
+local santaNpcs = {}
+
+local function placeSantas()
+	if #santaNpcs > 0 then
+		return
+	end
+	for _, city in ipairs(santaCities) do
+		local santa = Game.createNpc("Santa Claus", city.santa, false, true)
+		local messenger = Game.createNpc("Messenger of Santa", city.messenger, false, true)
+		santaNpcs[#santaNpcs + 1] = santa and santa:getId()
+		santaNpcs[#santaNpcs + 1] = messenger and messenger:getId()
+	end
+end
+
+local function removeSantas()
+	for _, id in ipairs(santaNpcs) do
+		local npc = Npc(id)
+		if npc then
+			npc:remove()
+		end
+	end
+	santaNpcs = {}
+end
+
+-- /event start|stop christmas places or removes Santa Claus and his messengers at once.
+EventCommands["christmas"] = { start = placeSantas, stop = removeSantas }
+-- The raids check the schedule every hour.
+EventCommands["christmas_raids"] = { live = true }
+
 local santaStartup = GlobalEvent("SantaNpcsStartup")
 function santaStartup.onStartup()
 	if santaActive() then
-		for _, city in ipairs(santaCities) do
-			Game.createNpc("Santa Claus", city.santa, false, true)
-			Game.createNpc("Messenger of Santa", city.messenger, false, true)
-		end
+		placeSantas()
 		logInfo("Christmas event is active.")
 	end
 
