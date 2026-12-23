@@ -3922,6 +3922,14 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		if (!bot.active || (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING)) {
 			continue;
 		}
+		// Only a bot between tasks logs out. IDLE also covers a running Adventurer's Stone trip, house,
+		// shrine or event visit, and a bot logged out in one of those comes back where the trip's own
+		// state (forcefield storage, house run, ...) is gone: re-activations stood on the Adventurer's
+		// Guild forcefield with no stone storage (adventurers_guild.lua error) before this check.
+		if (bot.advStoneActive || isOnAdvStoneIsland(bot.currentPos) || bot.partyHuntId != 0 || isHouseVisiting(bot.guid)
+		    || isShrineVisiting(bot.guid) || isEventRunning(bot.guid) || isFishing(bot.guid)) {
+			continue;
+		}
 		if (s_debugPinned.count(bot.guid) > 0) {
 			continue;
 		}
