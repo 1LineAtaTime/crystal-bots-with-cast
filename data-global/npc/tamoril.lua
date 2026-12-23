@@ -42,9 +42,9 @@ npcType.onThink = function(npc, interval)
 	npcHandler:onThink(npc, interval)
 end
 
--- The First Dragon's dates are in data/XML/events.xml ("first_dragon").
+-- The First Dragon's dates are in data/XML/events.xml ("the_first_dragon").
 local function isDateWithinEvent()
-	return EventsScheduler.isActive("first_dragon")
+	return EventsScheduler.isActive("the_first_dragon")
 end
 
 local function creatureSayCallback(npc, creature, type, message)

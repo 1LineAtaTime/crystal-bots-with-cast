@@ -107,10 +107,10 @@ local function setLastInteractionDate(player, lastInteractionKey, value)
 	end
 end
 
--- A dish cooked before the running Hot Cuisine window ("cooking_month" in data/XML/events.xml)
+-- A dish cooked before the running Hot Cuisine window ("hot_cuisine" in data/XML/events.xml)
 -- may be cooked again.
 local function isNewCookingPeriod(lastInteractionDate)
-	local event = EventsScheduler.getEvent("cooking_month")
+	local event = EventsScheduler.getEvent("hot_cuisine")
 	return event ~= nil and event.active and lastInteractionDate < event.startTime
 end
 
@@ -167,8 +167,8 @@ local function greetCallback(npc, creature)
 	local player = Player(creature)
 	local playerId = player:getId()
 
-	-- At home only during Hot Cuisine ("cooking_month" in data/XML/events.xml).
-	if EventsScheduler.isActive("cooking_month") then
+	-- At home only during Hot Cuisine ("hot_cuisine" in data/XML/events.xml).
+	if EventsScheduler.isActive("hot_cuisine") then
 		npcHandler:setMessage(MESSAGE_GREET, "Greetings, |PLAYERNAME|. What are you doing out here?")
 	else
 		endConversationWithDelay(npcHandler, npc, creature)

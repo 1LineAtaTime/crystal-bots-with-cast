@@ -130,7 +130,7 @@ namespace botevent {
 		}
 	}
 	inline EventId eventFromName(const std::string &s) {
-		if (s == "cake" || s == "piece_of_cake" || s == "apieceofcake") {
+		if (s == "cake" || s == "a_piece_of_cake" || s == "apieceofcake") {
 			return EventId::CAKE;
 		}
 		if (s == "halloween" || s == "pumpkin") {
