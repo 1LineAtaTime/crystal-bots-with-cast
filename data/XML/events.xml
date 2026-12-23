@@ -176,18 +176,37 @@
 		<colors colordark="#1b4f72" colorlight="#5dade2"/>
 		<details displaypriority="7" isseasonal="0" specialevent="0"/>
 	</event>
-	<!-- Bonus weekends: on Global announced a few weeks ahead on varying weekends; here the 2026 ones repeat every year (server save to server save) -->
-	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23" enddate="12/28" starthour="06:00" endhour="06:00">
+	<!-- Bonus weekends: Global announces each one a few weeks ahead. Here they repeat every year on Global's 2026
+	     pattern (first Friday of the month, Friday to Monday server save; Christmas XP/Skill as in 2025). -->
+	<event id="bonus_xp_skill" name="XP/Skill Event" weekday="friday" week="1" days="3" months="3,5,7,9">
 		<ingame exprate="200" skillrate="200"/>
 		<description description="Double experience and skill progression."/>
 		<colors colordark="#b9770e" colorlight="#f39c12"/>
 		<details displaypriority="9" isseasonal="0" specialevent="0"/>
 	</event>
-	<event id="bonus_rapid_respawn" name="Rapid Respawn" startdate="12/04" enddate="12/07" starthour="06:00" endhour="06:00">
+	<event id="bonus_xp_skill" name="XP/Skill Event" weekday="friday" week="3" days="3" months="11">
+		<ingame exprate="200" skillrate="200"/>
+		<description description="Double experience and skill progression."/>
+		<colors colordark="#b9770e" colorlight="#f39c12"/>
+		<details displaypriority="9" isseasonal="0" specialevent="0"/>
+	</event>
+	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23" enddate="12/29">
+		<ingame exprate="200" skillrate="200"/>
+		<description description="Double experience and skill progression."/>
+		<colors colordark="#b9770e" colorlight="#f39c12"/>
+		<details displaypriority="9" isseasonal="0" specialevent="0"/>
+	</event>
+	<event id="bonus_double_skill" name="Double Skill Event" weekday="friday" week="1" days="3" months="6">
+		<ingame skillrate="200"/>
+		<description description="Double skill progression."/>
+		<colors colordark="#b9770e" colorlight="#f39c12"/>
+		<details displaypriority="9" isseasonal="0" specialevent="0"/>
+	</event>
+	<event id="bonus_rapid_respawn" name="Rapid Respawn" weekday="friday" week="1" days="3" months="2,6,8,12">
 		<ingame spawnrate="500"/>
 		<description description="Creatures respawn five times faster."/>
 		<colors colordark="#0e6655" colorlight="#16a085"/>
 		<details displaypriority="9" isseasonal="0" specialevent="0"/>
 	</event>
-	<!-- <event id="bonus_double_loot" name="Double Loot" startdate="MM/DD/YYYY" enddate="MM/DD/YYYY" starthour="06:00" endhour="06:00"><ingame lootrate="200"/> ... </event> -->
+	<!-- No Double Loot weekend on Global since October 2024. <event id="bonus_double_loot" name="Double Loot" startdate="MM/DD/YYYY" enddate="MM/DD/YYYY" starthour="06:00" endhour="06:00"><ingame lootrate="200"/> ... </event> -->
 </events>
