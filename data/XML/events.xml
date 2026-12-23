@@ -132,7 +132,7 @@
 	</event>
 	<event id="orcsoberfest_bonus" name="Orcsoberfest Reward" weekday="friday" week="3" days="3" months="3,10">
 		<description description="Orcsoberfest world reward: creatures of the demon class give 50% more experience."/>
-		<colors colordark="#b7950b" colorlight="#f7dc6f"/>
+		<colors colordark="#7d6608" colorlight="#b7950b"/>
 		<details displaypriority="7" isseasonal="0" specialevent="0"/>
 	</event>
 	<event id="bewitched" name="Bewitched" startdate="06/21" enddate="06/25" rewarddays="10">
