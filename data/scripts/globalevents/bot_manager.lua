@@ -40,6 +40,10 @@ function botStartup.onStartup()
 	end
 	logger.info("[BotManager] Starting bot system...")
 
+	-- The bot characters in the DB follow botPoolSize / botMinLevel / botMaxLevel (bot_pool.lua).
+	-- First, so the reroll below and the load see the reconciled pool. Unchanged config = no write.
+	BotPool.reconcile()
+
 	-- BOT_LIVENESS_PACK Phase C.1: visual-identity reroll. Every server restart
 	-- shuffles each bot's looktype + addons + colors + mount + mount colors.
 	-- Bots ALREADY own the full catalog (mounts + outfits via player_storage seeded
@@ -127,11 +131,14 @@ function botStartup.onStartup()
 	-- Ensure staging tile exists for brand-new bots that have no prior loginPosition
 	Game.createTile(Position(31970, 32283, 7), true)
 
-	-- Query all bot characters ordered by id ASC (= level ASC, since bots are seeded sorted by level).
-	-- We fetch all then stratify in Lua so any TARGET_ONLINE < total still covers the full
-	-- level/vocation range (otherwise LIMIT N would clip to the lowest-level slice).
+	-- Query all bot characters ordered by level, then id. We fetch all then stratify in Lua so any
+	-- TARGET_ONLINE < total still covers the full level/vocation range (otherwise LIMIT N would clip
+	-- to the lowest-level slice). The seeded pool has levels rising with the id, so this is the old
+	-- id order there; bots created (bot_pool.lua) carry higher ids at any level. Bots retired
+	-- by a smaller botPoolSize (bot_pool_retired) are never loaded.
 	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID
-		.. " AND `deletion` = 0" .. BotWorldSql() .. " ORDER BY `id` ASC"
+		.. " AND `deletion` = 0" .. BotWorldSql()
+		.. " AND `id` NOT IN (SELECT `player_id` FROM `bot_pool_retired`) ORDER BY `level` ASC, `id` ASC"
 
 	local resultId = db.storeQuery(query)
 

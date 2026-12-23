@@ -15,6 +15,9 @@ local gates = {
 	{ city = "Venore", mapName = "venore", exitPosition = Position(32834, 32082, 7) },
 }
 
+-- A Fury Gate opens on about a third of the days, in a random city (rolled at startup).
+local CHANCE_PERCENT = 33
+
 local furyGates = GlobalEvent("Load Fury Gates")
 
 function furyGates.onStartup(interval)
@@ -23,13 +26,13 @@ function furyGates.onStartup(interval)
 		return true
 	end
 
-	-- persisted daily city (a restart never re-rolls) when the seasonal calendar is loaded
-	if Seasonal and not Seasonal.isActive("mwc_fury_gates") then
+	if math.random(100) > CHANCE_PERCENT then
 		Game.setStorageValue(GlobalStorage.FuryGates, -1)
 		logger.info("[World Change] Fury Gates: not today")
 		return true
 	end
-	local gateId = Seasonal and Seasonal.variant("mwc_fury_gates", totalGates) or math.random(1, totalGates)
+
+	local gateId = math.random(1, totalGates)
 	local selectedGate = gates[gateId]
 	Game.loadMap(DATA_DIRECTORY .. "/world/world_changes/fury_gates/" .. selectedGate.mapName .. ".otbm")
 	Game.setStorageValue(GlobalStorage.FuryGates, gateId)

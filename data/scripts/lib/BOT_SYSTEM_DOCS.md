@@ -37,8 +37,55 @@ This is a concise operator/user reference. For day-to-day setup see the repo
 - The database seeds ~**997** bot characters across the game's cities, spread by
   level and vocation. You do **not** run all of them.
 - **`botPlayersOnline`** (config.lua, default **500**) sets how many load at
-  startup, drawn evenly across the level/vocation/town spread. Range **0 → 997**.
-  Set `0` to disable bots entirely.
+  startup, drawn evenly across the level/vocation/town spread. Range **0 → the pool
+  size** (`botPoolSize`). Set `0` to disable bots entirely.
+- **The pool itself follows config.lua:** `botPoolSize` (default **997**),
+  `botMinLevel` (**8**, at least 8) and `botMaxLevel` (**1800**, at most 5000). Change them and
+  restart; `BotStartup` reconciles the DB before any bot loads
+  (`data/scripts/lib/bot_pool.lua`, journal `[BOT_POOL]`):
+  - **Unchanged config writes nothing.** The applied value sits in `bot_startup_config`
+    (`pool_config` = `size:min:max`); a match logs `[BOT_POOL] unchanged`. The first boot
+    without a stored value adopts the pool as it is when the config is the default (only the
+    value is stored), so an existing install never changes.
+  - **Levels:** the shape of the shipped pool (`generate.py` `LEVEL_TIERS`, 997 slots, levels
+    8-1800; the DB matches it exactly) is scaled to `botPoolSize` slots and into
+    [`botMinLevel`, `botMaxLevel`]. Bots are ranked by (level, id) and take the slot at their
+    quantile, so growing or shrinking keeps each bot within a few levels; a range change moves
+    them. A re-levelled bot gets level, experience, vocation (promoted at 20, base kept),
+    health, mana and cap from the generator's formulas; skills stay 100; its gear follows at the
+    next login (`equipBot` equips from the level on every activation).
+  - **Smaller pool = retired, not deleted.** A stratified pick by level is kept; the rest are
+    listed in `bot_pool_retired` and never loaded. Their rows stay untouched (items, depot,
+    house, guild membership, market offers, KV) -- the state every bot not picked by
+    `botPlayersOnline` was always in. Deleting would be irreversible and cascade through houses,
+    tile_store, market, guild and KV rows.
+  - **Bigger pool:** retired bots come back first (stratified by level, with their old houses
+    and items), then new bots are created: the players row of an existing bot of the chosen
+    base vocation, copied with a new id (above the bot range, skipping used ids), a new name (a
+    first name and a surname of two existing bots, never an existing player name, at most 20
+    characters), the slot's level and the formulas, the home temple as position and a clean
+    state; outfits and mounts copied from the same bot. Base vocation and town are picked so the
+    counts stay even.
+  - Log line: `[BOT_POOL] reconciled size= min= max= (was ...): pool A -> B | retired= restored=
+    created= relevelled= failed=`. A failed step leaves the config unmarked, so the next boot
+    reconciles again (every step is idempotent).
+- **Time-of-day population (off by default):** `botPopulationTimeOfDay = true` makes the
+  online bots follow `botPopulationHourlyPct`, 24 percentages of `botPlayersOnline` (hours 0-23,
+  server local time; an hour holds its value and its last 30 minutes ramp into the next; the
+  default curve is 15 % at 5:00 and 100 % 19:00-20:29), never below `botPopulationMinOnline`
+  (capped at the loaded count). Off = every loaded bot online, as before. A logout is a true
+  offline (`deactivateBot`) of a bot BETWEEN tasks: IDLE/DWELLING and not on an Adventurer's Stone
+  trip (or its island), a party hunt, a house / shrine / event visit or fishing; never a pinned
+  bot, a guild-assist ally or a bot a player sees (guard); hibernated bots first. So a lower
+  target is reached as bots finish what they are doing, like players logging off after a hunt
+  (measured, 500 loaded: a jump from 65 % to the 5 am floor went 325 -> 211 in 2 min, then
+  ~8 bots/min as hunts ended; the real curve moves a few % per hour). A login skips a bot whose
+  last position is on someone's screen. At most `botPopulationStepPerMin` (60) bots log in or out
+  per minute, except the logins of the first `botBootWarmStartWindowSec` after startup.
+  Journal: `[BOT_POP] hour= pct= target= floor=
+  online= loaded=` on every target change and every 5 min, plus `[BOT_POP] activated=|deactivated=`
+  per pass. `/cavebot schedule status` shows the same; `/cavebot schedule hour <0-23>|off` pins a
+  fake hour for tests (runtime only).
 - **`botPlayersShowAsOnline`** — whether bots (awake or hibernated) count toward
   the displayed online list / player count.
 - Loading is **stratified** (evenly sampled), not "first N", so any
@@ -780,6 +827,65 @@ only a genuinely lost connection forces.
   previously blocked the logout.
 - This is a **C++ key, not a `bot*` key**: default **off**, and it needs a full
   rebuild + restart to change — NOT `/cavebot reload` (see §13).
+
+### 5y. Expert PvP (`expertPvp`, on by default)
+
+TinRulera's Expert PvP for Crystal (credits in `THIRD_PARTY_NOTICES.md`). It applies to worldType
+`pvp` and `pvp-enforced` (there everyone always fights with red fist) and is read once at start-up.
+
+**The hands** (`Combat::checkExpertPvpMode`, per attacker):
+
+| hand | may attack |
+|---|---|
+| Dove (green) | whoever attacked you |
+| White hand | also whoever attacked your party or guild |
+| Yellow hand | also every skulled player outside your party and guild |
+| Red fist | everyone outside your party and guild; not for a black skull |
+
+- **Secure mode** is its own button. On: unmarked players cannot be attacked with dove, white or
+  yellow hand (whoever attacked you is always marked). Off: you may also attack the one player you
+  target, with any hand (the "closed fist").
+- Hitting back with dove or white hand gives no skull and no new protection-zone lock, and does not
+  mark you for the aggressor: if he kills you, that stays unjustified.
+- **Walking**: players walk through each other, except the two sides of a PvP situation. Walking into
+  a red-fist player (or a yellow-hand player while you have a white skull), or into a tank's magic
+  wall, is an attack BY the tank: the step is refused and the tank gets the skull and the lock.
+- **Frags**: everyone who attacked the victim gets the frag; above 5 attackers each one counts 5/n
+  (`player_kills.weight`, migration 71).
+
+**What the bots do** (`botpvp::decide` in `bot_expert_pvp.hpp`, applied by `botcompat::preparePvp`):
+
+| fight | hand |
+|---|---|
+| self-defence, party follow | dove against its attacker, white hand for an ally's attacker |
+| guild-war enemy | closed fist (a war attack leaves no mark, so no hand would allow hitting back) |
+| guild assist | as self-defence, else yellow hand against any skulled attacker; never an unmarked player |
+| vigilante | yellow hand |
+| random PK | closed fist on its one target |
+| gang raid | red fist |
+| anything else | dove, secure mode on |
+
+A bot that is targeted but not hit yet walks away: hitting first would cost it a skull. Bots walk
+around tanks (`Player::isExpertPvpTankFor`). Members of one raid never open a fight by bumping into each
+other (`Player::isBotRaidMate`): they are in red fist and get white skulls, so tank contact would. Off with Expert PvP: sparring and `ignoreHitBack`, which
+do damage outside the rules. The engine asks only `botcompat::expertPvpOn()`. On a classic world a bot turns
+secure mode off against a guild-war attacker (`doCombat`), who has no skull.
+
+**Journal** (refusals and contacts at most once per pair every 10 s):
+```
+[EXPERTPVP] refuse attacker= target= mode= secure= via=target|combat|bot reason=
+[EXPERTPVP] contact aggressor= other= kind=red_fist|yellow_hand|tank_wall|moving_tank mode= secure=
+[EXPERTPVP] situation a= b= cause=attack|contact|rune a_mode= b_mode=
+[EXPERTPVP] hit bot= target= site=pk|gang|assist|war|vigilante|party|defence dmg= hits=
+```
+`hit` also comes with Expert PvP off, so both arms of a test can be compared. A bot fight that shows
+`refuse via=bot reason=hold` over and over, or a raid / assist without `hit`, is a bug.
+
+**Test drivers** (`bot_pvptest.cpp`, pinned bots only) and the scenario run that uses them:
+`pvpmatrix <A>;<T>;<L>` (every hand x secure x target case against the manual), `pvpmark <A>;<B>`,
+`pvparena <x,y,z>;<n>`; per bot `pvphand <hand> [open]`, `pvpskull <skull>`, `pvpstep <n|e|s|w>`,
+`pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpparty <player>`, `pvpstate`.
+the test harness runs every fight in debug mode.
 
 ### 5x. Spell coverage
 
@@ -2547,6 +2653,7 @@ spliced` line — both unconditional, no verbose mode needed.
 | `/cavebot trade hear <ch> <#id\|name>;<text>` / `trade parse <text>` / `trade parsecheck` | Router test hook (only ch 5 is routed; ch 0 = open-trade talk) / what the talk + router parsers read / round-13 parser + wording regression table |
 | `/cavebot harness provision <char>;[clear=0\|1;][bank=<gp>;]items=<id>x<n>,...` | test-harness kit: empties the backpack, creates the items, sets the bank (`[HARNESS_PROVISION] ok\|partial\|refused`). Test DBs only (the allowlist), online non-bot `Harness ...` characters only. Runner: `@srv provision kit=trade` |
 | `/cavebot schedule on\|off\|status` | enable/disable the time-of-day population scheduler, or show its current target |
+| `/cavebot schedule hour <0-23>\|off` | Test hook: pin a fake hour for the time-of-day curve (`off` = wall clock) |
 | `/cavebot reload` | hot-reload the engine (`.so` + data), keeping the current active set |
 | `/cavebot reload debug,<Bot Name>` | isolate ONE named bot — every other bot is despawned and kept out (see below) |
 | `/cavebot reload debug,<Name A>;<Name B>` | isolate several, **semicolon**-separated |

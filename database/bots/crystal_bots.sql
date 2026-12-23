@@ -198,6 +198,17 @@ CREATE TABLE IF NOT EXISTS `bot_active_players` (
     REFERENCES `players` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- ---- bots retired by a smaller botPoolSize (kept, never loaded; bot_pool.lua) ----
+-- The server also creates it at startup (bot_pool.lua), so an existing DB needs no import.
+CREATE TABLE IF NOT EXISTS `bot_pool_retired` (
+  `player_id` INT NOT NULL,
+  `world_id` INT UNSIGNED NOT NULL DEFAULT 1,
+  `retired_at` BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`player_id`),
+  CONSTRAINT `bot_pool_retired_fk` FOREIGN KEY (`player_id`)
+    REFERENCES `players` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ---- Admin command queue (/cavebot over MySQL, harness headless control) ----
 CREATE TABLE IF NOT EXISTS `bot_commands` (
   `id` INT NOT NULL AUTO_INCREMENT,

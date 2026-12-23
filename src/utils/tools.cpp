@@ -550,6 +550,46 @@ std::time_t getTimeNow() {
 	return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
 }
 
+// The server save that started the current game day (local time): today's once it has passed,
+// else yesterday's. Built from the calendar date, so a daylight saving change overnight does not
+// shift it.
+std::time_t getLastServerSaveTime(std::time_t now) {
+	const auto params = vectorAtoi(explodeString(g_configManager().getString(GLOBAL_SERVER_SAVE_TIME), ":"));
+	std::tm local {};
+#if defined(_WIN32) || defined(_WIN64)
+	localtime_s(&local, &now);
+#else
+	localtime_r(&now, &local);
+#endif
+	local.tm_hour = !params.empty() ? params[0] : 0;
+	local.tm_min = params.size() > 1 ? params[1] : 0;
+	local.tm_sec = params.size() > 2 ? params[2] : 0;
+	local.tm_isdst = -1;
+
+	std::tm save = local;
+	std::time_t saveTime = std::mktime(&save);
+	if (saveTime > now) {
+		save = local;
+		save.tm_mday -= 1;
+		saveTime = std::mktime(&save);
+	}
+	return saveTime;
+}
+
+// The server save that ends the current game day: the calendar day after the last one, same local time.
+std::time_t getNextServerSaveTime(std::time_t now) {
+	const std::time_t lastSave = getLastServerSaveTime(now);
+	std::tm save {};
+#if defined(_WIN32) || defined(_WIN64)
+	localtime_s(&save, &lastSave);
+#else
+	localtime_r(&lastSave, &save);
+#endif
+	save.tm_mday += 1;
+	save.tm_isdst = -1;
+	return std::mktime(&save);
+}
+
 int64_t getTimeMsNow() {
 	const auto duration = std::chrono::system_clock::now().time_since_epoch();
 	return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();

@@ -1,5 +1,5 @@
 -- The Great Schnitzel (Orcsoberfest "The Great Schnitzel Hunt"). Created only by
--- data/scripts/seasonal/events/orcsoberfest_schnitzel.lua in the lair behind the Omnious Cauldron; it is in
+-- data-global/scripts/annual_events/orcsoberfest/orcsoberfest_schnitzel.lua in the lair behind the Omnious Cauldron; it is in
 -- no spawn file.
 -- The Great Schnitzel: 110000 hp, 0 exp, every damage modifier 0 %, max damage physical 0, "It
 -- does not move and cannot be pushed", the ability "Lemon Juice of Doom" (makes you drunk), "Do not attack
@@ -31,8 +31,8 @@ monster.speed = 0
 monster.manaCost = 0
 
 monster.events = {
-	"SeasonalOrcsoberfestSchnitzelHit",
-	"SeasonalOrcsoberfestSchnitzelThink",
+	"OrcsoberfestSchnitzelHit",
+	"OrcsoberfestSchnitzelThink",
 }
 
 monster.changeTarget = {

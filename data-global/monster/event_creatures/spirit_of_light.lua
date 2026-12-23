@@ -1,6 +1,6 @@
 -- Spirit of Light: walks the cities after a won Lightbearer event (Spirit of Light: looks
 -- like a wisp, heals players with a small mass healing 0-50, cannot be hurt by players). Spawned by
--- data/scripts/seasonal/events/lightbearer.lua, which also does the healing (a monster's own
+-- data-global/scripts/annual_events/lightbearer/lightbearer.lua, which also does the healing (a monster's own
 -- healing spell only heals monsters).
 local mType = Game.createMonsterType("Spirit of Light")
 local monster = {}

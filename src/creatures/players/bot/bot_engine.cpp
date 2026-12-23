@@ -3735,6 +3735,12 @@ void BotEngine::doPopulationManagement() {
 
 	if (engineStartTime_ == 0) engineStartTime_ = now;
 
+	// config.lua botPopulationTimeOfDay. Off (the default) = everything below, unchanged.
+	if (g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY)) {
+		doTimeOfDayPopulation(now);
+		return;
+	}
+
 	// Phase 4: kill the boot ramp. Scheduler runs every 1s while activeCount < totalBots
 	// (boot/load ramp), drops to 10s once population is full (steady state). With
 	// POPULATION_RAMP_ENABLED=false, each pass activates ALL eligible bots in one shot,
@@ -3749,35 +3755,8 @@ void BotEngine::doPopulationManagement() {
 	uint32_t totalBots = countTotalBots();
 	if (totalBots == 0) return;
 
-	// Compute target count
-	int32_t targetCount;
-	if constexpr (POPULATION_TIME_OF_DAY_ENABLED) {
-		// Get current server time
-		time_t rawTime = std::time(nullptr);
-		struct tm* timeInfo = std::localtime(&rawTime);
-		int currentHour = timeInfo->tm_hour;
-		int currentMinute = timeInfo->tm_min;
-
-		// Refresh jitter when hour changes
-		if (currentHour != lastJitterHour_) {
-			int32_t maxJitter = static_cast<int32_t>(totalBots * 5 / 100); // 5% of total
-			populationJitter_ = (maxJitter > 0) ? (std::rand() % (2 * maxJitter + 1)) - maxJitter : 0;
-			lastJitterHour_ = currentHour;
-
-			int32_t pct = getSchedulePercent(currentHour, currentMinute);
-			int32_t target = static_cast<int32_t>(totalBots) * pct / 100 + populationJitter_;
-			target = std::max(0, std::min(target, static_cast<int32_t>(totalBots)));
-			g_logger().info("[BotScheduler] Hour {} — target: {} bots ({}% + jitter {}), active: {}",
-				currentHour, target, pct, populationJitter_, countActiveBots());
-		}
-
-		int32_t pct = getSchedulePercent(currentHour, currentMinute);
-		targetCount = static_cast<int32_t>(totalBots) * pct / 100 + populationJitter_;
-		targetCount = std::max(0, std::min(targetCount, static_cast<int32_t>(totalBots)));
-	} else {
-		// Time-of-day disabled: target is always 100%
-		targetCount = static_cast<int32_t>(totalBots);
-	}
+	// Every loaded bot active (the time-of-day curve, when on, runs in doTimeOfDayPopulation).
+	const int32_t targetCount = static_cast<int32_t>(totalBots);
 
 	int32_t activeCount = static_cast<int32_t>(countActiveBots());
 	int32_t delta = targetCount - activeCount;
@@ -3849,6 +3828,135 @@ void BotEngine::doPopulationManagement() {
 			g_logger().info("[BotScheduler] Deactivated {} bots (active: {} -> {}, target: {})",
 				deactivated, activeCount, activeCount - deactivated, targetCount);
 		}
+	}
+}
+
+// The time-of-day population. The target is botPopulationTarget (24-hour curve, hard floor);
+// the gap closes on 1 s passes while it is open (10 s once balanced), at most botPopulationStepPerMin
+// bots a minute -- except activations during the boot window (botBootWarmStartWindowSec of process
+// uptime), which fill the population as fast as the plain scheduler does. A logout is today's true
+// offline (deactivateBot): IDLE/DWELLING only, never a pinned bot, a guild-assist ally or a bot a
+// player sees (guard), and hibernated bots first, so most logouts happen off-screen. A login
+// skips a bot whose last position is on someone's screen while the guard is on.
+void BotEngine::doTimeOfDayPopulation(int64_t now) {
+	const uint32_t loaded = countTotalBots();
+	if (loaded == 0) {
+		return;
+	}
+	const BotPopulationTarget t = botPopulationTarget(loaded);
+	const int32_t activeCount = static_cast<int32_t>(countActiveBots());
+	const int64_t rateLimit = activeCount != t.target ? 1000 : 10000;
+	if (now - lastPopulationTick_ < rateLimit) {
+		return;
+	}
+	const int64_t elapsedMs = std::clamp<int64_t>(lastPopulationTick_ == 0 ? 1000 : now - lastPopulationTick_, 1000, 10000);
+	lastPopulationTick_ = now;
+
+	if (!t.curveOk) {
+		const std::string curveStr = g_configManager().getString(BOT_POPULATION_HOURLY_PCT);
+		if (popBadCurveReported_ != curveStr) {
+			popBadCurveReported_ = curveStr;
+			g_logger().warn("[BOT_POP] botPopulationHourlyPct is not 24 comma-separated numbers 0..100 (\"{}\"): using 100 % every hour", curveStr);
+		}
+	}
+	if (t.target != popLastLoggedTarget_ || now - popLastLogMs_ >= 300000) {
+		popLastLoggedTarget_ = t.target;
+		popLastLogMs_ = now;
+		g_logger().info("[BOT_POP] hour={:02d}:{:02d}{} pct={} target={} floor={} online={} loaded={} scheduler={}", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.target, t.floor, activeCount, loaded, schedulerEnabled_ ? "on" : "off");
+	}
+	if (!schedulerEnabled_) {
+		return;
+	}
+
+	const int32_t delta = t.target - activeCount;
+	if (delta == 0) {
+		return;
+	}
+	const int32_t stepPerMin = static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_STEP_PER_MIN));
+	const int32_t stepBudget = stepPerMin <= 0 ? std::abs(delta)
+											   : std::max<int32_t>(1, static_cast<int32_t>(stepPerMin * elapsedMs / 60000));
+
+	if (delta > 0) {
+		const int64_t windowMs = std::max<int64_t>(0, g_configManager().getNumber(BOT_BOOT_WARM_WINDOW_SEC)) * 1000LL;
+		const int64_t uptimeMs = OTSYS_TIME(true) - static_cast<int64_t>(ProtocolStatus::start);
+		const bool boot = uptimeMs >= 0 && uptimeMs <= windowMs;
+		const int32_t toActivate = boot ? delta : std::min(delta, stepBudget);
+		std::vector<size_t> inactiveIndices;
+		uint32_t skippedInView = 0;
+		for (size_t i = 0; i < bots_.size(); i++) {
+			if (bots_[i].active || bots_[i].guid == 0) {
+				continue;
+			}
+			if (s_inViewGuardOn && !currentAnchorPts_.empty() && bots_[i].currentPos.x > 0
+			    && wouldBeSeenByAnchor(bots_[i].currentPos, WAKE_VISIBLE_MARGIN)) {
+				skippedInView++;
+				continue;
+			}
+			inactiveIndices.push_back(i);
+		}
+		for (size_t i = inactiveIndices.size(); i > 1; i--) {
+			std::swap(inactiveIndices[i - 1], inactiveIndices[std::rand() % i]);
+		}
+		int32_t activated = 0;
+		for (size_t i = 0; i < inactiveIndices.size() && activated < toActivate; i++) {
+			const uint32_t guid = bots_[inactiveIndices[i]].guid;
+			if (activateBot(guid)) {
+				activated++;
+			}
+		}
+		if (activated > 0 || skippedInView > 0) {
+			g_logger().info("[BOT_POP] activated={} online={}->{} target={} step={} inViewSkipped={}", activated, activeCount, activeCount + activated, t.target, boot ? "boot" : std::to_string(toActivate), skippedInView);
+		}
+		return;
+	}
+
+	const int32_t toDeactivate = std::min(-delta, stepBudget);
+	std::vector<size_t> eligibleIndices;
+	uint32_t skippedInView = 0;
+	for (size_t i = 0; i < bots_.size(); i++) {
+		const auto &bot = bots_[i];
+		if (!bot.active || (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING)) {
+			continue;
+		}
+		// Only a bot between tasks logs out. IDLE also covers a running Adventurer's Stone trip, house,
+		// shrine or event visit, and a bot logged out in one of those comes back where the trip's own
+		// state (forcefield storage, house run, ...) is gone: re-activations stood on the Adventurer's
+		// Guild forcefield with no stone storage (adventurers_guild.lua error) before this check.
+		if (bot.advStoneActive || isOnAdvStoneIsland(bot.currentPos) || bot.partyHuntId != 0 || isHouseVisiting(bot.guid)
+		    || isShrineVisiting(bot.guid) || isEventRunning(bot.guid) || isFishing(bot.guid)) {
+			continue;
+		}
+		if (s_debugPinned.count(bot.guid) > 0) {
+			continue;
+		}
+		if (!assistAllies_.empty() && assistHoldsBot(bot.guid, "population")) {
+			continue;
+		}
+		if (s_inViewGuardOn && !bot.hibernated && !currentAnchorPts_.empty()
+		    && wouldBeSeenByAnchor(bot.currentPos, WAKE_VISIBLE_MARGIN)) {
+			s_inView60s.deactSkipped++;
+			skippedInView++;
+			continue;
+		}
+		eligibleIndices.push_back(i);
+	}
+	for (size_t i = eligibleIndices.size(); i > 1; i--) {
+		std::swap(eligibleIndices[i - 1], eligibleIndices[std::rand() % i]);
+	}
+	// Hibernated bots first: they are out of the world already, so nobody sees them leave.
+	std::stable_partition(eligibleIndices.begin(), eligibleIndices.end(), [this](size_t i) { return bots_[i].hibernated; });
+	int32_t deactivated = 0, deactivatedHib = 0;
+	for (size_t i = 0; i < eligibleIndices.size() && deactivated < toDeactivate; i++) {
+		const auto &bot = bots_[eligibleIndices[i]];
+		const uint32_t guid = bot.guid;
+		const bool wasHib = bot.hibernated;
+		if (deactivateBot(guid)) {
+			deactivated++;
+			deactivatedHib += wasHib ? 1 : 0;
+		}
+	}
+	if (deactivated > 0 || skippedInView > 0) {
+		g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={}", deactivated, deactivatedHib, activeCount, activeCount - deactivated, t.target, toDeactivate, eligibleIndices.size(), skippedInView);
 	}
 }
 

@@ -430,6 +430,15 @@ bool Spell::playerSpellCheck(const std::shared_ptr<Player> &player) const {
 		return false;
 	}
 
+	// Open PvP (2014 rules): a player hidden under another player in the tile stack
+	// cannot use aggressive area spells/runes, only the top ("first in stack") player can. Spells and
+	// runes that need a target are not area attacks; Combat::canDoCombat stops him starting PvP with them.
+	if (aggressive && !needTarget && range < 1 && g_game().isExpertPvp() && !player->isFirstInStack()) {
+		player->sendCancelMessage(RETURNVALUE_NOTPOSSIBLE);
+		g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
+		return false;
+	}
+
 	if (aggressive && player->hasCondition(CONDITION_PACIFIED)) {
 		player->sendCancelMessage(RETURNVALUE_YOUAREEXHAUSTED);
 		g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
@@ -627,7 +636,18 @@ bool Spell::playerRuneSpellCheck(const std::shared_ptr<Player> &player, const Po
 		return false;
 	}
 
-	if (aggressive && needTarget && topVisibleCreature && player->hasSecureMode()) {
+	if (aggressive && needTarget && topVisibleCreature && g_game().isExpertPvp()) {
+		// Expert PvP: an aimed rune follows the same PvP mode rule as a direct attack, secure mode or not
+		const auto &targetPlayer = topVisibleCreature->getPlayer();
+		if (targetPlayer && targetPlayer != player) {
+			const ReturnValue modeRet = Combat::checkExpertPvpMode(player, targetPlayer);
+			if (modeRet != RETURNVALUE_NOERROR) {
+				player->sendCancelMessage(modeRet);
+				g_game().addMagicEffect(player->getPosition(), CONST_ME_POFF);
+				return false;
+			}
+		}
+	} else if (aggressive && needTarget && topVisibleCreature && player->hasSecureMode()) {
 		const auto &targetPlayer = topVisibleCreature->getPlayer();
 		if (targetPlayer && targetPlayer != player && player->getSkullClient(targetPlayer) == SKULL_NONE && !Combat::isInPvpZone(player, targetPlayer)) {
 			player->sendCancelMessage(RETURNVALUE_TURNSECUREMODETOATTACKUNMARKEDPLAYERS);
@@ -848,6 +868,18 @@ void Spell::setSpellId(uint16_t id) {
 	m_spellId = id;
 }
 
+// Field runes initiate Expert PvP on valid player contact, not on placement.
+static bool deferExpertFieldFight(const std::string &name) {
+	if (!g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN) {
+		return false;
+	}
+	return strcasecmp(name.c_str(), "Fire Bomb") == 0 || strcasecmp(name.c_str(), "Energy Bomb") == 0
+		|| strcasecmp(name.c_str(), "Poison Bomb") == 0 || strcasecmp(name.c_str(), "Fire Field") == 0
+		|| strcasecmp(name.c_str(), "Energy Field") == 0 || strcasecmp(name.c_str(), "Poison Field") == 0
+		|| strcasecmp(name.c_str(), "Fire Wall") == 0 || strcasecmp(name.c_str(), "Energy Wall") == 0
+		|| strcasecmp(name.c_str(), "Poison Wall") == 0;
+}
+
 void Spell::postCastSpell(const std::shared_ptr<Player> &player, bool finishedCast /*= true*/, bool payCost /*= true*/) const {
 	if (finishedCast) {
 		if (!player->hasFlag(PlayerFlags_t::HasNoExhaustion)) {
@@ -855,8 +887,11 @@ void Spell::postCastSpell(const std::shared_ptr<Player> &player, bool finishedCa
 		}
 
 		if (aggressive) {
+			// Placement starts ordinary combat (white swords), never a new PZ lock.
 			player->addInFightTicks();
-			player->updateLastAggressiveAction();
+			if (!deferExpertFieldFight(getName())) {
+				player->updateLastAggressiveAction();
+			}
 		}
 
 		if (player && soundCastEffect != SoundEffect_t::SILENCE) {
@@ -1569,7 +1604,8 @@ bool RuneSpell::executeUse(const std::shared_ptr<Player> &player, const std::sha
 	}
 
 	auto worldType = g_game().worlds().getCurrentWorld()->type;
-	if (pzLocked && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
+	const bool deferredField = deferExpertFieldFight(getName()) || (g_game().isExpertPvp() && worldType == WORLDTYPE_OPEN && (getRuneItemId() == 3192 || getRuneItemId() == 3149 || getRuneItemId() == 3173));
+	if (pzLocked && !deferredField && (worldType == WORLDTYPE_OPEN || worldType == WORLDTYPE_HARDCORE)) {
 		player->addInFightTicks(true);
 		player->updateLastAggressiveAction();
 	}

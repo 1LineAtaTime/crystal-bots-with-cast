@@ -3,7 +3,7 @@
 The Orcsoberfest island (update 12.20, "Secluded Island" in
 the client's world areas), loaded only while the event runs (2nd -> 3rd Friday of March and October). It
 uses the same coordinates as [Percht Island](../winterlight_solstice/README.md). Winterlight Solstice
-(December) and the Orcsoberfest windows never overlap.
+(December) and the Orcsoberfest windows never overlap (dates in `data/XML/events.xml`; checked for 2026-2031).
 
 ## Credits
 

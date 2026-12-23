@@ -7,9 +7,10 @@ without an account.
 
 - **Bot players** hunt, travel between cities, chat, trade on the market, own
   houses, form parties and guilds, take part in seasonal events, and defend
-  themselves. You choose how many are online (0 to ~997).
+  themselves. You choose how many are online, and how big the bot pool is (997 by default).
 - **Cast** lets spectators log in with the account name `@cast` and watch any bot;
   bots broadcast automatically and wake on click.
+- **Expert PvP** (by TinRulera) is on by default, and the bots play by its rules.
 - Speaks **protocol 15.30**: connect with [CrystalOTC](https://github.com/zimbadev/CrystalOTC)
   (Windows; it has no Linux build, so on Linux use [OTClient Redemption](https://github.com/opentibiabr/otclient)).
 
@@ -30,6 +31,17 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Bots occasionally **drop a cheap item** where they stop, leaving litter that makes areas look used.
 
 **Seasonal events** *(new since the Canary README)*
+- Every event runs on Crystal Server's **events scheduler**, from one file: `data/XML/events.xml`.
+  The dates need **no year**: fixed days (`12/12`-`01/01`, wrapping into the next year), a day of
+  the month over listed months, or the n-th weekday of a month. The calendar repeats every year
+  with no edits, and recurring windows switch at the **server save**, like on Global. Each event's
+  content lives in `data-global/scripts/annual_events/<id>/`.
+- The **bonus weekends** follow Global's 2025/2026 pattern every year: XP/Skill (first Friday of
+  March, May, July and September, third Friday of November, and December 23-29), Double Skill
+  (first Friday of June), Rapid Respawn (first Friday of February, June, August and December) and
+  Double Daily Reward (all of March).
+- At startup the server writes `data/XML/events_calendar.xml` (this year's and next year's
+  windows) for the website and the client's event calendar.
 - Bots join Crystal's calendar events the way players do: **A Piece of Cake** (golem luring, the
   cake tower, Brutus' errand, King Chuck's feast), **Halloween**, **Full Moon** and **Cooking**,
   **Mini World Changes** (Stampede, Fury Gates, Nightmare Isles), **The Lightbearer**, **Christmas**
@@ -38,10 +50,21 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Each event stage is a strategy (trigger nodes plus multipliers that switch generic behaviour
   off), after AzerothCore mod-playerbots' raid strategies. The stock event scripts are unchanged:
   the engine reads their state and acts inside them like a player would.
-- One GM command for every event: **`/event`** lists them; `/event info|start|stop|clear <event>`
-  runs one. Event maps ship as standalone `.otbm` files loaded at server start.
+- One GM command for every event: **`/event list`**, `/event info <id>`, `/event start <id> [days]`
+  (until a server save), `/event stop <id>`, `/event clear <id>` (back to the schedule) and
+  `/event date <yyyy-mm-dd>` (the schedule on another day). Event maps ship as standalone `.otbm` files loaded at server start.
 - Bots that join are capped per event, roll a join chance (`botEventJoinChancePct`), and leave
   on their own.
+
+**Server-save rhythm** *(new)*
+- The **daily reward** can be claimed once per server-save period, as on Global (missed periods
+  use a Reward Joker, else the streak resets); one **Reward Joker** arrives at the first server save
+  of each month (at most 3).
+- The **Dream Scar** champion follows the fixed five-boss cycle and moves on once per server save.
+- Rashid, the Dream Courts, raid weekdays, the Heart of Destruction vortex, the boosted creature
+  and boss, and house auctions all follow the server save.
+- **Oramond voting**: Rathleton's magistrate topics (shortcut, dungeon, boss, raid) are decided by
+  player votes cast at Marvin, counted every 14 days at the Monday server save, as on Global.
 
 **Navigation**
 - True **multi-floor routing** over a portal graph: stairs, ladders, ropes, holes, levitate chains and teleporters.
@@ -69,6 +92,13 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Vocation-appropriate spell ladders (monks included), healing, support spells and runes.
 - Self-defense, retaliation, and a party that joins its leader's fight.
 - Occasional **gang raids** and random PK, all observer-gated and rate-limited.
+- **Expert PvP** by **TinRulera** (`expertPvp = true`, on "pvp" and "pvp-enforced" worlds): the
+  Dove / White Hand / Yellow Hand / Red Fist modes, secure mode as its own button, PvP situations,
+  and players walking through each other except the two sides of a fight. Bots pick the mode their
+  activity calls for: Dove with secure mode on while idle, hunting or defending themselves;
+  secure mode off against the one player they PK; Red Fist in a gang raid; White Hand to defend a
+  guild ally or party member; Yellow Hand against a PK they see. A bot walks around a Red Fist
+  player instead of starting a fight by contact. `expertPvp = false` keeps the classic rules.
 
 **Market: an Auction-House bot, like AHbot on WoW emulators**
 - Ships with a **pre-populated market**, so the board is never empty on a fresh server.
@@ -88,8 +118,25 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Players can claim or sub-own a bot house; releasing it hands it back with the furniture restored.
 - Bots idle at **reward and imbuing shrines**, including shrines standing inside houses.
 
+**Population** *(new)*
+- **Bot pool from `config.lua`**: `botPoolSize`, `botMinLevel` and `botMaxLevel` (997, 8 and 1800,
+  the shipped pool). At startup the server reconciles the bot characters with them: a smaller
+  pool retires bots (kept in the database with their items and houses, never loaded), a bigger
+  one brings retired bots back first and then creates new ones (unique names, vocations and towns
+  kept balanced), and a new level range re-levels the pool. Unchanged values write nothing.
+- **Time-of-day population** (off by default, `botPopulationTimeOfDay`): the online bots follow
+  24 hourly percentages of `botPlayersOnline`, with a hard floor and a per-minute login/logout
+  limit. Only bots between tasks log out, and never one a player can see.
+
+**Client**
+- Bots never send a diagonal turn (a creature has four facings): the official 15.30 client
+  crashed on that during bot PvP fights.
+- `deployment/otclient_mods/client_calendarfix/`: a CrystalOTC add-on (copy it into the
+  client's `mods` folder) that draws event windows crossing New Year, and next year's windows,
+  on the right calendar pages.
+
 **Engine & operations**
-- The bot engine is a **modular C++ shared library**: ~120k lines in 42 translation units compiled into one `libbot_engine.so` (linked statically into `crystalserver.exe` on Windows).
+- The bot engine is a **modular C++ shared library**: ~121k lines in 43 translation units compiled into one `libbot_engine.so` (linked statically into `crystalserver.exe` on Windows).
 - **Hot-reload** (Linux): `/cavebot reload` swaps the engine and re-reads all authored data with no server restart.
 - Authored bot data is **CSV in git** (`data/bot/authored/`): no database round-trip to add a hunt.
 - Deep `/cavebot` command surface and a debug mode with a live ASCII heartbeat grid.
@@ -379,7 +426,9 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 
 ## Bots at a glance
 
-- **How many:** `botPlayersOnline` in `config.lua` (default `500`, range `0` to ~997).
+- **How many:** `botPlayersOnline` in `config.lua` (default `500`, capped at the pool). The pool
+  itself is `botPoolSize` (default `997`) with levels `botMinLevel`-`botMaxLevel` (`8`-`1800`);
+  `botPopulationTimeOfDay = true` makes the online count follow the hour of the day.
 - **What they do:** idle/wander, walk to POIs (depot/temple/shops/NPCs), hunt,
   travel by boat, chat (observer-gated banter + trade ads + keyword replies),
   trade on the market and with players, own & furnish houses, form parties and guilds,
@@ -409,17 +458,21 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 
 Spectate: log in with account name **`@cast`** and pick a character.
 
-**Gamemaster**: `/event` (list), `/event info|start|stop|clear <event>`, and the `/cavebot`
+**Gamemaster**: `/event list`, `/event info|start|stop|clear <id>`, `/event date <yyyy-mm-dd>`, and the `/cavebot`
 admin surface. Full command list: [BOT_SYSTEM_DOCS.md §12](data/scripts/lib/BOT_SYSTEM_DOCS.md).
 
 ### Configuration (`config.lua`)
 
-All **351** `bot*` keys live in `config.lua`: there is deliberately no second
+All **358** `bot*` keys live in `config.lua`: there is deliberately no second
 config file and no override layer. Changing a **value** is hot
 (`/cavebot _global reloadconfig`); adding or renaming a key needs a rebuild.
 
 ```lua
 botPlayersOnline       = 500    -- how many bots load at startup (0 disables)
+botPoolSize            = 997    -- bot characters in the database (reconciled at startup)
+botMinLevel            = 8      -- level range of the pool
+botMaxLevel            = 1800
+botPopulationTimeOfDay = false  -- online count follows botPopulationHourlyPct (24 values)
 botPlayersShowAsOnline = true   -- count bots in the online list
 botDensityCapEnabled   = true   -- cap how many bots wake around a player
 botRoamEnable          = true   -- ambient roam: bots wander near players
@@ -503,7 +556,7 @@ model and the five refusal checks.
 
 ## License & credits
 
-GPL-2.0 (inherited from Crystal Server) — see [LICENSE](LICENSE). Full attribution for
+GPL-3.0 (inherited from Crystal Server, which moved from GPL-2.0 to GPL-3.0) — see [LICENSE](LICENSE). Full attribution for
 every bundled or derived asset is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -542,6 +595,13 @@ specific credit (or want it removed), please open an issue and we'll fix it.
   published bounds also gave us an exact 1 px = 1 tile coordinate mapping. Thanks
   for making both the data and the projection public.
 - Map rendering uses [Leaflet](https://leafletjs.com) (BSD-2-Clause).
+
+### Expert PvP
+
+- The Expert PvP rules and the first bot integration are by **TinRulera**
+  ([TinRulera/crystalservertin](https://github.com/TinRulera/crystalservertin)), cherry-picked
+  with his authorship. They build on Crystal Server pull request 813 by **jprzimba** and pull
+  requests 1076, 1082 and 1094 by **Jattartajjar**.
 
 ### Seasonal events
 

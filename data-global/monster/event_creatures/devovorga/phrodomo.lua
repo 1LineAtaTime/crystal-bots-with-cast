@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Phrodomo (2024 revision): 150000 hp, 50000 exp, Bosstiary Nemesis race 648, melee 0-2000, haste;
 -- immune to earth and energy, takes 80 % physical, 70 % death, 40 % ice. Hatred incarnation, Ghostlands portal
 -- (levels 160+).

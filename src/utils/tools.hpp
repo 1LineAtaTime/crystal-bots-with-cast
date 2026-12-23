@@ -114,6 +114,8 @@ int parseDayOfWeek(const std::string &dayStr);
  */
 std::string formatEnumName(std::string_view name);
 std::time_t getTimeNow();
+std::time_t getLastServerSaveTime(std::time_t now);
+std::time_t getNextServerSaveTime(std::time_t now);
 int64_t getTimeMsNow();
 int64_t getTimeUsNow();
 std::string convertIPToString(uint32_t ip);

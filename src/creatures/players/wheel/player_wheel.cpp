@@ -3452,11 +3452,15 @@ void PlayerWheel::onThink(bool force /* = false*/) {
 			for (int i = 0; i < static_cast<int>(WheelMajor_t::TOTAL_COUNT); i++) {
 				setMajorStat(static_cast<WheelMajor_t>(i), 0);
 			}
-			m_player.sendSkills();
-			m_player.sendStats();
-			g_game().reloadCreature(m_player.getPlayer());
+			m_pendingClientUpdate = true;
 		}
 		if (!force) {
+			if (m_pendingClientUpdate && m_lastClientUpdate + 2000 <= OTSYS_TIME()) {
+				m_pendingClientUpdate = false;
+				m_lastClientUpdate = OTSYS_TIME();
+				m_player.sendSkills();
+				m_player.sendStats();
+			}
 			return;
 		}
 	}
@@ -3481,6 +3485,12 @@ void PlayerWheel::onThink(bool force /* = false*/) {
 		updateClient = true;
 	}
 	if (updateClient) {
+		m_pendingClientUpdate = true;
+	}
+
+	if (m_pendingClientUpdate && (force || m_lastClientUpdate + 2000 <= OTSYS_TIME())) {
+		m_pendingClientUpdate = false;
+		m_lastClientUpdate = OTSYS_TIME();
 		m_player.sendSkills();
 		m_player.sendStats();
 	}

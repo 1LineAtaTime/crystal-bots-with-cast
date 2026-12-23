@@ -16,6 +16,7 @@
 ////////////////////////////////////////////////////////////////////////
 
 #include "creatures/combat/combat.hpp"
+#include "creatures/combat/expert_pvp_log.hpp"
 
 #include "config/configmanager.hpp"
 #include "creatures/combat/condition.hpp"
@@ -364,7 +365,21 @@ bool Combat::isPlayerCombat(const std::shared_ptr<Creature> &target) {
 	return false;
 }
 
+// A direct target request may establish the fist target before getAttackedCreature is updated.
+static thread_local const Player* fistSelectingPlayer = nullptr;
+static thread_local const Creature* fistSelectingTarget = nullptr;
+
 ReturnValue Combat::canTargetCreature(const std::shared_ptr<Player> &player, const std::shared_ptr<Creature> &target) {
+	struct SelectionScope {
+		const Player* previousPlayer = fistSelectingPlayer;
+		const Creature* previousTarget = fistSelectingTarget;
+		~SelectionScope() {
+			fistSelectingPlayer = previousPlayer;
+			fistSelectingTarget = previousTarget;
+		}
+	} selectionScope;
+	fistSelectingPlayer = player.get();
+	fistSelectingTarget = target.get();
 	if (player == target) {
 		return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
 	}
@@ -404,7 +419,14 @@ ReturnValue Combat::canTargetCreature(const std::shared_ptr<Player> &player, con
 			return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
 		}
 
-		if (player->hasSecureMode() && !Combat::isInPvpZone(player, target) && player->getSkullClient(target->getPlayer()) == SKULL_NONE) {
+		if (g_game().isExpertPvp()) {
+			// Expert PvP: the PvP mode and the secure mode both apply (manual 3.5.2 and 3.5.3), see
+			// checkExpertPvpMode (data/events/scripts/creature.lua skips its own secure check)
+			const ReturnValue modeRet = checkExpertPvpMode(player, target->getPlayer());
+			if (modeRet != RETURNVALUE_NOERROR) {
+				return expertpvp::noteRefusal(modeRet, player, target, "target");
+			}
+		} else if (player->hasSecureMode() && !Combat::isInPvpZone(player, target) && player->getSkullClient(target->getPlayer()) == SKULL_NONE) {
 			return RETURNVALUE_TURNSECUREMODETOATTACKUNMARKEDPLAYERS;
 		}
 	}
@@ -413,7 +435,7 @@ ReturnValue Combat::canTargetCreature(const std::shared_ptr<Player> &player, con
 }
 
 ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Tile> &tile, bool aggressive) {
-	if (tile->hasProperty(CONST_PROP_BLOCKPROJECTILE)) {
+	if (tile->hasProperty(CONST_PROP_BLOCKPROJECTILE) && !isOccupiedOwnedWallTile(tile)) {
 		return RETURNVALUE_CANNOTTHROW;
 	}
 	if (aggressive && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
@@ -467,6 +489,225 @@ bool Combat::isProtected(const std::shared_ptr<Player> &attacker, const std::sha
 	return false;
 }
 
+bool pvpModeAllows(PvpMode_t mode, const PvpFacts &facts) {
+	if (mode == PVP_MODE_RED_FIST) {
+		// red fist: attack anyone EXCEPT party/guild members
+		return !facts.partner && !facts.guildMate;
+	}
+
+	// every remaining mode allows self-defense: only a target that was aggressive towards us (manual 3.5.2,
+	// dove mode). Being in a PvP situation that we started does not count.
+	if (facts.targetAttackedMe) {
+		return true;
+	}
+
+	// white/yellow hand: defend party/guild by allowing attacks on someone who hit one of our members
+	if ((mode == PVP_MODE_WHITE_HAND || mode == PVP_MODE_YELLOW_HAND) && facts.attackedAllyOfMe) {
+		return true;
+	}
+
+	// yellow hand: skulled players are fair game, except our own party and guild members
+	if (mode == PVP_MODE_YELLOW_HAND && facts.targetSkulled && !facts.partner && !facts.guildMate) {
+		return true;
+	}
+
+	return false;
+}
+
+ReturnValue Combat::checkExpertPvpMode(const std::shared_ptr<Player> &attacker, const std::shared_ptr<Player> &target) {
+	if (!attacker || !target || attacker == target || attacker->isAccessPlayer()) {
+		return RETURNVALUE_NOERROR;
+	}
+
+	// the manual has no exception for guild wars: war enemies follow the PvP modes like everyone else
+	if (!g_game().isExpertPvp() || Combat::isInPvpZone(attacker, target)) {
+		return RETURNVALUE_NOERROR;
+	}
+
+	const PvpMode_t mode = attacker->getEffectivePvpMode();
+
+	// Yellow hand uses the actual white skull, regardless of the target's selected hand
+	// or the viewer-specific skull representation. Keep party/guild protections.
+	if (mode == PVP_MODE_YELLOW_HAND && target->getSkull() == SKULL_WHITE && !attacker->isPartner(target) && !attacker->isGuildMate(target)) {
+		return RETURNVALUE_NOERROR;
+	}
+
+	// Fist permission is additive: only the explicit target gets the extra permission.
+	// Never restrict the existing hand permissions to that target.
+	if (!attacker->hasSecureMode() && !attacker->isPartner(target) && !attacker->isGuildMate(target)
+	    && (attacker->getAttackedCreature() == target || (fistSelectingPlayer == attacker.get() && fistSelectingTarget == target.get()))) {
+		return RETURNVALUE_NOERROR;
+	}
+
+	// Dove and white hand follow the manual (3.5.2) through pvpModeAllows below: dove hits back at
+	// whoever attacked us, whatever his skull; white hand also at whoever attacked our party or guild.
+
+	// TinRulera: explicit red-hand selection authorizes neutral aggression, as for tank-wall contact.
+	// Other modes retain the secure-mode restriction.
+	if (mode != PVP_MODE_RED_FIST && attacker->hasSecureMode() && attacker->getSkullClient(target) == SKULL_NONE) {
+		return RETURNVALUE_TURNSECUREMODETOATTACKUNMARKEDPLAYERS;
+	}
+
+	// gather the decision facts from the live players, then defer to the pure decision matrix. All of
+	// these accessors are side-effect-free reads, so evaluating them eagerly does not change behavior.
+	PvpFacts facts;
+	facts.targetAttackedMe = target->hasAttacked(attacker);
+	// the green skull only marks a party member, it is not a skull that makes the target fair game
+	const Skulls_t targetSkull = attacker->getSkullClient(target);
+	facts.targetSkulled = targetSkull != SKULL_NONE && targetSkull != SKULL_GREEN;
+	facts.attackedAllyOfMe = target->hasAttackedAllyOf(attacker);
+	facts.partner = attacker->isPartner(target);
+	facts.guildMate = attacker->isGuildMate(target);
+
+	return pvpModeAllows(mode, facts) ? RETURNVALUE_NOERROR : RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
+}
+
+bool Combat::mayHitPlayerInArea(const std::shared_ptr<Player> &attacker, const std::shared_ptr<Player> &target) {
+	if (!g_game().isExpertPvp()) {
+		return !attacker->hasSecureMode();
+	}
+	return checkExpertPvpMode(attacker, target) == RETURNVALUE_NOERROR;
+}
+
+std::shared_ptr<Player> Combat::resolveFieldOwnerPlayer(uint32_t ownerId) {
+	// A field's ownerId is a stable player GUID (setOwner normalises players/summons to their master GUID).
+	// Resolve it to the owning player, falling back to a live summon's master for safety.
+	if (ownerId == 0) {
+		return nullptr;
+	}
+	if (const auto &ownerPlayer = g_game().getPlayerByGUID(ownerId)) {
+		return ownerPlayer;
+	}
+	if (const auto &ownerCreature = g_game().getCreatureByID(ownerId)) {
+		if (ownerCreature->isSummon() && ownerCreature->getMaster()) {
+			return ownerCreature->getMaster()->getPlayer();
+		}
+	}
+	return nullptr;
+}
+
+// Keep the real damaging field and its native decay chain; only its PvP eligibility and wire appearance change.
+static std::unordered_map<uint32_t, std::vector<std::pair<std::weak_ptr<Item>, bool>>> dynamicFields;
+static bool dynamicFieldActive(const std::shared_ptr<Player> &owner) {
+	return owner && (owner->hasActivePvpSituation());
+}
+
+void Combat::refreshDynamicFields(const std::shared_ptr<Player> &owner) {
+	if (!owner) return;
+	auto found = dynamicFields.find(owner->getGUID());
+	if (found == dynamicFields.end()) return;
+	const bool active = dynamicFieldActive(owner);
+	auto &fields = found->second;
+	std::erase_if(fields, [&](auto &entry) {
+		const auto item = entry.first.lock();
+		if (!item || item->isRemoved() || !item->getTile() || item->getOwnerId() != owner->getGUID()) return true;
+		const bool fireField = item->getID() == ITEM_FIREFIELD_PVP_FULL || item->getID() == ITEM_FIREFIELD_PVP_MEDIUM || item->getID() == ITEM_FIREFIELD_PVP_SMALL;
+		const bool fieldActive = (!fireField && active) || item->getCustomAttribute("tinrulera_offensive_cast");
+		if (entry.second != fieldActive) {
+			entry.second = fieldActive;
+			item->setCustomAttribute("tinrulera_field_active", fieldActive);
+			const auto tile = item->getTile();
+			const auto &pos = tile->getPosition();
+			for (const auto &viewer : Spectators().find<Player>(pos, true)) {
+				if (const auto player = viewer->getPlayer()) player->sendUpdateTileItem(tile, pos, item);
+			}
+		}
+		return false;
+	});
+	if (fields.empty()) dynamicFields.erase(found);
+}
+
+bool Combat::isOwnedFieldBystander(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &field) {
+	if (!player || !field || !g_game().isExpertPvp()) {
+		return false;
+	}
+
+	const auto ownerId = field->getOwnerId();
+	if (ownerId == 0) {
+		return false; // map/GM/monster fields concern everyone
+	}
+
+	if (field->getCustomAttribute("tinrulera_dynamic_field")) {
+		const auto owner = resolveFieldOwnerPlayer(ownerId);
+		const auto state = field->getCustomAttribute("tinrulera_field_active");
+		return !owner || !state || !state->getAttribute<bool>() || (owner != player && (owner->isPartner(player) || owner->isGuildMate(player)));
+	}
+
+	// the light fields and the yellow wall concern no player
+	if (isNonPvpFieldOrWall(field)) {
+		return true;
+	}
+
+	// dark fields and blue walls are only made in red fist: like red fist itself they concern every
+	// player except the caster's party and guild members (and the caster's own field harms him)
+	const auto &ownerPlayer = resolveFieldOwnerPlayer(ownerId);
+	return ownerPlayer && ownerPlayer != player && (ownerPlayer->isPartner(player) || ownerPlayer->isGuildMate(player));
+}
+
+bool Combat::isNonPvpFieldOrWall(const std::shared_ptr<Item> &item) {
+	if (!item || !g_game().isExpertPvp()) {
+		return false;
+	}
+	switch (item->getID()) {
+		case ITEM_FIREFIELD_NOPVP:
+		case ITEM_FIREFIELD_NOPVP_MEDIUM:
+		case ITEM_FIREFIELD_NOPVP_SMALL:
+		case ITEM_POISONFIELD_NOPVP:
+		case ITEM_ENERGYFIELD_NOPVP:
+		case ITEM_MAGICWALL_SAFE:
+		case ITEM_WILDGROWTH_SAFE:
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool Combat::isWalkableWallFor(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &wall) {
+	if (!player || !wall || (wall->getID() != ITEM_MAGICWALL && wall->getID() != ITEM_WILDGROWTH)) {
+		return false;
+	}
+
+	// TinRulera: magic walls are solid only for active PvP opponents and their active caster.
+	if (g_game().isExpertPvp() && wall->getID() == ITEM_MAGICWALL && wall->getOwnerId() != 0) {
+		const auto owner = resolveFieldOwnerPlayer(wall->getOwnerId());
+		if (owner) {
+			return owner == player ? !owner->hasActivePvpSituation() : !owner->isInPvpSituationWith(player);
+		}
+	}
+
+	// the caster never walks through his own wall
+	const auto ownerId = wall->getOwnerId();
+	if (ownerId != 0 && ownerId == player->getGUID()) {
+		return false;
+	}
+	return isOwnedFieldBystander(player, wall);
+}
+
+bool Combat::isOccupiedOwnedWallTile(const std::shared_ptr<Tile> &tile) {
+	if (!tile || !g_game().isExpertPvp() || !tile->getTopCreature()) {
+		return false;
+	}
+
+	const auto &ground = tile->getGround();
+	if (ground && Item::items[ground->getID()].blockProjectile) {
+		return false;
+	}
+
+	bool ownedWall = false;
+	if (const TileItemVector* items = tile->getItemList()) {
+		for (const auto &item : *items) {
+			if (!item || !Item::items[item->getID()].blockProjectile) {
+				continue;
+			}
+			if ((item->getID() != ITEM_MAGICWALL && item->getID() != ITEM_WILDGROWTH) || item->getOwnerId() == 0) {
+				return false;
+			}
+			ownedWall = true;
+		}
+	}
+	return ownedWall;
+}
+
 ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const std::shared_ptr<Creature> &target, bool aggressive) {
 	if (!aggressive) {
 		return RETURNVALUE_NOERROR;
@@ -475,7 +716,7 @@ ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const
 	const auto &targetPlayer = target ? target->getPlayer() : nullptr;
 	if (target) {
 		const std::shared_ptr<Tile> &tile = target->getTile();
-		if (tile->hasProperty(CONST_PROP_BLOCKPROJECTILE)) {
+		if (tile->hasProperty(CONST_PROP_BLOCKPROJECTILE) && !isOccupiedOwnedWallTile(tile)) {
 			return RETURNVALUE_NOTENOUGHROOM;
 		}
 		if (targetPlayer && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
@@ -499,6 +740,15 @@ ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const
 			}
 
 			const auto &targetPlayerTile = targetPlayer->getTile();
+			// Open PvP (2014 rules): a summon's aggression is attributed to its master, so the owner's
+			// expert PvP mode (dove/white hand) governs whether the summon may hit this player. Without
+			// this a dove/white-hand player could freely damage neutrals through their summon.
+			if (!attackerPlayer && masterAttackerPlayer) {
+				const ReturnValue summonExpertRet = checkExpertPvpMode(masterAttackerPlayer, targetPlayer);
+				if (summonExpertRet != RETURNVALUE_NOERROR) {
+					return summonExpertRet;
+				}
+			}
 			if (attackerPlayer) {
 				if (attackerPlayer->hasFlag(PlayerFlags_t::CannotAttackPlayer)) {
 					return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
@@ -506,6 +756,21 @@ ReturnValue Combat::canDoCombat(const std::shared_ptr<Creature> &attacker, const
 
 				if (isProtected(attackerPlayer, targetPlayer)) {
 					return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
+				}
+
+				// Open PvP (2014 rules): a player hidden under another player in the tile stack
+				// cannot INITIATE PvP — defending inside an existing situation stays allowed.
+				if (g_game().isExpertPvp() && !attackerPlayer->isFirstInStack()
+				    && attackerPlayer->getEffectivePvpMode() != PVP_MODE_RED_FIST
+				    && !attackerPlayer->isInPvpSituationWith(targetPlayer) && !targetPlayer->hasAttacked(attackerPlayer)) {
+					return RETURNVALUE_YOUMAYNOTATTACKTHISPLAYER;
+				}
+
+				// Open PvP expert mode gate — enforced here too so dove/white hand players never
+				// damage innocents, not even with area-spell splash.
+				const ReturnValue expertRet = checkExpertPvpMode(attackerPlayer, targetPlayer);
+				if (expertRet != RETURNVALUE_NOERROR) {
+					return expertpvp::noteRefusal(expertRet, attackerPlayer, targetPlayer, "combat");
 				}
 
 				// nopvp-zone
@@ -754,6 +1019,38 @@ CallBack* Combat::getCallback(CallBackParam_t key) const {
 	return nullptr;
 }
 
+// Register actual, permitted direct rune aggression, not target selection or pathfinding.
+static void registerExpertRuneAggression(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, const CombatDamage* damage) {
+	if (!params.aggressive || params.itemId != 0 || !damage || params.combatType == COMBAT_HEALING
+	    || !g_game().isExpertPvp() || g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPEN || !caster || !target) {
+		return;
+	}
+	const auto owner = caster->getPlayer();
+	const auto victim = target->getPlayer();
+	const auto safeZone = [](ZoneType_t zone) { return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP; };
+	if (!owner || !victim || owner == victim || owner->isInGhostMode() || owner->isAccessPlayer()
+	    || victim->isInGhostMode() || victim->isAccessPlayer() || owner->isPartner(victim) || owner->isGuildMate(victim)
+	    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
+	    || victim->hasFlag(PlayerFlags_t::NotGainInFight) || victim->hasFlag(PlayerFlags_t::CannotBeAttacked)
+	    || safeZone(owner->getZoneType()) || safeZone(victim->getZoneType()) || Combat::isProtected(owner, victim)
+	    || Combat::checkExpertPvpMode(owner, victim) != RETURNVALUE_NOERROR) {
+		return;
+	}
+	const expertpvp::SituationCause cause("rune");
+	if (!owner->isInPvpSituationWith(victim) || (victim->getSkull() == SKULL_WHITE
+	    && (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND
+	        || (owner->getEffectivePvpMode() == PVP_MODE_WHITE_HAND && victim->hasAttackedAllyOf(owner))))) {
+		owner->onAttackedCreature(victim);
+		victim->onAttacked();
+	}
+	if (owner->getEffectivePvpMode() == PVP_MODE_YELLOW_HAND && victim->getSkull() == SKULL_WHITE) {
+		owner->addPvpSituationWith(victim);
+		owner->addInFightTicks(true);
+		owner->updateLastAggressiveAction();
+		Combat::refreshDynamicFields(owner);
+	}
+}
+
 void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std::shared_ptr<Creature> &target, const CombatParams &params, CombatDamage* data) {
 	if (!data) {
 		g_logger().error("[{}]: CombatDamage is nullptr", __FUNCTION__);
@@ -761,6 +1058,7 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 	}
 	assert(data);
 
+	registerExpertRuneAggression(caster, target, params, data);
 	CombatDamage damage = *data;
 
 	std::shared_ptr<Player> attackerPlayer = nullptr;
@@ -881,7 +1179,7 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 
 		// Proficiency Perk: lifeGainOnHit
 		const uint8_t addLifeGainOnHit = proficiencyPerk.lifeGainOnHit;
-		if (addLifeGainOnHit > 0) {
+		if (addLifeGainOnHit > 0 && attackerPlayer->getHealth() < attackerPlayer->getMaxHealth()) {
 			CombatDamage proficiencyLifeOnHit;
 			proficiencyLifeOnHit.primary.value = addLifeGainOnHit;
 			proficiencyLifeOnHit.primary.type = COMBAT_HEALING;
@@ -892,7 +1190,7 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 
 		// Proficiency Perk: manaGainOnHit
 		const uint8_t addManaGainOnHit = proficiencyPerk.manaGainOnHit;
-		if (addManaGainOnHit > 0) {
+		if (addManaGainOnHit > 0 && attackerPlayer->getMana() < attackerPlayer->getMaxMana()) {
 			CombatDamage proficiencyManaOnHit;
 			proficiencyManaOnHit.primary.value = addManaGainOnHit;
 			proficiencyManaOnHit.origin = ORIGIN_NONE;
@@ -1022,6 +1320,7 @@ void Combat::CombatManaFunc(const std::shared_ptr<Creature> &caster, const std::
 	}
 
 	assert(data);
+	registerExpertRuneAggression(caster, target, params, data);
 	CombatDamage damage = *data;
 	if (damage.primary.value < 0) {
 		if (caster && target && caster->getPlayer() && target->getSkull() != SKULL_BLACK && target->getPlayer()) {
@@ -1187,6 +1486,7 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 				break;
 		}
 
+		std::shared_ptr<Player> dynamicOwner;
 		if (caster) {
 			std::shared_ptr<Player> casterPlayer;
 			if (caster->isSummon()) {
@@ -1196,9 +1496,20 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 			}
 
 			if (casterPlayer) {
-				if (g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || tile->hasFlag(TILESTATE_NOPVPZONE)) {
+				// Expert PvP: only red fist makes the PvP fields and walls (dark fields, blue wall); any other
+				// mode makes the no-PvP ones (light fields, yellow wall), the same for every viewer.
+				const bool expertNonPvp = g_game().isExpertPvp() && casterPlayer->getEffectivePvpMode() != PVP_MODE_RED_FIST;
+				const bool damageField = itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_FIREFIELD_PVP_MEDIUM || itemId == ITEM_FIREFIELD_PVP_SMALL || itemId == ITEM_POISONFIELD_PVP || itemId == ITEM_ENERGYFIELD_PVP;
+				if (g_game().isExpertPvp() && damageField && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPEN && !tile->hasFlag(TILESTATE_NOPVPZONE | TILESTATE_PROTECTIONZONE | TILESTATE_PVPZONE)) {
+					dynamicOwner = casterPlayer;
+				}
+				if (!dynamicOwner && (expertNonPvp || g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || tile->hasFlag(TILESTATE_NOPVPZONE))) {
 					if (itemId == ITEM_FIREFIELD_PVP_FULL) {
 						itemId = ITEM_FIREFIELD_NOPVP;
+					} else if (itemId == ITEM_FIREFIELD_PVP_MEDIUM) {
+						itemId = ITEM_FIREFIELD_NOPVP_MEDIUM;
+					} else if (itemId == ITEM_FIREFIELD_PVP_SMALL) {
+						itemId = ITEM_FIREFIELD_NOPVP_SMALL;
 					} else if (itemId == ITEM_POISONFIELD_PVP) {
 						itemId = ITEM_POISONFIELD_NOPVP;
 					} else if (itemId == ITEM_ENERGYFIELD_PVP) {
@@ -1208,7 +1519,7 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 					} else if (itemId == ITEM_WILDGROWTH) {
 						itemId = ITEM_WILDGROWTH_SAFE;
 					}
-				} else if (itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_POISONFIELD_PVP || itemId == ITEM_ENERGYFIELD_PVP || itemId == ITEM_MAGICWALL || itemId == ITEM_WILDGROWTH) {
+				} else if (!dynamicOwner && (itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_POISONFIELD_PVP || itemId == ITEM_ENERGYFIELD_PVP || itemId == ITEM_MAGICWALL || itemId == ITEM_WILDGROWTH)) {
 					casterPlayer->addInFightTicks();
 				}
 			}
@@ -1219,8 +1530,17 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 			item->setOwner(caster);
 		}
 
+		const bool offensiveCast = dynamicOwner && dynamicOwner->getEffectivePvpMode() == PVP_MODE_RED_FIST;
+		const bool fireField = itemId == ITEM_FIREFIELD_PVP_FULL || itemId == ITEM_FIREFIELD_PVP_MEDIUM || itemId == ITEM_FIREFIELD_PVP_SMALL;
+		const bool fieldActive = offensiveCast || (!fireField && dynamicFieldActive(dynamicOwner));
+		if (dynamicOwner) {
+			item->setCustomAttribute("tinrulera_dynamic_field", true);
+			item->setCustomAttribute("tinrulera_field_active", fieldActive);
+			if (offensiveCast) item->setCustomAttribute("tinrulera_offensive_cast", true);
+		}
 		ReturnValue ret = g_game().internalAddItem(tile, item);
 		if (ret == RETURNVALUE_NOERROR) {
+			if (dynamicOwner) dynamicFields[dynamicOwner->getGUID()].emplace_back(item, fieldActive);
 			item->startDecaying();
 
 			// Apply field damage immediately when field is created
@@ -1234,6 +1554,10 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 					if (CreatureVector* creatures = tile->getCreatures()) {
 						for (const auto &creature : *creatures) {
 							if (creature->getPosition().z == fieldZ) {
+								// Expert fields must not start PvP on placement. Player contact is handled by movement.
+								if (dynamicOwner && creature->getPlayer()) {
+									continue;
+								}
 								magicField->onStepInField(creature);
 							}
 						}
@@ -1251,11 +1575,7 @@ void Combat::combatTileEffects(const CreatureVector &spectators, const std::shar
 		Game::addMagicEffect(spectators, tile->getPosition(), params.impactEffect, caster);
 	}
 
-	if (params.soundImpactEffect != SoundEffect_t::SILENCE) {
-		g_game().sendDoubleSoundEffect(tile->getPosition(), params.soundCastEffect, params.soundImpactEffect, caster);
-	} else if (params.soundCastEffect != SoundEffect_t::SILENCE) {
-		g_game().sendSingleSoundEffect(tile->getPosition(), params.soundCastEffect, caster);
-	}
+	// Sound is intentionally NOT sent per tile here (postCombatEffects() already plays it once).
 }
 
 void Combat::postCombatEffects(const std::shared_ptr<Creature> &caster, const Position &origin, const Position &pos, const CombatParams &params) {
@@ -1642,6 +1962,14 @@ void Combat::CombatFunc(const std::shared_ptr<Creature> &caster, const Position 
 					}
 				}
 
+				// TinRulera: direct area attacks must not acquire additional PvP targets
+				// as a side effect of skull/situation changes during the same cast.
+				// Field runes retain the Fire Bomb behaviour and their own field rules.
+				if (params.aggressive && params.itemId == 0 && g_game().isExpertPvp() && casterPlayer
+				    && creature->getPlayer() && std::ranges::find(affectedTargets, creature) == affectedTargets.end()) {
+					continue;
+				}
+
 				if (!params.aggressive || (caster != creature && Combat::canDoCombat(caster, creature, params.aggressive) == RETURNVALUE_NOERROR)) {
 					// Wheel of destiny update beam mastery damage
 					if (casterPlayer) {
@@ -1926,7 +2254,14 @@ std::vector<std::pair<Position, std::vector<uint32_t>>> Combat::pickChainTargets
 			const auto &spectatorSummon = spectator->isSummon();
 
 			if (casterPlayer) {
-				if (casterPlayer->hasSecureMode()) {
+				if (g_game().isExpertPvp()) {
+					const auto &spectatorMaster = spectatorSummon && spectator->getMaster() ? spectator->getMaster()->getPlayer() : nullptr;
+					const auto &bouncePlayer = spectatorPlayer ? spectatorPlayer : spectatorMaster;
+					if (bouncePlayer && bouncePlayer != casterPlayer && !mayHitPlayerInArea(casterPlayer, bouncePlayer)) {
+						visited.insert(spectator->getID());
+						continue;
+					}
+				} else if (casterPlayer->hasSecureMode()) {
 					if (spectatorPlayer) {
 						visited.insert(spectator->getID());
 						continue;
@@ -2655,7 +2990,8 @@ void AreaCombat::setupExtArea(const std::list<uint32_t> &list, uint32_t rows) {
 void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 	// remove magic walls/wild growth
 	if ((!isBlocking() && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL && id == ITEM_MAGICWALL_SAFE) || id == ITEM_WILDGROWTH_SAFE) {
-		if (!creature->isInGhostMode()) {
+		// Expert PvP: the yellow wall lasts its whole duration, players walk through it
+		if (!creature->isInGhostMode() && !g_game().isExpertPvp()) {
 			g_game().internalRemoveItem(static_self_cast<Item>(), 1);
 		}
 
@@ -2667,6 +3003,41 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 		const auto &conditionCopy = it.conditionDamage->clone();
 		auto ownerId = getOwnerId();
 		if (ownerId) {
+			// Open PvP (2014 rules): a player-made field harms only its caster and players in a
+			// PvP situation with him — bystanders walk through unharmed.
+			if (const auto &steppingPlayer = creature->getPlayer()) {
+				if (Combat::isOwnedFieldBystander(steppingPlayer, static_self_cast<Item>())) {
+					return;
+				}
+				// Offensive fields open the same PvP situation as tank-hand wall contact.
+				// Safe field variants retain their existing behavior and colors.
+				if (g_game().isExpertPvp() && g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPEN && !Combat::isNonPvpFieldOrWall(static_self_cast<Item>())) {
+					const auto owner = Combat::resolveFieldOwnerPlayer(ownerId);
+					const auto tile = getTile();
+					const auto safeZone = [](ZoneType_t zone) { return zone == ZONE_PROTECTION || zone == ZONE_NOPVP || zone == ZONE_PVP; };
+					if (owner && owner != steppingPlayer) {
+						if (owner->isInGhostMode() || owner->isAccessPlayer() || steppingPlayer->isInGhostMode() || steppingPlayer->isAccessPlayer()
+						    || owner->isPartner(steppingPlayer) || owner->isGuildMate(steppingPlayer)
+						    || owner->hasFlag(PlayerFlags_t::CannotAttackPlayer) || owner->hasFlag(PlayerFlags_t::NotGainInFight)
+						    || steppingPlayer->hasFlag(PlayerFlags_t::NotGainInFight) || steppingPlayer->hasFlag(PlayerFlags_t::CannotBeAttacked)
+						    || safeZone(owner->getZoneType()) || safeZone(steppingPlayer->getZoneType()) || !tile || safeZone(tile->getZoneType())
+						    || Combat::isProtected(owner, steppingPlayer)) {
+							return;
+						}
+						if (!owner->isInPvpSituationWith(steppingPlayer)) {
+							owner->onAttackedCreature(steppingPlayer);
+							steppingPlayer->onAttacked();
+						}
+						if (owner->isInPvpSituationWith(steppingPlayer)) {
+							// Valid offensive field contact locks the caster, not mere placement.
+							owner->addInFightTicks(true);
+							owner->updateLastAggressiveAction();
+							Combat::refreshDynamicFields(owner);
+						}
+					}
+				}
+			}
+
 			bool harmfulField = true;
 			const auto &itemTile = getTile();
 			if (g_game().worlds().getCurrentWorld()->type == WORLDTYPE_OPTIONAL || (itemTile && itemTile->hasFlag(TILESTATE_NOPVPZONE))) {
@@ -2684,7 +3055,9 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 
 			const auto &targetPlayer = creature->getPlayer();
 			if (targetPlayer) {
-				const auto &attackerPlayer = g_game().getPlayerByID(ownerId);
+				// ownerId is a player GUID, not a runtime creature id — resolve it correctly so the
+				// isProtected() gate is not silently skipped for player-owned fields.
+				const auto &attackerPlayer = Combat::resolveFieldOwnerPlayer(ownerId);
 				if (attackerPlayer) {
 					if (Combat::isProtected(attackerPlayer, targetPlayer)) {
 						harmfulField = false;

@@ -1,5 +1,5 @@
 -- King Chuck's feast creatures (Orcsoberfest). Created only by
--- data/scripts/seasonal/events/orcsoberfest_feast.lua during a feast; none of them is in a spawn file.
+-- data-global/scripts/annual_events/orcsoberfest/orcsoberfest_feast.lua during a feast; none of them is in a spawn file.
 --
 -- King Chuck (race 1838, the client's staticdata look 1260, a boss you do not fight), "Angry King
 -- Chuck" (race 1846, "make him walk into the Strong Orger Beers"), "Rampaging Beer Elemental" ("Chases nearby
@@ -91,7 +91,7 @@ register("Orger Treasure", "an orger treasure", { lookTypeEx = 32005 }, {
 	attackable = true,
 	race = "undead",
 	corpse = 32005,
-	events = { "SeasonalOrcsoberfestTreasureDeath" },
+	events = { "OrcsoberfestTreasureDeath" },
 	loot = {
 		{ id = 3036, chance = 100000 }, -- violet gem
 		{ id = 32075, chance = 2000 }, -- plushie of devovorga

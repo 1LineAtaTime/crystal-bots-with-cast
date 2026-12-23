@@ -2,12 +2,13 @@
 
 This project (a fork of Crystal Server) bundles or derives data from the
 third-party sources listed below. The original upstream Crystal Server code and all
-modifications in this fork are distributed under **GPL-2.0** (see `LICENSE`).
+modifications in this fork are distributed under **GPL-3.0** (see `LICENSE`; upstream Crystal
+Server moved from GPL-2.0 to GPL-3.0 in December 2026).
 
 ## Upstream projects
 
-- **Crystal Server** — https://github.com/zimbadev/crystalserver — GPL-2.0.
-  This repository is a fork; all server code and modifications inherit GPL-2.0.
+- **Crystal Server** — https://github.com/zimbadev/crystalserver — GPL-3.0 (GPL-2.0 before
+  December 2026). This repository is a fork; all server code and modifications inherit its license.
 - **Canary** — https://github.com/opentibiabr/canary — GPL-2.0. The bot-player and cast
   systems were first written on Canary (our
   [canary-bots-with-cast](https://github.com/1LineAtaTime/canary-bots-with-cast) fork) and
@@ -83,6 +84,14 @@ Not bundled, and deliberately excluded from this repository (see `.gitignore`):
 the world-map "Overview" background `map_big.jpg` is **CipSoft artwork** (the
 official Tibia world map). It is self-hosted on the private server only and is not redistributed
 here.
+
+## Expert PvP
+
+The Expert PvP rules and the first bot integration are by **TinRulera**
+(https://github.com/TinRulera/crystalservertin, branches `tinrulera-expert-pvp` and
+`lineataTIN`), cherry-picked with their authorship. They build on Crystal Server
+pull request 813 by **jprzimba** and pull requests 1076, 1082 and 1094 by **Jattartajjar**.
+GPL-3.0, as the server itself.
 
 ## Acknowledgements
 

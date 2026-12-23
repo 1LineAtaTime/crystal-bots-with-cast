@@ -252,7 +252,8 @@ def level_for_index(i: int) -> int:
     raise ValueError(f"No tier covers index {i}; check LEVEL_TIERS")
 
 
-# Base vocations a bot can have (#197: monk = 9, the server's getBaseId()).
+# Base vocations a bot can have (monk = 9, the unpromoted monk's vocation id; the engine
+# derives it from the vocation id too, never from the server's baseid, which is 5 on Crystal).
 BASE_VOCS = (1, 2, 3, 4, 9)
 
 

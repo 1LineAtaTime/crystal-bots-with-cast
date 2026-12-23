@@ -42,10 +42,10 @@ monster.corpse = 32107
 monster.speed = 120
 monster.manaCost = 0
 
--- the food for "Do not Feed the Porker" (data/scripts/seasonal/events/orcsoberfest_porker.lua)
+-- the food for "Do not Feed the Porker" (data-global/scripts/annual_events/orcsoberfest/orcsoberfest_porker.lua)
 monster.events = {
-	"SeasonalOrcsoberfestOrgerThink",
-	"SeasonalOrcsoberfestOrgerDropClear",
+	"OrcsoberfestOrgerThink",
+	"OrcsoberfestOrgerDropClear",
 }
 
 monster.changeTarget = {

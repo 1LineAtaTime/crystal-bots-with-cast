@@ -775,7 +775,7 @@ uint32_t BotEngine::throwFishBack(BotState& bot, const Position& water, const ch
 	}
 	const Direction dir = getDirectionTo(botPos, water);
 	if (player->getDirection() != dir) {
-		g_game().internalCreatureTurn(player, dir);
+		botTurn(player, dir);
 	}
 	uint32_t thrown = 0;
 	for (size_t i = 0; i < std::size(kAmbientFishIds); ++i) {
@@ -2187,7 +2187,7 @@ bool BotEngine::castToolAt(BotState& bot, uint16_t toolId, const Position& targe
 	// Face the target, like a player does before using a tool on it.
 	const Direction dir = getDirectionTo(bot.currentPos, target);
 	if (player->getDirection() != dir) {
-		g_game().internalCreatureTurn(player, dir);
+		botTurn(player, dir);
 	}
 
 	// Resolve the target's stackpos so STACKPOS_USETARGET picks the ground item and not something
@@ -2265,7 +2265,7 @@ void BotEngine::beginIceFishSession(BotState& bot, const Position& target, bool 
 
 	const Direction dir = getDirectionTo(bot.currentPos, target);
 	if (auto player = bot.getPlayer(); player && player->getDirection() != dir) {
-		g_game().internalCreatureTurn(player, dir);
+		botTurn(player, dir);
 	}
 	castLog(bot, fmt::format("ICEFISH: begin ({},{},{}) ground={} for {}s",
 		target.x, target.y, target.z, ground, (s.endsAtMs - now) / 1000));

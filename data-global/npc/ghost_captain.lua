@@ -1,5 +1,5 @@
 -- The Ghost Captain (A Pirate's Death to Me). Spawned only while the event runs by
--- data/scripts/seasonal/events/pirates_death.lua: in his cave under Calcanea (Ghost Captain:
+-- data-global/scripts/annual_events/pirates_death/pirates_death.lua: in his cave under Calcanea (Ghost Captain:
 -- 125.169,126.49,8 = 32169,32305,8) and in the cabin of his ship (125.214,126.56,11 = 32214,32312,11).
 -- Lines: the official Ghost Captain dialogue (hi, help, procedure, opportunity, job, ghost, ship, name, hull, soul core,
 -- spirit flame). The look: Looks like a Pirate Ghost (196).

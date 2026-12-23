@@ -1,5 +1,5 @@
 phase,waypoint_type,pos_x,pos_y,pos_z,label,extra_data
-# Seasonal event leg (bot_event.cpp, Mini World Change adapters): Port Hope -> the Stampede strip east of Port Hope (Terrified Elephants, data/scripts/seasonal/events/mini_world_changes.lua). Ends at the event stand. town_id 0: never picked by tryStartCityWalk, only started by an event run. Authored from `botnavsim zroute --tiles` on the Crystal world dump (spacing 12); every same-floor pair walked with hunt_legsweep.sh, every floor change checked with zlegs.
+# Seasonal event leg (bot_event.cpp, Mini World Change adapters): Port Hope -> the Stampede strip east of Port Hope (Terrified Elephants, data-global/scripts/world_changes/stampede.lua). Ends at the event stand. town_id 0: never picked by tryStartCityWalk, only started by an event run. Authored from `botnavsim zroute --tiles` on the Crystal world dump (spacing 12); every same-floor pair walked with hunt_legsweep.sh, every floor change checked with zlegs.
 
 # --- travel_to (48 waypoints) ---
 travel_to,node,32594,32745,7,,

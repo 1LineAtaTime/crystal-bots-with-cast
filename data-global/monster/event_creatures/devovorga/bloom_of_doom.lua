@@ -1,4 +1,4 @@
--- Rise of Devovorga, spawned only by data/scripts/seasonal/events/devovorga.lua.
+-- Rise of Devovorga, spawned only by data-global/scripts/annual_events/devovorga/devovorga.lua.
 -- Bloom of Doom: 30000 hp, melee 9600+ at a random interval, heals 500-1200?, plant bomb on itself 300-600?
 -- (earth), earth missile 50-200?, distance hit 100-300?; takes 0 % earth/death/energy/ice. A plant: it does not move.
 -- Look: RME creature list (Mateuzkl/RME-CLIENTID data/1098/creatures.xml); item looks mapped server -> client id

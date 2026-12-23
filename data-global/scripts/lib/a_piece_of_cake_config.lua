@@ -24,14 +24,10 @@
 	
 	There are 1116 edible cakes tiles on the map. If you wish to make it easier on your server you can increase the amount of "bites" each player can take during the 30 minutes window. The base config requires ~87 players to eat the whole cake in 30 minutes.
 
-	Test the quest with /event (quests/a_piece_of_cake/gm_event_piece_of_cake.lua): /event info|start|stop piece_of_cake, stage, raid, brutus.
+	Check talkactions_gm_cakequest.lua to test the quest via command.
 	
-	Event model to "data/xml/events.xml"
-	<event name="A Piece of Cake" startdate="02/21/2027" enddate="02/26/2027">
-		<description description="Defeat the invading cake golems and build a bridge to a legendary island reachable only once a year. There you will have to face a challenge unlike any before. Grab your fork and be ready." />
-		<colors colordark="#64162b" colorlight="#7a1b34" />
-		<details displaypriority="3" isseasonal="0" specialevent="0" />
-	</event>
+	The quest's dates are the "a_piece_of_cake" entry of "data/XML/events.xml" (every year, Feb 21 to Feb 26):
+	<event id="a_piece_of_cake" name="A Piece of Cake" startdate="02/21" enddate="02/26" rewarddays="7">
 ]]
 
 CakeQuest = CakeQuest or {}
@@ -116,12 +112,7 @@ CakeQuest.Config = {
 	WORLD_BONUS_DAYS = 7, -- bonus days after completing the quest
 	REGEN_BONUS_PERCENT = 25, -- % extra health/mana regeneration
 	EXP_BONUS_PERCENT = 50, -- % extra exp for premium accounts
-
-	-- Date window on which the quest runs (day/month)
-	EVENT_START_DAY = 21,
-	EVENT_START_MONTH = 2,
-	EVENT_END_DAY = 26,
-	EVENT_END_MONTH = 2,
+	-- The quest's dates are in data/XML/events.xml ("a_piece_of_cake").
 }
 
 CakeQuest.Config.LayerFloors = { 4, 5, 6, 7 }
@@ -544,43 +535,17 @@ function CakeQuest.setStage(value)
 	CakeQuest.set(CakeQuest.Keys.Stage, value)
 end
 
--- With data/scripts/seasonal loaded, the World Quest window follows its Seasonal window
--- ("piece_of_cake", server save to server save) and "today" is the server-save day; without it,
--- the calendar day as before. Only the date decision changes here.
 function CakeQuest.isWithinEventWindow()
-	if Seasonal then
-		return Seasonal.isActive("piece_of_cake")
-	end
-	local date = os.date("*t")
-	local d, m = date.day, date.month
-	if m ~= CakeQuest.Config.EVENT_START_MONTH then
-		return false
-	end
-	return d >= CakeQuest.Config.EVENT_START_DAY and d <= CakeQuest.Config.EVENT_END_DAY
+	return EventsScheduler.isActive("a_piece_of_cake")
 end
 
+-- The quest starts on the first day of its window (a GM /event start counts as one), once per window.
 function CakeQuest.shouldAutoStartToday()
-	local date = os.date("*t")
-	local isStartDay = date.month == CakeQuest.Config.EVENT_START_MONTH and date.day == CakeQuest.Config.EVENT_START_DAY
-	if Seasonal then
-		local w = Seasonal.window("piece_of_cake")
-		date = Seasonal.gameDate()
-		isStartDay = Seasonal.isActive("piece_of_cake") and w ~= nil and Seasonal.today(w.startTs) == Seasonal.today()
-	end
-	if not isStartDay then
+	local event = EventsScheduler.getEvent("a_piece_of_cake")
+	if not (event and event.active) or os.time() - event.startTime >= 24 * 60 * 60 then
 		return false
 	end
-
-	local lastStart = CakeQuest.get(CakeQuest.Keys.QuestStartedAt, 0)
-	if lastStart == 0 then
-		return true
-	end
-
-	local lastDate = Seasonal and Seasonal.gameDate(lastStart) or os.date("*t", lastStart)
-	if lastDate.year == date.year and lastDate.month == date.month and lastDate.day == date.day then
-		return false
-	end
-	return true
+	return CakeQuest.get(CakeQuest.Keys.QuestStartedAt, 0) < event.startTime
 end
 
 function CakeQuest.startFreshOccurrence()

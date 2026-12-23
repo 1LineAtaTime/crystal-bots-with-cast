@@ -270,6 +270,7 @@ bool ConfigManager::load() {
 	BOT_CHAT_CORPUS_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
 	BOT_EVENT_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
 	WORLD_AREA_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_POPULATION_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
 #undef BOT_CFG_LOAD_INT
 #undef BOT_CFG_LOAD_BOOL
 #undef BOT_CFG_LOAD_STR
@@ -295,6 +296,7 @@ bool ConfigManager::load() {
 	loadBoolConfig(L, EXIVA_RESTRICTIONS_ONLY_OPTIONAL_WORLDS, "exivaRestrictionsOnlyOptionalWorlds", true);
 	loadBoolConfig(L, EXPERIENCE_FROM_PLAYERS, "experienceByKillingPlayers", false);
 	loadBoolConfig(L, FORCE_LOGOUT_ON_CONNECTION_LOSS, "forceLogoutOnConnectionLoss", false);
+	loadBoolConfig(L, EXPERT_PVP, "expertPvp", false);
 	loadBoolConfig(L, FREE_PREMIUM, "freePremium", false);
 	loadBoolConfig(L, GLOBAL_SERVER_SAVE_CLEAN_MAP, "globalServerSaveCleanMap", false);
 	loadBoolConfig(L, GLOBAL_SERVER_SAVE_CLOSE, "globalServerSaveClose", false);
@@ -317,6 +319,7 @@ bool ConfigManager::load() {
 	loadBoolConfig(L, METRICS_ENABLE_OSTREAM, "metricsEnableOstream", false);
 	loadBoolConfig(L, METRICS_ENABLE_PROMETHEUS, "metricsEnablePrometheus", false);
 	loadBoolConfig(L, MOUNT_SOUNDS, "mountSounds", true);
+	loadBoolConfig(L, MULTIPLY_ELEMENTAL_PROTECTION, "multiplyElementalProtection", true);
 	loadBoolConfig(L, ONLY_INVITED_CAN_MOVE_HOUSE_ITEMS, "onlyInvitedCanMoveHouseItems", true);
 	loadBoolConfig(L, ONLY_PREMIUM_ACCOUNT, "onlyPremiumAccount", false);
 	loadBoolConfig(L, PARTY_AUTO_SHARE_EXPERIENCE, "partyAutoShareExperience", true);

@@ -62,7 +62,7 @@ that names a numbered file means that part.
 
 | part | contents |
 |---|---|
-| `00_bot_schema` | all bot table DDL (`CREATE TABLE IF NOT EXISTS`), including the runtime/telemetry tables `bot_active_players`, `bot_commands`, `bot_chat_emissions`, `bot_hub_presence_60s` |
+| `00_bot_schema` | all bot table DDL (`CREATE TABLE IF NOT EXISTS`), including the runtime/telemetry tables `bot_active_players`, `bot_pool_retired`, `bot_commands`, `bot_chat_emissions`, `bot_hub_presence_60s` |
 | `01_accounts` | god account (`@god` / `god12345`) + bot account |
 | `02_players` | the GOD character + the 997 bot players |
 | `03_player_storage` | bot/GOD storage (mount & outfit unlocks, etc.) |
@@ -88,13 +88,20 @@ rows and telemetry.
 
 Never import `crystal_bots.sql` over an existing install: it is meant for an empty database and
 stops at the first duplicate key. Each release ships an SQL zip with `UPGRADE.md` and `upgrade.sh`: the files
-added to `import.sh`'s `FILES` list since the release you run, all safe on an existing
-database. Lua migrations (`data/migrations/`) run by themselves at the next server start.
+added to `import.sh`'s `FILES` list since the release you run, then any new upgrade-only file
+(`9N_*.sql` in this folder: never part of a fresh install, it brings an existing database to what
+a fresh install creates), all safe on an existing database. Lua migrations (`data/migrations/`)
+run by themselves at the next server start.
+
+| upgrade-only file | since | what it does |
+|---|---|---|
+| `92_bot_pool_expert_pvp.sql` | v2026.12.18 | `bot_pool_retired` (the server also creates it at startup), `player_kills.weight` (Expert PvP, = migration 71) and `db_version` 71 |
 
 ## Schema and `db_version`
 
 - The bot schema is **not** a numbered migration. `data/migrations/` holds upstream's files
-  only, so `db_version` tracks upstream and upstream's own migrations always apply.
+  plus `71.lua` (the Expert PvP frag weights, `player_kills.weight`), so `db_version` tracks
+  upstream and upstream's own migrations always apply.
 
 ## Notes
 
@@ -111,7 +118,12 @@ database. Lua migrations (`data/migrations/`) run by themselves at the next serv
   belong to bots (account `65000`); there is no real-player ownership or bid data. Houses left
   unowned (owner `0`) simply won't render their stored items until a bot claims them.
 - **Bot count at runtime** is controlled by `botPlayersOnline` in `config.lua`
-  (default 200, capped at the 997 seeded). You do not need all of them online.
+  (capped at the pool). You do not need all of them online.
+- **The pool itself** (how many bot characters, their level range) follows `botPoolSize` /
+  `botMinLevel` / `botMaxLevel` in `config.lua`: the server reconciles it at startup
+  (`data/scripts/lib/bot_pool.lua`; it retires bots on a shrink, restores or creates bots on a
+  grow, and re-levels on a range change). The defaults (997, 8, 1800) are the seeded pool and
+  change nothing. Retired bots are listed in `bot_pool_retired` and keep their items and houses.
 - To regenerate the bot population at a different size/name-set, see
   `tools/bot_population_generator/` (a maintainer tool: it writes the numbered parts of the
   development repository, which are merged into `crystal_bots.sql` for a release).

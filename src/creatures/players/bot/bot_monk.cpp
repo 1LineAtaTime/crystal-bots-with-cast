@@ -308,9 +308,9 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 	// Attack cast. `kind`: build / spend. Faces `dir` first for the directional areas.
 	auto castAttack = [&](const char* words, const char* kind, int32_t n, const Direction* dir, bool execute) -> bool {
 		if (dir) {
-			g_game().internalCreatureTurn(player, *dir);
+			botTurn(player, *dir);
 		} else if (dist >= 1) {
-			g_game().internalCreatureTurn(player, getDirectionTo(me, tpos));
+			botTurn(player, getDirectionTo(me, tpos));
 		}
 		const uint8_t hBefore = player->getHarmony();
 		std::string w = words;

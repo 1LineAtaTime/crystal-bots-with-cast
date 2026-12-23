@@ -46,6 +46,10 @@
 #include "server/network/webhook/webhook.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 
+#ifdef FEATURE_EXTENSIONS
+	#include "extensions/extensions.hpp"
+#endif
+
 CrystalServer::CrystalServer(
 	Logger &logger,
 	RSA &rsa,
@@ -88,10 +92,24 @@ int CrystalServer::run() {
 #endif
 				rsa.start();
 				initializeDatabase();
+#ifdef FEATURE_EXTENSIONS
+				try {
+					loadExtensions(g_extensions());
+				} catch (const std::exception &err) {
+					throw FailedToInitializeCrystalServer(fmt::format("[extensions] an extension entry point threw: {}", err.what()));
+				}
+#endif
 				loadModules();
 				g_game().worlds().load();
 				loadThisWorld();
 				loadMaps();
+#ifdef FEATURE_EXTENSIONS
+				try {
+					g_extensions().runStartup();
+				} catch (const std::exception &err) {
+					throw FailedToInitializeCrystalServer(fmt::format("[extensions] startup failed: {}", err.what()));
+				}
+#endif
 
 				logger.info("Initializing gamestate...");
 				g_game().setGameState(GAME_STATE_INIT);
@@ -129,6 +147,11 @@ int CrystalServer::run() {
 
 				loaderStatus = LoaderStatus::LOADED;
 			} catch (FailedToInitializeCrystalServer &err) {
+#ifdef FEATURE_EXTENSIONS
+				// Still on the dispatcher thread: run the onShutdown callbacks here, before the main thread
+			    // starts tearing the server down (runShutdown() is idempotent).
+				g_extensions().runShutdown();
+#endif
 				loaderStatus = LoaderStatus::FAILED;
 				logger.error(err.what());
 
@@ -175,6 +198,8 @@ void CrystalServer::loadThisWorld() {
 		);
 	}
 
+	// Expert PvP is a config option on top of the world type, isExpertPvp() limits it to the world types it applies to
+	g_game().setExpertPvp(g_configManager().getBoolean(EXPERT_PVP));
 	const auto location = Worlds::getWorldLocationByKey(world->locationName);
 	if (location == Location_t::None) {
 		throw FailedToInitializeCrystalServer(
@@ -183,7 +208,7 @@ void CrystalServer::loadThisWorld() {
 	}
 
 	g_game().worlds().setCurrentWorld(world);
-	logger.info("World ID: {}, Name: {}, Type: {}, Location: {}, Port {}", world->id, world->name, g_game().getWorldTypeNames().at(world->type), world->locationName, world->port);
+	logger.info("World ID: {}, Name: {}, Type: {}, Location: {}, Port {}{}", world->id, world->name, g_game().getWorldTypeNames().at(world->type), world->locationName, world->port, g_game().isExpertPvp() ? " (Expert PvP)" : "");
 }
 
 void CrystalServer::loadMaps() const {
@@ -349,6 +374,13 @@ void CrystalServer::loadModules() {
 	if (!g_luaEnvironment().getLuaState()) {
 		g_luaEnvironment().initState();
 	}
+#ifdef FEATURE_EXTENSIONS
+	try {
+		g_extensions().runLuaInit(g_luaEnvironment().getLuaState());
+	} catch (const std::exception &err) {
+		throw FailedToInitializeCrystalServer(fmt::format("[extensions] onLuaInit threw: {}", err.what()));
+	}
+#endif
 
 	auto coreFolder = g_configManager().getString(CORE_DIRECTORY);
 	// Load appearances.dat first
@@ -358,6 +390,7 @@ void CrystalServer::loadModules() {
 	modulesLoadHelper(g_vocations().loadFromXml(), "XML/vocations.xml");
 	modulesLoadHelper(g_eventsScheduler().loadScheduleEventFromXml(), "XML/events.xml");
 	modulesLoadHelper(g_eventsScheduler().loadScheduleEventFromJson(), "json/eventscheduler/events.json");
+	modulesLoadHelper(g_eventsScheduler().writeCalendar(), "XML/events_calendar.xml");
 	modulesLoadHelper(Outfits::getInstance().loadFromXml(), "XML/outfits.xml");
 	modulesLoadHelper(Familiars::getInstance().loadFromXml(), "XML/familiars.xml");
 	modulesLoadHelper(g_imbuements().loadFromXml(), "XML/imbuements.xml");
@@ -387,6 +420,9 @@ void CrystalServer::loadModules() {
 	// Load monsters
 	modulesLoadHelper(g_scripts().loadScripts(datapackFolder + "/monster", false, false), datapackFolder + "/monster");
 	modulesLoadHelper((g_npcs().load(false, true)), "npc");
+#ifdef FEATURE_EXTENSIONS
+	modulesLoadHelper(g_extensions().loadScripts(false), "extensions scripts");
+#endif
 
 	g_game().loadBoostedCreature();
 	g_ioBosstiary().loadBoostedBoss();

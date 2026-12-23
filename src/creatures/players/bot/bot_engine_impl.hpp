@@ -221,6 +221,36 @@ inline void botSayLocal(const std::shared_ptr<Player>& p, const std::string& tex
 	g_game().internalCreatureSay(p, TALKTYPE_SAY, text, /*ghostMode=*/false);
 }
 
+// Every bot turn goes through botTurn. A creature has four facings only. A turn packet (0x6B)
+// with a diagonal (4-7) leaves the official 15.x client without a sprite for that creature, and it
+// crashes the next time it draws the map (null sprite info; OTClient ignores it). Stock code never
+// turns to a diagonal (Game::internalMoveItem checks DIRECTION_DIAGONAL_MASK), but getDirectionTo
+// returns one, so a diagonal becomes east / west the way a diagonal step faces (Map::moveCreature)
+// and DIRECTION_NONE is no turn. [MOVE] 60s turnDiag= counts the remapped turns.
+inline uint32_t s_move60sTurnDiag = 0;
+inline Direction botFacing(Direction dir) {
+	switch (dir) {
+		case DIRECTION_NORTHEAST:
+		case DIRECTION_SOUTHEAST:
+			return DIRECTION_EAST;
+		case DIRECTION_NORTHWEST:
+		case DIRECTION_SOUTHWEST:
+			return DIRECTION_WEST;
+		default:
+			return dir;
+	}
+}
+inline bool botTurn(const std::shared_ptr<Creature> &c, Direction dir) {
+	if (!c || dir > DIRECTION_LAST) {
+		return false; // DIRECTION_NONE: same tile, nothing to face
+	}
+	const Direction face = botFacing(dir);
+	if (face != dir) {
+		++s_move60sTurnDiag;
+	}
+	return g_game().internalCreatureTurn(c, face);
+}
+
 struct ParsedRuneMeta {
 	uint16_t runeId = 0;
 	CombatType_t combatType = COMBAT_NONE;
@@ -828,61 +858,99 @@ struct RealHealSpell {
 };
 
 // ============================================================================
-// Time-of-day population schedule — breakpoints and interpolation
+// Time-of-day population curve: config.lua botPopulationTimeOfDay / botPopulationHourlyPct /
+// botPopulationMinOnline / botPopulationStepPerMin (BOT_POPULATION_CONFIG_KEYS). Off by default, and
+// off is the scheduler as it always was: every loaded bot active.
 // ============================================================================
 
-// Master switch for the time-of-day percentage curve. When false (default),
-// getSchedulePercent always returns 100, so the population scheduler treats
-// TARGET_ONLINE as the desired active count regardless of wall-clock hour.
-// Flip to true to re-enable the SCHEDULE_POINTS interpolation. The on/off
-// scheduler mechanism (debug-mode "schedule off") is independent of this flag.
-static constexpr bool TIME_OF_DAY_SCHEDULE_ENABLED = false;
+// Each of the 24 entries is a percent of the loaded bots for that hour (server local time). An hour
+// holds its value; its last BOT_POP_RAMP_MINUTES ramp linearly into the next hour's value, so the
+// online count never steps on the hour. A malformed curve (not 24 numbers 0..100) reads as 100 %
+// everywhere and is reported once per distinct string.
+inline constexpr int BOT_POP_RAMP_MINUTES = 30;
+// `/cavebot schedule hour <0-23>` test hook: a fake hour instead of the wall clock (-1 = wall clock).
+inline int32_t s_popFakeHour = -1;
 
-struct SchedulePoint { int hour; int percent; };
-static constexpr SchedulePoint SCHEDULE_POINTS[] = {
-	{ 0, 60 },   // 0-5: night
-	{ 6, 30 },   // 6-8: early morning
-	{ 9, 40 },   // 9-11: morning
-	{12, 60 },   // 12-15: afternoon
-	{16, 75 },   // 16-19: evening
-	{20, 100 },  // 20-23: prime time
+struct BotPopulationCurve {
+	std::array<int32_t, 24> pct {};
+	bool ok = false;
 };
-static constexpr int NUM_SCHEDULE_POINTS = 6;
-static constexpr int RAMP_MINUTES = 30;
 
-// Returns target percent for a given hour:minute, with 30-min ramps between brackets
-static int getSchedulePercent(int hour, int minute) {
-	if constexpr (!TIME_OF_DAY_SCHEDULE_ENABLED) {
-		return 100; // always-100% bypass: scheduler activates all bots up to TARGET_ONLINE
-	}
-	int minuteOfDay = hour * 60 + minute;
-
-	// Find current bracket (largest start time <= minuteOfDay)
-	int currentIdx = NUM_SCHEDULE_POINTS - 1;
-	for (int i = NUM_SCHEDULE_POINTS - 1; i >= 0; i--) {
-		if (minuteOfDay >= SCHEDULE_POINTS[i].hour * 60) {
-			currentIdx = i;
+inline BotPopulationCurve parseBotPopulationCurve(const std::string &csv) {
+	BotPopulationCurve curve;
+	size_t n = 0;
+	size_t pos = 0;
+	while (pos <= csv.size()) {
+		const size_t comma = csv.find(',', pos);
+		const std::string tok = csv.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+		const auto first = tok.find_first_not_of(" \t");
+		if (first == std::string::npos || n >= 24) {
+			return curve;
+		}
+		const auto last = tok.find_last_not_of(" \t");
+		const std::string num = tok.substr(first, last - first + 1);
+		if (num.empty() || num.find_first_not_of("0123456789") != std::string::npos || num.size() > 3) {
+			return curve;
+		}
+		const int32_t v = std::stoi(num);
+		if (v > 100) {
+			return curve;
+		}
+		curve.pct[n++] = v;
+		if (comma == std::string::npos) {
 			break;
 		}
+		pos = comma + 1;
 	}
+	curve.ok = (n == 24);
+	return curve;
+}
 
-	// Next bracket (wraps around to 0)
-	int nextIdx = (currentIdx + 1) % NUM_SCHEDULE_POINTS;
-	int nextStartMinute = SCHEDULE_POINTS[nextIdx].hour * 60;
-	if (nextIdx <= currentIdx) nextStartMinute += 24 * 60; // wrap past midnight
-
-	int minutesUntilNext = nextStartMinute - minuteOfDay;
-
-	int currentPercent = SCHEDULE_POINTS[currentIdx].percent;
-	int nextPercent = SCHEDULE_POINTS[nextIdx].percent;
-
-	// Within 30-min ramp zone? Linearly interpolate.
-	if (minutesUntilNext <= RAMP_MINUTES && minutesUntilNext > 0) {
-		float progress = 1.0f - static_cast<float>(minutesUntilNext) / RAMP_MINUTES;
-		return currentPercent + static_cast<int>((nextPercent - currentPercent) * progress);
+// Percent of the loaded bots wanted at hour:minute.
+inline int32_t botPopulationPercent(const BotPopulationCurve &curve, int hour, int minute) {
+	if (!curve.ok) {
+		return 100;
 	}
+	hour = ((hour % 24) + 24) % 24;
+	const int32_t cur = curve.pct[hour];
+	const int32_t next = curve.pct[(hour + 1) % 24];
+	const int32_t intoRamp = minute - (60 - BOT_POP_RAMP_MINUTES);
+	if (intoRamp <= 0) {
+		return cur;
+	}
+	return cur + (next - cur) * intoRamp / BOT_POP_RAMP_MINUTES;
+}
 
-	return currentPercent;
+// The time-of-day target for `loaded` registered bots: max(floor, loaded * percent / 100), capped at
+// `loaded`. Shared by doPopulationManagement and `/cavebot schedule status`.
+struct BotPopulationTarget {
+	int hour = 0;
+	int minute = 0;
+	bool fakeHour = false;
+	bool curveOk = false;
+	int32_t pct = 100;
+	int32_t floor = 0;
+	int32_t target = 0;
+};
+
+inline BotPopulationTarget botPopulationTarget(uint32_t loaded) {
+	BotPopulationTarget t;
+	const time_t rawTime = std::time(nullptr);
+	const struct tm* timeInfo = std::localtime(&rawTime);
+	t.hour = timeInfo ? timeInfo->tm_hour : 0;
+	t.minute = timeInfo ? timeInfo->tm_min : 0;
+	if (s_popFakeHour >= 0) {
+		t.hour = s_popFakeHour;
+		t.minute = 0;
+		t.fakeHour = true;
+	}
+	const BotPopulationCurve curve = parseBotPopulationCurve(g_configManager().getString(BOT_POPULATION_HOURLY_PCT));
+	t.curveOk = curve.ok;
+	t.pct = botPopulationPercent(curve, t.hour, t.minute);
+	const int32_t total = static_cast<int32_t>(loaded);
+	t.floor = std::clamp(static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_MIN_ONLINE)), 0, total);
+	t.target = std::clamp(std::max(t.floor, total * t.pct / 100), 0, total);
+	return t;
 }
 
 // #341: the door classes of getDoorTable() (data/libs/tables/doors.lua), by what each one's door
@@ -3240,15 +3308,34 @@ inline bool botJitterPath(const std::shared_ptr<Player>& player, const Position&
 	return !dirList.empty();
 }
 
-// #197: the base vocations a bot can have. Monk is 9 (the server's getBaseId(), which
-// equipment.csv and equipBot already key on), NOT a compact 5. Per-voc tables are sized
-// BOT_VOC_SLOTS and indexed by base vocation; iterate kBotBaseVocs, never 1..4.
+// The base vocations a bot can have. The engine's base vocation is derived from the
+// VOCATION ID (botBaseVocOf below), never from the server's Vocation::getBaseId(): the vocation
+// ids are the same on both cores (monk 9, exalted monk 10), the server base ids are not (Crystal
+// gives both monks baseid 5, Canary 9). The monk's engine key is 9, the unpromoted monk's
+// vocation id, which equipment.csv, generate.py and bot_pool.lua also key on. Per-voc tables are
+// sized BOT_VOC_SLOTS and indexed by base vocation; iterate kBotBaseVocs, never 1..4.
 inline constexpr uint8_t BOT_BASE_VOC_MONK = 9;
 inline constexpr size_t BOT_VOC_SLOTS = 10;
 inline constexpr uint8_t kBotBaseVocs[] = { 1, 2, 3, 4, BOT_BASE_VOC_MONK };
 inline constexpr bool isBotBaseVoc(uint8_t b) {
 	return (b >= 1 && b <= 4) || b == BOT_BASE_VOC_MONK;
 }
+// The engine base vocation of a vocation id: 1-4 stay, 5-8 -> 1-4, monk 9 / exalted monk 10 -> 9,
+// anything else -> knight (4). The ONE mapping: BotEngine::getBaseVocation forwards here.
+inline constexpr uint8_t botBaseVocOf(uint16_t vocId) {
+	if (vocId >= 5 && vocId <= 8) {
+		return static_cast<uint8_t>(vocId - 4);
+	}
+	if (vocId >= 1 && vocId <= 4) {
+		return static_cast<uint8_t>(vocId);
+	}
+	if (vocId == 9 || vocId == 10) {
+		return BOT_BASE_VOC_MONK;
+	}
+	return 4;
+}
+static_assert(botBaseVocOf(9) == BOT_BASE_VOC_MONK && botBaseVocOf(10) == BOT_BASE_VOC_MONK);
+static_assert(botBaseVocOf(5) == 1 && botBaseVocOf(8) == 4 && botBaseVocOf(3) == 3);
 // Promoted vocation id of a base vocation: 1-4 -> 5-8, monk 9 -> exalted monk 10.
 inline constexpr uint16_t promotedVocId(uint8_t baseVoc) {
 	return baseVoc == BOT_BASE_VOC_MONK ? 10 : static_cast<uint16_t>(baseVoc + 4);
@@ -7697,6 +7784,21 @@ private:
 		const std::shared_ptr<Creature>& target, const char* site);
 	std::shared_ptr<Item> pvpSafeAmmo(const std::shared_ptr<Player>& self, const std::shared_ptr<Item>& ammo,
 		const std::shared_ptr<Creature>& target) override;
+	void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) override;
+	bool areRaidMates(uint32_t guidA, uint32_t guidB) const override;
+	void flushBotPvpHits(int64_t now);
+	bool isAssistFighting(uint32_t guid) const {
+		const auto it = assistAllies_.find(guid);
+		return it != assistAllies_.end() && it->second.phase == AssistPhase::FIGHT;
+	}
+	struct PvpHitTally {
+		std::string bot, target;
+		const char* site = "";
+		int64_t damage = 0;
+		uint32_t hits = 0;
+		int64_t sinceMs = 0;
+	};
+	std::unordered_map<uint64_t, PvpHitTally> pvpHits_; // (bot guid, target guid) -> damage not logged yet
 	std::shared_ptr<Item> pvpPlainArrow_; // pvpSafeAmmo: never in a container, shared by every bot
 	// Party members (and leader) inside this spell's area that the server spares ([AOE_PARTY]).
 	static int32_t countAoeSparedPartners(const std::shared_ptr<Player>& self, const ResolvedSpell& spell, Direction dir);
@@ -7715,6 +7817,7 @@ private:
 	void exitCombat(BotState& bot);
 	void exitPK(BotState& bot);
 	void checkVigilante(BotState& bot);
+	bool startVigilante(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& pker);
 	void checkRandomPK(BotState& bot);
 
 	// Hunting handlers (Phase 4)
@@ -10254,6 +10357,7 @@ private:
 
 	// Population scheduling
 	void doPopulationManagement();
+	void doTimeOfDayPopulation(int64_t now); // bot_engine.cpp
 
 	// Autonomous activity reroll
 	void doActivityReroll(BotState& bot);
@@ -10378,8 +10482,11 @@ private:
 
 	// Population scheduling state
 	int64_t lastPopulationTick_ = 0;
-	int32_t populationJitter_ = 0;
-	int32_t lastJitterHour_ = -1;
+	// time-of-day curve: the last [BOT_POP] target line (logged on change and every 5 min) and
+	// the curve string last reported malformed (reported once per distinct string).
+	int32_t popLastLoggedTarget_ = -1;
+	int64_t popLastLogMs_ = 0;
+	std::string popBadCurveReported_;
 	bool schedulerEnabled_ = true;
 	int64_t engineStartTime_ = 0;
 
@@ -10814,6 +10921,10 @@ private:
 	void dangerPreferForParty(std::vector<const HuntScript*>& eligible, const char* path);
 	void dangerReport(int64_t nowMs);
 	std::string dangerCommand(const std::string& args);
+	std::string pvpMatrixCommand(const std::string& args); // bot_pvptest.cpp
+	void clearPvpMarks(const std::shared_ptr<Player>& player);
+	std::string pvpGlobalCommand(const std::string& command);
+	std::string pvpTestCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& command);
 	std::string learningBotCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& botName, const std::string& command);
 
 	// Area matrix table (parsed from data/scripts/lib/register_spells.lua at engine init).
@@ -11433,7 +11544,7 @@ private:
 	static constexpr int32_t POI_DWELL_MAX = 180;
 	static constexpr int32_t CHAT_CHANCE = 300;
 	// ---- Population Scheduler Toggles ----
-	static constexpr bool POPULATION_TIME_OF_DAY_ENABLED = false;  // false = 100% target always (ignore hour-based %)
+	// The time-of-day curve is config.lua's botPopulationTimeOfDay (was a constexpr here).
 	static constexpr bool POPULATION_RAMP_ENABLED = false;         // false = activate/deactivate all at once (no 2-per-tick limit)
 
 	static constexpr int32_t LOG_INTERVAL = 300;

@@ -1,7 +1,7 @@
 # Annual Events - Rise of Devovorga
 
 The five surface portals of Rise of Devovorga (September 1 -> 7),
-loaded only while the event runs. The script is `data/scripts/seasonal/events/devovorga.lua`.
+loaded only while the event runs. The script is `data-global/scripts/annual_events/devovorga/devovorga.lua`.
 
 ## Credits
 

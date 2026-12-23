@@ -1,7 +1,7 @@
 -- Soul Spark (A Pirate's Death to Me): Soul Spark: 115 health, no experience,
 -- looks like a Wisp, "self-heals very fast", walks around fire, poison and energy, upper deck of the Ghost Ship. The
 -- Ghost Captain: "they are only attracted by living creatures": it follows the nearest player and never hurts anyone.
--- data/scripts/seasonal/events/pirates_death.lua heals the Ship Core while the spark is within 2 tiles of it.
+-- data-global/scripts/annual_events/pirates_death/pirates_death.lua heals the Ship Core while the spark is within 2 tiles of it.
 local mType = Game.createMonsterType("Soul Spark")
 local monster = {}
 

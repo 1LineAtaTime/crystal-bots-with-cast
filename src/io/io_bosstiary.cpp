@@ -38,8 +38,9 @@ void IOBosstiary::loadBoostedBoss() {
 	}
 
 	auto date = result->getNumber<uint16_t>("date");
-	auto timeNow = getTimeNow();
-	auto time = localtime(&timeNow);
+	// The boosted boss changes at the server save: until then it is still yesterday's.
+	const auto serverDay = getLastServerSaveTime(getTimeNow());
+	auto time = localtime(&serverDay);
 	auto today = time->tm_mday;
 
 	auto bossMap = getBosstiaryMap();

@@ -1,5 +1,5 @@
 -- Fat Porker (Orcsoberfest "Do not Feed the Porker"). Created only by
--- data/scripts/seasonal/events/orcsoberfest_porker.lua when the Meager Porker in the games-area pigsty has
+-- data-global/scripts/annual_events/orcsoberfest/orcsoberfest_porker.lua when the Meager Porker in the games-area pigsty has
 -- been fed 300 times; it is in no spawn file.
 -- Fat Porker: 20000 hp, a boss-like event creature, "It doesn't move nor attacks", max damage 0,
 -- not pushable, does not push objects; loot Meat 0-35, Ham 0-40, Roasted Meat 0-25, Haunch of Boar 0-15.
@@ -29,7 +29,7 @@ monster.speed = 0
 monster.manaCost = 0
 
 monster.events = {
-	"SeasonalOrcsoberfestFatPorkerDeath",
+	"OrcsoberfestFatPorkerDeath",
 }
 
 monster.changeTarget = {

@@ -4,7 +4,7 @@
 -- 33830,31082,7 on Crystal's island, behind his stall's counter).
 -- Xaver / Festive Point / Xaver: he sells worms for 1 gold
 -- ("worms") and trades furniture, treats, lots and gingerbread hearts for festive points; the
--- festive-point trade is Orcsoberfest.npcTalk (data/scripts/seasonal/events/orcsoberfest_prizes.lua).
+-- festive-point trade is Orcsoberfest.npcTalk (data-global/scripts/annual_events/orcsoberfest/orcsoberfest_prizes.lua).
 -- The look is the orger's (o amigável Orger do local, Xaver). Greeting, name,
 -- job and farewell lines: OWN WORDING (no transcript is published).
 local internalNpcName = "Xaver"

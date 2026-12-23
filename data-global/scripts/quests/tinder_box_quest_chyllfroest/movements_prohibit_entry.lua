@@ -1,12 +1,10 @@
--- The Chyllfroest Mini World Change window: the seasonal calendar's `mwc_chyllfroest` (Apr 1 ->
--- May 1, server save to server save) when it is loaded, else the old calendar-day check.
+-- Chyllfroest is open during "chyllfroest" (data/XML/events.xml).
 local function chyllfroestOpen()
-	if Seasonal then
-		return Seasonal.isActive("mwc_chyllfroest")
-	end
-	local currentDate = os.date("*t")
-	return not (currentDate.month < 4 or currentDate.month > 5 or (currentDate.month == 5 and currentDate.day > 1))
+	return EventsScheduler.isActive("chyllfroest")
 end
+
+-- The entry, Ursagrodon and the reward check the schedule whenever they are used.
+EventCommands["chyllfroest"] = { live = true }
 
 local movements_prohibit_entry = MoveEvent()
 

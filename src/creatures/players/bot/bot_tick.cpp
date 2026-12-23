@@ -5286,7 +5286,7 @@ bool BotEngine::handlePzRoam(BotState& bot) {
 	if (uniform_random(1, 100) <= stayPct) {
 		static const Direction kDirs[4] = { DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST };
 		if (!botMoveIdleFacing(bot, player)) // #198: face a player nearby, else a random way
-			g_game().internalCreatureTurn(player, kDirs[uniform_random(0, 3)]);
+			botTurn(player, kDirs[uniform_random(0, 3)]);
 		castLog(bot, "PZROAM: staying (turn in place)");
 	} else {
 		Position dest = findRandomTileNear(bot.currentPos, 4, /*pzFilter=*/0); // non-PZ only
@@ -5395,6 +5395,7 @@ void BotEngine::tick() {
 	tickGuilds(OTSYS_TIME());
 	// #81 player guilds opting in: invite poll/decide/write + guild-channel lines (free while the switch is off).
 	tickGuildPlayers(OTSYS_TIME());
+	flushBotPvpHits(OTSYS_TIME());
 	// #452: real members of player guilds that have bots, hit by a player (self-throttled 500 ms; free
 	// without bots in player guilds or with the assist switch off).
 	scanPlayerGuildAssist(OTSYS_TIME());
@@ -6329,7 +6330,9 @@ void BotEngine::tick() {
 			tickTrade(bot);
 		}
 
-		if (bot.aiPaused) continue; // skip AI state machine; heal above still runs
+		// Skip the AI state machine; the heal above still runs. A bot that died while paused still needs its
+		// re-login step in tickBot, or it stays offline for as long as the pause lasts.
+		if (bot.aiPaused && !dyingBots_.contains(bot.guid)) continue;
 
 		// #69: an open trade holds the bot in place (no walk, no reroll) until it ends; any damage,
 		// combat or PZ lock ends it first (driveTradeSession).
@@ -7196,6 +7199,9 @@ void BotEngine::processBot(BotState& bot) {
 		tryOpportunisticMount(bot, player);
 	}
 
+	if (bot.state != BotAIState::PK_ATTACK && bot.state != BotAIState::COMBAT && bot.state != BotAIState::PARTY)
+		botcompat::resetHand(player);
+
 	// Dispatch by state
 	// #120: give a walk that was issued off-screen its observed-tier pause roll on the first tick
 	// it is watched. Before the state handler so a pause it starts is seen by this tick's logic.
@@ -7337,7 +7343,12 @@ void BotEngine::doIdle(BotState& bot) {
 				if (dist <= 7 && bot.currentPos.z == tpos.z) {
 					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}",
 						reTarget->getName(), dist));
-					player->setSecureMode(false);  // Allow attacking unmarked players
+					if (!botcompat::preparePvp(player, reTarget, botpvp::Intent::Focus)) {
+						s_reengageTarget.erase(bot.guid);
+						s_reengageUntil.erase(bot.guid);
+						return;
+					}
+					if (!botcompat::expertPvpOn()) player->setSecureMode(false);
 					bot.state = BotAIState::PK_ATTACK;
 					bot.pkTarget = reIt->second;
 					bot.combatStartTime = OTSYS_TIME();
@@ -8604,7 +8615,7 @@ void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
 			dirSource = "default";
 		}
 	}
-	g_game().internalCreatureTurn(player, *faceDir);
+	botTurn(player, *faceDir);
 
 	// Cast the actual levitate spell: exani hur "up" / exani hur "down" (Levitate formula).
 	// #85 routes: the parameter must be quoted. Spells::playerSaySpell takes a parameter only after a
@@ -8773,7 +8784,7 @@ bool BotEngine::useMapObjectAt(BotState& bot, uint16_t itemId, const Position& w
 	}
 	const Direction dir = getDirectionTo(bot.currentPos, bestPos);
 	if (bestPos != bot.currentPos && player->getDirection() != dir) {
-		g_game().internalCreatureTurn(player, dir);
+		botTurn(player, dir);
 	}
 	const Position before = player->getPosition();
 	const bool used = g_actions().useItem(player, bestPos, static_cast<uint8_t>(std::clamp(bestIdx, 0, 255)), best, false);
@@ -8895,7 +8906,7 @@ BotEngine::ElevatorStep BotEngine::rideElevatorLever(BotState& bot, const std::s
 	}
 	const Direction dir = getDirectionTo(bot.currentPos, leverPos);
 	if (player->getDirection() != dir) {
-		g_game().internalCreatureTurn(player, dir);
+		botTurn(player, dir);
 	}
 	const uint16_t was = lever->getID();
 	const Position before = player->getPosition();
@@ -8957,7 +8968,7 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 			auto& pauseUntil = s_actionWpPauseUntil[bot.guid];
 			pauseUntil = std::max(pauseUntil, OTSYS_TIME() + waitMs);
 			static const Direction kPretendDirs[4] = { DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST };
-			g_game().internalCreatureTurn(player, kPretendDirs[uniform_random(0, 3)]);
+			botTurn(player, kPretendDirs[uniform_random(0, 3)]);
 			s_wpPretendTotal++;
 			s_wpPretendMs += static_cast<uint64_t>(waitMs);
 			castLog(bot, fmt::format("ACTION: pretend_delay at ({},{},{}), standing {}ms", wp.x, wp.y, wp.z, waitMs));

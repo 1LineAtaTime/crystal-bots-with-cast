@@ -64,3 +64,10 @@ To watch a live character, log in with the account name **`@cast`** or
 there and wake on click; they are watched through the bot camera. Crystal Server
 has no built-in livestream: human players broadcast with this fork's `/cast on`,
 and only when `allowPlayerCast = true` in `config.lua` (default `false`).
+
+## 5. Event calendar fix
+
+The client's event calendar drops every event that crosses New Year (Christmas, Winterlight
+Solstice, New Year) and draws next year's events on this year's pages. Copy
+`deployment/otclient_mods/client_calendarfix/` into the client's `mods` folder to fix it (details in
+that folder's `README.md`; the portable package includes it).

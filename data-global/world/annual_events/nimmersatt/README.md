@@ -2,7 +2,7 @@
 
 The map of Nimmersatt's Lair, a world-quest raid every 6
 months: Banor's Eye (an Ice Island north-west of Carlin) and the dragon cave under it. The script is
-`data/scripts/seasonal/events/nimmersatt.lua`.
+`data-global/scripts/annual_events/nimmersatt/nimmersatt.lua`.
 
 ## Credits
 
@@ -33,7 +33,7 @@ frozen lake with the hole at its real place (32252,31588,7).
 ## The cave: `lair.otbm`
 
 Loaded like any other map (owner rule, 2026-12-16): **at a server start on a day the event is on** (the window starts
-at a random time of its day: the map is loaded at the start of that day, `Seasonal.content` `overlay`), never at a live
+at a random time of its day: the map is loaded at the start of that day, `AnnualEvents.register` `overlay`), never at a live
 start, and never removed at the event's end. Without it (a live start) the hole in the lake stays shut.
 
 | what | Crystal ids |
