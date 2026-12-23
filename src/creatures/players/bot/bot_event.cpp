@@ -6349,7 +6349,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 				const int32_t sp = tile->getThingIndex(basin);
 				const auto dir = getDirectionTo(bot.currentPos, bp);
 				if (player->getDirection() != dir) {
-					g_game().internalCreatureTurn(player, dir);
+					botTurn(player, dir);
 				}
 				const bool ok = g_actions().useItemEx(player, fromPos, bp, static_cast<uint8_t>(std::clamp(sp, 0, 255)), torch, false);
 				run.lbTries++;
@@ -7171,7 +7171,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (pos != here) {
 				const auto dir = getDirectionTo(here, pos, false);
 				if (player->getDirection() != dir) {
-					g_game().internalCreatureTurn(player, dir);
+					botTurn(player, dir);
 				}
 			}
 			return g_actions().useItem(player, pos, static_cast<uint8_t>(std::clamp(tile->getThingIndex(item), 0, 255)), item, false);
@@ -7192,7 +7192,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (toPos != here) {
 				const auto dir = getDirectionTo(here, toPos, false);
 				if (player->getDirection() != dir) {
-					g_game().internalCreatureTurn(player, dir);
+					botTurn(player, dir);
 				}
 			}
 			return g_actions().useItemEx(player, fromPos, toPos, static_cast<uint8_t>(std::clamp(sp, 0, 255)), tool, false, onCreature);
@@ -8762,7 +8762,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (girl) {
 						const auto dir = getDirectionTo(here, girl->getPosition(), false);
 						if (player->getDirection() != dir) {
-							g_game().internalCreatureTurn(player, dir);
+							botTurn(player, dir);
 						}
 					}
 					run.odWakesSeen = wakesNow();
@@ -9144,7 +9144,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			}
 			const auto dir = getDirectionTo(here, chestPos, false);
 			if (player->getDirection() != dir) {
-				g_game().internalCreatureTurn(player, dir);
+				botTurn(player, dir);
 			}
 			g_actions().useItem(player, chestPos, static_cast<uint8_t>(std::clamp(tile->getThingIndex(chest), 0, 255)), chest, false);
 			run.odChestTries++;

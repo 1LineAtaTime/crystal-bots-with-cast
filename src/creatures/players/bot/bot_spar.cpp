@@ -288,7 +288,7 @@ void BotEngine::sparHit(BotState& bot, const std::shared_ptr<Player>& self, cons
 	} else if (baseVoc == BOT_BASE_VOC_MONK) {
 		g_game().addMagicEffect(to, CONST_ME_HITAREA); // #197: a punch, not a projectile
 	}
-	g_game().internalCreatureTurn(self, getDirectionTo(from, to));
+	botTurn(self, getDirectionTo(from, to));
 	// The stock rule under test: for a partner this adds in-fight ticks only (no skull, no pz-lock).
 	self->onAttackedCreature(other);
 

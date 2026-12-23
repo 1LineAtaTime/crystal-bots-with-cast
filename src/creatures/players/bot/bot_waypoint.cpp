@@ -1611,7 +1611,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 					static const Direction kJitterTurnDirs[4] = {
 						DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST
 					};
-					g_game().internalCreatureTurn(player, kJitterTurnDirs[uniform_random(0, 3)]);
+					botTurn(player, kJitterTurnDirs[uniform_random(0, 3)]);
 					s_jitterDwellCount++;
 					castLog(bot, fmt::format("{}: [JITTER] dwell {}ms + look around", config.logPrefix, dwellMs));
 					return result;
