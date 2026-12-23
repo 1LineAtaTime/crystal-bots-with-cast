@@ -769,7 +769,7 @@ void BotEngine::startHouseVisit(BotState& bot) {
 			// at it. Nothing is USED — both shrine actions are client-only.
 			modeName = "shrine";
 			if (auto p = bot.getPlayer()) {
-				g_game().internalCreatureTurn(p, shrineFacingDir(run.tile, run.feature));
+				botTurn(p, shrineFacingDir(run.tile, run.feature));
 			}
 			break;
 		}
@@ -1020,7 +1020,7 @@ const char* BotEngine::applyHouseBodyActivity(BotState& bot, const std::shared_p
 			case HouseMode::SHRINE:
 				// Face it, no greeting: nobody watched it walk in, so a "hi" would be spoken to a room
 				// it has supposedly been standing in for minutes.
-				g_game().internalCreatureTurn(player, shrineFacingDir(run.tile, run.feature));
+				botTurn(player, shrineFacingDir(run.tile, run.feature));
 				action = "face";
 				vhouse5m_.faces++;
 				break;

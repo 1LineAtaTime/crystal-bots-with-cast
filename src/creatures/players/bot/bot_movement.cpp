@@ -297,7 +297,7 @@ bool BotEngine::botMoveHoldWalk(BotState& bot, const std::shared_ptr<Player>& pl
 	player->stopEventWalk();
 	const Direction face = cardinalOf(dirs.back());
 	if (face != DIRECTION_NONE && face != player->getDirection()) {
-		g_game().internalCreatureTurn(player, face);
+		botTurn(player, face);
 	}
 	s_move60sUturn++;
 	if (botMoveLogFor(player)) {
@@ -379,7 +379,7 @@ bool BotEngine::botMoveStairHold(BotState& bot, const std::shared_ptr<Player>& p
 	placeHolds()[bot.guid] = { now + ms, now, "stairs" };
 	const Direction face = cardinalToward(bot.currentPos, stairPos);
 	if (face != DIRECTION_NONE && face != player->getDirection() && player->listWalkDir.empty()) {
-		g_game().internalCreatureTurn(player, face);
+		botTurn(player, face);
 	}
 	s_move60sStair++;
 	if (botMoveLogFor(player)) {
@@ -398,7 +398,7 @@ void BotEngine::botMoveFaceCreature(BotState& bot, const std::shared_ptr<Player>
 		return;
 	}
 	if (face != player->getDirection()) {
-		g_game().internalCreatureTurn(player, face);
+		botTurn(player, face);
 	}
 	if (botMoveLogFor(player)) {
 		g_logger().info("[MOVE_FACE] bot='{}' why={} at=({},{},{}) dir={}", bot.name, why, at.x, at.y, at.z,
@@ -507,13 +507,14 @@ std::string BotEngine::botMove60sSummary() {
 		}
 	}
 	const std::string out = fmt::format(
-		"[MOVE] 60s walks={} shaped={} shapeFail={} diag={} wall={} uturn={}/{} faceNpc={}/{} faceSpeaker={}/{} facePlayer={}/{} door={}/{} stairs={}/{} deferred={} deferredSpent={} shapeSkip={} shapeFailMax={}{} laneWall={} plannerShaped={}",
+		"[MOVE] 60s walks={} shaped={} shapeFail={} diag={} wall={} uturn={}/{} faceNpc={}/{} faceSpeaker={}/{} facePlayer={}/{} door={}/{} stairs={}/{} deferred={} deferredSpent={} shapeSkip={} shapeFailMax={}{} laneWall={} plannerShaped={} turnDiag={}",
 		s_move60sWalks, s_move60sShaped, s_move60sShapeFail, s_move60sDiag, s_move60sWall, s_move60sUturn, s_move60sUturnSeen,
 		s_move60sFaceNpc, s_move60sFaceNpcSeen, s_move60sFaceSpeaker, s_move60sFaceSpeakerSeen, s_move60sFacePlayer,
 		s_move60sFacePlayerSeen, s_move60sDoor, s_move60sDoorSeen, s_move60sStair, s_move60sStairSeen, s_move60sDeferred,
-		s_move60sDeferredSpent, s_move60sShapeSkip, worstMisses, worstName, s_move60sLaneWall, s_move60sPlannerShaped);
+		s_move60sDeferredSpent, s_move60sShapeSkip, worstMisses, worstName, s_move60sLaneWall, s_move60sPlannerShaped, s_move60sTurnDiag
+	);
 	s_move60sWalks = s_move60sShaped = s_move60sShapeFail = s_move60sDiag = s_move60sWall = 0;
-	s_move60sShapeSkip = s_move60sLaneWall = s_move60sPlannerShaped = 0;
+	s_move60sShapeSkip = s_move60sLaneWall = s_move60sPlannerShaped = s_move60sTurnDiag = 0;
 	s_move60sShapeFailByBot.clear();
 	s_move60sUturn = s_move60sUturnSeen = 0;
 	s_move60sFaceNpc = s_move60sFaceSpeaker = s_move60sFacePlayer = 0;

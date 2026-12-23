@@ -300,7 +300,7 @@ void BotEngine::startShrineVisit(BotState& bot) {
 	bot.state = BotAIState::DWELLING;
 
 	if (player) {
-		g_game().internalCreatureTurn(player, shrineFacingDir(run.stand, run.shrine));
+		botTurn(player, shrineFacingDir(run.stand, run.shrine));
 	}
 	castLog(bot, fmt::format("SHRINE: standing at the {} shrine for {}s",
 		run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", secs));
@@ -371,7 +371,7 @@ bool BotEngine::tickShrineVisit(BotState& bot) {
 			const Direction dir = (uniform_random(1, 100) <= 70)
 				? shrineFacingDir(run.stand, run.shrine)
 				: kDirs[uniform_random(0, 3)];
-			g_game().internalCreatureTurn(player, dir);
+			botTurn(player, dir);
 		}
 	}
 	return true;
