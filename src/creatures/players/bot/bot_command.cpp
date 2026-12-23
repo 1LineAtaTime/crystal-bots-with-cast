@@ -659,9 +659,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		const int32_t total = static_cast<int32_t>(countTotalBots());
 		const bool todOn = g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY);
 		const BotPopulationTarget t = botPopulationTarget(static_cast<uint32_t>(total));
-		return fmt::format("Scheduler: {} | time-of-day: {} | Time: {:02d}:{:02d}{} | curve {}% floor {} | Target: {} | Active: {} / {}",
-			schedulerEnabled_ ? "ON" : "OFF", todOn ? "ON" : "OFF (target = every loaded bot)", t.hour, t.minute,
-			t.fakeHour ? " (fake)" : "", t.pct, t.floor, todOn ? t.target : total, countActiveBots(), total);
+		return fmt::format("Scheduler: {} | time-of-day: {} | Time: {:02d}:{:02d}{} | curve {}% floor {} | Target: {} | Active: {} / {}", schedulerEnabled_ ? "ON" : "OFF", todOn ? "ON" : "OFF (target = every loaded bot)", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.floor, todOn ? t.target : total, countActiveBots(), total);
 	}
 	// Test hook: `schedule hour <0-23>` pins a fake hour for the time-of-day curve, `schedule hour off`
 	// gives the wall clock back. Runtime only (resets with the engine); no effect while the curve is off.
@@ -675,10 +673,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			return "usage: schedule hour <0-23>|off";
 		}
 		const BotPopulationTarget t = botPopulationTarget(countTotalBots());
-		g_logger().info("[BOT_POP] fake hour {} -> pct={} target={} (time-of-day {})", s_popFakeHour < 0 ? std::string("off") : std::to_string(s_popFakeHour),
-			t.pct, t.target, g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY) ? "on" : "off");
-		return fmt::format("[BOT_POP] fake hour {} | {:02d}:{:02d} pct={} target={} floor={}",
-			s_popFakeHour < 0 ? std::string("off") : std::to_string(s_popFakeHour), t.hour, t.minute, t.pct, t.target, t.floor);
+		g_logger().info("[BOT_POP] fake hour {} -> pct={} target={} (time-of-day {})", s_popFakeHour < 0 ? std::string("off") : std::to_string(s_popFakeHour), t.pct, t.target, g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY) ? "on" : "off");
+		return fmt::format("[BOT_POP] fake hour {} | {:02d}:{:02d} pct={} target={} floor={}", s_popFakeHour < 0 ? std::string("off") : std::to_string(s_popFakeHour), t.hour, t.minute, t.pct, t.target, t.floor);
 	}
 
 	// ---- BOT_CSV Milestone 2: authored-data editors + file-reading viewers ----

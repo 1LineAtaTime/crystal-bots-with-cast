@@ -37,8 +37,51 @@ This is a concise operator/user reference. For day-to-day setup see the repo
 - The database seeds ~**997** bot characters across the game's cities, spread by
   level and vocation. You do **not** run all of them.
 - **`botPlayersOnline`** (config.lua, default **500**) sets how many load at
-  startup, drawn evenly across the level/vocation/town spread. Range **0 → 997**.
-  Set `0` to disable bots entirely.
+  startup, drawn evenly across the level/vocation/town spread. Range **0 → the pool
+  size** (`botPoolSize`). Set `0` to disable bots entirely.
+- **The pool itself follows config.lua:** `botPoolSize` (default **997**),
+  `botMinLevel` (**8**, at least 8) and `botMaxLevel` (**1800**, at most 5000). Change them and
+  restart; `BotStartup` reconciles the DB before any bot loads
+  (`data/scripts/lib/bot_pool.lua`, journal `[BOT_POOL]`):
+  - **Unchanged config writes nothing.** The applied value sits in `bot_startup_config`
+    (`pool_config` = `size:min:max`); a match logs `[BOT_POOL] unchanged`. The first boot
+    without a stored value adopts the pool as it is when the config is the default (only the
+    value is stored), so an existing install never changes.
+  - **Levels:** the shape of the shipped pool (`generate.py` `LEVEL_TIERS`, 997 slots, levels
+    8-1800; the DB matches it exactly) is scaled to `botPoolSize` slots and into
+    [`botMinLevel`, `botMaxLevel`]. Bots are ranked by (level, id) and take the slot at their
+    quantile, so growing or shrinking keeps each bot within a few levels; a range change moves
+    them. A re-levelled bot gets level, experience, vocation (promoted at 20, base kept),
+    health, mana and cap from the generator's formulas; skills stay 100; its gear follows at the
+    next login (`equipBot` equips from the level on every activation).
+  - **Smaller pool = retired, not deleted.** A stratified pick by level is kept; the rest are
+    listed in `bot_pool_retired` and never loaded. Their rows stay untouched (items, depot,
+    house, guild membership, market offers, KV) -- the state every bot not picked by
+    `botPlayersOnline` was always in. Deleting would be irreversible and cascade through houses,
+    tile_store, market, guild and KV rows.
+  - **Bigger pool:** retired bots come back first (stratified by level, with their old houses
+    and items), then new bots are created: the players row of an existing bot of the chosen
+    base vocation, copied with a new id (above the bot range, skipping used ids), a new name (a
+    first name and a surname of two existing bots, never an existing player name, at most 20
+    characters), the slot's level and the formulas, the home temple as position and a clean
+    state; outfits and mounts copied from the same bot. Base vocation and town are picked so the
+    counts stay even.
+  - Log line: `[BOT_POOL] reconciled size= min= max= (was ...): pool A -> B | retired= restored=
+    created= relevelled= failed=`. A failed step leaves the config unmarked, so the next boot
+    reconciles again (every step is idempotent).
+- **Time-of-day population (off by default):** `botPopulationTimeOfDay = true` makes the
+  online bots follow `botPopulationHourlyPct`, 24 percentages of `botPlayersOnline` (hours 0-23,
+  server local time; an hour holds its value and its last 30 minutes ramp into the next; the
+  default curve is 15 % at 5:00 and 100 % 19:00-20:29), never below `botPopulationMinOnline`
+  (capped at the loaded count). Off = every loaded bot online, as before. A logout is a true
+  offline (`deactivateBot`) of an IDLE/DWELLING bot, never a pinned bot, a guild-assist ally or a
+  bot a player sees (guard), hibernated bots first; a login skips a bot whose last position
+  is on someone's screen. At most `botPopulationStepPerMin` (60) bots log in or out per minute,
+  except the logins of the first `botBootWarmStartWindowSec` after startup. `players_online`
+  follows when `botPlayersShowAsOnline` is on. Journal: `[BOT_POP] hour= pct= target= floor=
+  online= loaded=` on every target change and every 5 min, plus `[BOT_POP] activated=|deactivated=`
+  per pass. `/cavebot schedule status` shows the same; `/cavebot schedule hour <0-23>|off` pins a
+  fake hour for tests (runtime only).
 - **`botPlayersShowAsOnline`** — whether bots (awake or hibernated) count toward
   the displayed online list / player count.
 - Loading is **stratified** (evenly sampled), not "first N", so any
@@ -2606,6 +2649,7 @@ spliced` line — both unconditional, no verbose mode needed.
 | `/cavebot trade hear <ch> <#id\|name>;<text>` / `trade parse <text>` / `trade parsecheck` | Router test hook (only ch 5 is routed; ch 0 = open-trade talk) / what the talk + router parsers read / round-13 parser + wording regression table |
 | `/cavebot harness provision <char>;[clear=0\|1;][bank=<gp>;]items=<id>x<n>,...` | test-harness kit: empties the backpack, creates the items, sets the bank (`[HARNESS_PROVISION] ok\|partial\|refused`). Test DBs only (the allowlist), online non-bot `Harness ...` characters only. Runner: `@srv provision kit=trade` |
 | `/cavebot schedule on\|off\|status` | enable/disable the time-of-day population scheduler, or show its current target |
+| `/cavebot schedule hour <0-23>\|off` | Test hook: pin a fake hour for the time-of-day curve (`off` = wall clock) |
 | `/cavebot reload` | hot-reload the engine (`.so` + data), keeping the current active set |
 | `/cavebot reload debug,<Bot Name>` | isolate ONE named bot — every other bot is despawned and kept out (see below) |
 | `/cavebot reload debug,<Name A>;<Name B>` | isolate several, **semicolon**-separated |

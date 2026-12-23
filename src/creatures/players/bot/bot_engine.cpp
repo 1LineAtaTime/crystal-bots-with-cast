@@ -3840,11 +3840,15 @@ void BotEngine::doPopulationManagement() {
 // skips a bot whose last position is on someone's screen while the guard is on.
 void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	const uint32_t loaded = countTotalBots();
-	if (loaded == 0) return;
+	if (loaded == 0) {
+		return;
+	}
 	const BotPopulationTarget t = botPopulationTarget(loaded);
 	const int32_t activeCount = static_cast<int32_t>(countActiveBots());
 	const int64_t rateLimit = activeCount != t.target ? 1000 : 10000;
-	if (now - lastPopulationTick_ < rateLimit) return;
+	if (now - lastPopulationTick_ < rateLimit) {
+		return;
+	}
 	const int64_t elapsedMs = std::clamp<int64_t>(lastPopulationTick_ == 0 ? 1000 : now - lastPopulationTick_, 1000, 10000);
 	lastPopulationTick_ = now;
 
@@ -3858,17 +3862,19 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	if (t.target != popLastLoggedTarget_ || now - popLastLogMs_ >= 300000) {
 		popLastLoggedTarget_ = t.target;
 		popLastLogMs_ = now;
-		g_logger().info("[BOT_POP] hour={:02d}:{:02d}{} pct={} target={} floor={} online={} loaded={} scheduler={}",
-			t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.target, t.floor, activeCount, loaded,
-			schedulerEnabled_ ? "on" : "off");
+		g_logger().info("[BOT_POP] hour={:02d}:{:02d}{} pct={} target={} floor={} online={} loaded={} scheduler={}", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.target, t.floor, activeCount, loaded, schedulerEnabled_ ? "on" : "off");
 	}
-	if (!schedulerEnabled_) return;
+	if (!schedulerEnabled_) {
+		return;
+	}
 
 	const int32_t delta = t.target - activeCount;
-	if (delta == 0) return;
+	if (delta == 0) {
+		return;
+	}
 	const int32_t stepPerMin = static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_STEP_PER_MIN));
 	const int32_t stepBudget = stepPerMin <= 0 ? std::abs(delta)
-	                                           : std::max<int32_t>(1, static_cast<int32_t>(stepPerMin * elapsedMs / 60000));
+											   : std::max<int32_t>(1, static_cast<int32_t>(stepPerMin * elapsedMs / 60000));
 	const bool showOnline = g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE);
 
 	if (delta > 0) {
@@ -3879,7 +3885,9 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		std::vector<size_t> inactiveIndices;
 		uint32_t skippedInView = 0;
 		for (size_t i = 0; i < bots_.size(); i++) {
-			if (bots_[i].active || bots_[i].guid == 0) continue;
+			if (bots_[i].active || bots_[i].guid == 0) {
+				continue;
+			}
 			if (s_inViewGuardOn && !currentAnchorPts_.empty() && bots_[i].currentPos.x > 0
 			    && wouldBeSeenByAnchor(bots_[i].currentPos, WAKE_VISIBLE_MARGIN)) {
 				skippedInView++;
@@ -3896,14 +3904,12 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 			if (activateBot(guid)) {
 				activated++;
 				if (showOnline) {
-					g_botDatabaseTasks().execute(fmt::format("INSERT IGNORE INTO `players_online` (`player_id`{}) VALUES ({}{})",
-						botcompat::worldInsertCol(), guid, botcompat::worldInsertVal()));
+					g_botDatabaseTasks().execute(fmt::format("INSERT IGNORE INTO `players_online` (`player_id`{}) VALUES ({}{})", botcompat::worldInsertCol(), guid, botcompat::worldInsertVal()));
 				}
 			}
 		}
 		if (activated > 0 || skippedInView > 0) {
-			g_logger().info("[BOT_POP] activated={} online={}->{} target={} step={} inViewSkipped={}",
-				activated, activeCount, activeCount + activated, t.target, boot ? "boot" : std::to_string(toActivate), skippedInView);
+			g_logger().info("[BOT_POP] activated={} online={}->{} target={} step={} inViewSkipped={}", activated, activeCount, activeCount + activated, t.target, boot ? "boot" : std::to_string(toActivate), skippedInView);
 		}
 		return;
 	}
@@ -3912,10 +3918,16 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	std::vector<size_t> eligibleIndices;
 	uint32_t skippedInView = 0;
 	for (size_t i = 0; i < bots_.size(); i++) {
-		const auto& bot = bots_[i];
-		if (!bot.active || (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING)) continue;
-		if (s_debugPinned.count(bot.guid) > 0) continue;
-		if (!assistAllies_.empty() && assistHoldsBot(bot.guid, "population")) continue;
+		const auto &bot = bots_[i];
+		if (!bot.active || (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING)) {
+			continue;
+		}
+		if (s_debugPinned.count(bot.guid) > 0) {
+			continue;
+		}
+		if (!assistAllies_.empty() && assistHoldsBot(bot.guid, "population")) {
+			continue;
+		}
 		if (s_inViewGuardOn && !bot.hibernated && !currentAnchorPts_.empty()
 		    && wouldBeSeenByAnchor(bot.currentPos, WAKE_VISIBLE_MARGIN)) {
 			s_inView60s.deactSkipped++;
@@ -3931,7 +3943,7 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	std::stable_partition(eligibleIndices.begin(), eligibleIndices.end(), [this](size_t i) { return bots_[i].hibernated; });
 	int32_t deactivated = 0, deactivatedHib = 0;
 	for (size_t i = 0; i < eligibleIndices.size() && deactivated < toDeactivate; i++) {
-		const auto& bot = bots_[eligibleIndices[i]];
+		const auto &bot = bots_[eligibleIndices[i]];
 		const uint32_t guid = bot.guid;
 		const bool wasHib = bot.hibernated;
 		if (deactivateBot(guid)) {
@@ -3943,9 +3955,7 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		}
 	}
 	if (deactivated > 0 || skippedInView > 0) {
-		g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={}",
-			deactivated, deactivatedHib, activeCount, activeCount - deactivated, t.target, toDeactivate,
-			eligibleIndices.size(), skippedInView);
+		g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={}", deactivated, deactivatedHib, activeCount, activeCount - deactivated, t.target, toDeactivate, eligibleIndices.size(), skippedInView);
 	}
 }
 
