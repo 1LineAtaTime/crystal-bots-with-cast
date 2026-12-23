@@ -1,6 +1,6 @@
--- Chyllfroest is open during "mwc_chyllfroest" (data/XML/events.xml).
+-- Chyllfroest is open during "chyllfroest" (data/XML/events.xml).
 local function chyllfroestOpen()
-	return EventsScheduler.isActive("mwc_chyllfroest")
+	return EventsScheduler.isActive("chyllfroest")
 end
 
 local tinderReward = Action()

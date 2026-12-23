@@ -15,10 +15,13 @@ local cities = {
 	{ name = "Port Hope", fromPos = Position(32515, 32724, 7), toPos = Position(32708, 32810, 7) },
 }
 
--- The dates are in data/XML/events.xml ("month_of_pranks").
+-- The dates are in data/XML/events.xml ("april_month_of_pranks").
 local function inRange()
-	return EventsScheduler.isActive("month_of_pranks")
+	return EventsScheduler.isActive("april_month_of_pranks")
 end
+
+-- The raids check the schedule every hour.
+EventCommands["april_month_of_pranks"] = { live = true }
 
 local jesterStartup = GlobalEvent("UndeadJesterStartup")
 function jesterStartup.onStartup()

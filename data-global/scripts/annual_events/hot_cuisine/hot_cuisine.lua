@@ -1,4 +1,4 @@
--- Hot Cuisine ("cooking_month" in data/XML/events.xml): Jean Pierre is at home west of the Blue Djinn Fortress.
+-- Hot Cuisine ("hot_cuisine" in data/XML/events.xml): Jean Pierre is at home west of the Blue Djinn Fortress.
 local POSITION = Position(33066, 32530, 6)
 local npcId
 
@@ -21,15 +21,15 @@ local function removeNpc()
 	npcId = nil
 end
 
--- /event start|stop cooking_month places or removes Jean Pierre at once
-EventCommands.cooking_month = {
+-- /event start|stop hot_cuisine places or removes Jean Pierre at once
+EventCommands.hot_cuisine = {
 	start = placeNpc,
 	stop = removeNpc,
 }
 
 local hotCuisineStartup = GlobalEvent("HotCuisineStartup")
 function hotCuisineStartup.onStartup()
-	if EventsScheduler.isActive("cooking_month") then
+	if EventsScheduler.isActive("hot_cuisine") then
 		placeNpc()
 		logger.info("[World Change] Hot Cuisine is active (Jean Pierre west of the Blue Djinn Fortress).")
 	end

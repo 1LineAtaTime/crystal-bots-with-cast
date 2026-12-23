@@ -1,7 +1,10 @@
--- Chyllfroest is open during "mwc_chyllfroest" (data/XML/events.xml).
+-- Chyllfroest is open during "chyllfroest" (data/XML/events.xml).
 local function chyllfroestOpen()
-	return EventsScheduler.isActive("mwc_chyllfroest")
+	return EventsScheduler.isActive("chyllfroest")
 end
+
+-- The entry, Ursagrodon and the reward check the schedule whenever they are used.
+EventCommands["chyllfroest"] = { live = true }
 
 local movements_prohibit_entry = MoveEvent()
 
