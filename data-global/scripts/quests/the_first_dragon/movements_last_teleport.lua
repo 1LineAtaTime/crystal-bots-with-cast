@@ -1,14 +1,8 @@
 local lastTeleport = MoveEvent()
 
+-- The First Dragon's dates are in data/XML/events.xml ("first_dragon").
 local function isDateWithinEvent()
-	local currentDate = os.date("*t")
-	local startDate = { day = 14, month = 1 }
-	local endDate = { day = 12, month = 2 }
-
-	if (currentDate.month == startDate.month and currentDate.day >= startDate.day) or (currentDate.month == endDate.month and currentDate.day <= endDate.day) or (currentDate.month > startDate.month and currentDate.month < endDate.month) then
-		return true
-	end
-	return false
+	return EventsScheduler.isActive("first_dragon")
 end
 
 function lastTeleport.onStepIn(creature, item, position, fromPosition)
