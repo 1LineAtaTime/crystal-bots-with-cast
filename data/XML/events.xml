@@ -176,14 +176,14 @@
 		<colors colordark="#1b4f72" colorlight="#5dade2"/>
 		<details displaypriority="7" isseasonal="0" specialevent="0"/>
 	</event>
-	<!-- Bonus weekends: announced a few weeks ahead, one dated entry each (server save to server save) -->
-	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23/2026" enddate="12/28/2026" starthour="06:00" endhour="06:00">
+	<!-- Bonus weekends: on Global announced a few weeks ahead on varying weekends; here the 2026 ones repeat every year (server save to server save) -->
+	<event id="bonus_xp_skill" name="XP/Skill Event" startdate="12/23" enddate="12/28" starthour="06:00" endhour="06:00">
 		<ingame exprate="200" skillrate="200"/>
 		<description description="Double experience and skill progression."/>
 		<colors colordark="#b9770e" colorlight="#f39c12"/>
 		<details displaypriority="9" isseasonal="0" specialevent="0"/>
 	</event>
-	<event id="bonus_rapid_respawn" name="Rapid Respawn" startdate="12/04/2026" enddate="12/07/2026" starthour="06:00" endhour="06:00">
+	<event id="bonus_rapid_respawn" name="Rapid Respawn" startdate="12/04" enddate="12/07" starthour="06:00" endhour="06:00">
 		<ingame spawnrate="500"/>
 		<description description="Creatures respawn five times faster."/>
 		<colors colordark="#0e6655" colorlight="#16a085"/>
