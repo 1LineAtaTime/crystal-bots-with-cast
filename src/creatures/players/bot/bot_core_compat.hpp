@@ -32,6 +32,7 @@
 #include "creatures/npcs/npc.hpp"
 #include "game/game.hpp"
 #include "game/scheduling/events_scheduler.hpp"
+#include "creatures/players/bot/bot_host.hpp"
 #include "game/worlds/gameworlds.hpp"
 #include "items/item.hpp"
 #include "kv/kv.hpp"
@@ -348,7 +349,8 @@ namespace botcompat {
 	};
 	inline EventView eventView(const std::string &id) {
 		EventView v;
-		if (const auto st = g_eventsScheduler().getEvent(id)) {
+		// through the executable: see botHostEventsScheduler (bot_host.hpp)
+		if (const auto st = botHostEventsScheduler().getEvent(id)) {
 			v.found = true;
 			v.active = st->active;
 			v.start = static_cast<int64_t>(st->window.start);
