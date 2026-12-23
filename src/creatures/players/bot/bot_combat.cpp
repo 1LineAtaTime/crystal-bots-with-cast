@@ -47,13 +47,9 @@ static inline bool gangTileOccupied(const Position& p) {
 // ============================================================================
 
 uint8_t BotEngine::getBaseVocation(uint8_t vocId) const {
-	// Promoted vocations: 5=master sorc, 6=elder druid, 7=royal paladin, 8=elite knight
-	if (vocId >= 5 && vocId <= 8) return vocId - 4;
-	if (vocId >= 1 && vocId <= 4) return vocId;
-	// #197: monk 9 / exalted monk 10 keep the server's base id 9 (equipment.csv keys on it).
-	// They used to fall through to "knight" and fight with knight tables.
-	if (vocId == 9 || vocId == 10) return BOT_BASE_VOC_MONK;
-	return 4; // default knight
+	// One mapping for the whole engine (bot_engine_impl.hpp botBaseVocOf): promoted
+	// 5-8 -> 1-4, monk 9 / exalted monk 10 -> 9, unknown -> knight.
+	return botBaseVocOf(vocId);
 }
 
 int32_t BotEngine::getAttackRange(uint8_t baseVoc) const {
