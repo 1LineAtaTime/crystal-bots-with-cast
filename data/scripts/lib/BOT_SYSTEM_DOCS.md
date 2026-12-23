@@ -74,11 +74,15 @@ This is a concise operator/user reference. For day-to-day setup see the repo
   server local time; an hour holds its value and its last 30 minutes ramp into the next; the
   default curve is 15 % at 5:00 and 100 % 19:00-20:29), never below `botPopulationMinOnline`
   (capped at the loaded count). Off = every loaded bot online, as before. A logout is a true
-  offline (`deactivateBot`) of an IDLE/DWELLING bot, never a pinned bot, a guild-assist ally or a
-  bot a player sees (guard), hibernated bots first; a login skips a bot whose last position
-  is on someone's screen. At most `botPopulationStepPerMin` (60) bots log in or out per minute,
-  except the logins of the first `botBootWarmStartWindowSec` after startup. `players_online`
-  follows when `botPlayersShowAsOnline` is on. Journal: `[BOT_POP] hour= pct= target= floor=
+  offline (`deactivateBot`) of a bot BETWEEN tasks: IDLE/DWELLING and not on an Adventurer's Stone
+  trip (or its island), a party hunt, a house / shrine / event visit or fishing; never a pinned
+  bot, a guild-assist ally or a bot a player sees (guard); hibernated bots first. So a lower
+  target is reached as bots finish what they are doing, like players logging off after a hunt
+  (measured, 500 loaded: a jump from 65 % to the 5 am floor went 325 -> 211 in 2 min, then
+  ~8 bots/min as hunts ended; the real curve moves a few % per hour). A login skips a bot whose
+  last position is on someone's screen. At most `botPopulationStepPerMin` (60) bots log in or out
+  per minute, except the logins of the first `botBootWarmStartWindowSec` after startup.
+  Journal: `[BOT_POP] hour= pct= target= floor=
   online= loaded=` on every target change and every 5 min, plus `[BOT_POP] activated=|deactivated=`
   per pass. `/cavebot schedule status` shows the same; `/cavebot schedule hour <0-23>|off` pins a
   fake hour for tests (runtime only).

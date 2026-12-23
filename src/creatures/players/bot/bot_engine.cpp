@@ -3875,7 +3875,6 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	const int32_t stepPerMin = static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_STEP_PER_MIN));
 	const int32_t stepBudget = stepPerMin <= 0 ? std::abs(delta)
 											   : std::max<int32_t>(1, static_cast<int32_t>(stepPerMin * elapsedMs / 60000));
-	const bool showOnline = g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE);
 
 	if (delta > 0) {
 		const int64_t windowMs = std::max<int64_t>(0, g_configManager().getNumber(BOT_BOOT_WARM_WINDOW_SEC)) * 1000LL;
@@ -3903,9 +3902,6 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 			const uint32_t guid = bots_[inactiveIndices[i]].guid;
 			if (activateBot(guid)) {
 				activated++;
-				if (showOnline) {
-					g_botDatabaseTasks().execute(fmt::format("INSERT IGNORE INTO `players_online` (`player_id`{}) VALUES ({}{})", botcompat::worldInsertCol(), guid, botcompat::worldInsertVal()));
-				}
 			}
 		}
 		if (activated > 0 || skippedInView > 0) {
@@ -3957,9 +3953,6 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		if (deactivateBot(guid)) {
 			deactivated++;
 			deactivatedHib += wasHib ? 1 : 0;
-			if (showOnline) {
-				g_botDatabaseTasks().execute(fmt::format("DELETE FROM `players_online` WHERE `player_id` = {}", guid));
-			}
 		}
 	}
 	if (deactivated > 0 || skippedInView > 0) {
