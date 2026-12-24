@@ -980,17 +980,36 @@ wants through), re-probes every 3 s, and walks on when the way clears; the job's
 vat tile is re-picked instead (another free tile at once). A job's waits are bounded at 5 min (own default), then the
 spot is given up as `blocked`. `unreachable` / `tileUnreachable` now means no way at all.
 
+**Pushing** (`eventCrowdPush`): somebody the server will not let the bot through can still be pushed by anyone
+next to him (Push: every player is pushable, but never out of a protection zone; a monster never into one).
+Before it waits, and at each re-probe of a wait, the bot rolls `botCrowdPushChancePct` (config.lua, default 70) once per
+blocker per job. A miss waits as above; 0 = never push (pure). On a hit it walks up to him along the
+creature-blind path (at most 4 steps, 6 s), then drags him one tile aside through `Game::playerMoveThing`, the client's
+own entry. So the push lands after `pushDelay` and passes every stock check: `isPushable` (no `CannotBePushed` flag,
+e.g. a GM, and not mid-step), ghost, adjacency, throw range, BLOCKPATH, nobody on the tile, the PZ / no-PvP exit,
+`Player:onMoveCreature` (exercise training) and `Tile::queryAdd` (PZ-lock). The destination passes `botPushTileOk`, the
+filter shared with the monster push and the Orcsoberfest orger push: no stairs, holes, teleports, fields,
+step-in scripts, houses or solid items. The tile must be off the way and off the spot; the bot takes the one farthest
+from the spot, then the most open. The result is read back from the map. A refusal, no tile or the cap means the bot
+waits. Limits: anyone just pushed is not pushed again for 5 s (no ping-pong), a bot never pushes back whoever pushed it
+in the last 10 s, at most 3 pushes per blocker per job, and the same real player at most once per 10 s and 3 times a
+minute across all bots. NPCs are never pushed here, and a pushable monster stays the walk hook's an earlier change job. On Expert PvP
+a skull alone never blocks (only a tank or a PvP situation does), so the pushed are red-fist players and bots and PvP
+opponents. The vat re-picks a free tile instead of pushing.
+
 **Journal:**
 ```
 [WALKTHROUGH] bot= guid= through= kind=bot|player|npc|creature rule=expert|pz|nopvp|lowlevel|optional|party|npc|familiar at= state=   (<= 20/min)
 [WALKTHROUGH] 60s steps= bots= probeSkips= total= expertPvp= <rule>=<steps>...
 [CROWD] wait bot= ev= site=nest|pinata|cauldron blocker= kind= bpos= at= waitAt= open= goal= jobWaitMs=
-[CROWD] wait-end bot= ev= outcome=clear|yield|timeout ms= jobWaitMs=
+[CROWD] wait-end bot= ev= outcome=clear|yield|timeout|push ms= jobWaitMs=
 [CROWD] repick bot= ev= site=vat blocker= bpos= goal=
-[CROWD] 60s waits= clear= timeout= yield= repick= giveupUnreachable= giveupBlocked= waitMsAvg= waitMsMax= | total ...
+[CROWD] push bot= ev= site= target= kind=bot|player real=0|1 ok=0|1 why=moved|refused|moved-away|gone|roll|notile|cap|notpushable|item|pushback|approach roll=hit|miss|none tries= from= to= at=
+[CROWD] 60s waits= clear= timeout= yield= repick= giveupUnreachable= giveupBlocked= waitMsAvg= waitMsMax= rollHit= rollMiss= pushes= pushOk= pushFail= pushNoTile= pushCapped= pushCool= pushNotPushable= pushReal= | total ... pushChancePct=
 ```
 `[EVENT] cal skip ... why=blocked` is a give-up after the bounded wait. Test lane:
-the test harness (a red-fist GM in the cauldron passage, then a normal player).
+the test harness (a red-fist GM in the cauldron passage, then a normal player);
+`bewitched_push.steps` (two red-fist players on both tiles next to the cauldron edge, back on them every 30 s).
 
 ### 5x. Spell coverage
 

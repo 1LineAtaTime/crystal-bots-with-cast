@@ -1722,7 +1722,7 @@ namespace {
 				}
 				for (size_t i = 0; i < n; ++i) {
 					const auto to = g_game().map.getTile(cand[i]);
-					if (to && g_game().internalMoveCreature(orger, to, 0) == RETURNVALUE_NOERROR) {
+					if (to && botPushTileOk(orger, cand[i]) && g_game().internalMoveCreature(orger, to, 0) == RETURNVALUE_NOERROR) { // shared filter
 						pushed++;
 						pushes++;
 						break;
@@ -11255,6 +11255,12 @@ void BotEngine::eventCrowdReset(EventRun &run) {
 	run.crowdAt = {};
 	run.crowdBlocker = 0;
 	run.crowdTimedOut = false;
+	run.crowdPushApproachMs = 0; // a new job rolls again; a drag in flight is still read back (crowdPushMs)
+	run.crowdPushTries = 0;
+	run.crowdPushSeen.clear();
+	if (run.crowdPushMs == 0) {
+		run.crowdPushTarget = 0;
+	}
 }
 
 void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome) {
@@ -11266,10 +11272,12 @@ void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome)
 	run.crowdJobWaitMs += waited;
 	run.calSinceMs += waited; // the job's own timer does not count the wait
 	const bool timeout = std::strcmp(outcome, "timeout") == 0;
-	(timeout ? s_crowd60sTimeout : s_crowd60sClear)++;
-	(timeout ? s_crowdTotTimeout : s_crowdTotClear)++;
-	s_crowd60sWaitMsSum += static_cast<uint64_t>(waited);
-	s_crowd60sWaitMsMax = std::max<uint32_t>(s_crowd60sWaitMsMax, static_cast<uint32_t>(waited));
+	if (std::strcmp(outcome, "push") != 0) { // a wait ended by the bot's own push is counted in the push counters
+		(timeout ? s_crowd60sTimeout : s_crowd60sClear)++;
+		(timeout ? s_crowdTotTimeout : s_crowdTotClear)++;
+		s_crowd60sWaitMsSum += static_cast<uint64_t>(waited);
+		s_crowd60sWaitMsMax = std::max<uint32_t>(s_crowd60sWaitMsMax, static_cast<uint32_t>(waited));
+	}
 	if (crowdLog() || timeout) {
 		g_logger().info("[CROWD] wait-end bot='{}' guid={} ev={} outcome={} ms={} jobWaitMs={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 		                outcome, waited, run.crowdJobWaitMs, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
@@ -11279,6 +11287,274 @@ void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome)
 	run.crowdBlocker = 0;
 	run.calWalkMs = 0; // walk on at once
 	bot.hasWalkTarget = false;
+}
+
+// =============================================================================================
+// Crowd push: shove the blocker one tile aside, as a player would
+// =============================================================================================
+// A character the server will not let the bot through (a red-fist tank, a PvP opponent) can still be PUSHED by anyone
+// next to him (Push: every player is pushable, never out of a protection zone). So before (and while) it
+// waits, a bot rolls botCrowdPushChancePct once per blocker; on a hit it walks up to him along the creature-blind path
+// (at most CROWD_PUSH_REACH steps) and drags him through the client's own entry, Game::playerMoveThing: the push runs
+// after pushDelay with every stock check (isPushable = not walking and no CannotBePushed flag, ghost, adjacency, throw
+// range, BLOCKPATH, somebody on the tile, the PZ / no-PvP exit, Player:onMoveCreature, Tile::queryAdd). The tile is
+// botPushTileOk (no stairs, holes, teleports, fields, step-in scripts, houses) off the way and off the spot, the most open
+// one farthest from the spot. The result is read back from the map (`[CROWD] push ... ok=1|0`). A miss, a refusal or no
+// tile -> the wait. Limits: one push per creature per CROWD_PUSH_TARGET_COOL_MS by anyone (no ping-pong), never back
+// at whoever pushed the bot, CROWD_PUSH_TRIES per blocker per job, and a real player at most once per 10 s and 3 times a
+// minute across all bots (a bot shoving a player nonstop looks hostile).
+namespace {
+	constexpr int64_t CROWD_PUSH_TARGET_COOL_MS = 5000;
+	constexpr int64_t CROWD_PUSH_BACK_MS = 10000;
+	constexpr int64_t CROWD_PUSH_REAL_GAP_MS = 10000;
+	constexpr size_t CROWD_PUSH_REAL_PER_MIN = 3;
+	constexpr uint8_t CROWD_PUSH_TRIES = 3;
+	constexpr int32_t CROWD_PUSH_REACH = 4;
+	constexpr int64_t CROWD_PUSH_APPROACH_MS = 6000;
+	constexpr int64_t CROWD_PUSH_RESOLVE_EXTRA_MS = 1500; // past pushDelay: the walk event (+ a 600 ms re-task when busy)
+	constexpr uint16_t CREATURE_CLIENT_ID = 99; // what the client sends as the item id of a dragged creature
+	struct CrowdPushedMark {
+		int64_t ms = 0;
+		uint32_t by = 0;
+	};
+	std::unordered_map<uint32_t, CrowdPushedMark> s_crowdPushed; // creature id -> last pushed, by whom
+	std::unordered_map<uint32_t, std::vector<int64_t>> s_crowdRealPushes; // real player guid -> pushes in the last minute
+	const char* crowdKind(const std::shared_ptr<Creature> &c) {
+		if (const auto p = c ? c->getPlayer() : nullptr) {
+			return p->isBotPlayer() ? "bot" : "player";
+		}
+		return c && c->getMonster() ? "monster" : "npc";
+	}
+}
+
+void BotEngine::crowdPushNote(const BotState &bot, const EventRun &run, const char* site, const std::shared_ptr<Creature> &target, bool ok,
+                              const char* why, bool force) {
+	if (!force && !crowdLog()) {
+		return;
+	}
+	const Position &f = run.crowdPushFrom, &t = run.crowdPushTo;
+	g_logger().info("[CROWD] push bot='{}' guid={} ev={} site={} target='{}' kind={} real={} ok={} why={} roll={} tries={} from=({},{},{}) to=({},{},{}) "
+	                "at=({},{},{})",
+	                bot.name, bot.guid, botevent::eventName(run.ev), site, target ? target->getName() : std::string("?"), crowdKind(target),
+	                run.crowdPushReal ? 1 : 0, ok ? 1 : 0, why, std::strcmp(why, "notpushable") == 0 ? "none" : (run.crowdPushHit ? "hit" : "miss"),
+	                run.crowdPushTries, f.x, f.y, f.z, t.x, t.y, t.z,
+	                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+}
+
+BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const Position &goal, int32_t dist,
+                                               const BotBlockProbe &pr, const char* site) {
+	if (pr.kind != BotBlockProbe::Kind::CREATURE || run.crowdPushMs != 0) {
+		return CrowdPush::NONE;
+	}
+	const auto target = g_game().getCreatureByID(pr.blockerId);
+	if (!target || target->isRemoved()) {
+		return CrowdPush::NONE;
+	}
+	const auto tp = target->getPlayer();
+	if (!tp) {
+		// a pushable monster is the walk hook's an earlier change push; an NPC is never shoved
+		return CrowdPush::NONE;
+	}
+	const int64_t now = OTSYS_TIME();
+	// a new blocker: keep the last one's roll and tries for this job, take this one's if he was seen before
+	const bool fresh = run.crowdPushTarget != pr.blockerId;
+	bool seen = false;
+	if (fresh) {
+		if (run.crowdPushTarget != 0) {
+			auto it = std::ranges::find(run.crowdPushSeen, run.crowdPushTarget, &EventRun::CrowdPushSeen::id);
+			if (it == run.crowdPushSeen.end()) {
+				run.crowdPushSeen.push_back({ run.crowdPushTarget, run.crowdPushHit, run.crowdPushTries });
+			} else {
+				it->hit = run.crowdPushHit;
+				it->tries = run.crowdPushTries;
+			}
+		}
+		run.crowdPushTarget = pr.blockerId;
+		run.crowdPushTargetGuid = tp->getGUID();
+		run.crowdPushApproachMs = 0;
+		run.crowdPushReal = !tp->isBotPlayer();
+		run.crowdPushFrom = target->getPosition();
+		run.crowdPushTo = {};
+		run.crowdPushHit = false;
+		run.crowdPushTries = 0;
+		if (const auto it = std::ranges::find(run.crowdPushSeen, pr.blockerId, &EventRun::CrowdPushSeen::id); it != run.crowdPushSeen.end()) {
+			run.crowdPushHit = it->hit;
+			run.crowdPushTries = it->tries;
+			seen = true;
+		}
+	}
+	// the stock drag refuses a CannotBePushed character (a GM, a tutor) whatever the bot does: no roll, no walk up, the wait
+	if (tp->hasFlag(PlayerFlags_t::CannotBePushed)) {
+		if (fresh && !seen) {
+			run.crowdPushTries = CROWD_PUSH_TRIES;
+			s_crowd60sPushNotPushable++;
+			crowdPushNote(bot, run, site, target, false, "notpushable", false);
+		}
+		return CrowdPush::NONE;
+	}
+	// once per blocker per job: a hit pushes, a miss waits (botCrowdPushChancePct, 0 = pure)
+	if (fresh && !seen) {
+		const int32_t pct = std::clamp(static_cast<int32_t>(g_configManager().getNumber(BOT_CROWD_PUSH_CHANCE_PCT)), 0, 100);
+		run.crowdPushHit = pct > 0 && uniform_random(1, 100) <= pct;
+		(run.crowdPushHit ? s_crowd60sRollHit : s_crowd60sRollMiss)++;
+		(run.crowdPushHit ? s_crowdTotRollHit : s_crowdTotRollMiss)++;
+		if (!run.crowdPushHit) {
+			crowdPushNote(bot, run, site, target, false, "roll", false);
+		}
+	}
+	if (!run.crowdPushHit || run.crowdPushTries >= CROWD_PUSH_TRIES || !player->listWalkDir.empty()) {
+		return CrowdPush::NONE;
+	}
+	const Position here = player->getPosition();
+	const Position b = target->getPosition();
+	run.crowdPushFrom = b;
+	run.crowdPushTo = {};
+	if (b.z != here.z || target->isInGhostMode()) {
+		return CrowdPush::NONE;
+	}
+	if (evCheb(b, here) > 1) {
+		// walk up to him along the blind path (the tiles before him hold nobody the bot may not pass)
+		if (pr.blockIdx < 1 || pr.blockIdx > CROWD_PUSH_REACH || pr.blockerPos != b) {
+			return CrowdPush::NONE;
+		}
+		if (run.crowdPushApproachMs == 0) {
+			run.crowdPushApproachMs = now + CROWD_PUSH_APPROACH_MS;
+			run.crowdWalkMs = now;
+			goTo(bot, pr.path[static_cast<size_t>(pr.blockIdx - 1)], 0);
+		}
+		return CrowdPush::HOLD;
+	}
+	run.crowdPushApproachMs = 0;
+	// the stock refusals a bot can see coming (it has no client to read the cancel message from)
+	if (!target->isPushable() || !player->canDoAction()) {
+		return CrowdPush::NONE; // he is mid-step, or the bot is exhausted: the next probe
+	}
+	const auto tile = target->getTile();
+	if (!tile || tile->getTopVisibleCreature(player) != target) {
+		return CrowdPush::NONE; // the drag takes the top creature of the tile: not him
+	}
+	if (const auto it = tile->getTopDownItem(); it && it->isMovable()) {
+		run.crowdPushTries = CROWD_PUSH_TRIES; // the drag would take the item, not him
+		crowdPushNote(bot, run, site, target, false, "item", false);
+		return CrowdPush::NONE;
+	}
+	if (const auto it = s_crowdPushed.find(target->getID()); it != s_crowdPushed.end() && now - it->second.ms < CROWD_PUSH_TARGET_COOL_MS) {
+		s_crowd60sPushCool++;
+		return CrowdPush::NONE; // just pushed by somebody: let him settle
+	}
+	if (const auto it = s_crowdPushed.find(player->getID()); it != s_crowdPushed.end() && it->second.by == target->getID()
+	    && now - it->second.ms < CROWD_PUSH_BACK_MS) {
+		run.crowdPushTries = CROWD_PUSH_TRIES; // he just pushed this bot: no shoving match
+		s_crowd60sPushCool++;
+		crowdPushNote(bot, run, site, target, false, "pushback", false);
+		return CrowdPush::NONE;
+	}
+	if (run.crowdPushReal) {
+		auto &dq = s_crowdRealPushes[tp->getGUID()];
+		std::erase_if(dq, [now](int64_t t) { return now - t >= 60000; });
+		if ((!dq.empty() && now - dq.back() < CROWD_PUSH_REAL_GAP_MS) || dq.size() >= CROWD_PUSH_REAL_PER_MIN) {
+			s_crowd60sPushCap++;
+			crowdPushNote(bot, run, site, target, false, "cap", false);
+			return CrowdPush::NONE;
+		}
+	}
+	// where to: a free tile next to him, off the way and off the spot, the farthest from the spot, the most open
+	auto onWay = [&](const Position &p) {
+		return std::find(pr.path.begin(), pr.path.end(), p) != pr.path.end();
+	};
+	Position to;
+	int32_t bestScore = INT32_MIN;
+	for (int32_t dx = -1; dx <= 1; ++dx) {
+		for (int32_t dy = -1; dy <= 1; ++dy) {
+			if (!dx && !dy) {
+				continue;
+			}
+			const Position q(static_cast<uint16_t>(b.x + dx), static_cast<uint16_t>(b.y + dy), b.z);
+			if (q == here || (goal.z == q.z && evCheb(q, goal) <= dist) || onWay(q) || !botPushTileOk(target, q)) {
+				continue;
+			}
+			const int32_t score = std::min(evCheb(q, goal), 8) * 3 + std::min(crowdOpenness(q), CROWD_OPEN_OK) * 2 + (evCheb(q, here) > 1 ? 1 : 0);
+			if (score > bestScore) {
+				bestScore = score;
+				to = q;
+			}
+		}
+	}
+	if (to.x == 0) {
+		run.crowdPushTries = CROWD_PUSH_TRIES;
+		s_crowd60sPushNoTile++;
+		crowdPushNote(bot, run, site, target, false, "notile", run.crowdPushReal);
+		return CrowdPush::NONE;
+	}
+	run.crowdPushTo = to;
+	run.crowdPushMs = now;
+	run.crowdPushTries++;
+	g_game().playerMoveThing(player->getID(), b, CREATURE_CLIENT_ID, 0, to, 1);
+	if (s_crowdPushed.size() > 512) {
+		std::erase_if(s_crowdPushed, [now](const auto &kv) { return now - kv.second.ms > 60000; });
+	}
+	s_crowdPushed[target->getID()] = { now, player->getID() };
+	if (run.crowdPushReal) {
+		s_crowdRealPushes[tp->getGUID()].push_back(now);
+		s_crowd60sPushReal++;
+		s_crowdTotPushReal++;
+	}
+	s_crowd60sPush++;
+	s_crowdTotPush++;
+	return CrowdPush::HOLD;
+}
+
+BotEngine::CrowdPush BotEngine::eventCrowdPushResolve(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const Position &goal,
+                                                      int32_t dist, const char* site) {
+	const int64_t now = OTSYS_TIME();
+	const auto target = g_game().getCreatureByID(run.crowdPushTarget);
+	if (run.crowdPushMs != 0) {
+		// a drag in flight: did he land where the bot put him?
+		const Position at = target ? target->getPosition() : Position();
+		if (target && at == run.crowdPushTo) {
+			run.crowdPushMs = 0;
+			s_crowd60sPushOk++;
+			s_crowdTotPushOk++;
+			crowdPushNote(bot, run, site, target, true, "moved", run.crowdPushReal);
+			bot.hasWalkTarget = false;
+			run.calWalkMs = 0; // walk on at once
+			return CrowdPush::GO;
+		}
+		if (target && at == run.crowdPushFrom && now - run.crowdPushMs < g_configManager().getNumber(PUSH_DELAY) + CROWD_PUSH_RESOLVE_EXTRA_MS) {
+			return CrowdPush::HOLD; // pushDelay, then the walk event
+		}
+		run.crowdPushMs = 0;
+		s_crowd60sPushFail++;
+		s_crowdTotPushFail++;
+		crowdPushNote(bot, run, site, target, false, !target ? "gone" : (at == run.crowdPushFrom ? "refused" : "moved-away"), run.crowdPushReal);
+		return CrowdPush::NONE; // refused (or he walked off himself): the wait re-probes
+	}
+	if (run.crowdPushApproachMs != 0) {
+		const Position here = player->getPosition();
+		if (!target || target->getPosition().z != here.z) {
+			run.crowdPushApproachMs = 0;
+			return CrowdPush::NONE;
+		}
+		if (evCheb(target->getPosition(), here) <= 1) {
+			const BotBlockProbe pr = probeBotBlocker(bot, goal, dist);
+			if (pr.kind == BotBlockProbe::Kind::NONE) {
+				return CrowdPush::HOLD; // probe deferred this tick
+			}
+			run.crowdPushApproachMs = 0;
+			if (pr.kind != BotBlockProbe::Kind::CREATURE || pr.blockerId != run.crowdPushTarget) {
+				return CrowdPush::NONE; // the way is open now, or somebody else is in it: the normal walk / wait decides
+			}
+			return eventCrowdPush(bot, run, player, goal, dist, pr, site);
+		}
+		if (now >= run.crowdPushApproachMs) {
+			run.crowdPushApproachMs = 0;
+			run.crowdPushTries = CROWD_PUSH_TRIES;
+			crowdPushNote(bot, run, site, target, false, "approach", false);
+			return CrowdPush::NONE;
+		}
+		return CrowdPush::HOLD;
+	}
+	return CrowdPush::NONE;
 }
 
 BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const Position &goal, int32_t dist,
@@ -11291,6 +11567,25 @@ BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, con
 	}
 	if (run.crowdTimedOut) {
 		return CrowdStep::TIMEOUT;
+	}
+	// a push (or the walk up to the blocker) in flight decides first
+	if (run.crowdPushMs != 0 || run.crowdPushApproachMs != 0) {
+		const auto ps = eventCrowdPushResolve(bot, run, player, goal, dist, site);
+		if (ps == CrowdPush::HOLD) {
+			return CrowdStep::HOLD;
+		}
+		if (ps == CrowdPush::GO) {
+			eventCrowdEnd(bot, run, "push");
+			run.crowdProbeMs = 0;
+			run.crowdMovedMs = now; // a fresh stall window before the next look
+			return CrowdStep::GO;
+		}
+		if (run.crowdSinceMs == 0) {
+			// no push (refused, the walk up failed, nothing to push): look again NOW, so the bot waits as (the
+			// wait pauses the job timer) instead of walking on into the same blocker until the job times out
+			run.crowdMovedMs = now - CROWD_STALL_MS;
+			run.crowdProbeMs = 0;
+		}
 	}
 	const bool arrived = goal.z == here.z && evCheb(goal, here) <= dist;
 	const bool nearGoal = goal.x != 0 && goal.z == here.z && evCheb(goal, here) <= 14;
@@ -11320,6 +11615,10 @@ BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, con
 				return res == BotYieldResult::QUEUED ? CrowdStep::GO : CrowdStep::HOLD;
 			}
 		}
+		// push him aside (once-per-blocker roll); no push -> the wait below
+		if (eventCrowdPush(bot, run, player, goal, dist, pr, site) == CrowdPush::HOLD) {
+			return CrowdStep::HOLD;
+		}
 		run.crowdSinceMs = now;
 		run.crowdBlocker = pr.blockerId;
 		run.crowdAt = crowdWaitTile(bot, player, goal, pr);
@@ -11348,6 +11647,10 @@ BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, con
 				s_crowd60sYield++;
 				eventCrowdEnd(bot, run, "yield");
 				return CrowdStep::GO;
+			}
+			// a new blocker rolls; a hit with tries left pushes (the bot stands still while the drag runs)
+			if (pr.kind == BotBlockProbe::Kind::CREATURE && eventCrowdPush(bot, run, player, goal, dist, pr, site) == CrowdPush::HOLD) {
+				return CrowdStep::HOLD;
 			}
 		} else {
 			eventCrowdEnd(bot, run, "clear");

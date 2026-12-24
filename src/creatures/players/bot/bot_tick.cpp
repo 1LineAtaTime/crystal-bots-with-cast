@@ -5705,10 +5705,18 @@ void BotEngine::tick() {
 				g_logger().info("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
 					s_wt60sProbeSkips, s_wtTotalSteps, g_game().isExpertPvp() ? 1 : 0, by);
 				g_logger().info("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
-					"| total waits={} clear={} timeout={} repick={} giveupUnreachable={} giveupBlocked={}",
+					"rollHit={} rollMiss={} pushes={} pushOk={} pushFail={} pushNoTile={} pushCapped={} pushCool={} pushNotPushable={} pushReal={} "
+					"| total waits={} clear={} timeout={} repick={} giveupUnreachable={} giveupBlocked={} rollHit={} rollMiss={} pushes={} pushOk={} "
+					"pushFail={} pushReal={} pushChancePct={}",
 					s_crowd60sWaits, s_crowd60sClear, s_crowd60sTimeout, s_crowd60sYield, s_crowd60sRepick, s_crowd60sGiveUnreach, s_crowd60sGiveBlocked,
 					(s_crowd60sClear + s_crowd60sTimeout) ? s_crowd60sWaitMsSum / (s_crowd60sClear + s_crowd60sTimeout) : 0, s_crowd60sWaitMsMax,
-					s_crowdTotWaits, s_crowdTotClear, s_crowdTotTimeout, s_crowdTotRepick, s_crowdTotGiveUnreach, s_crowdTotGiveBlocked);
+					s_crowd60sRollHit, s_crowd60sRollMiss, s_crowd60sPush, s_crowd60sPushOk, s_crowd60sPushFail, s_crowd60sPushNoTile, s_crowd60sPushCap,
+					s_crowd60sPushCool, s_crowd60sPushNotPushable, s_crowd60sPushReal,
+					s_crowdTotWaits, s_crowdTotClear, s_crowdTotTimeout, s_crowdTotRepick, s_crowdTotGiveUnreach, s_crowdTotGiveBlocked,
+					s_crowdTotRollHit, s_crowdTotRollMiss, s_crowdTotPush, s_crowdTotPushOk, s_crowdTotPushFail, s_crowdTotPushReal,
+					g_configManager().getNumber(BOT_CROWD_PUSH_CHANCE_PCT));
+				s_crowd60sRollHit = s_crowd60sRollMiss = s_crowd60sPush = s_crowd60sPushOk = s_crowd60sPushFail = s_crowd60sPushNoTile = 0;
+				s_crowd60sPushCap = s_crowd60sPushCool = s_crowd60sPushNotPushable = s_crowd60sPushReal = 0;
 				s_wt60sSteps = s_wt60sProbeSkips = s_wt60sLogs = 0;
 				s_wt60sBots.clear();
 				s_wt60sBy.clear();

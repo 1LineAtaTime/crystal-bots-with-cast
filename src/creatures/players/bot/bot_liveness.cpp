@@ -640,13 +640,9 @@ CreaturePush BotEngine::pushBlockingCreature(BotState& bot, const std::shared_pt
 			if (p == from || std::ranges::find(keepFree, p) != keepFree.end()) {
 				continue;
 			}
-			const auto t = g_game().map.getTile(p);
 			// The drag's own checks (BLOCKPATH, PZ, someone there) plus what a player would not do to a
-			// monster: stairs / holes / teleports, a step-in script cell, a house, a magic field.
-			if (!t || !t->getGround() || t->getHouse() || t->hasFlag(TILESTATE_BLOCKSOLID) || t->hasFlag(TILESTATE_BLOCKPATH)
-			    || t->hasFlag(TILESTATE_FLOORCHANGE) || t->hasFlag(TILESTATE_TELEPORT) || t->hasFlag(TILESTATE_PROTECTIONZONE)
-			    || t->hasFlag(TILESTATE_MAGICFIELD) || t->getCreatureCount() > 0 || isStepTriggerCell(p)
-			    || t->queryAdd(0, monster, 1, 0) != RETURNVALUE_NOERROR) {
+			// monster: stairs / holes / teleports, a step-in script cell, a house, a magic field (shared filter).
+			if (!botPushTileOk(monster, p)) {
 				continue;
 			}
 			// Sideways first (off the line the bot walks), then back beside the bot, then ahead.

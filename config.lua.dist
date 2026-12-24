@@ -1417,6 +1417,13 @@ botEventPerformMinSec = 600
 botEventPerformMaxSec = 1500
 -- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
 botEventRetreatHpPct = 35
+-- Crowded event spots: a bot blocked on the way to its spot (the Bewitched cauldron, a Spring nest, a piñata) by
+-- somebody the server will not let it walk through (a red-fist tank, a PvP opponent) rolls this chance once per blocker.
+-- On a hit it pushes him one tile aside, as a player would: the stock drag (pushDelay, adjacency, nobody pushed out of
+-- a PZ, never onto stairs, holes or fields), at most one push of the same real player per 10 s and 3 per minute.
+-- On a miss, or when no push is possible, it waits beside the way (up to 5 min). 0 = never push, 100 = always try.
+botCrowdPushChancePct = 70
+
 -- Rathleton (Oramond) voting: bots spend voting rights at Marvin's tally like players do
 -- (the same KV tallies, the same rank gates: shortcut for everyone, dungeon from Commoner = 50
 -- votes cast, boss from Inhabitant, raid from Citizen). Bots don't do the Oramond tasks, so a bot

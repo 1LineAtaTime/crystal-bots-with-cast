@@ -3260,6 +3260,12 @@ inline uint32_t s_crowd60sWaits = 0, s_crowd60sClear = 0, s_crowd60sTimeout = 0,
 inline uint64_t s_crowd60sWaitMsSum = 0;
 inline uint64_t s_crowdTotWaits = 0, s_crowdTotClear = 0, s_crowdTotTimeout = 0, s_crowdTotRepick = 0, s_crowdTotGiveUnreach = 0,
                 s_crowdTotGiveBlocked = 0;
+// Crowd push ([CROWD] push lines, the push part of [CROWD] 60s): rolls once per blocker (botCrowdPushChancePct),
+// drags issued / landed / refused by the server, refused before the drag (no tile, a real player's cap, the target's
+// cooldown, not pushable), and the pushes of a real (human) player.
+inline uint32_t s_crowd60sRollHit = 0, s_crowd60sRollMiss = 0, s_crowd60sPush = 0, s_crowd60sPushOk = 0, s_crowd60sPushFail = 0,
+                s_crowd60sPushNoTile = 0, s_crowd60sPushCap = 0, s_crowd60sPushCool = 0, s_crowd60sPushNotPushable = 0, s_crowd60sPushReal = 0;
+inline uint64_t s_crowdTotRollHit = 0, s_crowdTotRollMiss = 0, s_crowdTotPush = 0, s_crowdTotPushOk = 0, s_crowdTotPushFail = 0, s_crowdTotPushReal = 0;
 inline uint32_t s_yield60sAsked = 0, s_yield60sMoved = 0, s_yield60sNoTile = 0, s_yield60sWaits = 0;
 // #490: a party-hunt FOLLOWER (state PARTY, not the leader) standing still gives way like an idle bot.
 // Before, PARTY was never moved: three awake parties queueing for the Rotten Blood shovel hole in the
@@ -6592,6 +6598,30 @@ inline bool botIsStepTriggerCell(const Position& p) {
 	return false;
 }
 
+// May a bot push `target` onto `p`? One filter for every bot push (pushBlockingCreature's monsters, the
+// crowd push of players and bots), so the rules cannot drift between copies. First the stock drag's own refusals
+// (Game::playerMoveCreature): BLOCKPATH, somebody on the tile, a creature in a PZ / no-PvP zone kept inside it; then
+// Tile::queryAdd for this creature (what internalMoveCreature asks: PZ-lock, a monster's PZ / field rules). Then what a
+// player would not do to anyone: stairs / holes / teleports, a step-in script cell, a house, a magic field (fire,
+// poison, energy), a solid item. A monster never goes into a PZ (Push); a player may, never out of one.
+inline bool botPushTileOk(const std::shared_ptr<Creature>& target, const Position& p) {
+	const auto t = g_game().map.getTile(p);
+	if (!t || !t->getGround() || t->getHouse() || t->hasFlag(TILESTATE_BLOCKSOLID) || t->hasFlag(TILESTATE_BLOCKPATH)
+	    || t->hasFlag(TILESTATE_FLOORCHANGE) || t->hasFlag(TILESTATE_TELEPORT) || t->hasFlag(TILESTATE_MAGICFIELD) || t->getCreatureCount() > 0
+	    || botIsStepTriggerCell(p)) {
+		return false;
+	}
+	const bool pz = t->hasFlag(TILESTATE_PROTECTIONZONE);
+	if (target->getMonster() && pz) {
+		return false;
+	}
+	const auto zone = target->getZoneType();
+	if ((zone == ZONE_PROTECTION && !pz) || (zone == ZONE_NOPVP && !t->hasFlag(TILESTATE_NOPVPZONE))) {
+		return false; // stock: RETURNVALUE_NOTPOSSIBLE
+	}
+	return t->queryAdd(0, target, 1, 0) == RETURNVALUE_NOERROR;
+}
+
 // #420: keep-distance moves (retreat, kite backtrack, band approach) must never step on a floor change, a
 // teleport, or a step-in MoveEvent cell: 2068's retreat near (33183,31193,7) stepped on a MoveEvent
 // teleport and landed on z14 (68 tiles away), which broke the whole LEAVING leg. `[CHASE] 60s hazard=`
@@ -9368,6 +9398,20 @@ private:
 		Position crowdAt {}, crowdLastPos {};
 		uint32_t crowdBlocker = 0;
 		bool crowdTimedOut = false;
+		// crowd push (eventCrowdPush): the blocker the roll was made for and its result, the pushes tried on him this
+		// job, the drag in flight (sent at, from, to, a real player?), and the walk up to him (until when).
+		uint32_t crowdPushTarget = 0, crowdPushTargetGuid = 0;
+		bool crowdPushHit = false, crowdPushReal = false;
+		uint8_t crowdPushTries = 0;
+		int64_t crowdPushMs = 0, crowdPushApproachMs = 0;
+		Position crowdPushFrom {}, crowdPushTo {};
+		struct CrowdPushSeen {
+			uint32_t id = 0;
+			bool hit = false;
+			uint8_t tries = 0;
+		};
+		std::vector<CrowdPushSeen> crowdPushSeen; // this job's blockers: the roll and the tries kept, so a bot that sees
+		                                          // two blockers in turn never rolls twice for the same one
 	};
 	// what eventCrowdStep tells the event's walk: GO on walking, HOLD (waiting beside the way this tick), REPICK
 	// (blocked: take another free spot), TIMEOUT (the bounded wait is spent: give the spot up as `blocked`).
@@ -9498,6 +9542,15 @@ private:
 	CrowdStep eventCrowdStep(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist, const char* site,
 	                         bool repick); //
 	void eventCrowdEnd(BotState& bot, EventRun& run, const char* outcome); //
+	// try to push the blocker of `pr` one tile aside (stock drag). GO = pushed, walk on; HOLD = a push or the walk up
+	// to the blocker is in flight; NONE = no push (roll missed, not possible, capped): the caller waits as in.
+	enum class CrowdPush : uint8_t { NONE, HOLD, GO };
+	CrowdPush eventCrowdPush(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist,
+	                         const BotBlockProbe& pr, const char* site);
+	CrowdPush eventCrowdPushResolve(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist,
+	                                const char* site);
+	void crowdPushNote(const BotState& bot, const EventRun& run, const char* site, const std::shared_ptr<Creature>& target, bool ok, const char* why,
+	                   bool force);
 	void eventCrowdReset(EventRun& run); // a new job
 	bool eventCalGiveUp(BotState& bot, EventRun& run, const Position& goal, int32_t dist, const char* why); // true = blocked, not unreachable
 	Position crowdWaitTile(BotState& bot, const std::shared_ptr<Player>& player, const Position& goal, const BotBlockProbe& pr); //

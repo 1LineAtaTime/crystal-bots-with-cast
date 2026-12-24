@@ -1107,6 +1107,11 @@
 	INT (BOT_EVENT_PERFORM_MAX_SEC,        "botEventPerformMaxSec",         1500)     \
 	/* below this HP percent a bot leaves the fight (retreat) */                      \
 	INT (BOT_EVENT_RETREAT_HP_PCT,         "botEventRetreatHpPct",          35)       \
+	/* A bot blocked on the way to an event spot by somebody it may not walk    \
+	   through rolls this once per blocker: hit = push him a tile aside through the   \
+	   stock drag, miss (or no push possible) = the wait beside the way.         \
+	   0 = never push, 100 = always try */                                           \
+	INT (BOT_CROWD_PUSH_CHANCE_PCT,        "botCrowdPushChancePct",         70)       \
 	/* Bots spend Oramond voting rights at Marvin's tally (the real KV, the     \
 	   rank gates kept), spread over each 14-day period: data/scripts/bot_events/      \
 	   oramond_voting.lua */                                                         \
