@@ -32,7 +32,7 @@ worldId = 1
 worldType = "pvp"
 -- NOTE: expertPvp enables the Expert PvP rules (pvp modes, pvp situations, players walk through each other) on top of worldType.
 -- It only applies to "pvp" and "pvp-enforced" worlds (on "pvp-enforced" every player always fights with red fist),
--- every other world type ignores it. With false every world keeps the classic rules.
+-- every other world type ignores it. With false (or without this line) every world keeps the classic rules.
 expertPvp = true
 worldLocation = "South America"
 

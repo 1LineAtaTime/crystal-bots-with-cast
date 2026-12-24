@@ -1476,9 +1476,12 @@ bool Player::isBotRaidMate(const std::shared_ptr<Player> &other) const {
 	return isBotPlayer() && other && other->isBotPlayer() && isBotEngineReady() && g_botEngine().areRaidMates(getGUID(), other->getGUID());
 }
 
-bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
+// FORK(bot) the rule of canWalkthrough without its bump counters, read-only, so the bot planner can ask the
+// server's own decision (Map::canWalkTo, BotEngine) instead of re-implementing it. BUMP = the classic rule (PZ, no-PvP,
+// protection level, Optional PvP): the step goes through on the 2nd/3rd bump within 2 s, see canWalkthrough.
+WalkthroughRule Player::walkthroughRule(const std::shared_ptr<Creature> &creature) {
 	if (group->access || creature->isInGhostMode()) {
-		return true;
+		return WalkthroughRule::YES;
 	}
 
 	const auto &player = creature->getPlayer();
@@ -1486,9 +1489,9 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 	const auto &npc = creature->getNpc();
 	if (monster) {
 		if (!monster->isFamiliar()) {
-			return false;
+			return WalkthroughRule::NO;
 		}
-		return true;
+		return WalkthroughRule::YES;
 	}
 
 	if (player) {
@@ -1496,7 +1499,7 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 		if (isBotPlayer() && player->isBotPlayer()) {
 			auto myParty = getParty();
 			if (myParty && myParty == player->getParty()) {
-				return true;
+				return WalkthroughRule::YES;
 			}
 		}
 
@@ -1506,39 +1509,27 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 			// A bot goes around a tank instead of into him: contact would open a fight
 			// (Game::internalMoveCreature), and the step would be refused anyway.
 			if (isBotPlayer() && isExpertPvpTankFor(player)) {
-				return false;
+				return WalkthroughRule::NO;
 			}
 			const auto &expertTileGround = playerTile ? playerTile->getGround() : nullptr;
-			return !isInPvpSituationWith(player) && expertTileGround && expertTileGround->hasWalkStack();
+			return !isInPvpSituationWith(player) && expertTileGround && expertTileGround->hasWalkStack() ? WalkthroughRule::YES : WalkthroughRule::NO;
 		}
 
 		if (!playerTile || (!playerTile->hasFlag(TILESTATE_NOPVPZONE) && !playerTile->hasFlag(TILESTATE_PROTECTIONZONE) && player->getLevel() > static_cast<uint32_t>(g_configManager().getNumber(PROTECTION_LEVEL)) && g_game().worlds().getCurrentWorld()->type != WORLDTYPE_OPTIONAL)) {
-			return false;
+			return WalkthroughRule::NO;
 		}
 
 		const auto &playerTileGround = playerTile->getGround();
 		if (!playerTileGround || !playerTileGround->hasWalkStack()) {
-			return false;
+			return WalkthroughRule::NO;
 		}
 
-		const auto &thisPlayer = getPlayer();
-		if ((OTSYS_TIME() - lastWalkthroughAttempt) > 2000) {
-			thisPlayer->setLastWalkthroughAttempt(OTSYS_TIME());
-			return false;
-		}
-
-		if (creature->getPosition() != lastWalkthroughPosition) {
-			thisPlayer->setLastWalkthroughPosition(creature->getPosition());
-			return false;
-		}
-
-		thisPlayer->setLastWalkthroughPosition(creature->getPosition());
-		return true;
+		return WalkthroughRule::BUMP;
 	} else if (npc) {
 		const auto &tile = npc->getTile();
 		const auto &houseTile = std::dynamic_pointer_cast<HouseTile>(tile);
 		if (houseTile != nullptr) {
-			return true;
+			return WalkthroughRule::YES;
 		}
 		// Bot players may squeeze past an NPC standing in a protection / no-pvp zone, mirroring
 		// the player-vs-player PZ walkthrough rule above. In a PZ the bot's A* already routes
@@ -1548,12 +1539,43 @@ bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
 		// Non-PZ corridors are handled engine-side by BotEngine::tryStepPastBlockingNpc, so this
 		// stays scoped to PZ/NOPVP and never lets bots phase through NPCs in the open world.
 		if (isBotPlayer() && tile && (tile->hasFlag(TILESTATE_PROTECTIONZONE) || tile->hasFlag(TILESTATE_NOPVPZONE))) {
-			return true;
+			return WalkthroughRule::YES;
 		}
+		return WalkthroughRule::NO;
+	}
+
+	return WalkthroughRule::NO;
+}
+
+bool Player::canWalkthrough(const std::shared_ptr<Creature> &creature) {
+	const auto rule = walkthroughRule(creature);
+	if (rule != WalkthroughRule::BUMP) {
+		return rule == WalkthroughRule::YES;
+	}
+
+	const auto &thisPlayer = getPlayer();
+	if ((OTSYS_TIME() - lastWalkthroughAttempt) > 2000) {
+		thisPlayer->setLastWalkthroughAttempt(OTSYS_TIME());
 		return false;
 	}
 
-	return false;
+	if (creature->getPosition() != lastWalkthroughPosition) {
+		thisPlayer->setLastWalkthroughPosition(creature->getPosition());
+		return false;
+	}
+
+	thisPlayer->setLastWalkthroughPosition(creature->getPosition());
+	return true;
+}
+
+bool Player::wouldWalkthrough(const std::shared_ptr<Creature> &creature) {
+	if (!creature || creature.get() == this || isAccessPlayer()) {
+		return true;
+	}
+	if (creature->getPlayer() && !g_configManager().getBoolean(WALK_THROUGH_PLAYERS)) {
+		return false;
+	}
+	return walkthroughRule(creature) != WalkthroughRule::NO;
 }
 
 bool Player::canWalkthroughEx(const std::shared_ptr<Creature> &creature) const {

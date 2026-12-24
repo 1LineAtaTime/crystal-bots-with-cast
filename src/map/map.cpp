@@ -596,6 +596,17 @@ std::shared_ptr<Tile> Map::canWalkTo(const std::shared_ptr<Creature> &creature, 
 			flags |= FLAG_IGNOREBLOCKITEM;
 			if (tile && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
 				flags |= FLAG_IGNOREBLOCKCREATURE;
+			} else if (const CreatureVector* creatures = tile ? tile->getCreatures() : nullptr; creatures && !creatures->empty()) {
+				// A creature blocks the plan exactly when the server would refuse the step for good
+				// (Player::wouldWalkthrough: Expert PvP pass-through, no-PvP tiles, protection level, Optional
+				// PvP, same-party bots). Asked read-only: Tile::queryAdd would call canWalkthrough, whose bump
+				// counters every planned tile used to advance, so the planner saw a passable player as a wall.
+				for (const auto &tileCreature : *creatures) {
+					if (tileCreature != creature && !player->wouldWalkthrough(tileCreature)) {
+						return nullptr;
+					}
+				}
+				flags |= FLAG_IGNOREBLOCKCREATURE;
 			}
 		}
 		if (!tile || tile->queryAdd(0, creature, 1, flags) != RETURNVALUE_NOERROR) {

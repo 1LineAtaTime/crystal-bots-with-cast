@@ -4715,6 +4715,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 				if (tile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH_ALT)) result += "FC_SOUTH_ALT ";
 				if (tile->hasFlag(TILESTATE_FLOORCHANGE_EAST_ALT)) result += "FC_EAST_ALT ";
 				if (tile->hasFlag(TILESTATE_PROTECTIONZONE)) result += "PZ ";
+				if (tile->hasFlag(TILESTATE_NOPVPZONE)) result += "NOPVP "; // the walk-through rule reads these
+				if (tile->hasFlag(TILESTATE_PVPZONE)) result += "PVPZONE ";
+				if (tile->hasFlag(TILESTATE_NOLOGOUT)) result += "NOLOGOUT ";
 				if (!tile->hasFlag(TILESTATE_FLOORCHANGE)) result += "(none) ";
 
 				if (auto ground = tile->getGround()) {

@@ -5694,6 +5694,27 @@ void BotEngine::tick() {
 					s_yield60sAsked, s_yield60sMoved, s_yield60sNoTile, s_yield60sWaits, s_yield60sParty, s_yield60sPartyFixed,
 					s_botYieldParty ? "" : " partyYield=off");
 			}
+			// Steps a bot took onto a tile holding a creature it may pass (by the server's rule), and the waits at
+			// blocked spots. Always logged (zeros included): its absence means an old build.
+			{
+				std::string by;
+				for (const auto& [k, v] : s_wt60sBy) {
+					by += fmt::format(" {}={}", k, v);
+				}
+				g_logger().info("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
+					s_wt60sProbeSkips, s_wtTotalSteps, g_game().isExpertPvp() ? 1 : 0, by);
+				g_logger().info("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
+					"| total waits={} clear={} timeout={} repick={} giveupUnreachable={} giveupBlocked={}",
+					s_crowd60sWaits, s_crowd60sClear, s_crowd60sTimeout, s_crowd60sYield, s_crowd60sRepick, s_crowd60sGiveUnreach, s_crowd60sGiveBlocked,
+					(s_crowd60sClear + s_crowd60sTimeout) ? s_crowd60sWaitMsSum / (s_crowd60sClear + s_crowd60sTimeout) : 0, s_crowd60sWaitMsMax,
+					s_crowdTotWaits, s_crowdTotClear, s_crowdTotTimeout, s_crowdTotRepick, s_crowdTotGiveUnreach, s_crowdTotGiveBlocked);
+				s_wt60sSteps = s_wt60sProbeSkips = s_wt60sLogs = 0;
+				s_wt60sBots.clear();
+				s_wt60sBy.clear();
+				s_crowd60sWaits = s_crowd60sClear = s_crowd60sTimeout = s_crowd60sRepick = s_crowd60sGiveUnreach = s_crowd60sGiveBlocked = 0;
+				s_crowd60sWaitMsMax = s_crowd60sYield = 0;
+				s_crowd60sWaitMsSum = 0;
+			}
 			// #352: combat movement. Acceptance: farHold=0 always (bot_engine_impl.hpp has the fields).
 			// #420: hazard = keep-distance moves refused for a step-in MoveEvent cell.
 			if (s_chase60sTicks > 0 || s_chase60sTrims > 0 || s_chase60sHazard > 0) {
@@ -6670,6 +6691,9 @@ void BotEngine::processBot(BotState& bot) {
 	// Sync position
 	bot.lastPos = bot.currentPos;
 	bot.currentPos = player->getPosition();
+	if (bot.lastPos != bot.currentPos) {
+		noteWalkthroughStep(bot, player); //
+	}
 	// Lying in a bed (nap or bed logout) until tickRealismTimers takes the body off the map:
 	// no AI at all. startBedSleep left the bot IDLE with no walk target and endHouseVisit queued the
 	// house-exit planner, so doIdle would walk it off the bed in front of whoever watches.

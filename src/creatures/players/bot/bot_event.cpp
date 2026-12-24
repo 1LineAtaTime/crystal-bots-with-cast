@@ -11032,6 +11032,222 @@ bool BotEngine::eventCalWalk(BotState &bot, EventRun &run, const std::shared_ptr
 	return false;
 }
 
+// =============================================================================================
+// Crowded event spots: wait beside the way instead of giving the spot up
+// =============================================================================================
+// A creature the bot may pass (the server's walk-through rule, Player::wouldWalkthrough: on Expert PvP every player not
+// in a PvP situation with it and not a red-fist tank, plus PZ / no-PvP tiles, protection level, Optional PvP) is no
+// obstacle: the planner walks through it (Map::canWalkTo) and the probe skips it. What is left is somebody the server
+// will NOT let the bot through: a PvP opponent, a red-fist tank, a monster, an NPC, and on classic worlds any player
+// above protection level outside a PZ. A player there waits for the way to clear; so does the bot:
+//   1. the bot stands still CROWD_STALL_MS on the way to its spot -> probeBotBlocker (the creature-blind path, first
+//      creature on it it may not pass). A bot in the way gets the yield first (resolveBotBlock).
+//   2. otherwise it waits on a tile BESIDE the way (crowdWaitTile: off the blind path, the most open tile within a few
+//      steps, so it never camps a 1-wide passage a player wants through), re-probing every CROWD_PROBE_MS.
+//   3. the way clears -> it walks on (`[CROWD] wait-end outcome=clear`); the job's own timer does not count the wait.
+//      An event with other spots (a vat tile) takes another free one instead (REPICK). The job's waits are bounded
+//      (CROWD_WAIT_MS); spent -> TIMEOUT, and the spot is given up as `blocked`, not `unreachable`.
+namespace {
+	constexpr int64_t CROWD_STALL_MS = 2500; // standing still this long on the way = look who is in the way
+	constexpr int64_t CROWD_PROBE_MS = 3000; // re-look while waiting
+	constexpr int64_t CROWD_WAIT_MS = 300000; // a job's waits in all (own default: 5 min, a player gives up about then)
+	constexpr int32_t CROWD_WAIT_STEPS = 6; // the wait tile is at most this many steps away
+	constexpr int32_t CROWD_OPEN_OK = 6; // open neighbours (of 8) for "not a passage"
+	constexpr uint32_t CROWD_LOG_CAP = 40; // [CROWD] event lines per minute
+	uint32_t s_crowdLogMin = 0;
+	int64_t s_crowdLogWindow = 0;
+	bool crowdLog() {
+		const int64_t now = OTSYS_TIME();
+		if (now - s_crowdLogWindow > 60000) {
+			s_crowdLogWindow = now;
+			s_crowdLogMin = 0;
+		}
+		return s_crowdLogMin++ < CROWD_LOG_CAP;
+	}
+	// a tile a character could ever stand on (the map, not the crowd)
+	bool crowdOpenTile(const Position &p) {
+		const auto tile = g_game().map.getTile(p);
+		return tile && tile->getGround() && !tile->hasFlag(TILESTATE_BLOCKSOLID) && !tile->hasFlag(TILESTATE_FLOORCHANGE)
+			&& !tile->hasFlag(TILESTATE_TELEPORT) && !tile->getHouse();
+	}
+	int32_t crowdOpenness(const Position &p) {
+		int32_t n = 0;
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				if ((dx || dy) && crowdOpenTile(Position(p.x + dx, p.y + dy, p.z))) {
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+}
+
+Position BotEngine::crowdWaitTile(BotState &bot, const std::shared_ptr<Player> &player, const Position &goal, const BotBlockProbe &pr) {
+	const Position here = player->getPosition();
+	auto onWay = [&](const Position &p) {
+		return p == pr.blockerPos || std::find(pr.path.begin(), pr.path.end(), p) != pr.path.end();
+	};
+	if (crowdOpenness(here) >= CROWD_OPEN_OK) {
+		return here; // already beside the way in the open
+	}
+	// BFS over the map's open tiles, a few steps out; the most open free tile off the way, the nearer the better
+	std::vector<std::pair<Position, int32_t>> q { { here, 0 } };
+	std::unordered_set<uint64_t> seen { (static_cast<uint64_t>(here.x) << 16) | here.y };
+	Position best;
+	int32_t bestScore = INT32_MIN;
+	for (size_t i = 0; i < q.size(); ++i) {
+		const auto [p, d] = q[i];
+		if (d > 0 && !onWay(p) && calStandable(p, player)) {
+			const int32_t score = std::min(crowdOpenness(p), CROWD_OPEN_OK) * 10 - d * 3 - std::min(evCheb(p, goal), 10);
+			if (score > bestScore) {
+				bestScore = score;
+				best = p;
+			}
+		}
+		if (d >= CROWD_WAIT_STEPS) {
+			continue;
+		}
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				const Position n(p.x + dx, p.y + dy, p.z);
+				const uint64_t key = (static_cast<uint64_t>(n.x) << 16) | n.y;
+				if ((dx || dy) && !seen.contains(key) && crowdOpenTile(n)) {
+					seen.insert(key);
+					q.emplace_back(n, d + 1);
+				}
+			}
+		}
+	}
+	(void)bot;
+	return best.x != 0 ? best : here;
+}
+
+void BotEngine::eventCrowdReset(EventRun &run) {
+	run.crowdSinceMs = run.crowdProbeMs = run.crowdJobWaitMs = 0;
+	run.crowdAt = {};
+	run.crowdBlocker = 0;
+	run.crowdTimedOut = false;
+}
+
+void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome) {
+	if (run.crowdSinceMs == 0) {
+		return;
+	}
+	const int64_t now = OTSYS_TIME();
+	const int64_t waited = now - run.crowdSinceMs;
+	run.crowdJobWaitMs += waited;
+	run.calSinceMs += waited; // the job's own timer does not count the wait
+	const bool timeout = std::strcmp(outcome, "timeout") == 0;
+	(timeout ? s_crowd60sTimeout : s_crowd60sClear)++;
+	(timeout ? s_crowdTotTimeout : s_crowdTotClear)++;
+	s_crowd60sWaitMsSum += static_cast<uint64_t>(waited);
+	s_crowd60sWaitMsMax = std::max<uint32_t>(s_crowd60sWaitMsMax, static_cast<uint32_t>(waited));
+	if (crowdLog() || timeout) {
+		g_logger().info("[CROWD] wait-end bot='{}' guid={} ev={} outcome={} ms={} jobWaitMs={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+		                outcome, waited, run.crowdJobWaitMs, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	}
+	run.crowdSinceMs = 0;
+	run.crowdAt = {};
+	run.crowdBlocker = 0;
+	run.calWalkMs = 0; // walk on at once
+	bot.hasWalkTarget = false;
+}
+
+BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const Position &goal, int32_t dist,
+                                               const char* site, bool repick) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	if (here != run.crowdLastPos) {
+		run.crowdLastPos = here;
+		run.crowdMovedMs = now;
+	}
+	if (run.crowdTimedOut) {
+		return CrowdStep::TIMEOUT;
+	}
+	const bool arrived = goal.z == here.z && evCheb(goal, here) <= dist;
+	const bool nearGoal = goal.x != 0 && goal.z == here.z && evCheb(goal, here) <= 14;
+	if (run.crowdSinceMs == 0) {
+		if (arrived || !nearGoal || now - run.crowdMovedMs < CROWD_STALL_MS || now < run.crowdProbeMs) {
+			return CrowdStep::GO;
+		}
+		run.crowdProbeMs = now + CROWD_PROBE_MS;
+		const BotBlockProbe pr = probeBotBlocker(bot, goal, dist);
+		if (pr.kind != BotBlockProbe::Kind::CREATURE) {
+			return CrowdStep::GO;
+		}
+		if (repick) {
+			s_crowd60sRepick++;
+			s_crowdTotRepick++;
+			if (crowdLog()) {
+				g_logger().info("[CROWD] repick bot='{}' guid={} ev={} site={} blocker={} bpos=({},{},{}) goal=({},{},{})", bot.name, bot.guid,
+				                botevent::eventName(run.ev), site, pr.blockerIsBot ? "bot" : (pr.blockerIsHuman ? "player" : (pr.blockerIsMonster ? "monster" : "npc")),
+				                pr.blockerPos.x, pr.blockerPos.y, pr.blockerPos.z, goal.x, goal.y, goal.z);
+			}
+			return CrowdStep::REPICK;
+		}
+		if (pr.blockerIsBot) {
+			const auto res = resolveBotBlock(bot, pr, site);
+			if (res != BotYieldResult::NONE) {
+				s_crowd60sYield++;
+				return res == BotYieldResult::QUEUED ? CrowdStep::GO : CrowdStep::HOLD;
+			}
+		}
+		run.crowdSinceMs = now;
+		run.crowdBlocker = pr.blockerId;
+		run.crowdAt = crowdWaitTile(bot, player, goal, pr);
+		run.crowdWalkMs = 0;
+		s_crowd60sWaits++;
+		s_crowdTotWaits++;
+		if (crowdLog()) {
+			const auto c = g_game().getCreatureByID(pr.blockerId);
+			g_logger().info("[CROWD] wait bot='{}' guid={} ev={} site={} blocker='{}' kind={} bpos=({},{},{}) at=({},{},{}) waitAt=({},{},{}) open={} goal=({},{},{}) "
+			                "jobWaitMs={}",
+			                bot.name, bot.guid, botevent::eventName(run.ev), site, c ? c->getName() : "?",
+			                pr.blockerIsBot ? "bot" : (pr.blockerIsHuman ? "player" : (pr.blockerIsMonster ? "monster" : "npc")), pr.blockerPos.x, pr.blockerPos.y,
+			                pr.blockerPos.z, here.x, here.y, here.z, run.crowdAt.x, run.crowdAt.y, run.crowdAt.z, crowdOpenness(run.crowdAt), goal.x, goal.y,
+			                goal.z, run.crowdJobWaitMs);
+		}
+	} else if (now >= run.crowdProbeMs) {
+		run.crowdProbeMs = now + CROWD_PROBE_MS;
+		const BotBlockProbe pr = probeBotBlocker(bot, goal, dist);
+		if (pr.kind == BotBlockProbe::Kind::CREATURE || pr.kind == BotBlockProbe::Kind::NONE) {
+			if (run.crowdJobWaitMs + (now - run.crowdSinceMs) >= CROWD_WAIT_MS) {
+				eventCrowdEnd(bot, run, "timeout");
+				run.crowdTimedOut = true;
+				return CrowdStep::TIMEOUT;
+			}
+			if (pr.kind == BotBlockProbe::Kind::CREATURE && pr.blockerIsBot && resolveBotBlock(bot, pr, site) != BotYieldResult::NONE) {
+				s_crowd60sYield++;
+				eventCrowdEnd(bot, run, "yield");
+				return CrowdStep::GO;
+			}
+		} else {
+			eventCrowdEnd(bot, run, "clear");
+			return CrowdStep::GO;
+		}
+	}
+	// waiting: on the wait tile, facing the way
+	if (run.crowdAt.x != 0 && here != run.crowdAt && now - run.crowdWalkMs > 2000) {
+		run.crowdWalkMs = now;
+		goTo(bot, run.crowdAt, 0);
+	}
+	return CrowdStep::HOLD;
+}
+
+// A job's timer ran out. `unreachable` only when there is no way at all; somebody standing in it is `blocked`.
+bool BotEngine::eventCalGiveUp(BotState &bot, EventRun &run, const Position &goal, int32_t dist, const char* why) {
+	const Position here = bot.currentPos;
+	bool blocked = run.crowdTimedOut;
+	if (!blocked && goal.x != 0 && goal.z == here.z && evCheb(goal, here) <= 14) {
+		blocked = probeBotBlocker(bot, goal, dist).kind == BotBlockProbe::Kind::CREATURE;
+	}
+	(blocked ? s_crowd60sGiveBlocked : s_crowd60sGiveUnreach)++;
+	(blocked ? s_crowdTotGiveBlocked : s_crowdTotGiveUnreach)++;
+	eventCalSkip(bot, run, blocked ? "blocked" : why);
+	return blocked;
+}
+
 bool BotEngine::eventCalPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
 	const int64_t now = OTSYS_TIME();
 	if (now < run.nextActMs) {
@@ -11118,6 +11334,7 @@ void BotEngine::eventCalSkip(BotState &bot, EventRun &run, const char* why) {
 	}
 	run.calIdx = -1;
 	run.calTries = 0;
+	eventCrowdReset(run); //
 	bot.hasWalkTarget = false;
 	clearPlannerWalk(bot.guid);
 	run.leg = Leg::STUCK;
@@ -11157,6 +11374,7 @@ bool BotEngine::eventCalSpring(BotState &bot, EventRun &run, const std::shared_p
 			run.calPos = toPos(kNest[run.calIdx]);
 			run.calSinceMs = now;
 			run.calTries = 0;
+			eventCrowdReset(run); //
 		}
 	}
 	c.calDone = run.calIdx < 0;
@@ -11179,9 +11397,15 @@ bool BotEngine::eventCalSpring(BotState &bot, EventRun &run, const std::shared_p
 			if (run.calIdx < 0) {
 				return true;
 			}
-			if (now - run.calSinceMs > CAL_JOB_MS) {
-				s_cal.spBad[run.calIdx]++;
-				eventCalSkip(bot, run, "unreachable");
+			const auto crowd = eventCrowdStep(bot, run, player, run.calPos, 1, "nest", false); //
+			if (crowd == CrowdStep::HOLD) {
+				return true;
+			}
+			if (crowd == CrowdStep::TIMEOUT || now - run.calSinceMs > CAL_JOB_MS) {
+				const int32_t idx = run.calIdx;
+				if (!eventCalGiveUp(bot, run, run.calPos, 1, "unreachable")) {
+					s_cal.spBad[idx]++; // blocked by somebody is no bad nest
+				}
 				return true;
 			}
 			eventCalWalk(bot, run, player, run.calPos, 1);
@@ -11224,6 +11448,7 @@ bool BotEngine::eventCalPinata(BotState &bot, EventRun &run, const std::shared_p
 		if (pick != run.calIdx) {
 			run.calIdx = pick;
 			run.calSinceMs = now;
+			eventCrowdReset(run); //
 			run.calPos = pick >= 0 ? toPos(kPinataSpot[pick]) : Position();
 		}
 		if (pick >= 0 && run.calPos.z == here.z && evCheb(run.calPos, here) <= 6) {
@@ -11243,8 +11468,10 @@ bool BotEngine::eventCalPinata(BotState &bot, EventRun &run, const std::shared_p
 			if (run.calIdx < 0) {
 				return true;
 			}
-			if (now - run.calSinceMs > CAL_JOB_MS) {
-				eventCalSkip(bot, run, "unreachable");
+			if (const auto crowd = eventCrowdStep(bot, run, player, run.calPos, 4, "pinata", false); crowd == CrowdStep::HOLD) { //
+				return true;
+			} else if (crowd == CrowdStep::TIMEOUT || now - run.calSinceMs > CAL_JOB_MS) {
+				eventCalGiveUp(bot, run, run.calPos, 4, "unreachable");
 				return true;
 			}
 			eventCalWalk(bot, run, player, run.calPos, 4);
@@ -11382,12 +11609,29 @@ bool BotEngine::eventCalBewitched(BotState &bot, EventRun &run, const std::share
 				run.calSinceMs = now;
 			}
 			if (deliver) {
-				if (now - run.calSinceMs > CAL_JOB_MS * 2) {
-					eventCalSkip(bot, run, "unreachable");
-					eventCalLeave(bot, run, "unreachable");
+				// the front tile held by somebody the bot may not pass (a red-fist tank, a PvP opponent) -> any free tile
+				// next to the edge, as a player uses it from wherever there is room
+				bool frontHeld = false;
+				if (s_cal.bwEdgeFront.x != 0 && s_cal.bwEdgeFront != here) {
+					if (const auto t = g_game().map.getTile(s_cal.bwEdgeFront); t && t->getCreatures()) {
+						for (const auto &cr : *t->getCreatures()) {
+							frontHeld = frontHeld || (cr && cr != player && !botPassesThrough(player, cr));
+						}
+					}
+				}
+				const Position goal = s_cal.bwEdgeFront.x && !frontHeld ? s_cal.bwEdgeFront : s_cal.bwEdge;
+				const int32_t reach = s_cal.bwEdgeFront.x && !frontHeld ? 0 : 1;
+				// somebody it may not pass in the 1-wide passage -> wait beside it, bounded
+				const auto crowd = eventCrowdStep(bot, run, player, goal, reach, "cauldron", false);
+				if (crowd == CrowdStep::HOLD) {
 					return true;
 				}
-				eventCalWalk(bot, run, player, s_cal.bwEdgeFront.x ? s_cal.bwEdgeFront : s_cal.bwEdge, s_cal.bwEdgeFront.x ? 0 : 1);
+				if (crowd == CrowdStep::TIMEOUT || now - run.calSinceMs > CAL_JOB_MS * 2) {
+					const bool blocked = eventCalGiveUp(bot, run, goal, reach, "unreachable");
+					eventCalLeave(bot, run, blocked ? "blocked" : "unreachable");
+					return true;
+				}
+				eventCalWalk(bot, run, player, goal, reach);
 				return true;
 			}
 			// down to the raid room: the nearest raider
@@ -11540,6 +11784,12 @@ bool BotEngine::eventCalVintage(BotState &bot, EventRun &run, const std::shared_
 	} else {
 		job = Job::WAIT; // the vat is being emptied (pause), or unknown
 	}
+	// the vat tile is the treading job's only; another job (sugar, water, pests, the moulds) drops it, so the next
+	// treading picks a fresh tile with a fresh 30 s timer (a kept tile timed out at once: `tileUnreachable sec=255`).
+	if (job != Job::TREAD && run.calIdx >= 0) {
+		run.calIdx = -1;
+		eventCrowdReset(run);
+	}
 	// where the job is
 	Position goal;
 	int32_t reach = 1;
@@ -11574,12 +11824,33 @@ bool BotEngine::eventCalVintage(BotState &bot, EventRun &run, const std::shared_
 						claimed[static_cast<size_t>(r.calIdx)] = 1;
 					}
 				}
+				// a tile somebody stands on whom the bot may not pass (Player::wouldWalkthrough) is taken; so are the last
+				// few tiles this run gave up (a repick must not take the same one back)
+				for (size_t i = 0; i < n; ++i) {
+					if (claimed[i]) {
+						continue;
+					}
+					if (const auto t = g_game().map.getTile(s_cal.avTiles[i]); t && t->getCreatures()) {
+						for (const auto &cr : *t->getCreatures()) {
+							if (cr && cr != player && !botPassesThrough(player, cr)) {
+								claimed[i] = 1;
+								break;
+							}
+						}
+					}
+				}
+				for (size_t k = run.calSkip.size() > 8 ? run.calSkip.size() - 8 : 0; k < run.calSkip.size(); ++k) {
+					if (run.calSkip[k] >= 0 && run.calSkip[k] < static_cast<int32_t>(n)) {
+						claimed[static_cast<size_t>(run.calSkip[k])] = 1;
+					}
+				}
 				std::unique_ptr<bool[]> cl(new bool[n]);
 				for (size_t i = 0; i < n; ++i) {
 					cl[i] = claimed[i] != 0;
 				}
 				run.calIdx = botevent::cal::vatPick(pts.data(), stage.data(), cl.get(), static_cast<int32_t>(n), toPt(here), 5);
 				run.calSinceMs = now;
+				eventCrowdReset(run); //
 			}
 			if (run.calIdx >= 0) {
 				goal = s_cal.avTiles[static_cast<size_t>(run.calIdx)];
@@ -11714,9 +11985,21 @@ bool BotEngine::eventCalVintage(BotState &bot, EventRun &run, const std::shared_
 				}
 				return true;
 			}
-			if (job == Job::TREAD && now - run.calSinceMs > 30000) {
-				eventCalSkip(bot, run, "tileUnreachable");
-				return true;
+			if (job == Job::TREAD) {
+				// a busy vat: somebody it may not pass in the way -> another free tile at once (no give-up)
+				if (eventCrowdStep(bot, run, player, goal, reach, "vat", true) == CrowdStep::REPICK) {
+					if (run.calIdx >= 0) {
+						run.calSkip.push_back(run.calIdx);
+					}
+					run.calIdx = -1;
+					eventCrowdReset(run);
+					bot.hasWalkTarget = false;
+					return true;
+				}
+				if (now - run.calSinceMs > 30000) {
+					eventCalGiveUp(bot, run, goal, reach, "tileUnreachable");
+					return true;
+				}
 			}
 			eventCalWalk(bot, run, player, goal, reach);
 			return true;

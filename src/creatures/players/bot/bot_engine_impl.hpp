@@ -3156,6 +3156,17 @@ inline bool tileHasTempWall(const std::shared_ptr<Tile>& tile) {
 	return false;
 }
 
+// Does the server let this bot through `other` (Player::wouldWalkthrough: Expert PvP pass-through unless in a
+// PvP situation or a red-fist tank, PZ / no-PvP tiles, protection level, Optional PvP, same-party bots)? Read-only.
+// Every engine "who is in the way" question asks this, so a creature the bot may step through is never a blocker.
+inline bool botPassesThrough(const std::shared_ptr<Creature>& self, const std::shared_ptr<Creature>& other) {
+	const auto me = self ? self->getPlayer() : nullptr;
+	if (!me || !other || other == self) {
+		return true;
+	}
+	return me->wouldWalkthrough(other);
+}
+
 // #166: the bot's ordinary tile query with every creature taken out of it. A* over this answers
 // "is there a way if nobody stood in it?" — the path it returns is then walked to find the FIRST
 // creature in the way. Same flags as getPathfindingTile (map.cpp) plus FLAG_IGNOREBLOCKCREATURE, so
@@ -3185,7 +3196,8 @@ struct BotBlindQueryAdapter : BotTileQueryAdapter {
 							continue;
 						}
 						const auto pl = c->getPlayer();
-						if (!pl || !pl->isBotPlayer()) {
+						// A creature the server lets us through is no wall either (the ordinary search walks it)
+						if ((!pl || !pl->isBotPlayer()) && !botPassesThrough(creature, c)) {
 							return -1;
 						}
 					}
@@ -3214,6 +3226,7 @@ struct BotBlockProbe {
 	int32_t blockIdx = -1;    // index of the blocker's tile on `path`
 	int32_t pathLen = -1;     // #267: full length of the creature-blind path (before truncation)
 	Position blockerPos;
+	int32_t passedThrough = 0; // creatures on the path before the blocker that the bot may step through
 	std::vector<Position> path; // creature-blind path, start-exclusive (truncated)
 	static const char* kindName(Kind k) {
 		switch (k) {
@@ -3233,6 +3246,16 @@ inline std::unordered_map<uint32_t, int64_t> s_blockLogNext;          // guid ->
 inline std::unordered_map<uint32_t, int32_t> s_blockGiveupStreak;     // guid -> consecutive bot-blocked give-ups
 inline uint32_t s_block60sEvents = 0, s_block60sWalled = 0, s_block60sGiveups = 0, s_block60sProbes = 0;
 inline std::unordered_set<uint32_t> s_block60sBots;
+// walk-through + crowd telemetry ([WALKTHROUGH] / [CROWD] 60s lines; cumulative totals for before/after compares).
+inline uint32_t s_wt60sSteps = 0, s_wt60sProbeSkips = 0, s_wt60sLogs = 0;
+inline std::unordered_set<uint32_t> s_wt60sBots;
+inline std::map<std::string, uint32_t> s_wt60sBy; // rule -> steps
+inline uint64_t s_wtTotalSteps = 0;
+inline uint32_t s_crowd60sWaits = 0, s_crowd60sClear = 0, s_crowd60sTimeout = 0, s_crowd60sRepick = 0, s_crowd60sGiveUnreach = 0,
+                s_crowd60sGiveBlocked = 0, s_crowd60sWaitMsMax = 0, s_crowd60sYield = 0;
+inline uint64_t s_crowd60sWaitMsSum = 0;
+inline uint64_t s_crowdTotWaits = 0, s_crowdTotClear = 0, s_crowdTotTimeout = 0, s_crowdTotRepick = 0, s_crowdTotGiveUnreach = 0,
+                s_crowdTotGiveBlocked = 0;
 inline uint32_t s_yield60sAsked = 0, s_yield60sMoved = 0, s_yield60sNoTile = 0, s_yield60sWaits = 0;
 // #490: a party-hunt FOLLOWER (state PARTY, not the leader) standing still gives way like an idle bot.
 // Before, PARTY was never moved: three awake parties queueing for the Rotten Blood shovel hole in the
@@ -9327,7 +9350,17 @@ private:
 		uint8_t calTalkIdx = 0, calStep = 0;
 		std::vector<int32_t> calSkip;
 		bool calHauled = false, calDirty = true, calLeft = false, calTool = false, calSaid = false;
+		// crowd wait (eventCrowdStep): since when the bot waits for a creature it may not pass on the way to its spot,
+		// the tile it waits on (beside the way, never in a 1-wide passage), the blocker, the next probe, the last move (a
+		// stall starts the probe), the wait this job has had, and the job's bounded wait spent.
+		int64_t crowdSinceMs = 0, crowdProbeMs = 0, crowdMovedMs = 0, crowdJobWaitMs = 0, crowdWalkMs = 0;
+		Position crowdAt {}, crowdLastPos {};
+		uint32_t crowdBlocker = 0;
+		bool crowdTimedOut = false;
 	};
+	// what eventCrowdStep tells the event's walk: GO on walking, HOLD (waiting beside the way this tick), REPICK
+	// (blocked: take another free spot), TIMEOUT (the bounded wait is spent: give the spot up as `blocked`).
+	enum class CrowdStep : uint8_t { GO, HOLD, REPICK, TIMEOUT };
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
 	// instead of the idle stranded recovery (bot_stranded.cpp -> bot_event.cpp, `[EVENT] defend-resume`).
@@ -9421,6 +9454,12 @@ private:
 	void eventCalLeave(BotState& bot, EventRun& run, const char* why);
 	bool eventCalTalk(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Npc>& npc);
 	bool eventCalWalk(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist);
+	CrowdStep eventCrowdStep(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist, const char* site,
+	                         bool repick); //
+	void eventCrowdEnd(BotState& bot, EventRun& run, const char* outcome); //
+	void eventCrowdReset(EventRun& run); // a new job
+	bool eventCalGiveUp(BotState& bot, EventRun& run, const Position& goal, int32_t dist, const char* why); // true = blocked, not unreachable
+	Position crowdWaitTile(BotState& bot, const std::shared_ptr<Player>& player, const Position& goal, const BotBlockProbe& pr); //
 	bool eventCalSpring(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
 	bool eventCalPinata(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
 	bool eventCalRags(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
@@ -9626,6 +9665,8 @@ private:
 	// [BOT_BLOCKED] telemetry.
 	const BotBlockProbe& probeBotBlocker(BotState& bot, const Position& target, int32_t maxDist, bool botsOnly = false);
 	void noteBotBlocked(BotState& bot, const char* site, const Position& target, const BotBlockProbe& pr);
+	void noteWalkthroughStep(BotState& bot, const std::shared_ptr<Player>& player); // [WALKTHROUGH]
+	static const char* walkthroughWhy(const std::shared_ptr<Player>& self, const std::shared_ptr<Creature>& other); //
 	void tickGangLeave(BotState& bot);           // [GANG_LEAVE] clock for ex-raid members
 	void noteGangStall(BotState& bot, const std::shared_ptr<Creature>& victim); // [GANG_STALL]
 	std::string gangForceRaid(const std::string& args); // `gangtest` debug hook (bot_combat.cpp)

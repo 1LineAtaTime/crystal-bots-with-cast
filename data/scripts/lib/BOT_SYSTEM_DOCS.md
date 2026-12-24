@@ -951,6 +951,47 @@ secure mode off against a guild-war attacker (`doCombat`), who has no skull.
 `pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpparty <player>`, `pvpstate`.
 the test harness runs every fight in debug mode.
 
+### 5z. Walking through people, and waiting at crowded spots
+
+**The rule is the server's** (`Player::walkthroughRule`, the read-only half of stock `Player::canWalkthrough`;
+`Player::wouldWalkthrough` adds tile.cpp's `walkThroughPlayers` and access checks). officially: since 10.0 on Open and
+Hardcore PvP (Expert PvP here) a character blocks only who its hand lets it block; players walk through each other
+in protection zones and everywhere on Optional PvP. In this tree:
+
+| world | a bot may step through | it may not |
+|---|---|---|
+| Expert PvP (`expertPvp = true`, the default, on `pvp` / `pvp-enforced`) | every player and bot not in a PvP situation with it (a visible GM too; ghost mode always) | a PvP opponent, a red-fist tank (contact would be an attack by the tank) |
+| classic (`expertPvp = false` or another world type) | players in a PZ / no-PvP tile, at or below `protectionLevel`, anyone on Optional PvP (2nd/3rd bump within 2 s) | everyone else |
+| any | same-party bots, familiars, ghost-mode creatures, NPCs on house tiles, NPCs on a PZ / no-PvP tile | monsters, other NPCs |
+
+`walkThroughPlayers = false` blocks every player. Stock collision code is unchanged; the split only lets the bot ask.
+
+**Who asks:** `Map::canWalkTo` (both the engine's A* kernel and the stock path search) for bots outside a PZ: a tile
+holding a creature the bot may pass is floor, one it may not is a wall. Before, the planner called `canWalkthrough`
+itself, whose bump counters every planned tile advanced, so a passable player was a wall to the plan and the bot's real
+bumps were disturbed. The blocker probe, the detour guard and the walk-desync diagnosis skip passable
+creatures too, so no bot yields to, detours round or waits for somebody it may walk through. Hibernated bots have no
+body on the map, so the virtual twin needs nothing.
+
+**Waiting** (calendar event spots, `eventCrowdStep` in `bot_event.cpp`): a bot that stands still 2.5 s on the way to
+its spot probes the way. A bot in it gets the yield. Anyone else it may not pass: the bot waits on a tile beside
+the way (off the creature-blind path, the most open tile within 6 steps, so it never camps a 1-wide passage a player
+wants through), re-probes every 3 s, and walks on when the way clears; the job's own timer does not count the wait. A
+vat tile is re-picked instead (another free tile at once). A job's waits are bounded at 5 min (own default), then the
+spot is given up as `blocked`. `unreachable` / `tileUnreachable` now means no way at all.
+
+**Journal:**
+```
+[WALKTHROUGH] bot= guid= through= kind=bot|player|npc|creature rule=expert|pz|nopvp|lowlevel|optional|party|npc|familiar at= state=   (<= 20/min)
+[WALKTHROUGH] 60s steps= bots= probeSkips= total= expertPvp= <rule>=<steps>...
+[CROWD] wait bot= ev= site=nest|pinata|cauldron blocker= kind= bpos= at= waitAt= open= goal= jobWaitMs=
+[CROWD] wait-end bot= ev= outcome=clear|yield|timeout ms= jobWaitMs=
+[CROWD] repick bot= ev= site=vat blocker= bpos= goal=
+[CROWD] 60s waits= clear= timeout= yield= repick= giveupUnreachable= giveupBlocked= waitMsAvg= waitMsMax= | total ...
+```
+`[EVENT] cal skip ... why=blocked` is a give-up after the bounded wait. Test lane:
+the test harness (a red-fist GM in the cauldron passage, then a normal player).
+
 ### 5x. Spell coverage
 
 A maintainer script of the development repository lists every spell

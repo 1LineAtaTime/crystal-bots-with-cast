@@ -2156,6 +2156,11 @@ const BotBlockProbe& BotEngine::probeBotBlocker(BotState& bot, const Position& t
 			std::shared_ptr<Creature> who;
 			for (const auto& c : *cs) {
 				if (c && !c->isInGhostMode() && c->getID() != player->getID()) {
+					if (botPassesThrough(player, c)) {
+						pr.passedThrough++; // the server lets the bot through it: not a blocker
+						s_wt60sProbeSkips++;
+						continue;
+					}
 					who = c;
 					break;
 				}
@@ -2240,6 +2245,72 @@ void BotEngine::noteBotBlocked(BotState& bot, const char* site, const Position& 
 		blocker, bstate, bwalk, pr.blockerPos.x, pr.blockerPos.y, pr.blockerPos.z, pr.blockIdx,
 		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, target.x, target.y, target.z,
 		botStateName(bot.state), bot.pathFailCount);
+}
+
+// Which of the server's walk-through rules lets `self` onto `other`'s tile (telemetry only; the decision itself
+// is Player::wouldWalkthrough). Order follows Player::walkthroughRule.
+const char* BotEngine::walkthroughWhy(const std::shared_ptr<Player>& self, const std::shared_ptr<Creature>& other) {
+	if (other->isInGhostMode()) {
+		return "ghost";
+	}
+	if (other->getMonster()) {
+		return "familiar";
+	}
+	if (other->getNpc()) {
+		return "npc";
+	}
+	const auto op = other->getPlayer();
+	if (!op) {
+		return "other";
+	}
+	if (self->isBotPlayer() && op->isBotPlayer() && self->getParty() && self->getParty() == op->getParty()) {
+		return "party";
+	}
+	if (g_game().isExpertPvp()) {
+		return "expert";
+	}
+	const auto t = op->getTile();
+	if (t && t->hasFlag(TILESTATE_PROTECTIONZONE)) {
+		return "pz";
+	}
+	if (t && t->hasFlag(TILESTATE_NOPVPZONE)) {
+		return "nopvp";
+	}
+	if (op->getLevel() <= static_cast<uint32_t>(g_configManager().getNumber(PROTECTION_LEVEL))) {
+		return "lowlevel";
+	}
+	return "optional";
+}
+
+// [WALKTHROUGH]: a bot that just stepped onto a tile somebody else stands on went through him (the server let it:
+// Tile::queryAdd -> canWalkthrough). Counted per rule; at most 20 event lines a minute.
+void BotEngine::noteWalkthroughStep(BotState& bot, const std::shared_ptr<Player>& player) {
+	if (bot.lastPos.z != bot.currentPos.z || chebXY(bot.lastPos, bot.currentPos) != 1) {
+		return;
+	}
+	const auto tile = player->getTile();
+	const CreatureVector* cs = tile ? tile->getCreatures() : nullptr;
+	if (!cs || cs->size() < 2) {
+		return;
+	}
+	for (const auto& c : *cs) {
+		if (!c || c == player || c->isInGhostMode()) {
+			continue;
+		}
+		const char* why = walkthroughWhy(player, c);
+		s_wt60sSteps++;
+		s_wtTotalSteps++;
+		s_wt60sBots.insert(bot.guid);
+		s_wt60sBy[why]++;
+		if (s_wt60sLogs < 20) {
+			s_wt60sLogs++;
+			const auto op = c->getPlayer();
+			g_logger().info("[WALKTHROUGH] bot='{}' guid={} through='{}' kind={} rule={} at=({},{},{}) state={}", bot.name, bot.guid, c->getName(),
+			                op ? (op->isBotPlayer() ? "bot" : "player") : (c->getNpc() ? "npc" : "creature"), why, bot.currentPos.x, bot.currentPos.y,
+			                bot.currentPos.z, botStateName(bot.state));
+		}
+		return;
+	}
 }
 
 // [GANG_LEAVE]: from the moment a raid member's PK ends, how long until it is 5+ tiles from where it

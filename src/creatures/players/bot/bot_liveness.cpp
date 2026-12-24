@@ -318,6 +318,9 @@ namespace {
 				if (other && other->isBotPlayer() && player->getParty() && player->getParty() == other->getParty()) {
 					continue; // same-party bots walk through each other (Player::canWalkthrough)
 				}
+				if (player->walkthroughRule(c) == WalkthroughRule::YES) {
+					continue; // let through at once (Expert PvP, ghost, familiar, house NPC)
+				}
 				const char* kind = other ? (other->isBotPlayer() ? "bot" : "player")
 				                         : (c->getMonster() ? "monster" : (c->getNpc() ? "npc" : "creature"));
 				// canWalkthrough may still let the 3rd bump into a player through (PZ / no-pvp rule).

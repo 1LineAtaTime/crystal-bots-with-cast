@@ -101,6 +101,14 @@ enum SquareColor_t : uint8_t;
 enum Resource_t : uint8_t;
 enum VirtueMonk_t : uint8_t;
 
+// FORK(bot) Player::walkthroughRule -- may this player step onto a tile with that creature on it?
+// BUMP = yes, after the classic 2nd/3rd bump within 2 s (Player::canWalkthrough).
+enum class WalkthroughRule : uint8_t {
+	NO,
+	YES,
+	BUMP,
+};
+
 using GuildWarVector = std::vector<uint32_t>;
 using StashContainerList = std::vector<std::pair<std::shared_ptr<Item>, uint32_t>>;
 using ItemVector = std::vector<std::shared_ptr<Item>>;
@@ -820,6 +828,11 @@ public:
 	bool canSeeCreature(const std::shared_ptr<Creature> &creature) const override;
 
 	bool canWalkthrough(const std::shared_ptr<Creature> &creature);
+	// FORK(bot) canWalkthrough's rule without its bump counters (read-only).
+	WalkthroughRule walkthroughRule(const std::shared_ptr<Creature> &creature);
+	// FORK(bot) would Tile::queryAdd let this player onto a tile holding `creature` (given the bumps)? Read-only:
+	// tile.cpp's access / walkThroughPlayers checks + walkthroughRule. What the bot planner asks instead of canWalkthrough.
+	bool wouldWalkthrough(const std::shared_ptr<Creature> &creature);
 	// Expert PvP: would walking into `tank` open a fight with him (red fist, or yellow hand while we are a PK)?
 	bool isExpertPvpTankFor(const std::shared_ptr<Player> &tank);
 	// Two bots of the same raid: tank contact between them starts no fight.
