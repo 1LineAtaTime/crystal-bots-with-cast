@@ -2943,6 +2943,10 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 
 	castLogError(bot, fmt::format("HUNT ABORT: script={} reason='{}' kills={}",
 		bot.huntScriptId, reason, bot.huntKillCount));
+	// Journal line for soak metrics: every abort with its reason (before, only the cast chat and `why` saw it).
+	g_logger().info("[HUNT_ABORT] bot={} script={} name='{}' reason='{}' kills={}",
+		player ? player->getName() : std::to_string(bot.guid), bot.huntScriptId,
+		getHuntScriptName(bot, huntScripts_), reason, bot.huntKillCount);
 	trackNavEvent("hunt_abort", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
 		bot.townId, "hunt",
 		fmt::format("reason={} kills={}", reason, bot.huntKillCount));
