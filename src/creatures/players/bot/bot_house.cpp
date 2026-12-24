@@ -353,18 +353,248 @@ namespace {
 // #27: is there a bed at `p` a bot may lie down in -- the PILLOW half of a complete, free bed of
 // this house? Same tests as BedItem::canUse minus the premium/player ones, which startBedSleep
 // re-runs live against the actual body.
+// The same gate the bed logout uses (botBedLogoutGate), sex-agnostic; premium is
+// re-tested live by startBedSleep's stock canUse.
 bool botBedUsable(const Position& p, uint32_t houseId) {
-	const auto& tile = g_game().map.getTile(p);
-	if (!tile) return false;
-	const auto& house = tile->getHouse();
-	if (!house || house->getId() != houseId) return false;
-	const auto bed = tile->getBedItem();
-	if (!bed || bed->getSleeper() != 0) return false;
-	if (Item::items[bed->getID()].bedPart != BED_PILLOW_PART) return false;
-	const auto next = bed->getNextBedItem();
-	return next && bed->isBedComplete(next) && next->getSleeper() == 0;
+	return botBedLogoutGate(p, houseId, -1, true, nullptr);
 }
 } // namespace
+
+// Every test BedItem::canUse makes (house, pillow half, complete, both halves movable, no
+// sleeper, premium), plus a sleeping sprite for this sex on the pillow (and a bed-typed one on the
+// foot if it has any). Both halves movable is load-bearing for the virtual bed logout:
+// IOMapSerialize::loadItem re-creates every bed from tile_store and drops only a NON-movable one
+// that has no sleeper, so a non-movable map bed given a sleeper would come back doubled.
+// sex -1 = any (no sprite test). `why` (optional) names the first failed test.
+bool botBedLogoutGate(const Position& p, uint32_t houseId, int32_t sex, bool premium, const char** why) {
+	auto fail = [why](const char* w) {
+		if (why) *why = w;
+		return false;
+	};
+	const auto& tile = g_game().map.getTile(p);
+	if (!tile) return fail("no_tile");
+	const auto& house = tile->getHouse();
+	if (!house || house->getId() != houseId) return fail("house");
+	const auto bed = tile->getBedItem();
+	if (!bed) return fail("no_bed");
+	if (Item::items[bed->getID()].bedPart != BED_PILLOW_PART) return fail("not_pillow");
+	const auto next = bed->getNextBedItem();
+	if (!next || !bed->isBedComplete(next)) return fail("incomplete");
+	if (bed->getSleeper() != 0 || next->getSleeper() != 0) return fail("occupied");
+	if (!bed->isMovable() || !next->isMovable()) return fail("not_movable");
+	if (g_configManager().getBoolean(BEDS_ONLY_PREMIUM) && !premium) return fail("premium");
+	if (sex == 0 || sex == 1) {
+		const uint16_t pillowTo = Item::items[bed->getID()].transformToOnUse[sex];
+		if (pillowTo == 0 || Item::items[pillowTo].type != ITEM_TYPE_BED) return fail("sprite");
+		const uint16_t footTo = Item::items[next->getID()].transformToOnUse[sex];
+		if (footTo != 0 && Item::items[footTo].type != ITEM_TYPE_BED) return fail("sprite_foot");
+	}
+	if (why) *why = "ok";
+	return true;
+}
+
+namespace {
+// The pillow tiles of one house. House::getBeds() and House::getTiles() are both filled only
+// as tiles are materialized from the map cache (mapcache.cpp addTile), and were measured empty for
+// 13 of 13 houses around a Thais bot. So probe the eight neighbours of every indexed idle tile
+// through Map::getTile (which materializes), the same lookup the earlier houseBedSpots uses: a usable bed
+// always has a standable tile beside it, so nothing reachable is missed. Memo per house for 5 min
+// (beds are furniture an owner can move; every use re-runs the live gate).
+struct BedPillowMemo {
+	std::vector<Position> pillows;
+	int64_t builtAt = 0;
+};
+std::unordered_map<uint32_t, BedPillowMemo> s_bedPillowMemo;
+constexpr int64_t BED_PILLOW_MEMO_TTL_MS = 300000;
+} // namespace
+
+const std::vector<Position>& BotEngine::housePillowTiles(uint32_t houseId) const {
+	const int64_t now = botMonoMs();
+	auto it = s_bedPillowMemo.find(houseId);
+	if (it != s_bedPillowMemo.end() && now - it->second.builtAt < BED_PILLOW_MEMO_TTL_MS) {
+		return it->second.pillows;
+	}
+	auto& slot = s_bedPillowMemo[houseId];
+	slot.pillows.clear();
+	slot.builtAt = now;
+	const auto hit = houseInteriors_.find(houseId);
+	if (hit == houseInteriors_.end()) {
+		return slot.pillows;
+	}
+	std::unordered_set<uint64_t> seen;
+	for (const auto& [z, floor] : hit->second.floors) {
+		for (const auto& t : floor.idleTiles) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				for (int dy = -1; dy <= 1; ++dy) {
+					if (dx == 0 && dy == 0) continue;
+					const Position bp(static_cast<uint16_t>(t.x + dx), static_cast<uint16_t>(t.y + dy), t.z);
+					const uint64_t key = (static_cast<uint64_t>(bp.x) << 24) | (static_cast<uint64_t>(bp.y) << 8) | bp.z;
+					if (!seen.insert(key).second) continue;
+					const auto& tile = g_game().map.getTile(bp);
+					if (!tile) continue;
+					const auto& h = tile->getHouse();
+					if (!h || h->getId() != houseId) continue;
+					const auto bed = tile->getBedItem();
+					if (bed && Item::items[bed->getID()].bedPart == BED_PILLOW_PART) {
+						slot.pillows.push_back(bp);
+					}
+				}
+			}
+		}
+	}
+	return slot.pillows;
+}
+
+// Which houses a bed logout may use: bot-owned houses only (any bot's house; every bot is
+// SUBOWNER of all of them through the access hook, house.cpp), the same rule as every other house
+// task. Never a real player's house or an unowned one (owner decision).
+bool BotEngine::bedLogoutHouseAllowed(uint32_t houseId) const {
+	return isBotOwnedHouse(houseId);
+}
+
+const char* BotEngine::bedLogoutDisabledWhy() const {
+	if (!g_configManager().getBoolean(BOT_HOUSE_ACCESS_ENABLE)) return "house_access_off";
+	if (houseInteriors_.empty()) return "no_house_index";
+	return nullptr;
+}
+
+// The nearest free bed (pillow tile + a free stand tile beside it) of an allowed house within
+// BED_LOGOUT_MAX_DIST of the bot. The house entry must be on the bot's floor within reach; live
+// (walking) = the bed on the bot's floor too (the house-visit walk is same-floor), virtual = any
+// floor of that house. Beds come from the house's LIVE list (movable furniture restored from
+// tile_store), never from the OTBM-derived idle tiles.
+bool BotEngine::findBedLogoutSpot(const BotState& bot, bool live, BedLogoutSpot& out) {
+	const uint64_t t0 = botMonoUs();
+	std::shared_ptr<Player> player = bot.getPlayer();
+	if (!player) {
+		if (const auto pit = hibernationPool_.find(bot.guid); pit != hibernationPool_.end()) player = pit->second;
+	}
+	bool found = false;
+	if (player) {
+		const Position from = bot.hibernated || player->isRemoved() ? bot.currentPos : player->getPosition();
+		const int32_t sex = static_cast<int32_t>(player->getSex());
+		const bool premium = player->isPremium();
+		const auto maxOccupants = static_cast<uint32_t>(std::max(1, livenessCfg_.houseMaxOccupants));
+		int32_t bestDist = INT32_MAX;
+		uint32_t ties = 0;
+		for (const auto& [houseId, interior] : houseInteriors_) {
+			if (interior.entry.x == 0 || interior.entry.z != from.z || houseCheb(interior.entry, from) > BED_LOGOUT_MAX_DIST) {
+				continue;
+			}
+			if (!bedLogoutHouseAllowed(houseId) || houseOccupantCount(houseId, bot.guid) >= maxOccupants) {
+				continue;
+			}
+			for (const Position& bp : housePillowTiles(houseId)) {
+				if ((live && bp.z != from.z) || houseCheb(bp, from) > BED_LOGOUT_MAX_DIST) continue;
+				if (isHouseTileClaimed(bp, bot.guid) || !botBedLogoutGate(bp, houseId, sex, premium, nullptr)) continue;
+				for (const auto& stand : houseStandsAround(bp, houseId)) {
+					if (isHouseTileClaimed(stand, bot.guid)) continue;
+					const int32_t d = houseCheb(stand, from);
+					if (d > BED_LOGOUT_MAX_DIST) continue;
+					if (d < bestDist) {
+						bestDist = d;
+						ties = 1;
+					} else if (d == bestDist) {
+						if (uniform_random(1, static_cast<int32_t>(++ties)) != 1) continue; // reservoir tie-break
+					} else {
+						continue;
+					}
+					out = BedLogoutSpot { stand, bp, houseId, d };
+					found = true;
+				}
+			}
+		}
+	}
+	const uint64_t us = botMonoUs() - t0;
+	bedLogoutStats_.scans++;
+	bedLogoutStats_.scanUsSum += us;
+	bedLogoutStats_.scanUsMax = std::max<uint32_t>(bedLogoutStats_.scanUsMax, static_cast<uint32_t>(std::min<uint64_t>(us, UINT32_MAX)));
+	return found;
+}
+
+// Live bed logout: the same steps as `/cavebot <bot> house <id> bed` (forceHouseVisit), so the
+// walk, the exact-tile arrival and the lie-down are the house visit's own; bedLogouts_ marks it
+// as a logout (tickRealismTimers deactivates it once it is hibernated on the bed).
+bool BotEngine::startLiveBedLogout(BotState& bot, const BedLogoutSpot& spot, bool forced) {
+	auto player = bot.getPlayer();
+	if (!player || bot.hibernated || isHouseVisiting(bot.guid) || bedLogouts_.count(bot.guid) > 0 || bedSleepers_.count(bot.guid) > 0) {
+		return false;
+	}
+	HouseRun run;
+	run.houseId = spot.houseId;
+	run.mode = HouseMode::BED;
+	run.tile = spot.stand;
+	run.feature = spot.bed;
+	claimHouseVisit(bot.guid, run);
+	bot.walkTarget = run.tile;
+	bot.hasWalkTarget = true;
+	bot.currentPOI = nullptr;
+	bot.pathFailCount = 0;
+	bot.followingCityRoute = false;
+	bot.cityRouteWps.clear();
+	bot.cityRouteIdx = 0;
+	bot.pendingNavDest.clear();
+	s_plannerWalk[bot.guid] = bot.walkTarget;
+	bot.state = BotAIState::IDLE;
+	visitStats_.houseStarted++;
+	const bool seen = wouldBeSeenByAnchor(player->getPosition(), 0);
+	bedLogouts_[bot.guid] = BedLogout { spot.bed, spot.stand, spot.houseId, OTSYS_TIME(), spot.dist, seen, forced };
+	bedLogoutStats_.walkStarts++;
+	g_logger().info("[BOT_POP] bed-walk start bot='{}' guid={} house={} bed={},{},{} dist={} seen={}{}", bot.name, bot.guid,
+		spot.houseId, spot.bed.x, spot.bed.y, spot.bed.z, spot.dist, seen ? 1 : 0, forced ? " why=forced" : "");
+	return true;
+}
+
+// `/cavebot <bot> bedlogout`: diagnosis only (no acceptance item rests on it). Runs the same code for
+// one bot: live if awake, virtual if hibernated (unseen bed only), no roll.
+std::string BotEngine::forceBedLogout(BotState& bot) {
+	if (!bot.active) return "bedlogout: bot is not active";
+	if (bedLogouts_.count(bot.guid) > 0) return "bedlogout: already pending";
+	if (const char* why = bedLogoutDisabledWhy()) return fmt::format("bedlogout: disabled ({})", why);
+	if (const char* held = bedLogoutHeldBy(bot)) return fmt::format("bedlogout: held ({})", held);
+	if (!canDeactivateNow(bot)) return "bedlogout: not between tasks (IDLE/DWELLING) or held by guild assist";
+	const bool live = !bot.hibernated;
+	BedLogoutSpot spot;
+	if (!findBedLogoutSpot(bot, live, spot)) {
+		// Why: houses in reach and the first failed test of every pillow bed in them.
+		std::shared_ptr<Player> player = bot.getPlayer();
+		if (!player) {
+			if (const auto pit = hibernationPool_.find(bot.guid); pit != hibernationPool_.end()) player = pit->second;
+		}
+		const Position from = bot.currentPos;
+		uint32_t housesNear = 0, housesAllowed = 0, beds = 0, noStand = 0;
+		std::map<std::string, uint32_t> why;
+		for (const auto& [houseId, interior] : houseInteriors_) {
+			if (interior.entry.x == 0 || interior.entry.z != from.z || houseCheb(interior.entry, from) > BED_LOGOUT_MAX_DIST) continue;
+			housesNear++;
+			if (!bedLogoutHouseAllowed(houseId)) continue;
+			housesAllowed++;
+			for (const Position& bp : housePillowTiles(houseId)) {
+				beds++;
+				const char* w = nullptr;
+				if (!botBedLogoutGate(bp, houseId, player ? static_cast<int32_t>(player->getSex()) : -1,
+				        player ? player->isPremium() : true, &w)) {
+					why[w]++;
+				} else if (houseStandsAround(bp, houseId).empty()) {
+					noStand++;
+				}
+			}
+		}
+		std::string ws;
+		for (const auto& [k, v] : why) ws += fmt::format(" {}={}", k, v);
+		return fmt::format("bedlogout: no free bed of a bot-owned house within {} tiles of ({},{},{}): housesNear={} allowed={} "
+			"pillowBeds={} noStand={} gate:{}", BED_LOGOUT_MAX_DIST, from.x, from.y, from.z, housesNear, housesAllowed, beds, noStand, ws);
+	}
+	if (live) {
+		if (isHouseVisiting(bot.guid)) endHouseVisit(bot.guid, "bed_logout_forced");
+		return startLiveBedLogout(bot, spot, true)
+			? fmt::format("bedlogout: walking to house {} bed ({},{},{}) dist={}", spot.houseId, spot.bed.x, spot.bed.y, spot.bed.z, spot.dist)
+			: "bedlogout: could not start the walk";
+	}
+	return virtualBedLogout(bot, spot, "forced")
+		? fmt::format("bedlogout: asleep (virtual) in house {} bed ({},{},{})", spot.houseId, spot.bed.x, spot.bed.y, spot.bed.z)
+		: "bedlogout: virtual bed logout refused (see journal)";
+}
 
 // #27: every {stand tile, pillow tile} pair on one floor of a house: a free bed with a free,
 // standable tile next to it (any of the eight sides -- using an item works diagonally).

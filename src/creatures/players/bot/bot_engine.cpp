@@ -546,6 +546,15 @@ bool BotEngine::activateBot(uint32_t guid) {
 
 	auto& bot = bots_[it->second];
 	if (bot.active) return false;
+	// Found: a logged-out bot could still carry the hibernated flag (a stray Lua hysteresis
+	// hibernate after the logout, see hibernateBot). Logged in with it, the engine ran the bot as
+	// hibernated while its body stood frozen in the world, and its next logout left that body behind
+	// (deactivateBot removes no body for a hibernated bot). A login is never hibernated.
+	if (bot.hibernated) {
+		const bool pooled = hibernationPool_.erase(guid) > 0;
+		setBotHibernated(bot, false);
+		g_logger().warn("[BOT_POP] activate-cleared-hibernated bot='{}' guid={} pooled={}", bot.name, guid, pooled ? 1 : 0);
+	}
 
 	// If bot was truly removed from world (true-offline deactivation), reload it from DB.
 	// Also re-materialize if the Player still exists but is flagged removed — this catches
@@ -707,6 +716,7 @@ bool BotEngine::activateBot(uint32_t guid) {
 
 	// #27: logged out in a bed last time (deactivated or restarted while asleep): get up from it.
 	finishBedWake(bot, player, "activate");
+	bedDecision_.erase(guid); // a fresh login rolls its bed logout afresh
 
 	// Restore the saved AI state read above.
 	if (stateResult) {
@@ -924,6 +934,8 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 	// finishBedWake gets it up next time. A pending rescue simply ends.
 	dropPendingRescue(guid, "deactivate");
 	bedSleepers_.erase(guid);
+	bedLogouts_.erase(guid);  // a pending bed logout ends with the bot (completeLiveBedLogout read it first)
+	bedDecision_.erase(guid);
 	endIceFishSession(bot, "deactivated");
 	clearLootState(bot.guid);
 
@@ -983,7 +995,14 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 		// in-memory setCastBroadcasting(false) already disconnects viewers; DB cleanup
 		// is non-critical and can be async.
 		g_botDatabaseTasks().execute(fmt::format("DELETE FROM `cast_broadcasters` WHERE `player_id` = {}", guid));
-		if (!wasHibernated) {
+		// Found: a bot flagged hibernated whose Player is still in the world (a stray flag, see
+		// activateBot) is a body: it leaves the world like an awake one, never stays behind.
+		const bool bodyInWorld = !wasHibernated || !player->isRemoved();
+		if (wasHibernated && bodyInWorld) {
+			g_logger().warn("[BOT_POP] ghost-body removed bot='{}' guid={} at=({},{},{})", bot.name, guid,
+				player->getPosition().x, player->getPosition().y, player->getPosition().z);
+		}
+		if (bodyInWorld) {
 			// #275: a logout in front of someone. The population scheduler skips on-screen bots
 			// while the guard is on; reclaim-to-inactive arrives here only through hibernateBot's gate.
 			if (!currentAnchorPts_.empty()) {
@@ -1251,6 +1270,12 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 
 	auto &bot = bots_[it->second];
 	if (bot.hibernated) return false;
+	// Found: a logged-out bot has no body to take off the map. The Lua hysteresis still asked
+	// (its cache held the bot as awake), and the flag it left made the next login a frozen body.
+	if (!bot.active && !bot.getPlayer()) {
+		g_logger().info("[BOT_POP] stray-hibernate refused bot='{}' guid={} (logged out)", bot.name, guid);
+		return false;
+	}
 	// #275 in-view guard: never take a body off a screen someone is looking at. Ahead of every side
 	// effect below (flushPendingRescue alone would teleport the bot). Explicit callers tag the path;
 	// the leader cascade's member calls were pre-checked at the leader and must not split the party.
@@ -1440,7 +1465,9 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 	// Cast viewer guard: never hibernate while viewers are watching. Cascade with party
 	// leader+viewer keeps the whole team awake (the cascade runs AFTER this guard so a
 	// blocked leader hibernation never triggers member hibernation either).
-	if (player && player->getCastViewerCount() > 0) {
+	// Not for path `bed`: a watched bot lies down like a streamer logging out in bed; the
+	// teardown below (disconnectAllCastViewers) ends the cast when the body leaves.
+	if (player && player->getCastViewerCount() > 0 && hibPathSv != "bed") {
 		// Rate-limit log: once per minute per bot. Lua proximity loop fires at 300ms
 		// cadence, so without throttling this spams ~200 lines/min for a single watched bot.
 		static std::unordered_map<uint32_t, int64_t> s_lastViewerSkipLog;
@@ -3854,6 +3881,8 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	}
 	const int64_t elapsedMs = std::clamp<int64_t>(lastPopulationTick_ == 0 ? 1000 : now - lastPopulationTick_, 1000, 10000);
 	lastPopulationTick_ = now;
+	popCurHour_ = t.hour;     // sticky bed decisions are per curve hour
+	popCurTarget_ = t.target; // tickBedLogouts cancels only the surplus over this
 
 	if (!t.curveOk) {
 		const std::string curveStr = g_configManager().getString(BOT_POPULATION_HOURLY_PCT);
@@ -3865,7 +3894,8 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	if (t.target != popLastLoggedTarget_ || now - popLastLogMs_ >= 300000) {
 		popLastLoggedTarget_ = t.target;
 		popLastLogMs_ = now;
-		g_logger().info("[BOT_POP] hour={:02d}:{:02d}{} pct={} target={} floor={} online={} loaded={} scheduler={}", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.target, t.floor, activeCount, loaded, schedulerEnabled_ ? "on" : "off");
+		g_logger().info("[BOT_POP] hour={:02d}:{:02d}{} pct={} target={} floor={} online={} loaded={} scheduler={}{}", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.target, t.floor, activeCount, loaded, schedulerEnabled_ ? "on" : "off",
+			g_configManager().getNumber(BOT_POPULATION_BED_LOGOUT_PCT) > 0 ? " " + bedLogoutCounters() : std::string());
 	}
 	if (!schedulerEnabled_) {
 		return;
@@ -3891,7 +3921,8 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 				continue;
 			}
 			if (s_inViewGuardOn && !currentAnchorPts_.empty() && bots_[i].currentPos.x > 0
-			    && wouldBeSeenByAnchor(bots_[i].currentPos, WAKE_VISIBLE_MARGIN)) {
+			    && wouldBeSeenByAnchor(bots_[i].currentPos, WAKE_VISIBLE_MARGIN)
+			    && !g_game().getBedBySleeper(bots_[i].guid)) { // a login in a bed may be seen, like a player's
 				skippedInView++;
 				continue;
 			}
@@ -3913,8 +3944,22 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		return;
 	}
 
-	const int32_t toDeactivate = std::min(-delta, stepBudget);
+	// Walkers on their way to a bed are already leaving: they only reduce the logout quota
+	// (raw counts everywhere; the login branch above never sees them).
+	const int32_t bedPct = std::clamp(static_cast<int32_t>(g_configManager().getNumber(BOT_POPULATION_BED_LOGOUT_PCT)), 0, 100);
+	const char* bedOff = bedPct > 0 ? bedLogoutDisabledWhy() : "pct0";
+	if (bedPct > 0 && bedOff && bedLogoutDisabledLogged_ != bedOff) {
+		bedLogoutDisabledLogged_ = bedOff;
+		g_logger().info("[BOT_POP] bed-logout disabled why={}", bedOff);
+	}
+	const bool bedOn = bedOff == nullptr;
+	const int32_t pendingBeds = bedOn ? static_cast<int32_t>(bedLogouts_.size()) : 0;
+	const int32_t toDeactivate = std::min(-delta - pendingBeds, stepBudget);
+	if (toDeactivate <= 0) {
+		return;
+	}
 	std::vector<size_t> eligibleIndices;
+	std::vector<size_t> awakeInView; // may log out only through a bed (a visible, normal logout)
 	uint32_t skippedInView = 0;
 	for (size_t i = 0; i < bots_.size(); i++) {
 		const auto &bot = bots_[i];
@@ -3936,6 +3981,13 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		if (s_roam.count(bot.guid) > 0) {
 			continue;
 		}
+		// A bed-logout walker belongs to tickBedLogouts until it is logged out or aborted, and an
+		// awake bot already lying in a bed is taken off the map by tickRealismTimers within 1.5 s. Both
+		// used to be offered again: a walker whose house run had ended got a second walk, and a bot
+		// lying down claimed and walked to the next bed (measured: 3 starts for one logout).
+		if (bedLogouts_.count(bot.guid) > 0 || (!bot.hibernated && bedSleepers_.count(bot.guid) > 0)) {
+			continue;
+		}
 		if (s_debugPinned.count(bot.guid) > 0) {
 			continue;
 		}
@@ -3944,6 +3996,10 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		}
 		if (s_inViewGuardOn && !bot.hibernated && !currentAnchorPts_.empty()
 		    && wouldBeSeenByAnchor(bot.currentPos, WAKE_VISIBLE_MARGIN)) {
+			if (bedOn) {
+				awakeInView.push_back(i);
+				continue;
+			}
 			s_inView60s.deactSkipped++;
 			skippedInView++;
 			continue;
@@ -3956,17 +4012,199 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 	// Hibernated bots first: they are out of the world already, so nobody sees them leave.
 	std::stable_partition(eligibleIndices.begin(), eligibleIndices.end(), [this](size_t i) { return bots_[i].hibernated; });
 	int32_t deactivated = 0, deactivatedHib = 0;
-	for (size_t i = 0; i < eligibleIndices.size() && deactivated < toDeactivate; i++) {
-		const auto &bot = bots_[eligibleIndices[i]];
-		const uint32_t guid = bot.guid;
-		const bool wasHib = bot.hibernated;
-		if (deactivateBot(guid)) {
-			deactivated++;
-			deactivatedHib += wasHib ? 1 : 0;
+	if (!bedOn) {
+		for (size_t i = 0; i < eligibleIndices.size() && deactivated < toDeactivate; i++) {
+			const auto &bot = bots_[eligibleIndices[i]];
+			const uint32_t guid = bot.guid;
+			const bool wasHib = bot.hibernated;
+			if (deactivateBot(guid)) {
+				deactivated++;
+				deactivatedHib += wasHib ? 1 : 0;
+			}
+		}
+		if (deactivated > 0 || skippedInView > 0) {
+			g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={}", deactivated, deactivatedHib, activeCount, activeCount - deactivated, t.target, toDeactivate, eligibleIndices.size(), skippedInView);
+		}
+		return;
+	}
+	doBedAwarePopulationLogouts(eligibleIndices, awakeInView, toDeactivate, bedPct, t.target, activeCount, skippedInView);
+}
+
+// The logout half with bed logouts on. For each unit of the quota:
+//  1. with probability awake/all, offered to a random awake candidate (in view or not) that has no
+//     sticky miss/noBed/abort decision: a hit walks to its bed (the unit is consumed);
+//  2. else (or on a miss) the next hibernated candidate, as today: a hit lies down unseen
+//     (virtualBedLogout), a miss / no bed / seen bed is today's logout; a napper keeps its bed;
+//  3. hibernated candidates used up: off-screen awake ones (a hit walks, else today's logout).
+// An awake bot in view never gets a non-bed logout. Decisions are sticky (bedDecision_, per curve
+// hour, <= 10 min). At most BED_LOGOUT_SCANS_PER_PASS bed scans per pass; a unit that needs one
+// more is deferred to the next pass (no plain logout instead, which would dilute the roll).
+void BotEngine::doBedAwarePopulationLogouts(const std::vector<size_t>& eligibleIndices, const std::vector<size_t>& awakeInView,
+	int32_t toDeactivate, int32_t bedPct, int32_t target, int32_t activeCount, uint32_t skippedInView) {
+	const int64_t now = OTSYS_TIME();
+	std::vector<size_t> hib, awakeOff;
+	for (const size_t i : eligibleIndices) {
+		(bots_[i].hibernated ? hib : awakeOff).push_back(i);
+	}
+	// Awake candidates offered in step 1: no sticky non-hit decision, not held.
+	auto stickyKind = [&](uint32_t guid, BedDecisionKind& kind) {
+		const auto it = bedDecision_.find(guid);
+		if (it == bedDecision_.end() || it->second.hour != popCurHour_ || now >= it->second.untilMs) return false;
+		kind = it->second.kind;
+		return true;
+	};
+	std::vector<size_t> awakePool;
+	const std::vector<size_t>* awakeLists[] = { &awakeOff, &awakeInView };
+	for (const auto* list : awakeLists) {
+		for (const size_t i : *list) {
+			BedDecisionKind k;
+			if (stickyKind(bots_[i].guid, k) && k != BedDecisionKind::HIT) continue;
+			if (bedLogoutHeldBy(bots_[i])) continue;
+			awakePool.push_back(i);
 		}
 	}
-	if (deactivated > 0 || skippedInView > 0) {
-		g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={}", deactivated, deactivatedHib, activeCount, activeCount - deactivated, t.target, toDeactivate, eligibleIndices.size(), skippedInView);
+	std::unordered_set<uint32_t> inViewSet;
+	for (const size_t i : awakeInView) inViewSet.insert(bots_[i].guid);
+
+	int32_t scans = 0;
+	bool deferred = false;
+	// Returns the decision for this bot (sticky); fills spot on HIT. `cap` = the scan cap was hit.
+	auto decide = [&](BotState& bot, bool live, BedLogoutSpot& spot, bool& cap) -> BedDecisionKind {
+		cap = false;
+		BedDecisionKind k = BedDecisionKind::NO_BED;
+		const bool sticky = stickyKind(bot.guid, k);
+		if (sticky && k != BedDecisionKind::HIT) return k;
+		if (bedLogoutHeldBy(bot)) return BedDecisionKind::NO_BED; // not stored: the hold may end
+		if (scans >= BED_LOGOUT_SCANS_PER_PASS) {
+			cap = true;
+			return BedDecisionKind::NO_BED;
+		}
+		scans++;
+		const bool found = findBedLogoutSpot(bot, live, spot);
+		auto store = [&](BedDecisionKind kind) {
+			bedDecision_[bot.guid] = BedDecision { kind, popCurHour_, sticky ? bedDecision_[bot.guid].untilMs : now + BED_DECISION_TTL_MS };
+			return kind;
+		};
+		if (!found) {
+			bedLogoutStats_.noBed++;
+			return store(BedDecisionKind::NO_BED);
+		}
+		if (sticky) return BedDecisionKind::HIT; // same roll, a fresh bed
+		if (!live && (wouldBeSeenByAnchor(spot.bed, WAKE_VISIBLE_MARGIN) || wouldBeSeenByAnchor(spot.stand, WAKE_VISIBLE_MARGIN))) {
+			bedLogoutStats_.seenVirtual++;
+			return store(BedDecisionKind::SEEN);
+		}
+		if (uniform_random(1, 100) <= bedPct) {
+			bedLogoutStats_.rolledHit++;
+			return store(BedDecisionKind::HIT);
+		}
+		bedLogoutStats_.rolledMiss++;
+		return store(BedDecisionKind::MISS);
+	};
+
+	int32_t done = 0, deactivatedHib = 0, plain = 0, liveStarts = 0, virt = 0, napping = 0;
+	std::unordered_set<uint32_t> used;
+	size_t hibIdx = 0, offIdx = 0;
+	while (done < toDeactivate && !deferred) {
+		// 1. the awake share
+		const size_t hibLeft = hib.size() - std::min(hibIdx, hib.size());
+		const size_t all = awakePool.size() + hibLeft + (awakeOff.size() - std::min(offIdx, awakeOff.size()));
+		if (!awakePool.empty() && all > 0 && uniform_random(1, static_cast<int32_t>(all)) <= static_cast<int32_t>(awakePool.size())) {
+			const size_t pick = static_cast<size_t>(uniform_random(0, static_cast<int32_t>(awakePool.size()) - 1));
+			const size_t bi = awakePool[pick];
+			BotState& bot = bots_[bi];
+			BedLogoutSpot spot;
+			bool cap = false;
+			const BedDecisionKind k = decide(bot, true, spot, cap);
+			if (cap) {
+				deferred = true;
+				break;
+			}
+			awakePool.erase(awakePool.begin() + static_cast<std::ptrdiff_t>(pick));
+			if (k == BedDecisionKind::HIT && startLiveBedLogout(bot, spot, false)) {
+				used.insert(bot.guid);
+				done++;
+				liveStarts++;
+				continue;
+			}
+			// A miss: an in-view bot stays; an off-screen one keeps its place behind the hibernated.
+			if (inViewSet.count(bot.guid) > 0) skippedInView++;
+		}
+		// 2. hibernated first
+		if (hibIdx < hib.size()) {
+			BotState& bot = bots_[hib[hibIdx]];
+			if (bedSleepers_.count(bot.guid) > 0) {
+				// A napper: already in a bed, deactivateBot leaves it there.
+				const Position bedPos = bedSleepers_[bot.guid].bedPos;
+				if (deactivateBot(bot.guid)) {
+					hibIdx++;
+					done++;
+					deactivatedHib++;
+					napping++;
+					bedLogoutStats_.napping++;
+					g_logger().info("[BOT_POP] bed-logout bot='{}' guid={} bed={},{},{} how=napping seen=0", bot.name, bot.guid, bedPos.x,
+						bedPos.y, bedPos.z);
+				} else {
+					hibIdx++;
+				}
+				continue;
+			}
+			BedLogoutSpot spot;
+			bool cap = false;
+			const BedDecisionKind k = decide(bot, false, spot, cap);
+			if (cap) {
+				deferred = true;
+				break;
+			}
+			hibIdx++;
+			if (k == BedDecisionKind::HIT && virtualBedLogout(bot, spot, "curve")) {
+				done++;
+				deactivatedHib++;
+				virt++;
+				continue;
+			}
+			if (deactivateBot(bot.guid)) {
+				done++;
+				deactivatedHib++;
+				plain++;
+			}
+			continue;
+		}
+		// 3. off-screen awake bots after the hibernated ones
+		if (offIdx < awakeOff.size()) {
+			BotState& bot = bots_[awakeOff[offIdx]];
+			if (used.count(bot.guid) > 0 || !bot.active || isHouseVisiting(bot.guid)) {
+				offIdx++;
+				continue;
+			}
+			BedLogoutSpot spot;
+			bool cap = false;
+			const BedDecisionKind k = decide(bot, true, spot, cap);
+			if (cap) {
+				deferred = true;
+				break;
+			}
+			offIdx++;
+			if (k == BedDecisionKind::HIT && startLiveBedLogout(bot, spot, false)) {
+				done++;
+				liveStarts++;
+				continue;
+			}
+			if (deactivateBot(bot.guid)) {
+				done++;
+				plain++;
+			}
+			continue;
+		}
+		if (awakePool.empty()) break; // nothing left to offer
+	}
+	if (deferred) bedLogoutStats_.deferred++;
+	if (done > 0 || skippedInView > 0 || deferred) {
+		const int32_t loggedOut = done - liveStarts;
+		g_logger().info("[BOT_POP] deactivated={} (hibernated={}) online={}->{} target={} step={} eligible={} inViewSkipped={} "
+			"bed={} (live=0 virtual={} napping={}) plain={} walkStarts={} walking={} scans={}{}",
+			loggedOut, deactivatedHib, activeCount, activeCount - loggedOut, target, toDeactivate, eligibleIndices.size() + awakeInView.size(),
+			skippedInView, virt + napping, virt, napping, plain, liveStarts, bedLogouts_.size(), scans, deferred ? " deferred=1" : "");
 	}
 }
 

@@ -1161,7 +1161,10 @@
 	/* Hard floor of online bots (capped at the loaded count; 0 = none) */      \
 	INT (BOT_POPULATION_MIN_ONLINE,        "botPopulationMinOnline",        0)        \
 	/* Most bots logged in or out per minute after the boot window */           \
-	INT (BOT_POPULATION_STEP_PER_MIN,      "botPopulationStepPerMin",       60)
+	INT (BOT_POPULATION_STEP_PER_MIN,      "botPopulationStepPerMin",       60)       \
+	/* A curve logout with a free bed of a bot-owned house within 30 tiles     \
+	   ends asleep in that bed with this chance (0..100; 0 = never) */               \
+	INT (BOT_POPULATION_BED_LOGOUT_PCT,    "botPopulationBedLogoutPct",     70)
 
 // ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table

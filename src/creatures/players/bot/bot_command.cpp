@@ -655,11 +655,16 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			debugIsolate_ ? "ON" : "OFF", s_debugPinned.size(), countActiveBots(),
 			debugIsolateDespawned_, debugIsolateRefused_);
 	}
+	// bed-logout counters, pending walks and every offline bot a bed names.
+	if (command == "schedule beds") {
+		return bedLogoutStatus();
+	}
 	if (command == "schedule status") {
 		const int32_t total = static_cast<int32_t>(countTotalBots());
 		const bool todOn = g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY);
 		const BotPopulationTarget t = botPopulationTarget(static_cast<uint32_t>(total));
-		return fmt::format("Scheduler: {} | time-of-day: {} | Time: {:02d}:{:02d}{} | curve {}% floor {} | Target: {} | Active: {} / {}", schedulerEnabled_ ? "ON" : "OFF", todOn ? "ON" : "OFF (target = every loaded bot)", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.floor, todOn ? t.target : total, countActiveBots(), total);
+		return fmt::format("Scheduler: {} | time-of-day: {} | Time: {:02d}:{:02d}{} | curve {}% floor {} | Target: {} | Active: {} / {}", schedulerEnabled_ ? "ON" : "OFF", todOn ? "ON" : "OFF (target = every loaded bot)", t.hour, t.minute, t.fakeHour ? " (fake)" : "", t.pct, t.floor, todOn ? t.target : total, countActiveBots(), total)
+			+ " | beds: " + bedLogoutCounters(); //
 	}
 	// Test hook: `schedule hour <0-23>` pins a fake hour for the time-of-day curve, `schedule hour off`
 	// gives the wall clock back. Runtime only (resets with the engine); no effect while the curve is off.
@@ -2887,6 +2892,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			if (command == "bed wake") {
 				return forceBedWake(bot);
 			}
+			if (command == "bedlogout") { // the virtual twin for a hibernated bot
+				return forceBedLogout(bot);
+			}
 			if (command.rfind("bed timer ", 0) == 0) {
 				auto it = bedSleepers_.find(bot.guid);
 				if (it == bedSleepers_.end()) return "not sleeping";
@@ -3057,6 +3065,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		// in it (then hibernate on it). `bed wake` ends the sleep now; `bed status` reports it.
 		if (command == "bed status") {
 			return bedSleepStatus(bot);
+		}
+		// `bedlogout`: diagnosis only -- the bed logout's own code for this one bot, no roll.
+		if (command == "bedlogout") {
+			return forceBedLogout(bot);
 		}
 		if (command == "bed wake") {
 			return forceBedWake(bot);

@@ -933,6 +933,10 @@ struct BotPopulationTarget {
 	int32_t target = 0;
 };
 
+// Every BedItem::canUse test for the pillow tile `bedPos` of house `houseId`, plus a sleeping
+// sprite for `sex` (-1 = any). Defined in bot_house.cpp; `why` (optional) names the failed test.
+bool botBedLogoutGate(const Position& bedPos, uint32_t houseId, int32_t sex, bool premium, const char** why);
+
 inline BotPopulationTarget botPopulationTarget(uint32_t loaded) {
 	BotPopulationTarget t;
 	const time_t rawTime = std::time(nullptr);
@@ -8943,6 +8947,62 @@ private:
 	bool bedWakePlacement(const BotState& bot, Position& placeAt) const;
 	void finishBedWake(BotState& bot, const std::shared_ptr<Player>& player, const char* path);
 	std::string bedSleepStatus(const BotState& bot) const;
+	// bed logout (bot_realism.cpp + bot_house.cpp + doTimeOfDayPopulation). A bot the
+	// time-of-day curve logs out may end asleep in a free bed of a bot-owned house within
+	// BED_LOGOUT_MAX_DIST (botPopulationBedLogoutPct). Live: it walks there as a BED house visit
+	// (bedLogouts_ holds it until tickRealismTimers hibernates it on the bed, then deactivates it);
+	// virtual: the bed state is written for a hibernated bot nobody can see (virtualBedLogout).
+	static constexpr int32_t BED_LOGOUT_MAX_DIST = 30;
+	static constexpr int64_t BED_LOGOUT_WALK_MS = 120000;
+	static constexpr int64_t BED_DECISION_TTL_MS = 600000;
+	static constexpr int32_t BED_LOGOUT_SCANS_PER_PASS = 4;
+	struct BedLogout {
+		Position bed;
+		Position stand;
+		uint32_t houseId = 0;
+		int64_t sinceMs = 0;
+		int32_t dist = 0;
+		bool seenStart = false;
+		bool forced = false;   // `/cavebot <bot> bedlogout`: exempt from the surplus / curve_off cancels
+	};
+	std::unordered_map<uint32_t, BedLogout> bedLogouts_;
+	enum class BedDecisionKind : uint8_t { HIT, MISS, NO_BED, SEEN, ABORT };
+	struct BedDecision {
+		BedDecisionKind kind = BedDecisionKind::NO_BED;
+		int32_t hour = -1;
+		int64_t untilMs = 0;
+	};
+	std::unordered_map<uint32_t, BedDecision> bedDecision_; // sticky per curve hour, <= 10 min
+	struct BedLogoutSpot {
+		Position stand;
+		Position bed;
+		uint32_t houseId = 0;
+		int32_t dist = 0;
+	};
+	struct BedLogoutStats {
+		uint64_t live = 0, virt = 0, napping = 0, rolledHit = 0, rolledMiss = 0, noBed = 0, seenVirtual = 0;
+		uint64_t refused = 0, walkStarts = 0, walkAborts = 0, liveSeen = 0, castSeen = 0, bedWakes = 0;
+		uint64_t stateBad = 0, scans = 0, scanUsSum = 0, deferred = 0;
+		uint32_t scanUsMax = 0;
+	} bedLogoutStats_;
+	int64_t nextBedLogoutTickMs_ = 0;
+	std::string bedLogoutDisabledLogged_;
+	int32_t popCurHour_ = -1;     // the curve hour of the last population pass (sticky decisions)
+	int32_t popCurTarget_ = -1;   // its target (surplus cancel in tickBedLogouts)
+	bool bedLogoutHouseAllowed(uint32_t houseId) const;
+	const char* bedLogoutDisabledWhy() const;
+	const char* bedLogoutHeldBy(const BotState& bot) const;
+	bool canDeactivateNow(const BotState& bot) const;
+	const std::vector<Position>& housePillowTiles(uint32_t houseId) const;
+	bool findBedLogoutSpot(const BotState& bot, bool live, BedLogoutSpot& out);
+	bool startLiveBedLogout(BotState& bot, const BedLogoutSpot& spot, bool forced);
+	bool virtualBedLogout(BotState& bot, const BedLogoutSpot& spot, const char* why);
+	void completeLiveBedLogout(BotState& bot, const char* why);
+	void abortBedLogout(uint32_t guid, const char* reason, bool fallback);
+	void tickBedLogouts(int64_t now);
+	std::string bedLogoutStatus() const;
+	std::string bedLogoutCounters() const;
+	std::string forceBedLogout(BotState& bot);
 	std::string forceBedWake(BotState& bot);
 	// #104 disguised rescues. rescueTeleport() is the one gate the rescue sites use (via
 	// BOT_RESCUE_TELEPORT); a deferred one lives in pendingRescues_ and owns the bot's tick
@@ -10448,6 +10508,8 @@ private:
 	// Population scheduling
 	void doPopulationManagement();
 	void doTimeOfDayPopulation(int64_t now); // bot_engine.cpp
+	void doBedAwarePopulationLogouts(const std::vector<size_t>& eligibleIndices, const std::vector<size_t>& awakeInView,
+		int32_t toDeactivate, int32_t bedPct, int32_t target, int32_t activeCount, uint32_t skippedInView); //
 	void updateRoamCurve(int64_t now); // bot_roam.cpp: s_roamCurve + [ROAM_CURVE]
 
 	// Autonomous activity reroll

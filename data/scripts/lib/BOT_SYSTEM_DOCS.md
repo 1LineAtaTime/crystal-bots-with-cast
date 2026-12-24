@@ -100,6 +100,56 @@ This is a concise operator/user reference. For day-to-day setup see the repo
     reserve=/base caps=i/m/o (base ...) | online= awake= roamers= near=[i,m,o] roamNear=[i,m,o]` on
     every change and every 60 s; `/cavebot roam` shows the scaled limits. No session/goodbye lines:
     bots still leave only through the paths above.
+  - **Bed logouts.** A bot the curve logs out, with a free, complete bed of a bot-owned house
+    (any bot's house: every bot is SUBOWNER of all of them through `botHouseAccessEnable`) within 30
+    tiles, logs out asleep in that bed with `botPopulationBedLogoutPct` % (default 70; 0 = never).
+    - *Bed:* the house entry on the bot's floor within 30 tiles (Chebyshev), a pillow half with a
+      free stand tile beside it, found by probing the live map around the house's indexed idle
+      tiles (memo 5 min per house; `House::getBeds()`/`getTiles()` are filled only as tiles are
+      materialized and were empty around most bots); every `BedItem::canUse` test (both
+      halves movable -- a non-movable bed with a sleeper would be duplicated by the next boot's
+      tile_store load --, complete, no sleeper, premium) plus a sleeping sprite for the bot's sex;
+      not claimed by another bot. An awake bot uses a bed on its own floor (the house-visit walk is
+      same-floor); a hibernated one any floor of that house. Nearest stand tile wins. Only bot-owned
+      houses, never a real player's house or an unowned one, the same rule as every other house
+      task (`bedLogoutHouseAllowed`).
+    - *Who:* each unit of the pass's logout quota is offered with probability awake/all to a random
+      awake candidate (in view or not): a hit walks to its bed; else the hibernated-first fill runs
+      as before (a hit lies down unseen, a miss / no bed is the ordinary logout), then off-screen
+      awake bots. An awake bot a player sees logs out ONLY through a bed. One roll per bot per curve
+      hour (sticky up to 10 min, also after an aborted walk); at most 4 bed scans per pass, a unit
+      needing a fifth waits for the next pass. A napper already in a bed is logged out there
+      (`how=napping`, no roll). A pending walker and an awake bot already lying in a bed are never
+      offered again. Held (no bed path): party / human-led or assembling party, open trade,
+      guild-assist ally, keepawake, roam session.
+    - *Live (awake):* the BED house visit's walk, exact-tile arrival and stock `BedItem::sleep`;
+      the body lies on the bed >= 1.5 s (seen), then `tickRealismTimers` takes it off the map and
+      logs the bot out. Visible on purpose: a bed logout is a normal Tibia logout, so players and
+      cast viewers may watch the walk, the lie-down, the body leaving and the sleeper sprite (non-bed
+      curve logouts stay off-screen). Walkers only shrink the logout quota; `tickBedLogouts` (1 s,
+      independent of the pass) aborts a walk on: curve/scheduler off, surplus (target rose; newest
+      walkers only), bed taken, the run downgraded or ended, 120 s, busy, held, pinned, death; a bot
+      hibernated mid-walk finishes the virtual way. `bed_taken`/`run_*`/`timeout` fall back to the
+      ordinary logout if the curve still needs one and nobody sees the bot.
+    - *Virtual (hibernated):* only when bed and stand tile are off every screen. The bot is logged
+      out first (position = the pillow tile), then the bed gets its sleeper through its own load path
+      (`readAttr` ATTR_SLEEPERGUID/ATTR_SLEEPSTART, as a boot restores one from tile_store) and the
+      sleeping sprite (`transformToOnUse[sex]`).
+    - *Wake:* the next login places the bot on its pillow tile and `finishBedWake("activate")` runs
+      the stock `wakeUp` (regeneration, sleeper cleared, sprite back, login sparkle if seen); a login
+      in a bed may happen in view. The bed's sleeper is saved with the house items, so a restart
+      keeps it.
+    - Journal `[BOT_POP] bed-walk start|arrived|abort`, `bed-logout how=live|virtual|napping seen=`,
+      `bed-logout refused`, `bed-state ... sprite=ok|BAD`, `bed-wake`, counters on the 5-min `hour=`
+      line and in `/cavebot schedule status`; `/cavebot schedule beds` lists pending walks and every
+      offline bot a bed names; `/cavebot <bot> bedlogout` runs it for one bot (diagnosis only).
+  - **A logged-out bot is never hibernated (an earlier change found).** The Lua hysteresis used to hibernate a
+    bot the curve had just logged out (its cache still held it as awake): the next login kept the
+    flag, ran the bot as hibernated with its body frozen in the world, and its next logout left that
+    body behind. `hibernateBot` refuses a logged-out bot (`[BOT_POP] stray-hibernate refused`),
+    `activateBot` clears a stray flag (`activate-cleared-hibernated`), and `deactivateBot` removes a
+    flagged bot's body that is still in the world (`ghost-body removed`). Acceptance: the last two
+    stay at 0.
 - **`botPlayersShowAsOnline`** — whether bots (awake or hibernated) count toward
   the displayed online list / player count.
 - Loading is **stratified** (evenly sampled), not "first N", so any
@@ -2378,6 +2428,15 @@ A real player's World Chat line such as **"looking for ed, ms"**, "lf ek for hun
   could sleep 2008 s of a rolled 1046 s). `[BED_SLEEP] wake ... slept= planned= lateS=` -- acceptance:
   `lateS <= 5` on every timed wake; a `[BED_SLEEP] wake-deferred` run longer than one retry names a
   refusal outside the density gate (debug isolation, poisoned data).
+- **Bed sleep while watched.** A nap works in front of players and cast viewers, like a player
+  logging out in bed: `startBedSleep` no longer refuses a cast-watched bot, the body stays on the bed
+  >= 1.5 s and the awake AI does nothing meanwhile (`processBot` returns for a `bedSleepers_` bot, so
+  it is never walked off the bed), then `hibernateBot` takes it off with path `bed`, which passes both
+  the in-view and the viewer guard; its teardown disconnects the viewers, so the cast ends when the
+  body leaves (`[BED_SLEEP] cast-ended viewers=N`) and comes back on the wake. A nap is refused for
+  a human-led or assembling party member, an open trade, a guild-assist ally and under keepawake
+  (hibernation would refuse it later). `[BED_SLEEP] start ... seen= viewers=`. Bed logouts (time-of-day
+  population) reuse all of this.
 
 **Virtual house visits.** House visits (`bot_house.cpp`: idle, hireling, dummy, locker, shrine,
 bed) used to be awake-only, and >= 98 % of rerolls are hibernated, so with nobody online houses stayed
@@ -2672,6 +2731,8 @@ spliced` line — both unconditional, no verbose mode needed.
 | `/cavebot harness provision <char>;[clear=0\|1;][bank=<gp>;]items=<id>x<n>,...` | test-harness kit: empties the backpack, creates the items, sets the bank (`[HARNESS_PROVISION] ok\|partial\|refused`). Test DBs only (the allowlist), online non-bot `Harness ...` characters only. Runner: `@srv provision kit=trade` |
 | `/cavebot schedule on\|off\|status` | enable/disable the time-of-day population scheduler, or show its current target |
 | `/cavebot schedule hour <0-23>\|off` | Test hook: pin a fake hour for the time-of-day curve (`off` = wall clock) |
+| `/cavebot schedule beds` | bed-logout counters, pending walks, every offline bot a bed names |
+| `/cavebot <bot> bedlogout` | diagnosis: run the bed logout for this bot now (live if awake, virtual if hibernated; no roll) |
 | `/cavebot reload` | hot-reload the engine (`.so` + data), keeping the current active set |
 | `/cavebot reload debug,<Bot Name>` | isolate ONE named bot — every other bot is despawned and kept out (see below) |
 | `/cavebot reload debug,<Name A>;<Name B>` | isolate several, **semicolon**-separated |

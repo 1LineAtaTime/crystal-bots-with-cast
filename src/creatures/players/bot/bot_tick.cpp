@@ -6228,6 +6228,9 @@ void BotEngine::tick() {
 	}
 	uint32_t budgetDeferred = 0, budgetServed = 0, budgetObservedExempt = 0;
 
+	// Pending bed logouts (aborts, surplus, hibernated mid-walk), own 1 s timer, independent of
+	// the population pass and its early returns.
+	tickBedLogouts(OTSYS_TIME());
 	// #102 realism: bed sleepers (hibernate the ones that lay down, wake the ones whose sleep ended).
 	tickRealismTimers();
 
@@ -6667,6 +6670,12 @@ void BotEngine::processBot(BotState& bot) {
 	// Sync position
 	bot.lastPos = bot.currentPos;
 	bot.currentPos = player->getPosition();
+	// Lying in a bed (nap or bed logout) until tickRealismTimers takes the body off the map:
+	// no AI at all. startBedSleep left the bot IDLE with no walk target and endHouseVisit queued the
+	// house-exit planner, so doIdle would walk it off the bed in front of whoever watches.
+	if (!bedSleepers_.empty() && bedSleepers_.count(bot.guid) > 0) {
+		return;
+	}
 	syncBotLevel(bot, *player, "tick"); // #346: a level changed while awake re-gates at once
 	dangerNoteHealth(bot, player);   // #96 near-death while working a spawn
 
