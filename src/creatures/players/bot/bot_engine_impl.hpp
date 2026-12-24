@@ -9255,6 +9255,18 @@ private:
 		int64_t odHerdMs = 0;
 		std::vector<Position> odHerdBad;
 		int32_t odKiteSteps = 0, odLures = 0;
+		// calendar events (bot_event.cpp "Calendar events"): the job (nest / piñata spot / vat tile, -1 = none), where
+		// and since when, its tries; jobs done and given up this run; the NPC dialog (lines, next line, dialogs started);
+		// jobs skipped this run (nest index, spot, a refused target's guid); the haul / the bought tool handed out; the
+		// player KV to read again; the way out started (Gruffy); the colour call made; the infant state last seen and the
+		// wish / ingredient last seen.
+		int32_t calIdx = -1, calTries = 0, calJobs = 0, calFails = 0, calTalkTries = 0, calPrev = 0;
+		Position calPos {};
+		int64_t calSinceMs = 0, calWalkMs = 0;
+		std::vector<std::string> calTalk;
+		uint8_t calTalkIdx = 0, calStep = 0;
+		std::vector<int32_t> calSkip;
+		bool calHauled = false, calDirty = true, calLeft = false, calTool = false, calSaid = false;
 	};
 	std::unordered_map<uint32_t, EventRun> eventRuns_;
 	// crystal #73: an awake bot on an event run killed its attacker through IDLE_DEFEND; the run resumes
@@ -9333,6 +9345,31 @@ private:
 	bool eventLcsJoinGate(BotState& bot, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
 	void eventLcsEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
 	std::string eventLcsStatus() const;
+	// the calendar events: Spring into Life, Tibia Anniversary (piñatas, rags), Bewitched, Annual Autumn Vintage,
+	// The Colours of Magic, Demon's Lullaby (bot_event.cpp "Calendar events").
+	bool eventCalActive(botevent::EventId ev) const;
+	void eventCalWorldTick(int64_t nowMs);
+	const botevent::Site* eventCalSite(const EventRun& run) const;
+	std::string eventCalWorldStr(botevent::EventId ev) const;
+	std::string eventCalLoopStr(botevent::EventId ev) const;
+	std::string eventCalStatus() const;
+	bool eventCalJoinGate(BotState& bot, botevent::EventId ev, const std::shared_ptr<Player>& player, botevent::JoinIn& in, int32_t forceRoll);
+	bool eventCalStart(BotState& bot, EventRun& run, bool force);
+	bool eventCalPerform(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	botevent::Act eventCalDecide(BotState& bot, EventRun& run, const botevent::Ctx& c, const char* detail);
+	void eventCalSkip(BotState& bot, EventRun& run, const char* why);
+	void eventCalLeave(BotState& bot, EventRun& run, const char* why);
+	bool eventCalTalk(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const std::shared_ptr<Npc>& npc);
+	bool eventCalWalk(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, const Position& goal, int32_t dist);
+	bool eventCalSpring(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalPinata(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalRags(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalBewitched(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalVintage(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalColours(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalLullaby(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalLeaveStep(BotState& bot, EventRun& run);
+	void eventCalEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)
 	bool eventRunActive(const EventRun& run) const; // the run's event (and, for the Grynch raid, its city) still on
 	bool eventStayUntilDone(const BotState& bot, EventRun& run); // #31: a performing run holds on while the event's work is left

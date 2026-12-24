@@ -273,6 +273,10 @@ function drop.monsterOnDropLoot(monster, corpse)
 	if not player or not player:canReceiveLoot() then
 		return
 	end
+	-- a full corpse takes no event drop (Container:addItem raises a Lua error on a full corpse; arm)
+	if corpse:getEmptySlots() == 0 then
+		return
+	end
 	if math.random(1, 100000) <= EGG_CHANCE then
 		corpse:addItem(EGGS[math.random(#EGGS)], 1)
 		S.stats.eggs = S.stats.eggs + 1

@@ -323,11 +323,20 @@ local function clearPests()
 	vat.pests = {}
 end
 
+-- AutumnVintage.onVatChange(view), optional: called on every change of the vat (fill, treading, a need, its end, the
+-- pause) with { phase ("fill" | "tread" | "pause"), need ("" | "sugar" | "water" | "pests"), left (of that need) }.
+local function mirrorVat()
+	if AutumnVintage and AutumnVintage.onVatChange then
+		AutumnVintage.onVatChange({ phase = vat.phase or "fill", need = vat.need or "", left = vat.needLeft or 0 })
+	end
+end
+
 local function toFill(reason)
 	clearPests()
 	vat.phase, vat.need, vat.needLeft, vat.needsDone = "fill", nil, 0, {}
 	vat.last = {}
 	setAll(SMOOTH)
+	mirrorVat()
 	log("vat back to filling (%s)", reason)
 end
 
@@ -349,6 +358,7 @@ local function startNeed(kind)
 		vat.needLeft = NEED_AMOUNT[kind]
 		cellarSay(MSG[kind])
 	end
+	mirrorVat()
 	log("need %s (%d)", kind, vat.needLeft)
 end
 
@@ -360,6 +370,7 @@ local function needMet()
 	for k in pairs(vat.last) do
 		vat.last[k] = now
 	end
+	mirrorVat()
 	cellarSay(MSG[kind .. "Ok"])
 end
 
@@ -371,6 +382,7 @@ local function startTreading()
 		vat.last[key(pos)] = now
 	end
 	setAll(ROUGH)
+	mirrorVat()
 	cellarSay(MSG.full)
 end
 
@@ -385,6 +397,7 @@ local function loadDone()
 	clearPests()
 	vat.phase, vat.need, vat.pauseUntil = "pause", nil, os.time() + VAT_PAUSE
 	setAll(SMOOTH)
+	mirrorVat()
 end
 
 local function loadLost()
@@ -422,6 +435,7 @@ local function tick()
 	local now = os.time()
 	if vat.phase == "pause" and now >= vat.pauseUntil then
 		vat.phase = "fill"
+		mirrorVat()
 		log("vat ready for berries")
 	elseif vat.phase == "tread" then
 		if now - vat.fullAt >= LOAD_TIMEOUT then
@@ -461,6 +475,7 @@ local function tick()
 end
 
 local function startTick()
+	mirrorVat() -- a value kept from before a restart is stale: the vat starts over in memory
 	vat.tickGen = (vat.tickGen or 0) + 1
 	local gen = vat.tickGen
 	local function loop()
@@ -674,6 +689,10 @@ function drop.monsterOnDropLoot(monster, corpse)
 	end
 	local player = Player(corpse:getCorpseOwner())
 	if not player or not player:canReceiveLoot() then
+		return
+	end
+	-- a full corpse takes no event drop (Container:addItem raises a Lua error on a full corpse; arm)
+	if corpse:getEmptySlots() == 0 then
 		return
 	end
 	if math.random(1, 100000) <= DROP_CHANCE then

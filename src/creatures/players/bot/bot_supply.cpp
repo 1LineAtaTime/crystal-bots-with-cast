@@ -2410,6 +2410,17 @@ bool BotEngine::tickIceFishSession(BotState& bot) {
 
 	if (now < s.nextUseMs) return true; // holding between uses — still ours
 
+	// Arm: somebody (a bot, a monster) stands on the hole. A use aimed at the tile then targets
+	// that creature (STACKPOS_USETARGET takes the top creature), and the core's onUsePick
+	// (register_actions.lua) calls target:getActionId() on it: a Lua error per pick, ~40 in a minute
+	// at 500 bots. A player would not pick at someone's feet either: give the hole up.
+	if (const auto& tile = g_game().map.getTile(s.target); tile && tile->getTopCreature()) {
+		g_logger().info("[BotIceFish] guid={} name='{}' hole occupied by '{}' at ({},{},{}): session ended",
+			bot.guid, bot.name, tile->getTopCreature()->getName(), s.target.x, s.target.y, s.target.z);
+		endIceFishSession(bot, "hole occupied");
+		return false;
+	}
+
 	const auto& cfg = livenessCfg_;
 	const int32_t lo = std::max(200, cfg.fishCastIntervalMinMs);
 	const int32_t hi = std::max(lo, cfg.fishCastIntervalMaxMs);

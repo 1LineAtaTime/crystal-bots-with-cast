@@ -78,7 +78,14 @@ namespace botevent {
 		                           ORCS_FEAST = 20, // Orcsoberfest (#104): King Chuck's feast, a bot team of 1-5 when no real player wants it
 		                           DEVO_GIRL = 21, // Rise of Devovorga (#68) stage 1: greet A Beautiful Girl in the Vengoth lair
 		                           DEVO_LAIR = 22, // Rise of Devovorga (#68) stage 3: blooms, spawns, the cocoon and Devovorga in the lair
-		                           COUNT = 23 };
+		                           SPRING_NESTS = 23, // Spring into Life: the hidden nests of the bot's town, each used once an occurrence
+		                           ANNI_PINATA = 24, // Tibia Anniversary: party time, the Pinata Dragons around Thais
+		                           ANNI_RAGS = 25, // Tibia Anniversary: old rags from the bot's hunts stuffed on the sewing table
+		                           BEW_CAULDRON = 26, // Bewitched: the phase's ingredient into the witches' cauldron, the Bane Bringer raid
+		                           VINTAGE_CELLAR = 27, // Annual Autumn Vintage: Emilie -> the cellar: moulds, treading, sugar, water, pests
+		                           COLOURS_TAG = 28, // The Colours of Magic: envelope, mark yourself, tag a player of another colour
+		                           LULLABY_INFANT = 29, // Demon's Lullaby: the Demon Mother's infant and the wishes a bot can fulfil
+		                           COUNT = 30 };
 	inline const char* eventName(EventId e) {
 		switch (e) {
 			case EventId::CAKE:
@@ -125,6 +132,20 @@ namespace botevent {
 				return "devo_girl";
 			case EventId::DEVO_LAIR:
 				return "devo_lair";
+			case EventId::SPRING_NESTS:
+				return "spring_nests";
+			case EventId::ANNI_PINATA:
+				return "anni_pinata";
+			case EventId::ANNI_RAGS:
+				return "anni_rags";
+			case EventId::BEW_CAULDRON:
+				return "bew_cauldron";
+			case EventId::VINTAGE_CELLAR:
+				return "vintage_cellar";
+			case EventId::COLOURS_TAG:
+				return "colours_tag";
+			case EventId::LULLABY_INFANT:
+				return "lullaby_infant";
 			default:
 				return "none";
 		}
@@ -195,6 +216,27 @@ namespace botevent {
 		}
 		if (s == "devo_lair" || s == "devo_stage3" || s == "cocoon" || s == "blooms") {
 			return EventId::DEVO_LAIR;
+		}
+		if (s == "spring_nests" || s == "spring_into_life" || s == "spring" || s == "nests") {
+			return EventId::SPRING_NESTS;
+		}
+		if (s == "anni_pinata" || s == "anniversary" || s == "pinata" || s == "pinatas" || s == "party") {
+			return EventId::ANNI_PINATA;
+		}
+		if (s == "anni_rags" || s == "rags" || s == "sewing_table") {
+			return EventId::ANNI_RAGS;
+		}
+		if (s == "bew_cauldron" || s == "bewitched" || s == "cauldron" || s == "witches") {
+			return EventId::BEW_CAULDRON;
+		}
+		if (s == "vintage_cellar" || s == "autumn_vintage" || s == "vintage" || s == "winterberries" || s == "vat") {
+			return EventId::VINTAGE_CELLAR;
+		}
+		if (s == "colours_tag" || s == "colours_of_magic" || s == "colours" || s == "wizards" || s == "powder") {
+			return EventId::COLOURS_TAG;
+		}
+		if (s == "lullaby_infant" || s == "demons_lullaby" || s == "lullaby" || s == "infant" || s == "demon_infant") {
+			return EventId::LULLABY_INFANT;
 		}
 		return EventId::NONE;
 	}
@@ -495,6 +537,12 @@ namespace botevent {
 		bool lcsFormKnown = false; // the wand's form is on it (outfit), the gate is known
 		bool lcsSafe = false; // in a side room (the gate took it this cycle)
 		bool lcsDone = false; // the round is over for this bot (kicked to Casper's room, or in the reward room)
+		// Calendar events (cal::, bot_event.cpp eventCalPerform): one shape for the six, the engine says what each means
+		bool calDone = false; // nothing left for this bot (nests found, rags in, phase full, joined, wish heard and out of reach)
+		bool calWork = false; // the event's job is in reach now (a nest, the table, the cauldron, a vat tile, a tag, a wish)
+		bool calFight = false; // a foe of the event in view (a Pinata Dragon, a Bane Bringer, a Berrypest)
+		bool calTalking = false; // an NPC dialog is in progress (finished first)
+		bool calNeedTalk = false; // the next step is an NPC (Emilie, Gruffy, the Demon Mother)
 		// a pirate's death: the bot's own errand (player KV `pirates_death`: mark, scum, bag, joined) and the town raid
 		bool pdMark = false; // Smaralda revealed the soul mark this occurrence
 		bool pdBag = false; // a Scum Bag in the backpack
@@ -787,6 +835,29 @@ namespace botevent {
 		// last creep standing
 		inline bool lcsDone(const Ctx &c) {
 			return c.lcsDone;
+		}
+		// Calendar events
+		inline bool calDone(const Ctx &c) {
+			return c.calDone;
+		}
+		inline bool calWork(const Ctx &c) {
+			return c.calWork;
+		}
+		inline bool calFight(const Ctx &c) {
+			return c.calFight;
+		}
+		inline bool calTalking(const Ctx &c) {
+			return c.calTalking;
+		}
+		inline bool calNeedTalk(const Ctx &c) {
+			return c.calNeedTalk;
+		}
+		// The run's time does not cut a dialog or a fight already started (the NPC is answered, the foe finished).
+		inline bool calTimeUp(const Ctx &c) {
+			return c.performLeftMs <= 0 && !c.calTalking && !c.calFight;
+		}
+		inline bool calLowHp(const Ctx &c) {
+			return c.calFight && c.hpPct < c.retreatHpPct;
 		}
 		inline bool lcsGate(const Ctx &c) {
 			return c.lcsInRound && !c.lcsSafe && c.lcsFormKnown;
@@ -2350,7 +2421,73 @@ namespace botevent {
 		}
 	} // namespace nightmare
 
+	// The six calendar events (the official data per event): one node list, read by
+	// the engine per event. A dialog is finished first; a bot with nothing left goes; a foe in view is fought (the
+	// piñatas, the raid, the pests), then the job in reach (nest, table, cauldron, vat tile, tag, wish); the run's time
+	// ends it between jobs; then the NPC that opens the next step; else it searches (walks to where the job is).
+	inline Strategy calStrategy(const char* name, bool fights) {
+		return Strategy { name,
+			              {
+							  { "event_over", pred::over, Act::LEAVE, 99 },
+							  { "low_hp", pred::calLowHp, Act::RETREAT, 98 },
+							  { "talking", pred::calTalking, Act::TALK, 97 },
+							  { "done", pred::calDone, Act::LEAVE, 96 },
+							  { "fight", pred::calFight, Act::ATTACK, 92 },
+							  { "perform_time", pred::calTimeUp, Act::LEAVE, 90 },
+							  { "work", pred::calWork, Act::PLAY, 85 },
+							  { "talk_npc", pred::calNeedTalk, Act::TALK, 70 },
+							  { "search", pred::always, Act::SEARCH, 10 },
+						  },
+			              { fights, true, true } };
+	}
+	inline const Strategy &springNests() {
+		static const Strategy s = calStrategy("spring:nests", false);
+		return s;
+	}
+	inline const Strategy &anniPinata() {
+		static const Strategy s = calStrategy("anniversary:pinatas", true);
+		return s;
+	}
+	inline const Strategy &anniRags() {
+		static const Strategy s = calStrategy("anniversary:rags", false);
+		return s;
+	}
+	inline const Strategy &bewCauldron() {
+		static const Strategy s = calStrategy("bewitched:cauldron", true);
+		return s;
+	}
+	inline const Strategy &vintageCellar() {
+		static const Strategy s = calStrategy("vintage:cellar", true);
+		return s;
+	}
+	inline const Strategy &coloursTag() {
+		static const Strategy s = calStrategy("colours:tag", false);
+		return s;
+	}
+	inline const Strategy &lullabyInfant() {
+		static const Strategy s = calStrategy("lullaby:infant", false);
+		return s;
+	}
+
 	inline const Strategy &strategyFor(EventId e, int32_t stage) {
+		switch (e) {
+			case EventId::SPRING_NESTS:
+				return springNests();
+			case EventId::ANNI_PINATA:
+				return anniPinata();
+			case EventId::ANNI_RAGS:
+				return anniRags();
+			case EventId::BEW_CAULDRON:
+				return bewCauldron();
+			case EventId::VINTAGE_CELLAR:
+				return vintageCellar();
+			case EventId::COLOURS_TAG:
+				return coloursTag();
+			case EventId::LULLABY_INFANT:
+				return lullabyInfant();
+			default:
+				break;
+		}
 		if (e == EventId::GRYNCH) {
 			return grynchRaid();
 		}
@@ -3140,6 +3277,218 @@ namespace botevent {
 		}
 	} // namespace christmas
 
+	// ---- the six calendar events: pure helpers (no game headers, unit-tested) -------------
+	// Spring into Life, Tibia Anniversary, Bewitched, Annual Autumn Vintage, The Colours of Magic, Demon's Lullaby. The
+	// engine half is bot_event.cpp "Calendar events"; the events themselves are the core's Lua scripts in
+	// data-global/scripts/annual_events/<event>/, read through the scheduler and their own KV.
+	namespace cal {
+		// A trip's cost in tiles: a floor away counts FLOOR_COST tiles (the stairs and the way to them; own default).
+		inline constexpr int32_t FLOOR_COST = 25;
+		inline int32_t tripCost(Pt a, Pt b) {
+			return cheb(a, b) + FLOOR_COST * std::abs(a.z - b.z);
+		}
+		// The nearest open spot by tripCost; -1 when none is open.
+		inline int32_t pickNearest(const Pt* pts, const bool* open, int32_t n, Pt here) {
+			int32_t best = -1, bestCost = INT32_MAX;
+			for (int32_t i = 0; i < n; ++i) {
+				if (!open[i]) {
+					continue;
+				}
+				const int32_t c = tripCost(pts[i], here);
+				if (c < bestCost) {
+					bestCost = c;
+					best = i;
+				}
+			}
+			return best;
+		}
+		// Spring into Life: the core's per-occurrence record `found` (spring_into_life.lua, a 70-character string,
+		// '1' = this character used that nest). Another occurrence's record counts as nothing found.
+		inline bool nestFound(const std::string &found, int32_t idx) {
+			return idx >= 0 && idx < static_cast<int32_t>(found.size()) && found[static_cast<size_t>(idx)] == '1';
+		}
+		// A target to walk to (a Pinata Dragon): the nearest whose crowd (event bots already on it) is below maxCrowd,
+		// else the nearest at all; dist < 0 = not a candidate. -1 when none.
+		inline int32_t pickTarget(const int32_t* dist, const int32_t* crowd, int32_t n, int32_t maxCrowd) {
+			int32_t best = -1, bestD = INT32_MAX, any = -1, anyD = INT32_MAX;
+			for (int32_t i = 0; i < n; ++i) {
+				if (dist[i] < 0) {
+					continue;
+				}
+				if (dist[i] < anyD) {
+					anyD = dist[i];
+					any = i;
+				}
+				if (crowd[i] < maxCrowd && dist[i] < bestD) {
+					bestD = dist[i];
+					best = i;
+				}
+			}
+			return best >= 0 ? best : any;
+		}
+		// The haul a bot brings from its hunts (bots do not pick loot up; the engine hands it the event's drop at the
+		// join): lo..hi from a roll 0..99, uniform.
+		inline int32_t haul(int32_t lo, int32_t hi, int32_t roll100) {
+			if (hi <= lo) {
+				return std::max(0, lo);
+			}
+			const int32_t r = std::clamp(roll100, 0, 99);
+			return lo + (r * (hi - lo + 1)) / 100;
+		}
+		// Bewitched: what the cauldron still takes this phase (bewitched.lua: NEED per phase, result 0 = running).
+		inline int32_t bewMissing(int32_t got, int32_t need, int32_t result) {
+			return result == 0 ? std::max(0, need - got) : 0;
+		}
+		// Annual Autumn Vintage: the vat as the core mirrors it for bots (KV autumn_vintage/vatbot, written by the
+		// fork-only hook data/scripts/bot_events/autumn_vintage.lua).
+		enum class Vat : uint8_t { UNKNOWN,
+			                       FILL,
+			                       TREAD,
+			                       PAUSE };
+		enum class VatNeed : uint8_t { NONE,
+			                           SUGAR,
+			                           WATER,
+			                           PESTS };
+		inline Vat vatFrom(const std::string &s) {
+			return s == "fill" ? Vat::FILL : (s == "tread" ? Vat::TREAD : (s == "pause" ? Vat::PAUSE : Vat::UNKNOWN));
+		}
+		inline VatNeed needFrom(const std::string &s) {
+			return s == "sugar" ? VatNeed::SUGAR : (s == "water" ? VatNeed::WATER : (s == "pests" ? VatNeed::PESTS : VatNeed::NONE));
+		}
+		inline const char* vatName(Vat v) {
+			static const char* n[] = { "unknown", "fill", "tread", "pause" };
+			return n[static_cast<uint8_t>(v)];
+		}
+		inline const char* needName(VatNeed v) {
+			static const char* n[] = { "none", "sugar", "water", "pests" };
+			return n[static_cast<uint8_t>(v)];
+		}
+		// The vat tile to tread next: the roughest (lowest stage) near the bot; a tile another treader is heading to
+		// counts CLAIM_COST tiles more, so the crowd spreads over the vat; a smooth tile is never picked. -1 = none.
+		inline constexpr int32_t VAT_CLAIM_COST = 60;
+		inline int32_t vatPick(const Pt* tiles, const uint8_t* stage, const bool* claimed, int32_t n, Pt here, uint8_t smooth) {
+			int32_t best = -1, bestScore = INT32_MAX;
+			for (int32_t i = 0; i < n; ++i) {
+				if (stage[i] >= smooth) {
+					continue;
+				}
+				const int32_t score = static_cast<int32_t>(stage[i]) * 6 + cheb(tiles[i], here) + (claimed[i] ? VAT_CLAIM_COST : 0);
+				if (score < bestScore) {
+					bestScore = score;
+					best = i;
+				}
+			}
+			return best;
+		}
+		// The Colours of Magic: red 0, yellow 1, blue 2 (colours_of_magic.lua COLOURS). The wizard two colours make:
+		// 0 orange Furb (yellow + red), 1 green Fern (blue + yellow), 2 violet Feiz (red + blue); -1 for the same colour
+		// or none.
+		inline int32_t colourFrom(const std::string &s) {
+			return s == "red" ? 0 : (s == "yellow" ? 1 : (s == "blue" ? 2 : -1));
+		}
+		inline const char* colourName(int32_t c) {
+			static const char* n[] = { "red", "yellow", "blue" };
+			return c >= 0 && c < 3 ? n[c] : "none";
+		}
+		inline int32_t mix(int32_t a, int32_t b) {
+			if (a < 0 || b < 0 || a > 2 || b > 2 || a == b) {
+				return -1;
+			}
+			const int32_t lo = std::min(a, b), hi = std::max(a, b);
+			if (lo == 0 && hi == 1) {
+				return 0; // orange
+			}
+			if (lo == 1 && hi == 2) {
+				return 1; // green
+			}
+			return 2; // violet (red + blue)
+		}
+		inline const char* wizardName(int32_t w) {
+			static const char* n[] = { "orange", "green", "violet" };
+			return w >= 0 && w < 3 ? n[w] : "none";
+		}
+		// A marked character the bot may use its powder on (colours_of_magic.lua usedPowder.onUse).
+		inline bool canTag(int32_t mine, int32_t theirs, bool theyJoined) {
+			return !theyJoined && mix(mine, theirs) >= 0;
+		}
+		// Demon's Lullaby: what a bot does with the infant's wish (demons_lullaby.lua WISHES, 1-based). The wishes it
+		// fulfils on the spot: sand (the Jakundaf Desert round the Demon Mother), the food it carries (ham, worms, mouldy
+		// cheese: the infant used on it) and the tools (the fishing rod for the stomach, a hammer for the pacifier: used
+		// on the infant). The rest (a creature, a far place, a beer cask, a war drum, another infant, ripe wheat) is out of
+		// a bot's reach: the run ends and the wish waits, as on Global (no neglect timeout).
+		enum class WishPlan : uint8_t { NONE,
+			                            PLACE_HERE,
+			                            FEED,
+			                            TOOL };
+		struct Wish {
+			const char* key;
+			WishPlan plan;
+			uint16_t item; // the food / tool a bot uses (0 for a place)
+		};
+		inline constexpr int32_t WISHES = 20;
+		inline Wish wishOf(int32_t idx) {
+			static const Wish w[WISHES] = {
+				{ "ham", WishPlan::FEED, 3583 }, { "firefly", WishPlan::NONE, 0 }, { "worms", WishPlan::FEED, 3492 },
+				{ "sheep", WishPlan::NONE, 0 }, { "cheese", WishPlan::FEED, 3120 }, { "stomach", WishPlan::TOOL, 3483 },
+				{ "kissbaby", WishPlan::NONE, 0 }, { "kissdragon", WishPlan::NONE, 0 }, { "kissdevil", WishPlan::NONE, 0 },
+				{ "lava", WishPlan::NONE, 0 }, { "pacifier", WishPlan::TOOL, 3460 }, { "ship", WishPlan::NONE, 0 },
+				{ "draconia", WishPlan::NONE, 0 }, { "emperor", WishPlan::NONE, 0 }, { "santa", WishPlan::NONE, 0 },
+				{ "beer", WishPlan::NONE, 0 }, { "drum", WishPlan::NONE, 0 }, { "sand", WishPlan::PLACE_HERE, 0 },
+				{ "wheat", WishPlan::NONE, 0 }, { "snow", WishPlan::NONE, 0 },
+			};
+			return idx >= 1 && idx <= WISHES ? w[idx - 1] : Wish { "none", WishPlan::NONE, 0 };
+		}
+		inline const char* wishPlanName(WishPlan p) {
+			static const char* n[] = { "far", "here", "feed", "tool" };
+			return n[static_cast<uint8_t>(p)];
+		}
+		// The infant's state for the join and the run (demons_lullaby.lua baby record + the item): NONE = no infant this
+		// occurrence (go to the Demon Mother), SLEEPING (20 h after a wish), AWAKE (use it: hear a wish), WISH (a wish
+		// open: fulfil it if a bot can), PLEASED (6 wishes: back to the mother), RETURNED (done).
+		enum class Infant : uint8_t { NONE,
+			                          SLEEPING,
+			                          AWAKE,
+			                          WISH,
+			                          PLEASED,
+			                          RETURNED,
+			                          LOST };
+		inline const char* infantName(Infant i) {
+			static const char* n[] = { "none", "sleeping", "awake", "wish", "pleased", "returned", "lost" };
+			return n[static_cast<uint8_t>(i)];
+		}
+		inline Infant infantState(bool got, bool returned, bool carried, int64_t sleepUntil, int32_t wish, int32_t points, int64_t nowTs, int32_t needed = 6) {
+			if (returned) {
+				return Infant::RETURNED;
+			}
+			if (!got) {
+				return Infant::NONE;
+			}
+			if (!carried) {
+				return Infant::LOST; // given, and no longer in the backpack (the core does not hand out a second one)
+			}
+			if (points >= needed) {
+				return Infant::PLEASED;
+			}
+			if (sleepUntil > nowTs) {
+				return Infant::SLEEPING;
+			}
+			return wish > 0 ? Infant::WISH : Infant::AWAKE;
+		}
+		// Something for the bot to do with its infant this run.
+		inline bool infantWork(Infant s, int32_t wish) {
+			switch (s) {
+				case Infant::NONE:
+				case Infant::AWAKE:
+				case Infant::PLEASED:
+					return true;
+				case Infant::WISH:
+					return wishOf(wish).plan != WishPlan::NONE;
+				default:
+					return false;
+			}
+		}
+	} // namespace cal
+
 	// ---- event table -------------------------------------------------------------------------
 	struct EventSpec {
 		EventId id;
@@ -3148,8 +3497,8 @@ namespace botevent {
 		int32_t cap; // most bots on this event at once (min'd with botEventMaxBots)
 		int32_t weight; // share of the join chance when several events run at once
 	};
-	inline const std::array<EventSpec, 19> &eventTable() {
-		static const std::array<EventSpec, 19> t { {
+	inline const std::array<EventSpec, 26> &eventTable() {
+		static const std::array<EventSpec, 26> t { {
 			// Premium, no level limit (officially: recommended 8). Bots below 8 still join stage 2.
 			{ EventId::CAKE, "A Piece of Cake", { 8, 0, true, 0 }, 120, 100 },
 			// Crystal's pumpkin hits hard (area -300..-400, melee 85, r7-8): level 80 AND 1000 max health,
@@ -3209,6 +3558,26 @@ namespace botevent {
 			// Stage 3 in the lair: the official data gives no level; the same 160 as the power and hatred portals (own default).
 			// Who may fight which foe is devo::lairRule. The chamber is 26 x 22: a cap of 20.
 			{ EventId::DEVO_LAIR, "Rise of Devovorga (stage 3 lair)", { 160, 0, false, 0 }, 20, 100 },
+			// The six calendar events. Levels and caps are own defaults unless noted.
+			// Spring into Life: the nests are in town, free and premium alike (officially: no level); level 8 keeps Rookgaard
+			// out. 70 nests in 14 towns, a walk and a use each: cap 30.
+			{ EventId::SPRING_NESTS, "Spring into Life (hidden nests)", { 8, 0, false, 0 }, 30, 100 },
+			// Anniversary party time: 73 Pinata Dragons (10000 hp, no attacks, speed 0) round Thais: cap 40.
+			{ EventId::ANNI_PINATA, "Tibia Anniversary (party time)", { 8, 0, false, 0 }, 40, 100 },
+			// The sewing table: rags from cyclopes, wolves, trolls, bears (level 20 hunts); a use each: cap 10.
+			{ EventId::ANNI_RAGS, "Tibia Anniversary (sewing table)", { 20, 0, false, 0 }, 10, 100 },
+			// Bewitched: premium (the Green Claw Swamp is premium land); the cauldron room is z12 under the swamp and the
+			// raid room below holds 20-35 Bane Bringers and the Bane Lord: level 50. Cap 20.
+			{ EventId::BEW_CAULDRON, "Bewitched (the witches' cauldron)", { 50, 0, true, 0 }, 20, 100 },
+			// Autumn Vintage: the cellar is free to enter with 3 bunches (Emilie); the vat is 462 tiles: cap 30. Level 20
+			// (the Berrypests have 500 hp and no attacks; the bunches come from level 20+ hunts).
+			{ EventId::VINTAGE_CELLAR, "Annual Autumn Vintage (the cellar)", { 20, 0, false, 0 }, 30, 100 },
+			// The Colours of Magic: the fans stand in Thais, Carlin and Venore; free. Envelopes drop from level 8+ prey.
+			// Cap 30 (a crowd round each fan).
+			{ EventId::COLOURS_TAG, "The Colours of Magic (powders)", { 8, 0, false, 0 }, 30, 100 },
+			// Demon's Lullaby: the Demon Mother in the Jakundaf Desert, free, no level; level 20 for the desert
+			// walk. Cap 20.
+			{ EventId::LULLABY_INFANT, "Demon's Lullaby (the infant)", { 20, 0, false, 0 }, 20, 100 },
 		} };
 		return t;
 	}

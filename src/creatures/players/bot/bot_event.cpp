@@ -35,6 +35,20 @@ using botevent::Leg;
 using botevent::Phase;
 
 namespace {
+	// The six calendar events (the block "Calendar events" further down). Every errand is the player's own (the
+	// event's player KV, the core's Actions, an NPC dialog): awake only, as the Lightbearer and Santa.
+	inline bool isCalEvent(EventId e) {
+		return e >= EventId::SPRING_NESTS && e <= EventId::LULLABY_INFANT;
+	}
+	inline size_t calSlot(EventId e) {
+		return isCalEvent(e) ? static_cast<size_t>(e) - static_cast<size_t>(EventId::SPRING_NESTS) : 0;
+	}
+	inline bool isCalAwakeOnly(EventId e) {
+		return isCalEvent(e);
+	}
+} // namespace
+
+namespace {
 
 	// ---------------------------------------------------------------------------------------
 	// Strategy table: locations and ids, copied from the core's own event config
@@ -2486,6 +2500,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 	eventOdWorldTick(nowMs);
 	// --- Last Creep Standing: the schedule (events.xml), the core's round schedule, Casper, the stage map.
 	eventLcsWorldTick(nowMs);
+	// --- the calendar events: the six windows, the events' world KV, nests / piñatas / cauldron / vat / NPCs.
+	eventCalWorldTick(nowMs);
 
 	// --- Winterlight Solstice: the schedule (events.xml) + both boats + the island census, every 10 s.
 	if (nowMs >= s_ev.nextWlMs) {
@@ -2720,6 +2736,8 @@ void BotEngine::eventTick(int64_t nowMs) {
 				                  odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0)
 					: fmt::format("seasonalKv={} calendarActive={} tent={} cauldron='{}' islandLive={} orgersLive={}", s_od.orKvFound ? 1 : 0, s_od.orKvActive ? 1 : 0,
 				                  s_od.tent ? 1 : 0, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-", s_od.islandLive, s_od.orgersLive);
+			} else if (isCalEvent(spec.id)) {
+				world = eventCalWorldStr(spec.id);
 			} else {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
@@ -2772,6 +2790,11 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (spec.id == EventId::LCS_ROUND) {
 				// #68 closed loop.
 				g_logger().info("[EVENT] 60s lcs_round runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, lcsLoopStr());
+			}
+			if (isCalEvent(spec.id)) {
+				// Closed loop.
+				g_logger().info("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
+				                ph[3], virt, eventCalLoopStr(spec.id));
 			}
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
@@ -3006,6 +3029,14 @@ bool BotEngine::eventActive(EventId ev, int32_t* stage) const {
 		}
 		return odRewardOpen();
 	}
+	if (isCalEvent(ev)) {
+		if (stage) {
+			*stage = 1;
+		}
+		// The scheduler's window (or a force) AND the event's world state (nests on the map, party time, the
+		// cauldron's phase, the vat, the Demon Mother): eventCalActive.
+		return eventCalActive(ev);
+	}
 	return false;
 }
 
@@ -3138,6 +3169,9 @@ const botevent::Site* BotEngine::eventSite(const EventRun &run) const {
 	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		return &kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site;
+	}
+	if (isCalEvent(run.ev)) {
+		return eventCalSite(run);
 	}
 	if (run.ev == EventId::HALLOWEEN) {
 		return &kPumpkinSite;
@@ -3297,6 +3331,9 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 	if (spec->id == EventId::LCS_ROUND && !eventLcsJoinGate(bot, player, in, forceRoll)) {
 		return false; // #68: asleep, or too late for the next round
 	}
+	if (isCalEvent(spec->id) && !eventCalJoinGate(bot, spec->id, player, in, forceRoll)) {
+		return false; // asleep (every calendar errand is the player's own)
+	}
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
 	if (verdict == botevent::Join::FULL && spec->id == EventId::SANTA) {
@@ -3309,6 +3346,9 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake stage=3 errand={} forced={}", bot.name, bot.guid,
 		                botevent::markGoalName(botevent::cake::markNext(errandRead(bot.guid, player, 60000), s_ev.cakeBrutusActive && s_ev.brutusId != 0, nullptr).goal),
 		                forceRoll > 0 ? 1 : 0);
+	} else if (verdict == botevent::Join::FULL && isCalEvent(spec->id)) {
+		g_logger().info("[EVENT] full bot='{}' guid={} ev={} lvl={} {} forced={}", bot.name, bot.guid, botevent::eventName(spec->id), in.level,
+		                eventCalWorldStr(spec->id), forceRoll > 0 ? 1 : 0);
 	} else if (verdict == botevent::Join::FULL) {
 		(hunger == botevent::cake::Hunger::FULL ? s_ev.fullFull : s_ev.fullCooldown)++;
 		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake hunger={} bites={}/{} botWindow={} window={} open={} sinceBite={}s hib={} forced={}", bot.name,
@@ -3447,6 +3487,9 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		g_logger().info("[EVENT] lcs start bot='{}' guid={} town={} wand={} startsIn={}s roundOn={} realOnCarpet={} wins={}/{}", bot.name, bot.guid, bot.townId,
 		                player && g_game().findItemOfType(player, kLcsWand, true, -1) ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1,
 		                s_lcs.roundOn ? 1 : 0, lcsRealOnCarpet(), s_lcs.wins, s_lcs.held);
+	}
+	if (isCalEvent(ev) && !eventCalStart(bot, run, force)) {
+		return false; // nothing for this bot (no nest of its town left)
 	}
 	// crystal #75: a site this bot gave up `stuck` is not picked again for STUCK_SITE_COOLDOWN_MS (the scale wave
 	// re-joined a Port Hope Santa three times, 16 min each). A forced join (GM / test hook) is not held back.
@@ -4083,7 +4126,8 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 		run.gyArrivedLive = s_xmas.city[ci].live > 0;
 		s_xmas.arrivedLive += run.gyArrivedLive ? 1 : 0;
 	}
-	if (!(run.ev == EventId::CAKE && run.stage == 3) && run.ev != EventId::LIGHTBEARER && run.ev != EventId::SANTA) { // #30 / #52 / #59: budget set at the join
+	if (!(run.ev == EventId::CAKE && run.stage == 3) && run.ev != EventId::LIGHTBEARER && run.ev != EventId::SANTA
+	    && !isCalEvent(run.ev)) { // budget set at the join
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
@@ -4150,6 +4194,9 @@ bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<
 bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
 	if (!player) {
 		return false;
+	}
+	if (isCalEvent(run.ev)) {
+		return eventCalPerform(bot, run, player); // (its own displaced check: the vintage run has two sites)
 	}
 	const int64_t now = OTSYS_TIME();
 	const auto* site = eventSite(run);
@@ -10050,6 +10097,1938 @@ std::string BotEngine::eventLcsStatus() const {
 }
 
 // =============================================================================================
+// Calendar events: Spring into Life, Tibia Anniversary, Bewitched, Annual Autumn Vintage,
+// The Colours of Magic, Demon's Lullaby
+// =============================================================================================
+// The events are the core's Lua scripts (data-global/scripts/annual_events/<event>/); bots read their state the
+// upstream way (EventsScheduler through botcompat::eventView, the event's own world / player KV, the map) and act
+// inside them as a player does: the nests, the sewing table, the cauldron, the moulds, the vat, the powders and the
+// infant are used through the core's own Actions, the NPCs are talked to, the foes fought. One node list for the six
+// (botevent::calStrategy); the per-event meaning of "work", "fight", "talk" and "search" is below.
+//
+// Haul (own default): bots do not pick loot up, so a bot that joins an event
+// whose items come from hunting (old rags, the phase's ingredient, bunches of winterberries, an envelope) is handed
+// what its hunts would have dropped, once per CAL_HAUL_COOLDOWN_MS: `[EVENT] cal haul`. The tools a player buys
+// (a bucket, a fishing rod, a hammer, the infant's food) the same way, once.
+
+namespace {
+	using botevent::cal::Vat;
+	using botevent::cal::VatNeed;
+
+	constexpr int64_t CAL_HAUL_COOLDOWN_MS = 2LL * 3600 * 1000; // one haul per bot and event every 2 h (own default)
+	constexpr int64_t CAL_JOB_MS = 120000; // one nest / tile / target given up after 2 min of trying (own default)
+	constexpr int32_t CAL_BAD_AFTER = 3; // a nest three bots gave up on is skipped by every bot (unreachable)
+
+	// ---- Spring into Life: spring_into_life.lua NESTS (the official Spring into Life quest details), 5 per group ----------
+	constexpr uint16_t kNestId = 14750;
+	constexpr int32_t SP_NESTS = 70, SP_GROUPS = 14;
+	const botevent::Pt kNest[SP_NESTS] = {
+		{ 32732, 31639, 7 }, { 32703, 31700, 7 }, { 32623, 31629, 7 }, { 32603, 31670, 7 }, { 32694, 31584, 7 }, // Ab'Dendriel
+		{ 33059, 32837, 5 }, { 33147, 32866, 4 }, { 33065, 32889, 7 }, { 33103, 32840, 3 }, { 33170, 32814, 3 }, // Ankrahmun
+		{ 33210, 32453, 1 }, { 33226, 32423, 7 }, { 33229, 32395, 7 }, { 33229, 32478, 7 }, { 33202, 32395, 7 }, // Darashia
+		{ 33188, 31857, 7 }, { 33240, 31876, 7 }, { 33219, 31925, 7 }, { 33271, 31806, 6 }, { 33298, 31750, 7 }, // Edron
+		{ 32317, 32844, 5 }, { 32298, 32877, 3 }, { 32384, 32802, 7 }, { 32260, 32893, 7 }, { 32330, 32755, 6 }, // Liberty Bay
+		{ 32364, 32180, 4 }, { 32375, 32205, 7 }, { 32293, 32247, 7 }, { 32428, 32268, 5 }, { 32310, 32265, 7 }, // Thais
+		{ 32552, 32777, 7 }, { 32582, 32741, 4 }, { 32678, 32763, 7 }, { 32611, 32772, 7 }, { 32537, 32813, 7 }, // Port Hope
+		{ 32893, 32013, 7 }, { 32975, 32039, 7 }, { 32944, 32080, 7 }, { 32916, 32066, 11 }, { 32902, 32119, 5 }, // Venore
+		{ 32296, 31776, 7 }, { 32303, 31814, 6 }, { 32320, 31751, 0 }, { 32392, 31806, 7 }, { 32333, 31844, 7 }, // Carlin
+		{ 32809, 31185, 8 }, { 32749, 31192, 7 }, { 32739, 31187, 7 }, { 32825, 31269, 6 }, { 32786, 31225, 6 }, // Yalahar
+		{ 32578, 31984, 9 }, { 32648, 31911, 3 }, { 32636, 31926, 4 }, { 32630, 31914, 2 }, { 32629, 31889, 8 }, // Kazordoon
+		{ 32256, 31081, 6 }, { 32199, 31159, 7 }, { 32245, 31191, 7 }, { 32324, 31103, 7 }, { 32221, 31097, 7 }, // Svargrond
+		{ 32194, 32469, 7 }, { 32135, 32430, 7 }, { 32199, 32359, 7 }, { 32211, 32411, 7 }, { 32161, 32383, 7 }, // Fibula
+		{ 33314, 31950, 7 }, { 33267, 32040, 7 }, { 33328, 32026, 7 }, { 33359, 32026, 7 }, { 33359, 31974, 7 }, // Cormaya
+	};
+	struct SpGroup {
+		const char* name;
+		uint32_t townId;
+	};
+	// Fibula is walked to from Thais, Cormaya reached from Edron with Captain Seahorse (cake leg 2156, back 2157).
+	const SpGroup kSpGroup[SP_GROUPS] = { { "Ab'Dendriel", 5 }, { "Ankrahmun", 10 }, { "Darashia", 13 }, { "Edron", 11 }, { "Liberty Bay", 14 },
+		                                  { "Thais", 8 }, { "Port Hope", 15 }, { "Venore", 9 }, { "Carlin", 6 }, { "Yalahar", 17 },
+		                                  { "Kazordoon", 7 }, { "Svargrond", 16 }, { "Fibula", 8 }, { "Cormaya", 11 } };
+	constexpr int32_t SP_CORMAYA = 13;
+	const std::array<botevent::Site, SP_GROUPS> kSpSite = [] {
+		std::array<botevent::Site, SP_GROUPS> a {};
+		for (int32_t g = 0; g < SP_GROUPS; ++g) {
+			auto &s = a[static_cast<size_t>(g)];
+			s.name = kSpGroup[g].name;
+			s.townId = kSpGroup[g].townId;
+			int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = 0, y1 = 0, z0 = 15, z1 = 0;
+			for (int32_t i = g * 5; i < g * 5 + 5; ++i) {
+				x0 = std::min(x0, kNest[i].x);
+				y0 = std::min(y0, kNest[i].y);
+				x1 = std::max(x1, kNest[i].x);
+				y1 = std::max(y1, kNest[i].y);
+				z0 = std::min(z0, kNest[i].z);
+				z1 = std::max(z1, kNest[i].z);
+			}
+			s.region = { x0 - 40, y0 - 40, x1 + 40, y1 + 40, std::max(0, z0 - 2), std::min(15, z1 + 2) };
+			// stand: the group's first street-level nest (the walk from the temple; the rest are walked to in perform)
+			s.stand = kNest[g * 5];
+			for (int32_t i = g * 5; i < g * 5 + 5; ++i) {
+				if (kNest[i].z == 7) {
+					s.stand = kNest[i];
+					break;
+				}
+			}
+			s.arriveRadius = 4;
+		}
+		auto &cor = a[SP_CORMAYA];
+		cor.legScriptId = 2156; // Edron -> Captain Seahorse 'cormaya' -> Cormaya (the cake leg)
+		cor.backScriptId = 2157; // Pemaret 'edron'
+		cor.home = { 33202, 31807, 7 };
+		cor.region = { 33240, 31920, 33400, 32110, 5, 8 };
+		return a;
+	}();
+	constexpr botevent::Pt kSpCormayaBackStart { 33305, 32066, 7 }; // first row of leg 2157 (the tower edge)
+
+	// ---- Tibia Anniversary: anniversary.lua (the sewing table, SPOTS = the official piñata map) --------------------
+	constexpr uint16_t kRagId = 24415, kSewingTable = 24414;
+	const Position kSewingPos(32300, 32261, 7);
+	constexpr int32_t AN_SPOTS = 73;
+	const botevent::Pt kPinataSpot[AN_SPOTS] = {
+		{ 32276, 32280, 7 }, { 32240, 32277, 7 }, { 32264, 32306, 7 }, { 32263, 32325, 7 }, { 32238, 32332, 7 }, { 32236, 32345, 7 }, { 32267, 32353, 7 },
+		{ 32248, 32366, 7 }, { 32271, 32377, 7 }, { 32286, 32411, 7 }, { 32319, 32402, 7 }, { 32333, 32383, 7 }, { 32361, 32385, 7 }, { 32321, 32411, 7 },
+		{ 32349, 32411, 7 }, { 32373, 32422, 7 }, { 32386, 32406, 7 }, { 32393, 32391, 7 }, { 32383, 32373, 7 }, { 32417, 32371, 7 }, { 32429, 32394, 7 },
+		{ 32302, 32378, 7 }, { 32292, 32358, 7 }, { 32328, 32353, 7 }, { 32368, 32346, 7 }, { 32393, 32344, 7 }, { 32445, 32334, 7 }, { 32417, 32336, 7 },
+		{ 32390, 32324, 7 }, { 32360, 32316, 7 }, { 32353, 32332, 7 }, { 32328, 32341, 7 }, { 32333, 32315, 7 }, { 32300, 32326, 7 }, { 32445, 32290, 7 },
+		{ 32468, 32272, 7 }, { 32487, 32251, 7 }, { 32505, 32237, 7 }, { 32479, 32217, 7 }, { 32465, 32200, 7 }, { 32454, 32188, 7 }, { 32453, 32158, 7 },
+		{ 32481, 32174, 7 }, { 32503, 32194, 7 }, { 32515, 32181, 7 }, { 32498, 32142, 7 }, { 32517, 32141, 7 }, { 32518, 32106, 7 }, { 32529, 32088, 6 },
+		{ 32481, 32110, 7 }, { 32467, 32107, 7 }, { 32430, 32136, 7 }, { 32439, 32114, 7 }, { 32424, 32100, 7 }, { 32400, 32106, 7 }, { 32373, 32107, 7 },
+		{ 32384, 32119, 7 }, { 32340, 32117, 7 }, { 32293, 32115, 7 }, { 32261, 32117, 7 }, { 32243, 32113, 7 }, { 32232, 32124, 7 }, { 32224, 32114, 7 },
+		{ 32277, 32139, 7 }, { 32269, 32156, 7 }, { 32296, 32170, 7 }, { 32313, 32133, 7 }, { 32322, 32157, 7 }, { 32345, 32154, 7 }, { 32418, 32355, 7 },
+		{ 32292, 32277, 7 }, { 32389, 32302, 7 }, { 32413, 32272, 7 },
+	};
+	constexpr int32_t AN_PINATA_CROWD = 4; // bots per piñata before a bot picks another (own default; 10000 hp, no attacks)
+	const botevent::Site kAnPinataSite { "Thais party time", TOWN_THAIS, { 32204, 32068, 32549, 32442, 6, 8 }, 0, { 32345, 32260, 7 }, 8, 0, {} };
+	const botevent::Site kAnTableSite { "Thais sewing table", TOWN_THAIS, { 32270, 32230, 32330, 32290, 7, 7 }, 0, { 32300, 32263, 7 }, 3, 0, {} };
+
+	// ---- Bewitched: bewitched.lua (the cauldron z12, the raid room z13; the official Bewitched quest details) -------------
+	constexpr uint16_t kCauldronEdge = 12302;
+	const Position kCauldronPos(32731, 31934, 12);
+	const botevent::Box kBewRaidBox { 32716, 31936, 32750, 31967, 13, 13 };
+	const botevent::Box kBewRoomBox { 32716, 31920, 32750, 31935, 12, 12 }; // the cauldron room (the altars, Minzy south-east)
+	constexpr int32_t BEW_RAID_LEVEL = 80; // own default: Bane Bringers in packs of 20-35, the Bane Lord 3000 hp
+	// Legs 2193 / 2194: Venore <-> the cauldron (the swamp above defeats a free planner walk: live `/cavebot route`
+	// NO PATH over the swamp, and the z8 cave leg past its chunk aim). The region is underground only, so a bot
+	// stopped on the swamp leg takes the leg again.
+	const botevent::Site kBewSite { "Witches' cauldron (Green Claw Swamp)", 9, { 32690, 31925, 32760, 31995, 8, 13 }, 2193, { 32731, 31937, 12 }, 3, 2194, {} };
+
+	// ---- Annual Autumn Vintage: autumn_vintage.lua (Emilie, the cellar, the vat) --------------------------------
+	constexpr uint16_t kBunchId = 12252, kSugarId = 12275, kMouldId = 7818, kBucketId = 2873;
+	constexpr uint16_t kVatRough = 12253, kVatSmooth = 12258;
+	const Position kEmiliePos(32358, 32183, 7), kGruffyPos(32569, 31566, 8), kCellarArrival(32570, 31570, 8), kThaisArrival(32359, 32184, 7);
+	const botevent::Box kCellarBox { 32563, 31556, 32602, 31594, 8, 8 };
+	const botevent::Box kVatBox { 32572, 31565, 32593, 31585, 8, 8 };
+	const botevent::Box kSugarBox { 32596, 31567, 32601, 31578, 8, 8 };
+	const botevent::Site kAvEmilieSite { "Emilie (Thais north gate)", TOWN_THAIS, { 32320, 32150, 32400, 32220, 6, 8 }, 0, { 32358, 32185, 7 }, 3, 0, {} };
+	const botevent::Site kAvCellarSite { "Winterberry cellar", TOWN_THAIS, { 32563, 31556, 32602, 31594, 8, 8 }, 0, { 32570, 31570, 8 }, 4, 0, {} };
+
+	// ---- The Colours of Magic: colours_of_magic.lua (the fans' tiles, the powders) -----------------------------
+	constexpr uint16_t kEnvelopeId = 12204;
+	constexpr uint16_t kFullPowder[3] = { 12226, 12227, 12228 }; // red, yellow, blue
+	constexpr uint16_t kUsedPowder[3] = { 12206, 12207, 12208 };
+	struct CmFan {
+		const char* npc; // lower-case name
+		botevent::Site site;
+	};
+	const CmFan kCmFan[3] = {
+		{ "paulette", { "Paulette (Thais)", TOWN_THAIS, { 32360, 32180, 32440, 32250, 6, 8 }, 0, { 32399, 32217, 7 }, 4, 0, {} } },
+		{ "friedolin", { "Friedolin (Carlin)", TOWN_CARLIN, { 32300, 31760, 32380, 31830, 6, 8 }, 0, { 32342, 31796, 7 }, 4, 0, {} } },
+		{ "nathaniel", { "Nathaniel (Venore)", 9, { 32910, 32010, 32990, 32090, 5, 8 }, 0, { 32953, 32056, 6 }, 4, 0, {} } },
+	};
+	const Position kCmFanPos[3] = { Position(32399, 32215, 7), Position(32342, 31794, 7), Position(32953, 32054, 6) };
+
+	// ---- Demon's Lullaby: demons_lullaby.lua (the Demon Mother in the Jakundaf Desert, the infant) --------------
+	constexpr uint16_t kInfantAwake = 12178, kInfantGreedy = 12179, kInfantSleeping = 12180, kInfantPleased = 12181, kInfantKiss = 12182;
+	const Position kMotherPos(32633, 32121, 7);
+	// Legs 2195 / 2196: Thais <-> the Demon Mother (a free walk from Kazordoon or Thais finds no way: smoke run, 10 of 10 stuck).
+	const botevent::Site kDlSite { "Demon Mother (Jakundaf Desert)", TOWN_THAIS, { 32590, 32080, 32680, 32160, 6, 8 }, 2195, { 32633, 32124, 7 }, 4, 2196, {} };
+
+	struct CalWorld {
+		int64_t nextMs = 0;
+		std::array<botcompat::EventView, 6> view {}; // spring, anniversary, bewitched, vintage, colours, lullaby (the scheduler)
+		std::array<bool, 6> viewWas {};
+		// spring
+		std::array<bool, SP_NESTS> spOnMap {};
+		std::array<uint8_t, SP_NESTS> spBad {}; // bots that gave a nest up (CAL_BAD_AFTER = skipped by all)
+		int32_t spNests = 0;
+		// anniversary
+		int32_t anRags = 0, anParties = 0;
+		int64_t anPartyUntil = 0;
+		bool anTable = false;
+		std::array<uint32_t, AN_SPOTS> anPinata {};
+		int32_t anPinatas = 0;
+		// bewitched
+		int32_t bwPhase = 0, bwIng = 0, bwGot = 0, bwResult = -1;
+		Position bwEdge {}, bwEdgeFront {};
+		int32_t bwRaid = 0;
+		std::vector<uint32_t> bwRaiders;
+		// vintage
+		int32_t avLoads = 0, avBerries = 0, avResult = 0, avNeedLeft = 0;
+		Vat avVat = Vat::UNKNOWN;
+		VatNeed avNeed = VatNeed::NONE;
+		bool avMirror = false;
+		std::vector<Position> avTiles, avMoulds, avHeaps, avFountains;
+		std::vector<uint8_t> avStage; // 0 rough .. 5 smooth, refreshed every 1 s while bots tread
+		int64_t avScanMs = 0;
+		int32_t avSmooth = 0;
+		std::vector<uint32_t> avPests;
+		// colours
+		std::array<int32_t, 3> cmVotes {};
+		std::array<uint32_t, 3> cmFan {};
+		// lullaby
+		uint32_t dlMother = 0;
+		int32_t dlReturned = 0;
+		// closed-loop counters per event (60 s line, /cavebot event status)
+		std::array<std::map<std::string, uint64_t>, 7> cnt;
+		std::unordered_map<uint64_t, int64_t> hauled; // guid << 8 | event -> last haul
+	};
+	CalWorld s_cal;
+
+	inline uint64_t& calCnt(EventId e, const char* k) {
+		return s_cal.cnt[calSlot(e)][k];
+	}
+	std::string calCntStr(EventId e) {
+		std::string out;
+		for (const auto &[k, v] : s_cal.cnt[calSlot(e)]) {
+			out += fmt::format(" {}={}", k, v);
+		}
+		return out.empty() ? std::string(" -") : out;
+	}
+
+	// A KV value stored as a Lua table: its numbers and strings.
+	struct CalRec {
+		bool found = false;
+		std::map<std::string, double> num;
+		std::map<std::string, std::string> str;
+		double n(const char* k, double def = 0.0) const {
+			const auto it = num.find(k);
+			return it != num.end() ? it->second : def;
+		}
+		std::string s(const char* k) const {
+			const auto it = str.find(k);
+			return it != str.end() ? it->second : std::string();
+		}
+	};
+	CalRec calRecOf(const std::optional<ValueWrapper> &v) {
+		CalRec r;
+		if (!v || !std::holds_alternative<MapType>(v->getVariant())) {
+			return r;
+		}
+		r.found = true;
+		for (const auto &[k, w] : std::get<MapType>(v->getVariant())) {
+			if (!w) {
+				continue;
+			}
+			if (std::holds_alternative<StringType>(w->getVariant())) {
+				r.str[k] = w->get<StringType>();
+			} else if (std::holds_alternative<BooleanType>(w->getVariant())) {
+				r.num[k] = w->get<BooleanType>() ? 1.0 : 0.0;
+			} else if (!std::holds_alternative<MapType>(w->getVariant())) {
+				r.num[k] = w->getNumber();
+			}
+		}
+		return r;
+	}
+	CalRec calWorldRec(const char* scope, const char* key = "world") {
+		return calRecOf(g_kv().scoped(scope)->get(key));
+	}
+	// The player's record of an event (player KV <scope>/<key>), cached per guid for maxAgeMs (a missing key costs a
+	// DB read on every get).
+	struct CalPlayerCache {
+		int64_t atMs = 0;
+		CalRec rec;
+	};
+	std::unordered_map<uint64_t, CalPlayerCache> s_calPlayerRec;
+	CalRec calPlayerRec(const std::shared_ptr<Player> &p, uint32_t guid, const char* scope, const char* key, int64_t maxAgeMs) {
+		const uint64_t k = (static_cast<uint64_t>(guid) << 8) ^ (std::hash<std::string> {}(std::string(scope) + "/" + key) & 0xFF);
+		auto &c = s_calPlayerRec[k];
+		const int64_t now = OTSYS_TIME();
+		if (p && (c.atMs == 0 || now - c.atMs >= maxAgeMs)) {
+			c.rec = calRecOf(p->kv()->scoped(scope)->get(key));
+			c.atMs = now;
+		}
+		return c.rec;
+	}
+	void calPlayerRecDirty(uint32_t guid) {
+		std::erase_if(s_calPlayerRec, [guid](const auto &kv) { return (kv.first >> 8) == guid; });
+	}
+
+	std::shared_ptr<Item> calItemOn(const Position &pos, uint16_t id) {
+		const auto tile = g_game().map.getTile(pos);
+		if (!tile) {
+			return nullptr;
+		}
+		if (const auto g = tile->getGround(); g && g->getID() == id) {
+			return g;
+		}
+		if (const auto* items = tile->getItemList()) {
+			for (const auto &it : *items) {
+				if (it && it->getID() == id) {
+					return it;
+				}
+			}
+		}
+		return nullptr;
+	}
+	std::shared_ptr<Item> calItemOnRange(const Position &pos, uint16_t lo, uint16_t hi) {
+		const auto tile = g_game().map.getTile(pos);
+		if (!tile) {
+			return nullptr;
+		}
+		if (const auto* items = tile->getItemList()) {
+			for (const auto &it : *items) {
+				if (it && it->getID() >= lo && it->getID() <= hi) {
+					return it;
+				}
+			}
+		}
+		return nullptr;
+	}
+	uint16_t calGroundId(const Position &pos) {
+		const auto tile = g_game().map.getTile(pos);
+		const auto g = tile ? tile->getGround() : nullptr;
+		return g ? g->getID() : 0;
+	}
+	// A tile a character can stand on (ground, nothing blocking, no creature unless it is `self`).
+	bool calStandable(const Position &p, const std::shared_ptr<Creature> &self) {
+		const auto tile = g_game().map.getTile(p);
+		if (!tile || !tile->getGround() || tile->hasFlag(TILESTATE_BLOCKSOLID) || tile->hasFlag(TILESTATE_FLOORCHANGE)) {
+			return false;
+		}
+		const auto top = tile->getTopCreature();
+		return !top || top == self;
+	}
+	std::shared_ptr<Npc> calNpc(const Position &around, const char* lowerName, int32_t r) {
+		for (const auto &n : Spectators().find<Npc>(around, false, r, r, r, r)) {
+			if (const auto npc = n->getNpc(); npc && lower(npc->getName()) == lowerName) {
+				return npc;
+			}
+		}
+		return nullptr;
+	}
+	bool calRealPlayer(const std::shared_ptr<Player> &p) {
+		return p && !p->isRemoved() && !p->isBotPlayer() && !p->isAccessPlayer() && !p->isInGhostMode();
+	}
+	void calFace(const std::shared_ptr<Player> &player, const Position &here, const Position &to) {
+		if (to != here && to.z == here.z) {
+			const auto dir = getDirectionTo(here, to, false);
+			if (player->getDirection() != dir) {
+				botTurn(player, dir);
+			}
+		}
+	}
+	void calStopWalk(const std::shared_ptr<Player> &player) {
+		player->stopEventWalk(); // an item use is made standing (the walk's next step would leave the reach)
+	}
+	// Use a map item (a nest, a sugar heap) from where the player stands.
+	bool calUseMap(const std::shared_ptr<Player> &player, const Position &pos, const std::shared_ptr<Item> &item) {
+		const auto tile = g_game().map.getTile(pos);
+		if (!tile || !item) {
+			return false;
+		}
+		calStopWalk(player);
+		calFace(player, player->getPosition(), pos);
+		return g_actions().useItem(player, pos, static_cast<uint8_t>(std::clamp(tile->getThingIndex(item), 0, 255)), item, false);
+	}
+	// Use a carried item plainly (an envelope, a powder on yourself, the infant).
+	bool calUseCarried(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item) {
+		if (!item) {
+			return false;
+		}
+		Position fromPos;
+		uint8_t fromStack = 0;
+		g_game().internalGetPosition(item, fromPos, fromStack);
+		return g_actions().useItem(player, fromPos, fromStack, item, false);
+	}
+	// Use a carried item on a map thing / a creature / another carried item.
+	bool calUseWith(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &tool, const Position &toPos, const std::shared_ptr<Item> &onItem,
+	                const std::shared_ptr<Creature> &onCreature) {
+		if (!tool) {
+			return false;
+		}
+		Position fromPos;
+		uint8_t fromStack = 0;
+		g_game().internalGetPosition(tool, fromPos, fromStack);
+		int32_t sp = 0;
+		Position to = toPos;
+		if (to.x != 0xFFFF) {
+			if (const auto tile = g_game().map.getTile(toPos)) {
+				sp = onCreature ? tile->getThingIndex(onCreature) : (onItem ? tile->getThingIndex(onItem) : 0);
+			}
+			calFace(player, player->getPosition(), toPos);
+		} else if (onItem) {
+			// a carried target: its own inventory / container position (Position(0xFFFF, cid | 0x40, index))
+			uint8_t st = 0;
+			g_game().internalGetPosition(onItem, to, st);
+			sp = st;
+		}
+		calStopWalk(player);
+		return g_actions().useItemEx(player, fromPos, to, static_cast<uint8_t>(std::clamp(sp, 0, 255)), tool, false, onCreature);
+	}
+	// A map item used on a carried item (Bewitched: the cauldron's edge on the ingredient).
+	bool calUseMapOn(const std::shared_ptr<Player> &player, const Position &mapPos, const std::shared_ptr<Item> &mapItem, const std::shared_ptr<Item> &carried) {
+		if (!mapItem || !carried) {
+			return false;
+		}
+		Position toPos;
+		uint8_t toStack = 0;
+		g_game().internalGetPosition(carried, toPos, toStack);
+		calStopWalk(player);
+		calFace(player, player->getPosition(), mapPos);
+		return g_actions().useItemEx(player, mapPos, toPos, toStack, mapItem, false);
+	}
+	// The haul / the bought tools (see the block comment). Stackables in stacks of 100.
+	int32_t calGive(const std::shared_ptr<Player> &player, uint16_t id, int32_t n, uint16_t subType = 0) {
+		int32_t given = 0;
+		const bool stack = Item::items[id].stackable;
+		while (given < n) {
+			const int32_t c = stack ? std::min(100, n - given) : 1;
+			auto item = Item::CreateItem(id, stack ? static_cast<uint16_t>(c) : subType);
+			if (!item || g_game().internalPlayerAddItem(player, item, false) != RETURNVALUE_NOERROR) {
+				break;
+			}
+			given += c;
+		}
+		return given;
+	}
+	bool calHaulDue(uint32_t guid, EventId e, int64_t now) {
+		const auto it = s_cal.hauled.find((static_cast<uint64_t>(guid) << 8) | static_cast<uint8_t>(e));
+		return it == s_cal.hauled.end() || now - it->second >= CAL_HAUL_COOLDOWN_MS;
+	}
+	void calHaulMark(uint32_t guid, EventId e, int64_t now) {
+		s_cal.hauled[(static_cast<uint64_t>(guid) << 8) | static_cast<uint8_t>(e)] = now;
+	}
+	int32_t calCarried(const std::shared_ptr<Player> &p, uint16_t id, int32_t sub = -1) {
+		return p ? static_cast<int32_t>(static_cast<const Cylinder*>(p.get())->getItemTypeCount(id, sub)) : 0;
+	}
+	bool calInBox(const botevent::Box &b, const Position &p) {
+		return b.contains(toPt(p));
+	}
+	int32_t calOcc(int32_t i) {
+		return static_cast<int32_t>(s_cal.view[static_cast<size_t>(i)].start);
+	}
+} // namespace
+
+bool BotEngine::eventCalActive(EventId ev) const {
+	const bool forced = s_ev.forcedUntil[evIdx(ev)] > OTSYS_TIME();
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	switch (ev) {
+		case EventId::SPRING_NESTS:
+			return (s_cal.view[0].active || forced) && s_cal.spNests > 0;
+		case EventId::ANNI_PINATA:
+			return (s_cal.view[1].active || forced) && (s_cal.anPartyUntil > nowTs || forced) && s_cal.anPinatas > 0;
+		case EventId::ANNI_RAGS:
+			return (s_cal.view[1].active || forced) && s_cal.anTable && s_cal.anPartyUntil <= nowTs;
+		case EventId::BEW_CAULDRON:
+			return (s_cal.view[2].active || forced) && s_cal.bwResult == 0 && (s_cal.bwGot < 200 || s_cal.bwRaid > 0);
+		case EventId::VINTAGE_CELLAR:
+			return (s_cal.view[3].active || forced) && s_cal.avResult != 1;
+		case EventId::COLOURS_TAG:
+			return s_cal.view[4].active || forced;
+		case EventId::LULLABY_INFANT:
+			return (s_cal.view[5].active || forced) && s_cal.dlMother != 0;
+		default:
+			return false;
+	}
+}
+
+// Every 5 s: the six windows, the world records, the map (nests, the table, piñatas, the cauldron's edge, the vat).
+void BotEngine::eventCalWorldTick(int64_t nowMs) {
+	if (nowMs < s_cal.nextMs) {
+		// the vat while bots tread: every second
+		if (s_cal.avVat == Vat::TREAD && !s_cal.avTiles.empty() && nowMs - s_cal.avScanMs >= 1000) {
+			s_cal.avScanMs = nowMs;
+			s_cal.avSmooth = 0;
+			for (size_t i = 0; i < s_cal.avTiles.size(); ++i) {
+				const uint16_t g = calGroundId(s_cal.avTiles[i]);
+				s_cal.avStage[i] = g >= kVatRough && g <= kVatSmooth ? static_cast<uint8_t>(g - kVatRough) : 5;
+				s_cal.avSmooth += s_cal.avStage[i] >= 5 ? 1 : 0;
+			}
+		}
+		return;
+	}
+	s_cal.nextMs = nowMs + 5000;
+	static const char* kIds[6] = { "spring_into_life", "anniversary", "bewitched", "autumn_vintage", "colours_of_magic", "demons_lullaby" };
+	auto forced = [&](EventId e) {
+		return s_ev.forcedUntil[evIdx(e)] > nowMs;
+	};
+	for (size_t i = 0; i < 6; ++i) {
+		s_cal.view[i] = botcompat::eventView(kIds[i]);
+	}
+	const bool sp = s_cal.view[0].active || forced(EventId::SPRING_NESTS);
+	const bool an = s_cal.view[1].active || forced(EventId::ANNI_PINATA) || forced(EventId::ANNI_RAGS);
+	const bool bw = s_cal.view[2].active || forced(EventId::BEW_CAULDRON);
+	const bool av = s_cal.view[3].active || forced(EventId::VINTAGE_CELLAR);
+	const bool cm = s_cal.view[4].active || forced(EventId::COLOURS_TAG);
+	const bool dl = s_cal.view[5].active || forced(EventId::LULLABY_INFANT);
+	std::string changes;
+	// Spring into Life: the nests the core placed (onActive creates them; a live GM start too).
+	{
+		const int32_t was = s_cal.spNests;
+		s_cal.spNests = 0;
+		for (int32_t i = 0; i < SP_NESTS; ++i) {
+			s_cal.spOnMap[i] = sp && calItemOn(toPos(kNest[i]), kNestId) != nullptr;
+			s_cal.spNests += s_cal.spOnMap[i] ? 1 : 0;
+		}
+		if (was != s_cal.spNests) {
+			changes += fmt::format(" spring nests={}/{}", s_cal.spNests, SP_NESTS);
+		}
+	}
+	// Anniversary: the world record, the table, the piñatas on their spots (speed 0: they never leave them).
+	{
+		const int32_t ragsWas = s_cal.anRags, upWas = s_cal.anPinatas;
+		const int64_t partyWas = s_cal.anPartyUntil;
+		if (an) {
+			const auto w = calWorldRec("anniversary");
+			const bool cur = w.found && static_cast<int64_t>(w.n("occ")) == s_cal.view[1].start;
+			s_cal.anRags = cur ? static_cast<int32_t>(w.n("rags")) : 0;
+			s_cal.anPartyUntil = cur ? static_cast<int64_t>(w.n("partyUntil")) : 0;
+			s_cal.anParties = cur ? static_cast<int32_t>(w.n("parties")) : 0;
+		} else {
+			s_cal.anRags = 0;
+			s_cal.anPartyUntil = 0;
+		}
+		s_cal.anTable = an && calItemOn(kSewingPos, kSewingTable) != nullptr;
+		s_cal.anPinatas = 0;
+		for (int32_t i = 0; i < AN_SPOTS; ++i) {
+			uint32_t id = 0;
+			if (an && s_cal.anPartyUntil > 0) {
+				if (const auto tile = g_game().map.getTile(toPos(kPinataSpot[i]))) {
+					if (const auto* cs = tile->getCreatures()) {
+						for (const auto &c : *cs) {
+							if (c && c->getMonster() && c->getHealth() > 0 && lower(c->getName()) == "pinata dragon") {
+								id = c->getID();
+								break;
+							}
+						}
+					}
+				}
+			}
+			s_cal.anPinata[i] = id;
+			s_cal.anPinatas += id != 0 ? 1 : 0;
+		}
+		if (ragsWas != s_cal.anRags || partyWas != s_cal.anPartyUntil || (upWas == 0) != (s_cal.anPinatas == 0)) {
+			changes += fmt::format(" anniversary rags={}/30 partyIn={}s parties={} table={} pinatas={}/{}", s_cal.anRags,
+			                       s_cal.anPartyUntil ? s_cal.anPartyUntil - static_cast<int64_t>(std::time(nullptr)) : -1, s_cal.anParties, s_cal.anTable ? 1 : 0,
+			                       s_cal.anPinatas, AN_SPOTS);
+		}
+	}
+	// Bewitched: the world record (the phase's ingredient and count), the cauldron's edge, the raid under it.
+	{
+		const int32_t phaseWas = s_cal.bwPhase, gotWas = s_cal.bwGot, raidWas = s_cal.bwRaid, resWas = s_cal.bwResult;
+		if (bw) {
+			const auto w = calWorldRec("bewitched");
+			const bool cur = w.found && static_cast<int64_t>(w.n("occ")) == s_cal.view[2].start;
+			s_cal.bwPhase = cur ? static_cast<int32_t>(w.n("phase")) : 0;
+			s_cal.bwIng = cur ? static_cast<int32_t>(w.n("ing")) : 0;
+			s_cal.bwGot = cur ? static_cast<int32_t>(w.n("got")) : 0;
+			s_cal.bwResult = cur ? static_cast<int32_t>(w.n("result")) : -1;
+			if (s_cal.bwEdge.x == 0) {
+				for (int32_t dx = -2; dx <= 2 && s_cal.bwEdge.x == 0; ++dx) {
+					for (int32_t dy = -2; dy <= 2 && s_cal.bwEdge.x == 0; ++dy) {
+						const Position p(kCauldronPos.x + dx, kCauldronPos.y + dy, kCauldronPos.z);
+						if (calItemOn(p, kCauldronEdge)) {
+							s_cal.bwEdge = p;
+						}
+					}
+				}
+				for (int32_t r = 1; r <= 2 && s_cal.bwEdge.x != 0 && s_cal.bwEdgeFront.x == 0; ++r) {
+					for (int32_t dy = r; dy >= -r && s_cal.bwEdgeFront.x == 0; --dy) {
+						for (int32_t dx = r; dx >= -r && s_cal.bwEdgeFront.x == 0; --dx) {
+							const Position p(s_cal.bwEdge.x + dx, s_cal.bwEdge.y + dy, s_cal.bwEdge.z);
+							if (std::max(std::abs(dx), std::abs(dy)) == 1 && calStandable(p, nullptr)) {
+								s_cal.bwEdgeFront = p;
+							}
+						}
+					}
+				}
+				g_logger().info("[EVENT] cal bewitched edge=({},{},{}) front=({},{},{})", s_cal.bwEdge.x, s_cal.bwEdge.y, s_cal.bwEdge.z, s_cal.bwEdgeFront.x,
+				                s_cal.bwEdgeFront.y, s_cal.bwEdgeFront.z);
+			}
+			s_cal.bwRaiders.clear();
+			for (const auto &m : Spectators().find<Monster>(Position(32733, 31951, 13), false, 18, 18, 16, 16)) {
+				const auto n = lower(m->getName());
+				if ((n == "bane bringer" || n == "bane lord") && m->getHealth() > 0 && kBewRaidBox.contains(toPt(m->getPosition()))) {
+					s_cal.bwRaiders.push_back(m->getID());
+				}
+			}
+			s_cal.bwRaid = static_cast<int32_t>(s_cal.bwRaiders.size());
+		} else {
+			s_cal.bwResult = -1;
+			s_cal.bwRaid = 0;
+		}
+		if (phaseWas != s_cal.bwPhase || gotWas / 50 != s_cal.bwGot / 50 || (raidWas == 0) != (s_cal.bwRaid == 0) || resWas != s_cal.bwResult) {
+			changes += fmt::format(" bewitched phase={} ing={} got={}/200 result={} raid={}", s_cal.bwPhase, s_cal.bwIng, s_cal.bwGot, s_cal.bwResult, s_cal.bwRaid);
+		}
+	}
+	// Annual Autumn Vintage: the world record, the vat as the core mirrors it (KV autumn_vintage/vatbot), the cellar's
+	// moulds, sugar heaps, fountains and vat tiles (scanned once), the Berrypests.
+	{
+		const Vat vatWas = s_cal.avVat;
+		const VatNeed needWas = s_cal.avNeed;
+		const int32_t loadsWas = s_cal.avLoads, berriesWas = s_cal.avBerries;
+		if (av) {
+			const auto w = calWorldRec("autumn_vintage");
+			const bool cur = w.found && static_cast<int64_t>(w.n("occ")) == s_cal.view[3].start;
+			s_cal.avLoads = cur ? static_cast<int32_t>(w.n("loads")) : 0;
+			s_cal.avBerries = cur ? static_cast<int32_t>(w.n("berries")) : 0;
+			s_cal.avResult = cur ? static_cast<int32_t>(w.n("result")) : 0;
+			const auto m = calWorldRec("autumn_vintage", "vatbot");
+			s_cal.avMirror = m.found;
+			s_cal.avVat = m.found ? botevent::cal::vatFrom(m.s("phase")) : Vat::FILL;
+			s_cal.avNeed = m.found ? botevent::cal::needFrom(m.s("need")) : VatNeed::NONE;
+			s_cal.avNeedLeft = m.found ? static_cast<int32_t>(m.n("left")) : 0;
+			if (s_cal.avTiles.empty()) {
+				for (int32_t x = kCellarBox.x0; x <= kCellarBox.x1; ++x) {
+					for (int32_t y = kCellarBox.y0; y <= kCellarBox.y1; ++y) {
+						const Position p(x, y, 8);
+						const uint16_t g = calGroundId(p);
+						if (kVatBox.contains(toPt(p)) && g >= kVatRough && g <= kVatSmooth) {
+							s_cal.avTiles.push_back(p);
+						}
+						if (calItemOn(p, kMouldId)) {
+							s_cal.avMoulds.push_back(p);
+						}
+						if (kSugarBox.contains(toPt(p)) && calItemOnRange(p, 12262, 12274)) {
+							s_cal.avHeaps.push_back(p);
+						}
+						if (calItemOn(p, 1923) || calItemOn(p, 1925)) {
+							s_cal.avFountains.push_back(p);
+						}
+					}
+				}
+				s_cal.avStage.assign(s_cal.avTiles.size(), 5);
+				g_logger().info("[EVENT] cal vintage cellar vatTiles={} moulds={} sugarHeaps={} fountains={}", s_cal.avTiles.size(), s_cal.avMoulds.size(),
+				                s_cal.avHeaps.size(), s_cal.avFountains.size());
+			}
+			s_cal.avPests.clear();
+			if (s_cal.avNeed == VatNeed::PESTS) {
+				for (const auto &mo : Spectators().find<Monster>(Position(32582, 31575, 8), false, 12, 12, 12, 12)) {
+					if (lower(mo->getName()) == "berrypest" && mo->getHealth() > 0) {
+						s_cal.avPests.push_back(mo->getID());
+					}
+				}
+			}
+		} else {
+			s_cal.avVat = Vat::UNKNOWN;
+			s_cal.avNeed = VatNeed::NONE;
+		}
+		if (vatWas != s_cal.avVat || needWas != s_cal.avNeed || loadsWas != s_cal.avLoads || berriesWas / 25 != s_cal.avBerries / 25) {
+			changes += fmt::format(" vintage vat={} need={} left={} berries={}/100 loads={}/40 mirror={}", botevent::cal::vatName(s_cal.avVat),
+			                       botevent::cal::needName(s_cal.avNeed), s_cal.avNeedLeft, s_cal.avBerries, s_cal.avLoads, s_cal.avMirror ? 1 : 0);
+		}
+	}
+	// The Colours of Magic: the votes, the fans on the map.
+	{
+		const auto votesWas = s_cal.cmVotes;
+		if (cm) {
+			const auto w = calWorldRec("colours_of_magic");
+			const bool cur = w.found && static_cast<int64_t>(w.n("occ")) == s_cal.view[4].start;
+			s_cal.cmVotes = { cur ? static_cast<int32_t>(w.n("orange")) : 0, cur ? static_cast<int32_t>(w.n("green")) : 0, cur ? static_cast<int32_t>(w.n("violet")) : 0 };
+			for (size_t i = 0; i < 3; ++i) {
+				const auto npc = calNpc(kCmFanPos[i], kCmFan[i].npc, 4);
+				s_cal.cmFan[i] = npc ? npc->getID() : 0;
+			}
+		} else {
+			s_cal.cmFan = {};
+		}
+		if (votesWas != s_cal.cmVotes) {
+			changes += fmt::format(" colours votes orange={} green={} violet={} fans={}{}{}", s_cal.cmVotes[0], s_cal.cmVotes[1], s_cal.cmVotes[2], s_cal.cmFan[0] ? 1 : 0,
+			                       s_cal.cmFan[1] ? 1 : 0, s_cal.cmFan[2] ? 1 : 0);
+		}
+	}
+	// Demon's Lullaby: the Demon Mother on the map, the infants returned.
+	{
+		const uint32_t motherWas = s_cal.dlMother;
+		const int32_t retWas = s_cal.dlReturned;
+		if (dl) {
+			const auto npc = calNpc(kMotherPos, "demon mother", 4);
+			s_cal.dlMother = npc ? npc->getID() : 0;
+			const auto w = calWorldRec("demons_lullaby");
+			s_cal.dlReturned = w.found && static_cast<int64_t>(w.n("occ")) == s_cal.view[5].start ? static_cast<int32_t>(w.n("returned")) : 0;
+		} else {
+			s_cal.dlMother = 0;
+		}
+		if ((motherWas == 0) != (s_cal.dlMother == 0) || retWas != s_cal.dlReturned) {
+			changes += fmt::format(" lullaby mother={} returned={}/500", s_cal.dlMother ? 1 : 0, s_cal.dlReturned);
+		}
+	}
+	for (size_t i = 0; i < 6; ++i) {
+		if (s_cal.viewWas[i] != s_cal.view[i].active) {
+			changes += fmt::format(" {}={}", kIds[i], s_cal.view[i].active ? "on" : "off");
+			s_cal.viewWas[i] = s_cal.view[i].active;
+		}
+	}
+	if (!changes.empty()) {
+		g_logger().info("[EVENT] cal world{}", changes);
+	}
+}
+
+const botevent::Site* BotEngine::eventCalSite(const EventRun &run) const {
+	switch (run.ev) {
+		case EventId::SPRING_NESTS:
+			return &kSpSite[std::min<size_t>(run.site, SP_GROUPS - 1)];
+		case EventId::ANNI_PINATA:
+			return &kAnPinataSite;
+		case EventId::ANNI_RAGS:
+			return &kAnTableSite;
+		case EventId::BEW_CAULDRON:
+			return &kBewSite;
+		case EventId::VINTAGE_CELLAR:
+			return run.site == 1 ? &kAvCellarSite : &kAvEmilieSite;
+		case EventId::COLOURS_TAG:
+			return &kCmFan[std::min<size_t>(run.site, 2)].site;
+		case EventId::LULLABY_INFANT:
+			return &kDlSite;
+		default:
+			return nullptr;
+	}
+}
+
+std::string BotEngine::eventCalWorldStr(EventId ev) const {
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	switch (ev) {
+		case EventId::SPRING_NESTS:
+			return fmt::format("calendarActive={} nests={}/{}", s_cal.view[0].active ? 1 : 0, s_cal.spNests, SP_NESTS);
+		case EventId::ANNI_PINATA:
+		case EventId::ANNI_RAGS:
+			return fmt::format("calendarActive={} rags={}/30 party={} partyLeft={}s parties={} table={} pinatas={}/{}", s_cal.view[1].active ? 1 : 0, s_cal.anRags,
+			                   s_cal.anPartyUntil > nowTs ? 1 : 0, std::max<int64_t>(0, s_cal.anPartyUntil - nowTs), s_cal.anParties, s_cal.anTable ? 1 : 0,
+			                   s_cal.anPinatas, AN_SPOTS);
+		case EventId::BEW_CAULDRON:
+			return fmt::format("calendarActive={} phase={} ing={} got={}/200 result={} raid={} edge=({},{},{})", s_cal.view[2].active ? 1 : 0, s_cal.bwPhase,
+			                   s_cal.bwIng, s_cal.bwGot, s_cal.bwResult, s_cal.bwRaid, s_cal.bwEdge.x, s_cal.bwEdge.y, s_cal.bwEdge.z);
+		case EventId::VINTAGE_CELLAR:
+			return fmt::format("calendarActive={} vat={} need={} left={} berries={}/100 loads={}/40 result={} smooth={}/{} mirror={}", s_cal.view[3].active ? 1 : 0,
+			                   botevent::cal::vatName(s_cal.avVat), botevent::cal::needName(s_cal.avNeed), s_cal.avNeedLeft, s_cal.avBerries, s_cal.avLoads,
+			                   s_cal.avResult, s_cal.avSmooth, s_cal.avTiles.size(), s_cal.avMirror ? 1 : 0);
+		case EventId::COLOURS_TAG:
+			return fmt::format("calendarActive={} votes orange={} green={} violet={} fans={}{}{}", s_cal.view[4].active ? 1 : 0, s_cal.cmVotes[0], s_cal.cmVotes[1],
+			                   s_cal.cmVotes[2], s_cal.cmFan[0] ? 1 : 0, s_cal.cmFan[1] ? 1 : 0, s_cal.cmFan[2] ? 1 : 0);
+		case EventId::LULLABY_INFANT:
+			return fmt::format("calendarActive={} mother={} returned={}/500", s_cal.view[5].active ? 1 : 0, s_cal.dlMother ? 1 : 0, s_cal.dlReturned);
+		default:
+			return "-";
+	}
+}
+
+std::string BotEngine::eventCalLoopStr(EventId ev) const {
+	return calCntStr(ev).substr(1);
+}
+
+std::string BotEngine::eventCalStatus() const {
+	std::string out;
+	for (auto e : { EventId::SPRING_NESTS, EventId::ANNI_PINATA, EventId::ANNI_RAGS, EventId::BEW_CAULDRON, EventId::VINTAGE_CELLAR, EventId::COLOURS_TAG,
+	                EventId::LULLABY_INFANT }) {
+		out += fmt::format("  {}: {} | {}\n", botevent::eventName(e), eventCalWorldStr(e), eventCalLoopStr(e));
+	}
+	return out;
+}
+
+// ---- join ---------------------------------------------------------------------------------------------------------
+
+namespace {
+	// Spring into Life: the bot's nests (its town's groups) not used this occurrence and not given up by the world.
+	std::vector<int32_t> spOpenNests(const CalRec &rec, uint32_t townId, int32_t occ, int32_t* groupOut) {
+		const std::string found = rec.found && static_cast<int32_t>(rec.n("occ")) == occ ? rec.s("found") : std::string();
+		std::vector<int32_t> out;
+		for (int32_t g = 0; g < SP_GROUPS; ++g) {
+			if (kSpGroup[g].townId != townId) {
+				continue;
+			}
+			for (int32_t i = g * 5; i < g * 5 + 5; ++i) {
+				if (s_cal.spOnMap[i] && !botevent::cal::nestFound(found, i) && s_cal.spBad[i] < CAL_BAD_AFTER) {
+					out.push_back(i);
+				}
+			}
+			if (!out.empty()) {
+				if (groupOut) {
+					*groupOut = g;
+				}
+				return out; // one group a run (Thais before Fibula, Edron before Cormaya)
+			}
+		}
+		return out;
+	}
+} // namespace
+
+bool BotEngine::eventCalJoinGate(BotState &bot, EventId ev, const std::shared_ptr<Player> &player, botevent::JoinIn &in, int32_t forceRoll) {
+	if (isCalAwakeOnly(ev) && (bot.hibernated || !player)) {
+		calCnt(ev, "joinAsleep")++;
+		return false;
+	}
+	if (forceRoll <= 0 && in.roll > in.chancePct) {
+		return true; // the roll says no anyway: no KV read
+	}
+	const int64_t now = OTSYS_TIME();
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	bool full = false;
+	switch (ev) {
+		case EventId::SPRING_NESTS: {
+			const auto &rec = calPlayerRec(player, bot.guid, "spring_into_life", "nests", 60000);
+			full = spOpenNests(rec, bot.townId, calOcc(0), nullptr).empty();
+			break;
+		}
+		case EventId::ANNI_RAGS:
+			full = calCarried(player, kRagId) == 0 && !calHaulDue(bot.guid, ev, now);
+			break;
+		case EventId::BEW_CAULDRON:
+			// a delivery this phase already (the haul) and no raid to fight
+			full = s_cal.bwRaid == 0 && (!calHaulDue(bot.guid, ev, now) || botevent::cal::bewMissing(s_cal.bwGot, 200, s_cal.bwResult) == 0);
+			break;
+		case EventId::VINTAGE_CELLAR: {
+			const auto &me = calPlayerRec(player, bot.guid, "autumn_vintage", "me", 60000);
+			const bool dayLeft = !me.found || nowTs - static_cast<int64_t>(me.n("dayStart")) >= 22 * 3600 || me.n("dayCount") < 10;
+			// a bot helps while it has berries for today, or the vat needs treading / its interruptions
+			full = !dayLeft && s_cal.avVat != Vat::TREAD;
+			break;
+		}
+		case EventId::COLOURS_TAG: {
+			const auto &me = calPlayerRec(player, bot.guid, "colours_of_magic", "me", 60000);
+			full = me.found && static_cast<int32_t>(me.n("joinedOcc")) == calOcc(4) && calOcc(4) != 0;
+			break;
+		}
+		case EventId::LULLABY_INFANT: {
+			const auto &b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", 60000);
+			const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == calOcc(5);
+			const bool carried = player && (calCarried(player, kInfantAwake) + calCarried(player, kInfantGreedy) + calCarried(player, kInfantSleeping)
+			                                + calCarried(player, kInfantPleased) + calCarried(player, kInfantKiss)) > 0;
+			const auto st = botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, carried, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0,
+			                                           cur ? static_cast<int32_t>(b.n("wish")) : 0, cur ? static_cast<int32_t>(b.n("points")) : 0, nowTs);
+			full = !botevent::cal::infantWork(st, cur ? static_cast<int32_t>(b.n("wish")) : 0);
+			break;
+		}
+		default:
+			break;
+	}
+	if (full) {
+		in.limitReached = true;
+		calCnt(ev, "joinFull")++;
+	}
+	return true;
+}
+
+bool BotEngine::eventCalStart(BotState &bot, EventRun &run, bool force) {
+	const auto player = bot.getPlayer();
+	const int64_t now = OTSYS_TIME();
+	auto tripTo = [&](const botevent::Site &s) {
+		const int32_t tiles = evCheb(bot.currentPos, toPos(s.stand));
+		const bool here = bot.townId == s.townId;
+		return botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1);
+	};
+	switch (run.ev) {
+		case EventId::SPRING_NESTS: {
+			int32_t g = -1;
+			const auto &rec = calPlayerRec(player, bot.guid, "spring_into_life", "nests", 0);
+			spOpenNests(rec, bot.townId, calOcc(0), &g);
+			if (g < 0) {
+				if (!force) {
+					return false;
+				}
+				for (int32_t i = 0; i < SP_GROUPS && g < 0; ++i) {
+					g = kSpGroup[i].townId == bot.townId ? i : g;
+				}
+			}
+			run.site = static_cast<uint8_t>(g < 0 ? 5 : g); // forced with no group of its town: Thais
+			break;
+		}
+		case EventId::VINTAGE_CELLAR:
+			run.site = calInBox(kCellarBox, bot.currentPos) ? 1 : 0;
+			break;
+		case EventId::COLOURS_TAG: {
+			int32_t best = -1;
+			int64_t bestEta = INT64_MAX;
+			for (int32_t i = 0; i < 3; ++i) {
+				if (kCmFan[i].site.townId == bot.townId) {
+					best = i;
+					break;
+				}
+				const int64_t eta = tripTo(kCmFan[i].site);
+				if (eta < bestEta) {
+					bestEta = eta;
+					best = i;
+				}
+			}
+			run.site = static_cast<uint8_t>(std::max(0, best));
+			break;
+		}
+		default:
+			run.site = 0;
+			break;
+	}
+	const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
+	const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
+	run.performUntilMs = now + uniform_random(lo, hi) * 1000LL; // the whole errand's budget, trip included (checked between jobs)
+	calCnt(run.ev, "starts")++;
+	const auto* s = eventCalSite(run);
+	g_logger().info("[EVENT] cal start bot='{}' guid={} ev={} site='{}' town={} lvl={} budget={}s {}", bot.name, bot.guid, botevent::eventName(run.ev),
+	                s ? s->name : "?", bot.townId, bot.cachedLevel, (run.performUntilMs - now) / 1000, eventCalWorldStr(run.ev));
+	return true;
+}
+
+// ---- perform ------------------------------------------------------------------------------------------------------
+
+void BotEngine::eventCalLeave(BotState &bot, EventRun &run, const char* why) {
+	run.phase = Phase::LEAVE;
+	run.lastAct = why;
+	run.leaveTries = {};
+	run.virtArriveMs = 0;
+	run.calTalk.clear();
+	run.calTalkIdx = 0;
+	if (run.targetId != 0) {
+		eventStopAttack(bot, bot.getPlayer());
+		run.targetId = 0;
+	}
+	g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} sec={} jobs={} fails={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
+	                (OTSYS_TIME() - run.joinedMs) / 1000, run.calJobs, run.calFails, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+}
+
+// One line of the dialog in run.calTalk each call (hi, then the NPC's keywords); false once it is over.
+bool BotEngine::eventCalTalk(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const std::shared_ptr<Npc> &npc) {
+	if (run.calTalk.empty() || run.calTalkIdx >= run.calTalk.size()) {
+		run.calTalk.clear();
+		run.calTalkIdx = 0;
+		return false;
+	}
+	if (!npc) {
+		run.calTalk.clear();
+		run.calTalkIdx = 0;
+		return false;
+	}
+	const auto &line = run.calTalk[run.calTalkIdx];
+	if (run.calTalkIdx == 0) {
+		calFace(player, player->getPosition(), npc->getPosition());
+		botSayLocal(player, line);
+	} else {
+		botSayToNpc(player, line);
+	}
+	run.calTalkIdx++;
+	run.nextActMs = OTSYS_TIME() + uniform_random(1700, 2700);
+	castLog(bot, fmt::format("EVENT: says '{}' to {}", line, npc->getName()));
+	return true;
+}
+
+// Walk towards `goal` until within `dist` on its floor. True = there. A short same-floor gap is a direct walk, the
+// rest a planner walk (the run's WALK leg; tickEventRun waits for it).
+bool BotEngine::eventCalWalk(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const Position &goal, int32_t dist) {
+	const Position here = player->getPosition();
+	if (goal.z == here.z && evCheb(goal, here) <= dist) {
+		return true;
+	}
+	const int64_t now = OTSYS_TIME();
+	if (goal.z == here.z && evCheb(goal, here) <= 14) {
+		if (player->listWalkDir.empty() || now - run.calWalkMs > 2500) {
+			run.calWalkMs = now;
+			goTo(bot, goal, dist);
+		}
+		return false;
+	}
+	if (now - run.calWalkMs > 6000) {
+		run.calWalkMs = now;
+		eventWalkTo(bot, run, goal);
+	}
+	return false;
+}
+
+bool BotEngine::eventCalPerform(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	const int64_t now = OTSYS_TIME();
+	if (now < run.nextActMs) {
+		return true;
+	}
+	run.nextActMs = now + 400;
+	const Position here = player->getPosition();
+	bot.currentPos = here;
+	// Vintage: Emilie's teleport takes the bot to the cellar, Gruffy's back to Thais (the run's site follows).
+	if (run.ev == EventId::VINTAGE_CELLAR) {
+		const uint8_t s = calInBox(kCellarBox, here) ? 1 : 0;
+		if (s != run.site) {
+			run.site = s;
+			run.calIdx = -1;
+			run.calTalk.clear();
+			run.calTalkIdx = 0;
+			calCnt(run.ev, s == 1 ? "cellarIn" : "cellarOut")++;
+			g_logger().info("[EVENT] cal vintage {} bot='{}' guid={} at=({},{},{})", s == 1 ? "cellar-in" : "cellar-out", bot.name, bot.guid, here.x, here.y, here.z);
+		}
+	}
+	const auto* site = eventCalSite(run);
+	if (site) {
+		const auto &r = site->region;
+		const bool nearSite = here.x + DISPLACED_MARGIN >= r.x0 && here.x <= r.x1 + DISPLACED_MARGIN && here.y + DISPLACED_MARGIN >= r.y0 && here.y <= r.y1 + DISPLACED_MARGIN
+			&& here.z >= r.z0 && here.z <= r.z1;
+		if (!nearSite) {
+			endEventRun(bot, "displaced", true);
+			return false;
+		}
+	}
+	const int32_t maxHp = std::max<int32_t>(1, player->getMaxHealth());
+	botevent::Ctx c;
+	c.active = eventPerformActive(bot, run);
+	c.engaged = run.targetId != 0;
+	c.performLeftMs = run.performUntilMs - now;
+	c.hpPct = static_cast<int32_t>(static_cast<int64_t>(player->getHealth()) * 100 / maxHp);
+	c.retreatHpPct = static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_RETREAT_HP_PCT));
+	c.calTalking = !run.calTalk.empty();
+	switch (run.ev) {
+		case EventId::SPRING_NESTS:
+			return eventCalSpring(bot, run, player, c);
+		case EventId::ANNI_PINATA:
+			return eventCalPinata(bot, run, player, c);
+		case EventId::BEW_CAULDRON:
+			return eventCalBewitched(bot, run, player, c);
+		case EventId::ANNI_RAGS:
+			return eventCalRags(bot, run, player, c);
+		case EventId::VINTAGE_CELLAR:
+			return eventCalVintage(bot, run, player, c);
+		case EventId::COLOURS_TAG:
+			return eventCalColours(bot, run, player, c);
+		case EventId::LULLABY_INFANT:
+			return eventCalLullaby(bot, run, player, c);
+		default:
+			endEventRun(bot, "no_strategy", true);
+			return false;
+	}
+}
+
+// The decision for this tick (logged on change).
+botevent::Act BotEngine::eventCalDecide(BotState &bot, EventRun &run, const botevent::Ctx &c, const char* detail) {
+	const auto d = botevent::decide(botevent::strategyFor(run.ev, 1), c);
+	if (run.lastAct != botevent::actName(d.act)) {
+		run.lastAct = botevent::actName(d.act);
+		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
+		g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} {} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), run.lastAct, d.why,
+		                detail ? detail : "", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	}
+	if (d.act == Act::LEAVE || d.act == Act::RETREAT) {
+		eventCalLeave(bot, run, d.why);
+	}
+	return d.act;
+}
+
+// A job given up (a nest, a tile, a target): counted, skipped for the rest of the run.
+void BotEngine::eventCalSkip(BotState &bot, EventRun &run, const char* why) {
+	run.calFails++;
+	calCnt(run.ev, why)++;
+	g_logger().info("[EVENT] cal skip bot='{}' guid={} ev={} job={} why={} sec={} at=({},{},{}) goal=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+	                run.calIdx, why, (OTSYS_TIME() - run.calSinceMs) / 1000, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.calPos.x, run.calPos.y,
+	                run.calPos.z);
+	if (run.calIdx >= 0) {
+		run.calSkip.push_back(run.calIdx);
+	}
+	run.calIdx = -1;
+	run.calTries = 0;
+	bot.hasWalkTarget = false;
+	clearPlannerWalk(bot.guid);
+	run.leg = Leg::STUCK;
+}
+
+// ---- Spring into Life: walk to the town's hidden nests, use each once (the official Spring into Life quest details) ----
+bool BotEngine::eventCalSpring(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	const auto &rec = calPlayerRec(player, bot.guid, "spring_into_life", "nests", run.calDirty ? 0 : 5000);
+	run.calDirty = false;
+	const std::string found = rec.found && static_cast<int32_t>(rec.n("occ")) == calOcc(0) ? rec.s("found") : std::string();
+	// the use landed: the core's record has the nest
+	if (run.calIdx >= 0 && botevent::cal::nestFound(found, run.calIdx)) {
+		run.calJobs++;
+		calCnt(run.ev, "nests")++;
+		g_logger().info("[EVENT] cal nest bot='{}' guid={} nest={} where='{}' tries={} sec={} runNests={}", bot.name, bot.guid, run.calIdx,
+		                kSpGroup[run.calIdx / 5].name, run.calTries, (now - run.calSinceMs) / 1000, run.calJobs);
+		castLog(bot, "EVENT: found a surprise nest");
+		run.calSkip.push_back(run.calIdx);
+		run.calIdx = -1;
+		run.calTries = 0;
+	}
+	const int32_t g = std::min<int32_t>(run.site, SP_GROUPS - 1);
+	botevent::Pt pts[5];
+	bool open[5];
+	for (int32_t k = 0; k < 5; ++k) {
+		const int32_t i = g * 5 + k;
+		pts[k] = kNest[i];
+		open[k] = s_cal.spOnMap[i] && !botevent::cal::nestFound(found, i) && s_cal.spBad[i] < CAL_BAD_AFTER
+			&& std::find(run.calSkip.begin(), run.calSkip.end(), i) == run.calSkip.end();
+	}
+	if (run.calIdx < 0) {
+		const int32_t k = botevent::cal::pickNearest(pts, open, 5, toPt(here));
+		if (k >= 0) {
+			run.calIdx = g * 5 + k;
+			run.calPos = toPos(kNest[run.calIdx]);
+			run.calSinceMs = now;
+			run.calTries = 0;
+		}
+	}
+	c.calDone = run.calIdx < 0;
+	c.calWork = run.calIdx >= 0 && run.calPos.z == here.z && evCheb(run.calPos, here) <= 1;
+	const auto act = eventCalDecide(bot, run, c, fmt::format("nest={} open={}", run.calIdx, std::count(open, open + 5, true)).c_str());
+	switch (act) {
+		case Act::PLAY: {
+			const auto nest = calItemOn(run.calPos, kNestId);
+			if (!nest || run.calTries >= 3) {
+				eventCalSkip(bot, run, nest ? "useFails" : "nestGone");
+				return true;
+			}
+			calUseMap(player, run.calPos, nest);
+			run.calTries++;
+			run.calDirty = true;
+			run.nextActMs = now + uniform_random(900, 1600);
+			return true;
+		}
+		case Act::SEARCH: {
+			if (run.calIdx < 0) {
+				return true;
+			}
+			if (now - run.calSinceMs > CAL_JOB_MS) {
+				s_cal.spBad[run.calIdx]++;
+				eventCalSkip(bot, run, "unreachable");
+				return true;
+			}
+			eventCalWalk(bot, run, player, run.calPos, 1);
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// ---- Tibia Anniversary, party time: the Pinata Dragons round Thais (Piñata Dragon) ---------------------
+bool BotEngine::eventCalPinata(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
+	if (run.targetId != 0 && (!target || target->isRemoved() || target->getHealth() <= 0)) {
+		run.calJobs++;
+		run.kills++;
+		calCnt(run.ev, "kills")++;
+		g_logger().info("[EVENT] cal pinata-kill bot='{}' guid={} spot={} sec={} runKills={}", bot.name, bot.guid, run.calIdx, (now - run.calSinceMs) / 1000, run.calJobs);
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+		run.calIdx = -1;
+		target = nullptr;
+	}
+	if (!target) {
+		// a piñata in view on the bot's floor first, else the nearest spot with one (crowd-aware)
+		int32_t dist[AN_SPOTS], crowd[AN_SPOTS];
+		for (int32_t i = 0; i < AN_SPOTS; ++i) {
+			const bool skip = std::find(run.calSkip.begin(), run.calSkip.end(), i) != run.calSkip.end();
+			dist[i] = s_cal.anPinata[i] != 0 && !skip ? botevent::cal::tripCost(kPinataSpot[i], toPt(here)) : -1;
+			crowd[i] = 0;
+		}
+		for (const auto &[gd, r] : eventRuns_) {
+			if (gd != bot.guid && r.ev == EventId::ANNI_PINATA && r.calIdx >= 0 && r.calIdx < AN_SPOTS) {
+				crowd[r.calIdx]++;
+			}
+		}
+		const int32_t pick = botevent::cal::pickTarget(dist, crowd, AN_SPOTS, AN_PINATA_CROWD);
+		if (pick != run.calIdx) {
+			run.calIdx = pick;
+			run.calSinceMs = now;
+			run.calPos = pick >= 0 ? toPos(kPinataSpot[pick]) : Position();
+		}
+		if (pick >= 0 && run.calPos.z == here.z && evCheb(run.calPos, here) <= 6) {
+			target = g_game().getCreatureByID(s_cal.anPinata[pick]);
+		}
+	}
+	c.calFight = target != nullptr;
+	c.calDone = run.calIdx < 0 && s_cal.anPinatas == 0;
+	const auto act = eventCalDecide(bot, run, c, fmt::format("spot={} up={}", run.calIdx, s_cal.anPinatas).c_str());
+	switch (act) {
+		case Act::ATTACK:
+			if (target) {
+				eventAttack(bot, run, player, target);
+			}
+			return true;
+		case Act::SEARCH:
+			if (run.calIdx < 0) {
+				return true;
+			}
+			if (now - run.calSinceMs > CAL_JOB_MS) {
+				eventCalSkip(bot, run, "unreachable");
+				return true;
+			}
+			eventCalWalk(bot, run, player, run.calPos, 4);
+			return true;
+		default:
+			return true;
+	}
+}
+
+// ---- Tibia Anniversary: old rags on the sewing table (Sewing Table, "Old Rag") -------------------------
+bool BotEngine::eventCalRags(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	if (!run.calHauled) {
+		run.calHauled = true;
+		if (calCarried(player, kRagId) == 0 && calHaulDue(bot.guid, run.ev, now)) {
+			// cyclopes, wolves, trolls and bears drop a rag at 0.55 % (anniversary.lua RAG_CHANCE): 1-3 over a few hunts
+			const int32_t n = calGive(player, kRagId, botevent::cal::haul(1, 3, uniform_random(0, 99)));
+			calHaulMark(bot.guid, run.ev, now);
+			calCnt(run.ev, "hauled") += n;
+			g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=anni_rags item={} n={}", bot.name, bot.guid, kRagId, n);
+		}
+	}
+	const int32_t rags = calCarried(player, kRagId);
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const auto table = calItemOn(kSewingPos, kSewingTable);
+	c.calDone = rags == 0 || s_cal.anPartyUntil > nowTs || !table;
+	c.calWork = !c.calDone && kSewingPos.z == here.z && evCheb(kSewingPos, here) <= 1;
+	const auto act = eventCalDecide(bot, run, c, fmt::format("rags={} world={}/30", rags, s_cal.anRags).c_str());
+	if (act == Act::PLAY) {
+		const auto rag = g_game().findItemOfType(player, kRagId, true, -1);
+		const int32_t before = rags;
+		calUseWith(player, rag, kSewingPos, table, nullptr);
+		if (calCarried(player, kRagId) < before) {
+			run.calJobs++;
+			calCnt(run.ev, "rags")++;
+			g_logger().info("[EVENT] cal rag bot='{}' guid={} left={} world={}/30", bot.name, bot.guid, before - 1, s_cal.anRags + 1);
+		} else if (++run.calTries >= 3) {
+			eventCalSkip(bot, run, "useFails");
+			eventCalLeave(bot, run, "use_failed");
+		}
+		run.nextActMs = now + uniform_random(1100, 2000);
+	} else if (act == Act::SEARCH) {
+		// a free tile next to the table (the crowd queues round it)
+		if (run.calPos.x == 0 || (run.calPos != here && !calStandable(run.calPos, player))) {
+			run.calPos = {};
+			for (int32_t dy = -1; dy <= 1 && run.calPos.x == 0; ++dy) {
+				for (int32_t dx = -1; dx <= 1 && run.calPos.x == 0; ++dx) {
+					const Position p(kSewingPos.x + dx, kSewingPos.y + dy, kSewingPos.z);
+					if ((dx || dy) && calStandable(p, player)) {
+						run.calPos = p;
+					}
+				}
+			}
+		}
+		if (run.calPos.x != 0) {
+			eventCalWalk(bot, run, player, run.calPos, 0);
+		} else if (now - run.calSinceMs > CAL_JOB_MS) {
+			eventCalLeave(bot, run, "table_crowded");
+		}
+	}
+	return true;
+}
+
+// ---- Bewitched: the phase's ingredient into the cauldron, the Bane Bringer raid below (the official Bewitched quest details)
+bool BotEngine::eventCalBewitched(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	const int32_t missing = botevent::cal::bewMissing(s_cal.bwGot, 200, s_cal.bwResult);
+	const bool fighter = player->getLevel() >= BEW_RAID_LEVEL;
+	// the raid: a raider in view on the bot's floor (z13), the nearest
+	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
+	if (run.targetId != 0 && (!target || target->isRemoved() || target->getHealth() <= 0)) {
+		run.kills++;
+		calCnt(run.ev, "raidKills")++;
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+		target = nullptr;
+	}
+	if (!target && fighter && s_cal.bwRaid > 0 && here.z == kBewRaidBox.z0) {
+		int32_t best = INT32_MAX;
+		for (const auto id : s_cal.bwRaiders) {
+			const auto m = g_game().getCreatureByID(id);
+			if (m && m->getHealth() > 0 && m->getPosition().z == here.z && evCheb(m->getPosition(), here) <= 7 && evCheb(m->getPosition(), here) < best) {
+				best = evCheb(m->getPosition(), here);
+				target = m;
+			}
+		}
+	}
+	// the delivery: the phase's ingredient from the bot's hunts, once per haul cooldown
+	const uint16_t ing = static_cast<uint16_t>(s_cal.bwIng);
+	if (!run.calHauled && missing > 0 && ing != 0 && calHaulDue(bot.guid, run.ev, now)) {
+		run.calHauled = true;
+		const int32_t n = calGive(player, ing, std::min(missing, botevent::cal::haul(5, 25, uniform_random(0, 99))));
+		calHaulMark(bot.guid, run.ev, now);
+		calCnt(run.ev, "hauled") += n;
+		run.calPrev = ing;
+		g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=bew_cauldron item={} n={} phase={} got={}/200", bot.name, bot.guid, ing, n, s_cal.bwPhase, s_cal.bwGot);
+	}
+	const int32_t carried = ing ? calCarried(player, ing) : 0;
+	const bool deliver = carried > 0 && missing > 0 && s_cal.bwEdge.x != 0;
+	const bool raidJob = fighter && s_cal.bwRaid > 0;
+	c.calFight = target != nullptr;
+	c.calDone = !deliver && !raidJob;
+	c.calWork = deliver && here.z == s_cal.bwEdge.z && evCheb(s_cal.bwEdge, here) <= 1;
+	const auto act = eventCalDecide(bot, run, c, fmt::format("ing={} carried={} missing={} raid={}", ing, carried, missing, s_cal.bwRaid).c_str());
+	switch (act) {
+		case Act::ATTACK:
+			if (target) {
+				eventAttack(bot, run, player, target);
+			}
+			return true;
+		case Act::PLAY: {
+			const auto edge = calItemOn(s_cal.bwEdge, kCauldronEdge);
+			const auto item = g_game().findItemOfType(player, ing, true, -1);
+			const int32_t gotBefore = s_cal.bwGot;
+			calUseMapOn(player, s_cal.bwEdge, edge, item);
+			const int32_t after = calCarried(player, ing);
+			if (after < carried) {
+				run.calJobs += carried - after;
+				calCnt(run.ev, "delivered") += carried - after;
+				calCnt(run.ev, "deliveries")++;
+				g_logger().info("[EVENT] cal cauldron bot='{}' guid={} item={} n={} phase={} got={}->{}", bot.name, bot.guid, ing, carried - after, s_cal.bwPhase, gotBefore,
+				                gotBefore + carried - after);
+				castLog(bot, "EVENT: the ingredients went into the witches' cauldron");
+			} else if (++run.calTries >= 3) {
+				eventCalSkip(bot, run, "useFails");
+				eventCalLeave(bot, run, "use_failed");
+			}
+			run.nextActMs = now + uniform_random(1200, 2200);
+			return true;
+		}
+		case Act::SEARCH: {
+			if (run.calSinceMs == 0) {
+				run.calSinceMs = now;
+			}
+			if (deliver) {
+				if (now - run.calSinceMs > CAL_JOB_MS * 2) {
+					eventCalSkip(bot, run, "unreachable");
+					eventCalLeave(bot, run, "unreachable");
+					return true;
+				}
+				eventCalWalk(bot, run, player, s_cal.bwEdgeFront.x ? s_cal.bwEdgeFront : s_cal.bwEdge, s_cal.bwEdgeFront.x ? 0 : 1);
+				return true;
+			}
+			// down to the raid room: the nearest raider
+			Position goal;
+			int32_t best = INT32_MAX;
+			for (const auto id : s_cal.bwRaiders) {
+				if (const auto m = g_game().getCreatureByID(id); m && m->getHealth() > 0) {
+					const int32_t d = botevent::cal::tripCost(toPt(m->getPosition()), toPt(here));
+					if (d < best) {
+						best = d;
+						goal = m->getPosition();
+					}
+				}
+			}
+			if (goal.x != 0) {
+				eventCalWalk(bot, run, player, goal, 3);
+			}
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// ---- Annual Autumn Vintage: Emilie -> the cellar: moulds, treading, sugar, water, pests -> Gruffy ------------------
+bool BotEngine::eventCalVintage(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const Position here = player->getPosition();
+	const bool inCellar = run.site == 1;
+	int32_t bunches = calCarried(player, kBunchId);
+	if (!run.calHauled) {
+		run.calHauled = true;
+		if (bunches < 3 && calHaulDue(bot.guid, run.ev, now)) {
+			// 5.25 % per kill of 43 creatures (autumn_vintage.lua DROP_CHANCE): 3-12 from the bot's hunts
+			const int32_t n = calGive(player, kBunchId, botevent::cal::haul(3, 12, uniform_random(0, 99)));
+			calHaulMark(bot.guid, run.ev, now);
+			calCnt(run.ev, "hauled") += n;
+			bunches += n;
+			g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=vintage_cellar item={} n={}", bot.name, bot.guid, kBunchId, n);
+		}
+	}
+	if (!inCellar) {
+		// Emilie: "mission" -> "yes" (3 bunches, not taken) -> "yes": the cellar. Or the run is over: it ends in Thais.
+		const auto emilie = calNpc(kEmiliePos, "emilie", 6);
+		if (!run.calTalk.empty()) {
+			c.calTalking = true;
+		}
+		const bool wantIn = bunches >= 3 || s_cal.avVat == Vat::TREAD;
+		c.calDone = !wantIn || run.calTalkTries >= 3 || run.calLeft;
+		c.calNeedTalk = wantIn && emilie != nullptr && emilie->getPosition().z == here.z && evCheb(emilie->getPosition(), here) <= 3;
+		const auto act = eventCalDecide(bot, run, c, fmt::format("bunches={} emilie={} vat={}", bunches, emilie ? 1 : 0, botevent::cal::vatName(s_cal.avVat)).c_str());
+		if (act == Act::TALK) {
+			if (run.calTalk.empty()) {
+				if (bunches < 3) {
+					eventCalLeave(bot, run, "no_bunches");
+					return true;
+				}
+				run.calTalk = { "hi", "mission", "yes", "yes" };
+				run.calTalkIdx = 0;
+				run.calTalkTries++;
+				calCnt(run.ev, "emilieTalks")++;
+			}
+			if (!eventCalTalk(bot, run, player, emilie)) {
+				run.nextActMs = now + 1500; // the teleport lands on the next tick (cellar-in), else another try
+			}
+		} else if (act == Act::SEARCH) {
+			if (run.calSinceMs == 0) {
+				run.calSinceMs = now;
+			}
+			if (!emilie && now - run.calSinceMs > 30000) {
+				eventCalSkip(bot, run, "npcAbsent");
+				eventCalLeave(bot, run, "npc_absent");
+				return true;
+			}
+			eventCalWalk(bot, run, player, emilie ? emilie->getPosition() : kEmiliePos, 2);
+		}
+		return true;
+	}
+
+	// In the cellar. Leaving = Gruffy's "transport".
+	if (run.calLeft) {
+		const auto gruffy = calNpc(kGruffyPos, "gruffy", 6);
+		if (!run.calTalk.empty()) {
+			eventCalTalk(bot, run, player, gruffy);
+			return true;
+		}
+		if (gruffy && gruffy->getPosition().z == here.z && evCheb(gruffy->getPosition(), here) <= 3) {
+			if (run.calTalkTries >= 6) {
+				calCnt(run.ev, "gruffyFails")++;
+				endEventRun(bot, "exit_stuck", true);
+				return false;
+			}
+			run.calTalk = { "hi", "transport", "yes" };
+			run.calTalkIdx = 0;
+			run.calTalkTries++;
+			calCnt(run.ev, "gruffyTalks")++;
+			eventCalTalk(bot, run, player, gruffy);
+			return true;
+		}
+		eventCalWalk(bot, run, player, gruffy ? gruffy->getPosition() : kGruffyPos, 2);
+		return true;
+	}
+	const auto &me = calPlayerRec(player, bot.guid, "autumn_vintage", "me", run.calDirty ? 0 : 10000);
+	run.calDirty = false;
+	const bool dayOver = me.found && nowTs - static_cast<int64_t>(me.n("dayStart")) < 22 * 3600 && me.n("dayCount") >= 10;
+	const Vat vat = s_cal.avVat;
+	const VatNeed need = s_cal.avNeed;
+	const bool onVat = calInBox(kVatBox, here);
+	// the foe: a Berrypest in view
+	std::shared_ptr<Creature> target = run.targetId ? g_game().getCreatureByID(run.targetId) : nullptr;
+	if (run.targetId != 0 && (!target || target->isRemoved() || target->getHealth() <= 0)) {
+		run.kills++;
+		calCnt(run.ev, "pestKills")++;
+		eventStopAttack(bot, player);
+		run.targetId = 0;
+		target = nullptr;
+	}
+	if (!target && need == VatNeed::PESTS) {
+		int32_t best = INT32_MAX;
+		for (const auto id : s_cal.avPests) {
+			if (const auto m = g_game().getCreatureByID(id); m && m->getHealth() > 0 && evCheb(m->getPosition(), here) < best) {
+				best = evCheb(m->getPosition(), here);
+				target = m;
+			}
+		}
+	}
+	// the job
+	enum class Job : uint8_t { NONE, MOULD, TREAD, SUGAR_FETCH, SUGAR_THROW, WATER_FILL, WATER_POUR, WAIT };
+	Job job = Job::NONE;
+	const auto bucket = g_game().findItemOfType(player, kBucketId, true, -1);
+	if (vat == Vat::FILL) {
+		job = (!dayOver && bunches > 0 && !s_cal.avMoulds.empty()) ? Job::MOULD : Job::WAIT;
+	} else if (vat == Vat::TREAD) {
+		if (need == VatNeed::NONE) {
+			job = Job::TREAD;
+		} else if (need == VatNeed::SUGAR) {
+			job = calCarried(player, kSugarId) > 0 ? Job::SUGAR_THROW : Job::SUGAR_FETCH;
+		} else if (need == VatNeed::WATER) {
+			if (!bucket && !run.calTool) {
+				run.calTool = true;
+				calGive(player, kBucketId, 1, 0); // a bucket from a shop (players bring one: "Buckets and water are down on the left")
+				calCnt(run.ev, "buckets")++;
+			}
+			const auto b = g_game().findItemOfType(player, kBucketId, true, -1);
+			job = !b ? Job::WAIT : (b->getSubType() == 0 ? Job::WATER_FILL : Job::WATER_POUR);
+		} else {
+			job = Job::WAIT; // pests: the fight node takes them
+		}
+	} else {
+		job = Job::WAIT; // the vat is being emptied (pause), or unknown
+	}
+	// where the job is
+	Position goal;
+	int32_t reach = 1;
+	switch (job) {
+		case Job::MOULD: {
+			int32_t best = INT32_MAX;
+			for (const auto &m : s_cal.avMoulds) {
+				if (evCheb(m, here) < best) {
+					best = evCheb(m, here);
+					goal = m;
+				}
+			}
+			break;
+		}
+		case Job::TREAD: {
+			if (run.calIdx >= 0 && run.calIdx < static_cast<int32_t>(s_cal.avTiles.size()) && s_cal.avStage[run.calIdx] >= 5) {
+				run.calIdx = -1; // smooth now (by this bot or another)
+			}
+			if (run.calIdx < 0 && !s_cal.avTiles.empty()) {
+				const size_t n = s_cal.avTiles.size();
+				std::vector<botevent::Pt> pts(n);
+				std::vector<uint8_t> claimed(n, 0);
+				std::vector<uint8_t> stage = s_cal.avStage;
+				for (size_t i = 0; i < n; ++i) {
+					pts[i] = toPt(s_cal.avTiles[i]);
+					if (s_cal.avTiles[i] == here) {
+						stage[i] = 5; // the tile it stands on: a treading step is the step onto another tile
+					}
+				}
+				for (const auto &[gd, r] : eventRuns_) {
+					if (gd != bot.guid && r.ev == EventId::VINTAGE_CELLAR && r.calIdx >= 0 && r.calIdx < static_cast<int32_t>(n)) {
+						claimed[static_cast<size_t>(r.calIdx)] = 1;
+					}
+				}
+				std::unique_ptr<bool[]> cl(new bool[n]);
+				for (size_t i = 0; i < n; ++i) {
+					cl[i] = claimed[i] != 0;
+				}
+				run.calIdx = botevent::cal::vatPick(pts.data(), stage.data(), cl.get(), static_cast<int32_t>(n), toPt(here), 5);
+				run.calSinceMs = now;
+			}
+			if (run.calIdx >= 0) {
+				goal = s_cal.avTiles[static_cast<size_t>(run.calIdx)];
+				reach = 0;
+			}
+			break;
+		}
+		case Job::SUGAR_FETCH:
+			if (!s_cal.avHeaps.empty()) {
+				goal = s_cal.avHeaps[static_cast<size_t>(bot.guid % s_cal.avHeaps.size())];
+			}
+			break;
+		case Job::WATER_FILL:
+			if (!s_cal.avFountains.empty()) {
+				goal = s_cal.avFountains[static_cast<size_t>(bot.guid % s_cal.avFountains.size())];
+			}
+			break;
+		case Job::SUGAR_THROW:
+		case Job::WATER_POUR:
+			// from inside the vat (the vat's border blocks a throw from outside)
+			if (!onVat && !s_cal.avTiles.empty()) {
+				goal = s_cal.avTiles[static_cast<size_t>(bot.guid % s_cal.avTiles.size())];
+				reach = 0;
+			} else {
+				goal = here;
+				reach = 0;
+			}
+			break;
+		default:
+			break;
+	}
+	c.calFight = target != nullptr;
+	// nothing left for this bot while the vat fills: its berries are in (or today's ten are), the treading is the others'
+	c.calDone = (dayOver || bunches == 0) && vat == Vat::FILL;
+	c.calWork = job != Job::NONE && job != Job::WAIT && goal.x != 0 && goal.z == here.z && evCheb(goal, here) <= reach;
+	const auto act = eventCalDecide(bot, run, c,
+	                                fmt::format("vat={} need={} job={} bunches={} goal=({},{},{})", botevent::cal::vatName(vat), botevent::cal::needName(need),
+	                                            static_cast<int>(job), bunches, goal.x, goal.y, goal.z)
+	                                    .c_str());
+	if (act == Act::LEAVE || act == Act::RETREAT) {
+		// eventCalLeave set LEAVE; the cellar's way out is Gruffy (eventCalLeaveStep keeps the run in perform for it)
+		run.phase = Phase::PERFORM;
+		run.calLeft = true;
+		run.calTalkTries = 0;
+		return true;
+	}
+	switch (act) {
+		case Act::ATTACK:
+			if (target) {
+				eventAttack(bot, run, player, target);
+			}
+			return true;
+		case Act::PLAY: {
+			switch (job) {
+				case Job::MOULD: {
+					const auto bunch = g_game().findItemOfType(player, kBunchId, true, -1);
+					calUseWith(player, bunch, goal, calItemOn(goal, kMouldId), nullptr);
+					if (calCarried(player, kBunchId) < bunches) {
+						run.calJobs++;
+						calCnt(run.ev, "bunches")++;
+					} else {
+						calCnt(run.ev, "mouldRefused")++;
+						run.calDirty = true;
+					}
+					run.nextActMs = now + uniform_random(900, 1500);
+					break;
+				}
+				case Job::TREAD: {
+					// on the tile: the core's step-in raised it; next tile
+					calCnt(run.ev, "steps")++;
+					run.calJobs++;
+					run.calIdx = -1;
+					run.nextActMs = now + 150;
+					break;
+				}
+				case Job::SUGAR_FETCH: {
+					const auto heap = calItemOnRange(goal, 12262, 12274);
+					calUseMap(player, goal, heap);
+					calCnt(run.ev, calCarried(player, kSugarId) > 0 ? "sugarTaken" : "sugarRefused")++;
+					run.nextActMs = now + uniform_random(700, 1200);
+					break;
+				}
+				case Job::SUGAR_THROW: {
+					const auto sugar = g_game().findItemOfType(player, kSugarId, true, -1);
+					if (sugar) {
+						Position from;
+						uint8_t fromStack = 0;
+						g_game().internalGetPosition(sugar, from, fromStack);
+						Position to = here;
+						for (int32_t d = 0; d < 8; ++d) {
+							const Position p(here.x + (d % 3) - 1, here.y + (d / 3) - 1, here.z);
+							if (p != here && calInBox(kVatBox, p) && calStandable(p, nullptr)) {
+								to = p;
+								break;
+							}
+						}
+						g_game().playerMoveItem(player, from, kSugarId, fromStack, to, 1, sugar, nullptr);
+						calCnt(run.ev, "sugar")++;
+						run.calJobs++;
+					}
+					run.nextActMs = now + uniform_random(700, 1200);
+					break;
+				}
+				case Job::WATER_FILL: {
+					std::shared_ptr<Item> f = calItemOn(goal, 1923);
+					if (!f) {
+						f = calItemOn(goal, 1925);
+					}
+					calUseWith(player, bucket, goal, f, nullptr);
+					calCnt(run.ev, "bucketsFilled")++;
+					run.nextActMs = now + uniform_random(800, 1300);
+					break;
+				}
+				case Job::WATER_POUR: {
+					const auto tile = g_game().map.getTile(here);
+					calUseWith(player, bucket, here, tile ? tile->getGround() : nullptr, nullptr);
+					calCnt(run.ev, "water")++;
+					run.calJobs++;
+					run.nextActMs = now + uniform_random(800, 1300);
+					break;
+				}
+				default:
+					break;
+			}
+			return true;
+		}
+		case Act::SEARCH: {
+			if (job == Job::WAIT || goal.x == 0) {
+				// off the vat, out of the way, until there is work (the pause, the berries filling up)
+				if (onVat && !s_cal.avTiles.empty()) {
+					eventCalWalk(bot, run, player, kCellarArrival, 1);
+				}
+				return true;
+			}
+			if (job == Job::TREAD && now - run.calSinceMs > 30000) {
+				eventCalSkip(bot, run, "tileUnreachable");
+				return true;
+			}
+			eventCalWalk(bot, run, player, goal, reach);
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// ---- The Colours of Magic: envelope -> mark yourself -> a player of another colour (The Colours of Magic) ----
+bool BotEngine::eventCalColours(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const Position here = player->getPosition();
+	const int32_t occ = calOcc(4);
+	const auto &me = calPlayerRec(player, bot.guid, "colours_of_magic", "me", run.calDirty ? 0 : 5000);
+	run.calDirty = false;
+	const bool joined = me.found && static_cast<int32_t>(me.n("joinedOcc")) == occ && occ != 0;
+	const int32_t mark = me.found ? botevent::cal::colourFrom(me.s("mark")) : -1;
+	if (joined && !run.calLeft) {
+		run.calLeft = true;
+		run.calJobs++;
+		calCnt(run.ev, "joins")++;
+		calCnt(run.ev, me.s("wizard") == "orange" ? "joinOrange" : (me.s("wizard") == "green" ? "joinGreen" : "joinViolet"))++;
+		g_logger().info("[EVENT] cal colours-joined bot='{}' guid={} wizard={} sec={}", bot.name, bot.guid, me.s("wizard"), (now - run.joinedMs) / 1000);
+		castLog(bot, fmt::format("EVENT: joined the {} wizard", me.s("wizard")));
+	}
+	std::shared_ptr<Item> full, used;
+	for (int32_t i = 0; i < 3; ++i) {
+		full = full ? full : g_game().findItemOfType(player, kFullPowder[i], true, -1);
+		used = used ? used : g_game().findItemOfType(player, kUsedPowder[i], true, -1);
+	}
+	auto envelope = g_game().findItemOfType(player, kEnvelopeId, true, -1);
+	if (!joined && mark < 0 && !full && !used && !envelope && !run.calHauled) {
+		run.calHauled = true;
+		// 7.5 % per kill of the envelope creatures (colours_of_magic.lua ENVELOPE_CHANCE): one from the bot's hunts
+		if (calGive(player, kEnvelopeId, 1) == 1) {
+			calCnt(run.ev, "hauled")++;
+			envelope = g_game().findItemOfType(player, kEnvelopeId, true, -1);
+		}
+	}
+	// a marked character of another colour in view (the core's records: the powder use reads the same)
+	std::shared_ptr<Player> target;
+	if (!joined && mark >= 0 && used) {
+		int32_t best = INT32_MAX;
+		for (const auto &sp : Spectators().find<Player>(here, false, 7, 7, 5, 5)) {
+			const auto p = sp->getPlayer();
+			if (!p || p == player || p->isRemoved() || p->getPosition().z != here.z || p->isInGhostMode() || p->isAccessPlayer()) {
+				continue;
+			}
+			if (std::find(run.calSkip.begin(), run.calSkip.end(), static_cast<int32_t>(p->getGUID())) != run.calSkip.end()) {
+				continue;
+			}
+			const auto &tr = calPlayerRec(p, p->getGUID(), "colours_of_magic", "me", 15000);
+			const bool tJoined = tr.found && static_cast<int32_t>(tr.n("joinedOcc")) == occ;
+			const int32_t tMark = tr.found ? botevent::cal::colourFrom(tr.s("mark")) : -1; // as the core's markOf reads it (any occurrence)
+			if (botevent::cal::canTag(mark, tMark, tJoined) && evCheb(p->getPosition(), here) < best) {
+				best = evCheb(p->getPosition(), here);
+				target = p;
+			}
+		}
+	}
+	const bool selfJob = !joined && (envelope || (full && mark < 0));
+	c.calDone = run.calLeft;
+	c.calWork = selfJob || (target && evCheb(target->getPosition(), here) <= 2);
+	const auto act = eventCalDecide(bot, run, c,
+	                                fmt::format("mark={} envelope={} full={} used={} target='{}'", botevent::cal::colourName(mark), envelope ? 1 : 0, full ? 1 : 0, used ? 1 : 0,
+	                                            target ? target->getName() : "-")
+	                                    .c_str());
+	switch (act) {
+		case Act::PLAY: {
+			if (envelope) {
+				calUseCarried(player, envelope);
+				calCnt(run.ev, "envelopes")++;
+			} else if (full && mark < 0) {
+				calUseCarried(player, full); // marks the bot (+10 points)
+				calCnt(run.ev, "marks")++;
+				run.calDirty = true;
+				g_logger().info("[EVENT] cal colours-mark bot='{}' guid={} powder={}", bot.name, bot.guid, full->getID());
+			} else if (target) {
+				calUseWith(player, used, target->getPosition(), nullptr, target);
+				calCnt(run.ev, "tags")++;
+				run.calDirty = true;
+				if (++run.calTries >= 2) {
+					run.calSkip.push_back(static_cast<int32_t>(target->getGUID())); // refused twice: someone else
+					run.calTries = 0;
+				}
+				g_logger().info("[EVENT] cal colours-tag bot='{}' guid={} mark={} target='{}' real={}", bot.name, bot.guid, botevent::cal::colourName(mark), target->getName(),
+				                calRealPlayer(target) ? 1 : 0);
+			}
+			run.nextActMs = now + uniform_random(1200, 2200);
+			return true;
+		}
+		case Act::SEARCH: {
+			if (target) {
+				eventCalWalk(bot, run, player, target->getPosition(), 1);
+				return true;
+			}
+			if (mark >= 0 && !run.calSaid) {
+				run.calSaid = true;
+				// the crowd round a fan calls out its colour (own wording)
+				static const char* kNeed[3] = { "marked red, need yellow or blue!", "marked yellow, anyone red or blue?", "blue here, need red or yellow" };
+				botSayLocal(player, kNeed[mark]);
+			}
+			// wait round the fan for someone of another colour: a free tile 2-4 off the fan, a new one now and then
+			const Position fan = kCmFanPos[std::min<size_t>(run.site, 2)];
+			if (run.calPos.x == 0 || now - run.calSinceMs > 45000 || (run.calPos != here && !calStandable(run.calPos, player))) {
+				run.calSinceMs = now;
+				run.calPos = {};
+				for (int32_t i = 0; i < 10 && run.calPos.x == 0; ++i) {
+					const Position p(fan.x + uniform_random(-4, 4), fan.y + uniform_random(-4, 4), fan.z);
+					if (evCheb(p, fan) >= 2 && calStandable(p, player)) {
+						run.calPos = p;
+					}
+				}
+			}
+			if (run.calPos.x != 0) {
+				eventCalWalk(bot, run, player, run.calPos, 0);
+			}
+			return true;
+		}
+		default:
+			return true;
+	}
+}
+
+// ---- Demon's Lullaby: the Demon Mother's infant, the wishes a bot fulfils on the spot (the official Demon's Lullaby quest details)
+bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
+	const int64_t now = OTSYS_TIME();
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const Position here = player->getPosition();
+	const int32_t occ = calOcc(5);
+	const auto &b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", run.calDirty ? 0 : 4000);
+	run.calDirty = false;
+	const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == occ;
+	std::shared_ptr<Item> infant;
+	for (const uint16_t id : { kInfantAwake, kInfantGreedy, kInfantSleeping, kInfantPleased, kInfantKiss }) {
+		infant = infant ? infant : g_game().findItemOfType(player, id, true, -1);
+	}
+	const int32_t wish = cur ? static_cast<int32_t>(b.n("wish")) : 0;
+	const int32_t points = cur ? static_cast<int32_t>(b.n("points")) : 0;
+	const auto st = botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, infant != nullptr, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0, wish,
+	                                           points, nowTs);
+	const auto w = botevent::cal::wishOf(wish);
+	// what the core's record says changed since the last tick
+	if (st != static_cast<botevent::cal::Infant>(run.calStep)) {
+		const auto prev = static_cast<botevent::cal::Infant>(run.calStep);
+		if (prev == botevent::cal::Infant::NONE && st != botevent::cal::Infant::NONE && run.calJobs >= 0 && run.calTalkTries > 0) {
+			calCnt(run.ev, "infants")++;
+		}
+		if (prev == botevent::cal::Infant::WISH && (st == botevent::cal::Infant::SLEEPING || st == botevent::cal::Infant::PLEASED || st == botevent::cal::Infant::AWAKE)) {
+			calCnt(run.ev, "wishesDone")++;
+			run.calJobs++;
+			g_logger().info("[EVENT] cal lullaby-wish-done bot='{}' guid={} wish={} points={}", bot.name, bot.guid, botevent::cal::wishOf(run.calPrev).key, points);
+		}
+		if (st == botevent::cal::Infant::WISH) {
+			calCnt(run.ev, "wishesHeard")++;
+			calCnt(run.ev, w.plan == botevent::cal::WishPlan::NONE ? "wishFar" : "wishHere")++;
+			run.calPrev = wish;
+			g_logger().info("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={}", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan), points);
+		}
+		if (st == botevent::cal::Infant::RETURNED && prev == botevent::cal::Infant::PLEASED) {
+			calCnt(run.ev, "returned")++;
+			run.calJobs++;
+		}
+		run.calStep = static_cast<uint8_t>(st);
+		run.calTries = 0;
+	}
+	const auto mother = calNpc(kMotherPos, "demon mother", 6);
+	const bool atMother = mother && mother->getPosition().z == here.z && evCheb(mother->getPosition(), here) <= 3;
+	const bool needMother = st == botevent::cal::Infant::NONE || (st == botevent::cal::Infant::PLEASED && infant && infant->getID() == kInfantPleased);
+	c.calDone = !botevent::cal::infantWork(st, wish) || run.calTalkTries >= 3 || run.calTries >= 8;
+	c.calNeedTalk = needMother && atMother;
+	c.calWork = !needMother && infant != nullptr && botevent::cal::infantWork(st, wish);
+	const auto act = eventCalDecide(bot, run, c, fmt::format("infant={} wish={} plan={} points={}", botevent::cal::infantName(st), w.key, botevent::cal::wishPlanName(w.plan), points).c_str());
+	switch (act) {
+		case Act::TALK:
+			if (run.calTalk.empty() && c.calNeedTalk) {
+				run.calTalk = st == botevent::cal::Infant::NONE ? std::vector<std::string> { "hi", "challenge", "yes", "bye" } : std::vector<std::string> { "hi", "baby", "yes", "bye" };
+				run.calTalkIdx = 0;
+				run.calTalkTries++;
+				run.calDirty = true;
+				calCnt(run.ev, "motherTalks")++;
+			}
+			if (!eventCalTalk(bot, run, player, mother)) {
+				run.calDirty = true;
+			}
+			return true;
+		case Act::PLAY: {
+			const bool attentive = infant && (infant->getID() == kInfantGreedy || infant->getID() == kInfantKiss) && cur && static_cast<int64_t>(b.n("attentiveUntil")) > nowTs;
+			run.calDirty = true;
+			run.nextActMs = now + uniform_random(1300, 2300);
+			if (st != botevent::cal::Infant::WISH || !attentive || w.plan == botevent::cal::WishPlan::PLACE_HERE) {
+				// plain use: wakes it, makes it tell its wish / listen again, makes it pleased, or (attentive on sand) the sand wish
+				if (w.plan == botevent::cal::WishPlan::PLACE_HERE && attentive && lower(Item::items[calGroundId(here)].name) != "sand") {
+					// off the sand: a sand tile near the mother
+					for (int32_t i = 0; i < 12; ++i) {
+						const Position p(here.x + uniform_random(-4, 4), here.y + uniform_random(-4, 4), here.z);
+						if (lower(Item::items[calGroundId(p)].name) == "sand" && calStandable(p, player)) {
+							eventCalWalk(bot, run, player, p, 0);
+							break;
+						}
+					}
+					return true;
+				}
+				calUseCarried(player, infant);
+				run.calTries++;
+				calCnt(run.ev, "infantUses")++;
+				return true;
+			}
+			// attentive with a wish a bot fulfils: the food (the infant used on it) or the tool (used on the infant)
+			if (w.plan == botevent::cal::WishPlan::FEED || w.plan == botevent::cal::WishPlan::TOOL) {
+				auto item = g_game().findItemOfType(player, w.item, true, -1);
+				if (!item && !run.calTool) {
+					run.calTool = true;
+					// the food a player carries / buys (ham, worms, cheese: up to 7 bites), the tool from a shop
+					calGive(player, w.item, w.plan == botevent::cal::WishPlan::FEED ? 7 : 1);
+					calCnt(run.ev, "bought")++;
+					item = g_game().findItemOfType(player, w.item, true, -1);
+				}
+				if (!item) {
+					calCnt(run.ev, "noItem")++;
+					run.calTries = 8;
+					return true;
+				}
+				if (w.plan == botevent::cal::WishPlan::FEED) {
+					calUseWith(player, infant, Position(0xFFFF, 0, 0), item, nullptr);
+				} else {
+					calUseWith(player, item, Position(0xFFFF, 0, 0), infant, nullptr);
+				}
+				run.calTries++;
+				calCnt(run.ev, w.plan == botevent::cal::WishPlan::FEED ? "feeds" : "toolUses")++;
+			}
+			return true;
+		}
+		case Act::SEARCH:
+			if (run.calSinceMs == 0) {
+				run.calSinceMs = now;
+			}
+			if (needMother && !mother && now - run.calSinceMs > 30000) {
+				eventCalSkip(bot, run, "npcAbsent");
+				eventCalLeave(bot, run, "npc_absent");
+				return true;
+			}
+			eventCalWalk(bot, run, player, mother ? mother->getPosition() : kMotherPos, 2);
+			return true;
+		default:
+			return true;
+	}
+}
+
+// The way out. Cormaya (Spring): back to the tower edge, then leg 2157 (Pemaret 'edron'). The cellar: Gruffy (perform
+// keeps the run until he moves it). Bewitched: up and home to Venore. The rest ends where it stands.
+bool BotEngine::eventCalLeaveStep(BotState &bot, EventRun &run) {
+	const auto* site = eventCalSite(run);
+	auto &t = run.leaveTries;
+	if (run.ev == EventId::VINTAGE_CELLAR && calInBox(kCellarBox, bot.currentPos)) {
+		run.phase = Phase::PERFORM; // Gruffy's transport, from perform
+		run.calLeft = true;
+		return true;
+	}
+	if (site && site->backScriptId != 0 && site->region.contains(toPt(bot.currentPos)) && t.script < botevent::MAX_SCRIPT_TRIES) {
+		// the first row of the way back: Cormaya's tower edge (leg 2157), the cauldron (2194), the Demon Mother (2196)
+		const Position start = run.ev == EventId::SPRING_NESTS ? toPos(kSpCormayaBackStart) : toPos(site->stand);
+		if ((bot.currentPos.z != start.z || evCheb(bot.currentPos, start) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
+			t.walk++;
+			eventWalkTo(bot, run, start);
+			return true;
+		}
+		if (eventStartLeg(bot, run, Leg::SCRIPT, *site, true)) {
+			return true;
+		}
+	}
+	if (site && site->home.x != 0 && (bot.currentPos.z != site->home.z || evCheb(bot.currentPos, toPos(site->home)) > 10) && evCheb(bot.currentPos, toPos(site->home)) < 300
+	    && t.walk < botevent::MAX_WALK_TRIES) {
+		t.walk++;
+		eventWalkTo(bot, run, toPos(site->home));
+		return true;
+	}
+	endEventRun(bot, run.lastAct.empty() ? "left" : run.lastAct.c_str(), false);
+	return false;
+}
+
+void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
+	calCnt(run.ev, abort ? "aborts" : "ends")++;
+	g_logger().info("[EVENT] cal end bot='{}' guid={} ev={} reason={} abort={} jobs={} fails={} kills={} sec={} at=({},{},{})", bot.name, bot.guid,
+	                botevent::eventName(run.ev), why, abort ? 1 : 0, run.calJobs, run.calFails, run.kills, (OTSYS_TIME() - run.joinedMs) / 1000, bot.currentPos.x,
+	                bot.currentPos.y, bot.currentPos.z);
+	calPlayerRecDirty(bot.guid);
+	// a bot whose run ends in the cellar on an abort: where Gruffy would have put it (the cellar has no other way out)
+	if (run.ev == EventId::VINTAGE_CELLAR && abort && why != "death" && calInBox(kCellarBox, bot.currentPos)) {
+		const auto player = bot.hibernated ? nullptr : bot.getPlayer();
+		if (!player) {
+			bot.currentPos = kThaisArrival;
+			bot.lastPos = kThaisArrival;
+			syncTownIdToPos(bot);
+			return;
+		}
+		const bool moved = botEngineTeleport("vintage_home", player, kThaisArrival, false) == RETURNVALUE_NOERROR;
+		calCnt(run.ev, "strandHome")++;
+		g_logger().warn("[EVENT] cal vintage strand-home bot='{}' guid={} reason={} ok={}", bot.name, bot.guid, why, moved ? 1 : 0);
+		if (moved) {
+			g_game().addMagicEffect(kThaisArrival, CONST_ME_TELEPORT);
+			bot.currentPos = player->getPosition();
+			bot.lastPos = bot.currentPos;
+			bot.hasWalkTarget = false;
+			clearPlannerWalk(bot.guid);
+			syncTownIdToPos(bot);
+		}
+	}
+}
+
+// =============================================================================================
 // Leave: the way back, then the normal next-task roll
 // =============================================================================================
 
@@ -10142,6 +12121,9 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 	}
 	if (run.ev == EventId::LCS_ROUND) {
 		return eventLcsLeave(bot, run);
+	}
+	if (isCalEvent(run.ev)) {
+		return eventCalLeaveStep(bot, run);
 	}
 	const auto bp = toPt(bot.currentPos);
 	auto &t = run.leaveTries;
@@ -10291,6 +12273,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	}
 	if (run.ev == EventId::LCS_ROUND) {
 		eventLcsEnd(bot, run, why, abort);
+	}
+	if (isCalEvent(run.ev)) {
+		eventCalEnd(bot, run, why, abort);
 	}
 	if (abort && (why == "stuck" || why == "exit_stuck")) {
 		// crystal #75: this site is not picked again for this bot for a while (startEventRun).
@@ -10559,7 +12544,7 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false);
 		return;
 	}
-	if (isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND) {
+	if (isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND || isCalAwakeOnly(run.ev)) {
 		// #85 / #68: the grinders, the food and the chest are the player's own (KV, the core's Actions).
 		endEventRun(bot, "hibernate", false);
 		return;
@@ -10610,8 +12595,8 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 		endEventRun(bot, "hibernate", false); // #30: never carried by the twin (hibernateEventRun)
 		return false;
 	}
-	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA || isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND) {
-		endEventRun(bot, "hibernate", false); // #52 / #59 / #85 / #68: never carried by the twin (hibernateEventRun)
+	if (run.ev == EventId::LIGHTBEARER || run.ev == EventId::SANTA || isOdAwakeOnly(run.ev) || run.ev == EventId::LCS_ROUND || isCalAwakeOnly(run.ev)) {
+		endEventRun(bot, "hibernate", false); // never carried by the twin (hibernateEventRun)
 		return false;
 	}
 	run.virt = true;
@@ -10737,6 +12722,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		out += eventOdStatus();
 		out += eventLcsStatus();
+		out += eventCalStatus();
 		out += fmt::format("  cake world: kv={} stage={} layer={} progress={} window={} golemsLured={} substances={} golemsLive={},{},{},{},{} edible={}\n",
 		                   s_ev.cakeKvPresent ? 1 : 0, s_ev.cakeStage, s_ev.cakeLayer, s_ev.cakeProgress, s_ev.cakeWindow ? 1 : 0, s_ev.golemsLured,
 		                   s_ev.substances, s_ev.golems[0], s_ev.golems[1], s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], s_ev.cakeEdible.size());

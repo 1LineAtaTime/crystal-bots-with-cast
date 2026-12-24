@@ -283,6 +283,14 @@ end
 
 local function markOf(player)
 	if player:isBotPlayer() then
+		-- a bot that takes part (its own envelope and powder) has a real mark; one that does not, the rolled one
+		local r = meOf(player)
+		if r.mark then
+			return r.mark
+		end
+		if joinedNow(r) then
+			return nil
+		end
 		return botMark(player)
 	end
 	return meOf(player).mark
@@ -386,7 +394,7 @@ function usedPowder.onUse(player, item, fromPosition, target, toPosition, isHotk
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, r.mark and string.format("You are marked '%s', this is %s powder.", r.mark, colour) or "You have to mark yourself with a powder first.")
 		return true
 	end
-	local tr = (not target:isBotPlayer()) and meOf(target) or nil
+	local tr = meOf(target) -- a bot that joined a wizard is refused as a player is
 	if tr and joinedNow(tr) then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("%s already joined a wizard and cannot be used anymore.", target:getName()))
 		return true
@@ -443,6 +451,10 @@ function drop.monsterOnDropLoot(monster, corpse)
 	if not player or not player:canReceiveLoot() then
 		return
 	end
+	-- a full corpse takes no event drop (Container:addItem raises a Lua error on a full corpse; arm)
+	if corpse:getEmptySlots() == 0 then
+		return
+	end
 	if EventsScheduler.isActive(ID) then
 		if math.random(1, 100000) <= ENVELOPE_CHANCE then
 			corpse:addItem(ENVELOPE, 1)
@@ -450,7 +462,7 @@ function drop.monsterOnDropLoot(monster, corpse)
 		end
 	elseif rewardWizard() == "orange" then
 		for _, id in ipairs(FESTIVE) do
-			if math.random(1, 100000) <= FESTIVE_CHANCE then
+			if math.random(1, 100000) <= FESTIVE_CHANCE and corpse:getEmptySlots() > 0 then
 				corpse:addItem(id, 1)
 				STATS.festive = STATS.festive + 1
 			end
