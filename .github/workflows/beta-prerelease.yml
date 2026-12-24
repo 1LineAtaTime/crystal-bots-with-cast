@@ -23,8 +23,18 @@ name: beta pre-release
 # run from the DEFAULT branch, so this file lives on `main` and builds the `beta` branch.
 # Only the public repository runs it: on any other copy (the private repository, a fork) the
 # check job is skipped, and with it every job.
+#
+# Pull requests into `beta` run the same linux, windows, database and smoke jobs on the PR's head
+# commit (this copy of the file, from the PR, is the one that runs). The check job always builds a
+# PR (no ci-beta comparison) and nothing is published: the publish job is skipped, so the ci-beta
+# tag and the release never move. PR runs only read (contents: read, no secrets), so a PR from a
+# fork works too, and they use their own concurrency group per PR (a new push cancels the PR's
+# older run) instead of queueing behind the daily run. Merge a PR only when this run is green.
 
 on:
+  pull_request:
+    branches: [beta]
+    types: [opened, reopened, synchronize, ready_for_review]
   schedule:
     - cron: '23 4 * * *'
   workflow_dispatch:
@@ -45,9 +55,11 @@ on:
 permissions: {}
 
 # Runs queue instead of overlapping: a queued run sees the tag the previous one moved.
+# A pull request has its own group (a newer push cancels its older run) and never waits for,
+# or cancels, the daily run.
 concurrency:
-  group: beta-prerelease-${{ github.repository }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('beta-pr-{0}', github.event.pull_request.number) || format('beta-prerelease-{0}', github.repository) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BRANCH: beta
@@ -67,7 +79,8 @@ jobs:
 
   check:
     name: Anything new on beta?
-    # Never on the private repository or on someone else's fork.
+    # Never on the private repository or on someone else's fork (a PR from a fork into the public
+    # repository runs here, in the public repository).
     if: github.repository == '1LineAtaTime/crystal-bots-with-cast'
     runs-on: ubuntu-22.04
     permissions:
@@ -81,11 +94,20 @@ jobs:
       REPO: ${{ github.repository }}
       FORCE: ${{ inputs.force || false }}
       INPUT_BASELINE: ${{ inputs.baseline || '' }}
+      EVENT: ${{ github.event_name }}
+      PR_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
     - id: cmp
-      name: Compare the head of beta with the ci-beta tag
+      name: Compare the head of beta with the ci-beta tag (a pull request always builds its head)
       run: |
         set -euo pipefail
+        if [ "$EVENT" = "pull_request" ]; then
+          echo "sha=$PR_SHA" >> "$GITHUB_OUTPUT"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "pull request #$PR_NUMBER: building its head $PR_SHA (nothing is published)" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
         TAG=ci-beta
         HEAD=$(gh api "repos/$REPO/commits/$BRANCH" --jq .sha)
         TAGSHA=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || echo none)
@@ -780,8 +802,10 @@ jobs:
   publish:
     name: Publish the rolling pre-release
     needs: [check, linux, windows, database, smoke]
+    # Never for a pull request: only the daily or manual run moves ci-beta.
     if: >-
-      ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success'
+      ${{ !cancelled() && github.event_name != 'pull_request'
+      && needs.linux.result == 'success' && needs.windows.result == 'success'
       && needs.database.result == 'success' && needs.smoke.result == 'success'
       && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-22.04
