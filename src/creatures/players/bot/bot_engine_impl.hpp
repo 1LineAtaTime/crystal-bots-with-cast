@@ -3266,6 +3266,10 @@ inline uint64_t s_crowdTotWaits = 0, s_crowdTotClear = 0, s_crowdTotTimeout = 0,
 inline uint32_t s_crowd60sRollHit = 0, s_crowd60sRollMiss = 0, s_crowd60sPush = 0, s_crowd60sPushOk = 0, s_crowd60sPushFail = 0,
                 s_crowd60sPushNoTile = 0, s_crowd60sPushCap = 0, s_crowd60sPushCool = 0, s_crowd60sPushNotPushable = 0, s_crowd60sPushReal = 0;
 inline uint64_t s_crowdTotRollHit = 0, s_crowdTotRollMiss = 0, s_crowdTotPush = 0, s_crowdTotPushOk = 0, s_crowdTotPushFail = 0, s_crowdTotPushReal = 0;
+// NPC blockers (botCrowdPushNpcs on): NPCs met as a blocker, refused before any walk-up because not pushable, a drag
+// held back because somebody talks to the NPC, drags issued at an NPC, and those that landed.
+inline uint32_t s_crowd60sNpc = 0, s_crowd60sNpcNotPushable = 0, s_crowd60sNpcTalk = 0, s_crowd60sNpcPush = 0, s_crowd60sNpcPushOk = 0;
+inline uint64_t s_crowdTotNpc = 0, s_crowdTotNpcPush = 0, s_crowdTotNpcPushOk = 0;
 inline uint32_t s_yield60sAsked = 0, s_yield60sMoved = 0, s_yield60sNoTile = 0, s_yield60sWaits = 0;
 // #490: a party-hunt FOLLOWER (state PARTY, not the leader) standing still gives way like an idle bot.
 // Before, PARTY was never moved: three awake parties queueing for the Rotten Blood shovel hole in the
@@ -9402,6 +9406,7 @@ private:
 		// job, the drag in flight (sent at, from, to, a real player?), and the walk up to him (until when).
 		uint32_t crowdPushTarget = 0, crowdPushTargetGuid = 0;
 		bool crowdPushHit = false, crowdPushReal = false;
+		bool crowdPushNpc = false, crowdPushTalkNoted = false; // the blocker is an NPC; its "talking" line was logged
 		uint8_t crowdPushTries = 0;
 		int64_t crowdPushMs = 0, crowdPushApproachMs = 0;
 		Position crowdPushFrom {}, crowdPushTo {};

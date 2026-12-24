@@ -993,9 +993,21 @@ step-in scripts, houses or solid items. The tile must be off the way and off the
 from the spot, then the most open. The result is read back from the map. A refusal, no tile or the cap means the bot
 waits. Limits: anyone just pushed is not pushed again for 5 s (no ping-pong), a bot never pushes back whoever pushed it
 in the last 10 s, at most 3 pushes per blocker per job, and the same real player at most once per 10 s and 3 times a
-minute across all bots. NPCs are never pushed here, and a pushable monster stays the walk hook's an earlier change job. On Expert PvP
+minute across all bots. A pushable monster stays the walk hook's an earlier change job. On Expert PvP
 a skull alone never blocks (only a tank or a PvP situation does), so the pushed are red-fist players and bots and PvP
 opponents. The vat re-picks a free tile instead of pushing.
+
+**NPCs** (`botCrowdPushNpcs`, config.lua, default **false**): on, an NPC in the way gets the same roll, walk-up,
+drag, tile filter and 5 s cooldown, and never counts toward the real-player cap. Off by default because on Global no
+player can push an NPC (Push lists players, objects and some monsters; Infobox NPC has no pushable field),
+and the stock drag refuses every NPC anyway: `Npc::isPushable()` is the NPC file's `flags.pushable` (no NPC in
+data-global or data-crystal sets it), and `Game::playerMoveCreature` then refuses any NPC whose `canInteract(toPos)`
+holds (same floor, 4 tiles: every tile in throw range). So the option only moves an NPC on a core that lets players push
+NPCs. What the bot checks: a non-pushable NPC is `notpushable` before any walk-up (no roll); an NPC somebody (a player,
+another bot or the bot itself) is talking to (`Npc::isInteractingWithPlayer`, every player within 5 tiles) is never
+dragged (`talking`, logged once per blocker with a `[CROWD] npc-talk` line naming the talker, the wait re-probes); a
+server refusal ends the tries on that NPC for the job. The `npc=` counters of `[CROWD] 60s` count only with the option on.
+Off = exactly.
 
 **Journal:**
 ```
@@ -1004,8 +1016,9 @@ opponents. The vat re-picks a free tile instead of pushing.
 [CROWD] wait bot= ev= site=nest|pinata|cauldron blocker= kind= bpos= at= waitAt= open= goal= jobWaitMs=
 [CROWD] wait-end bot= ev= outcome=clear|yield|timeout|push ms= jobWaitMs=
 [CROWD] repick bot= ev= site=vat blocker= bpos= goal=
-[CROWD] push bot= ev= site= target= kind=bot|player real=0|1 ok=0|1 why=moved|refused|moved-away|gone|roll|notile|cap|notpushable|item|pushback|approach roll=hit|miss|none tries= from= to= at=
-[CROWD] 60s waits= clear= timeout= yield= repick= giveupUnreachable= giveupBlocked= waitMsAvg= waitMsMax= rollHit= rollMiss= pushes= pushOk= pushFail= pushNoTile= pushCapped= pushCool= pushNotPushable= pushReal= | total ... pushChancePct=
+[CROWD] push bot= ev= site= target= kind=bot|player|npc real=0|1 ok=0|1 why=moved|refused|moved-away|gone|roll|notile|cap|notpushable|item|pushback|approach|talking roll=hit|miss|none tries= from= to= at=
+[CROWD] npc-talk bot= guid= npc= talker= talkerKind=bot|player talkerAt=
+[CROWD] 60s waits= clear= timeout= yield= repick= giveupUnreachable= giveupBlocked= waitMsAvg= waitMsMax= rollHit= rollMiss= pushes= pushOk= pushFail= pushNoTile= pushCapped= pushCool= pushNotPushable= pushReal= | total ... pushChancePct= | npc= npcNotPushable= npcTalking= npcPushes= npcPushOk= npcTotal= npcPushesTotal= npcPushOkTotal= pushNpcs=0|1
 ```
 `[EVENT] cal skip ... why=blocked` is a give-up after the bounded wait. Test lane:
 the test harness (a red-fist GM in the cauldron passage, then a normal player);

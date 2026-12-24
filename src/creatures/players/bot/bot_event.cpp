@@ -11303,6 +11303,11 @@ void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome)
 // tile -> the wait. Limits: one push per creature per CROWD_PUSH_TARGET_COOL_MS by anyone (no ping-pong), never back
 // at whoever pushed the bot, CROWD_PUSH_TRIES per blocker per job, and a real player at most once per 10 s and 3 times a
 // minute across all bots (a bot shoving a player nonstop looks hostile).
+// botCrowdPushNpcs (default off): an NPC in the way gets the same roll and push. Off by default because on Global no
+// player can push an NPC, and the stock drag refuses every NPC anyway: Npc::isPushable is the NPC file's flags.pushable
+// (none sets it), and Game::playerMoveCreature then refuses any NPC whose canInteract(toPos) holds, which is every tile in
+// throw range. So the option only acts on a core that lets players push NPCs. A non-pushable NPC is `notpushable` before
+// any walk-up, an NPC somebody is talking to is never dragged (`talking`, the wait), and a refusal ends the tries on it.
 namespace {
 	constexpr int64_t CROWD_PUSH_TARGET_COOL_MS = 5000;
 	constexpr int64_t CROWD_PUSH_BACK_MS = 10000;
@@ -11351,8 +11356,9 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 		return CrowdPush::NONE;
 	}
 	const auto tp = target->getPlayer();
-	if (!tp) {
-		// a pushable monster is the walk hook's an earlier change push; an NPC is never shoved
+	const auto npc = tp ? nullptr : target->getNpc();
+	if (!tp && (!npc || !g_configManager().getBoolean(BOT_CROWD_PUSH_NPCS))) {
+		// a pushable monster is the walk hook's an earlier change push; an NPC only with botCrowdPushNpcs
 		return CrowdPush::NONE;
 	}
 	const int64_t now = OTSYS_TIME();
@@ -11370,9 +11376,11 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 			}
 		}
 		run.crowdPushTarget = pr.blockerId;
-		run.crowdPushTargetGuid = tp->getGUID();
+		run.crowdPushTargetGuid = tp ? tp->getGUID() : 0;
 		run.crowdPushApproachMs = 0;
-		run.crowdPushReal = !tp->isBotPlayer();
+		run.crowdPushReal = tp && !tp->isBotPlayer(); // an NPC never counts toward the real-player cap
+		run.crowdPushNpc = npc != nullptr;
+		run.crowdPushTalkNoted = false;
 		run.crowdPushFrom = target->getPosition();
 		run.crowdPushTo = {};
 		run.crowdPushHit = false;
@@ -11383,11 +11391,19 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 			seen = true;
 		}
 	}
-	// the stock drag refuses a CannotBePushed character (a GM, a tutor) whatever the bot does: no roll, no walk up, the wait
-	if (tp->hasFlag(PlayerFlags_t::CannotBePushed)) {
+	if (npc && fresh && !seen) {
+		s_crowd60sNpc++;
+		s_crowdTotNpc++;
+	}
+	// the stock drag refuses a CannotBePushed character (a GM, a tutor) or a non-pushable NPC whatever the bot does: no roll,
+	// no walk up, the wait
+	if (tp ? tp->hasFlag(PlayerFlags_t::CannotBePushed) : !npc->isPushable()) {
 		if (fresh && !seen) {
 			run.crowdPushTries = CROWD_PUSH_TRIES;
 			s_crowd60sPushNotPushable++;
+			if (npc) {
+				s_crowd60sNpcNotPushable++;
+			}
 			crowdPushNote(bot, run, site, target, false, "notpushable", false);
 		}
 		return CrowdPush::NONE;
@@ -11449,6 +11465,30 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 		crowdPushNote(bot, run, site, target, false, "pushback", false);
 		return CrowdPush::NONE;
 	}
+	if (npc) {
+		// never drag an NPC somebody (the bot included) is talking to: the stock code ends a talk when the NPC moves
+		// out of reach of its old tile, or the player out of the NPC's reach (canInteract, 4 tiles). The wait re-probes.
+		std::shared_ptr<Player> talker;
+		for (const auto &c : Spectators().find<Player>(b, false, 5, 5, 5, 5)) {
+			if (const auto pl = c ? c->getPlayer() : nullptr; pl && npc->isInteractingWithPlayer(pl->getID())) {
+				talker = pl;
+				break;
+			}
+		}
+		if (talker) {
+			s_crowd60sNpcTalk++;
+			if (!run.crowdPushTalkNoted) {
+				run.crowdPushTalkNoted = true;
+				crowdPushNote(bot, run, site, target, false, "talking", false);
+				if (crowdLog()) {
+					g_logger().info("[CROWD] npc-talk bot='{}' guid={} npc='{}' talker='{}' talkerKind={} talkerAt=({},{},{})", bot.name, bot.guid, npc->getName(),
+					                talker->getName(), talker->isBotPlayer() ? "bot" : "player", talker->getPosition().x, talker->getPosition().y,
+					                talker->getPosition().z);
+				}
+			}
+			return CrowdPush::NONE;
+		}
+	}
 	if (run.crowdPushReal) {
 		auto &dq = s_crowdRealPushes[tp->getGUID()];
 		std::erase_if(dq, [now](int64_t t) { return now - t >= 60000; });
@@ -11499,6 +11539,10 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 		s_crowd60sPushReal++;
 		s_crowdTotPushReal++;
 	}
+	if (npc) {
+		s_crowd60sNpcPush++;
+		s_crowdTotNpcPush++;
+	}
 	s_crowd60sPush++;
 	s_crowdTotPush++;
 	return CrowdPush::HOLD;
@@ -11515,7 +11559,11 @@ BotEngine::CrowdPush BotEngine::eventCrowdPushResolve(BotState &bot, EventRun &r
 			run.crowdPushMs = 0;
 			s_crowd60sPushOk++;
 			s_crowdTotPushOk++;
-			crowdPushNote(bot, run, site, target, true, "moved", run.crowdPushReal);
+			if (run.crowdPushNpc) {
+				s_crowd60sNpcPushOk++;
+				s_crowdTotNpcPushOk++;
+			}
+			crowdPushNote(bot, run, site, target, true, "moved", run.crowdPushReal || run.crowdPushNpc);
 			bot.hasWalkTarget = false;
 			run.calWalkMs = 0; // walk on at once
 			return CrowdPush::GO;
@@ -11526,7 +11574,11 @@ BotEngine::CrowdPush BotEngine::eventCrowdPushResolve(BotState &bot, EventRun &r
 		run.crowdPushMs = 0;
 		s_crowd60sPushFail++;
 		s_crowdTotPushFail++;
-		crowdPushNote(bot, run, site, target, false, !target ? "gone" : (at == run.crowdPushFrom ? "refused" : "moved-away"), run.crowdPushReal);
+		if (run.crowdPushNpc && target && at == run.crowdPushFrom) {
+			run.crowdPushTries = CROWD_PUSH_TRIES; // an NPC refused once is refused again (static rules): no more drags this job
+		}
+		crowdPushNote(bot, run, site, target, false, !target ? "gone" : (at == run.crowdPushFrom ? "refused" : "moved-away"),
+		              run.crowdPushReal || run.crowdPushNpc);
 		return CrowdPush::NONE; // refused (or he walked off himself): the wait re-probes
 	}
 	if (run.crowdPushApproachMs != 0) {

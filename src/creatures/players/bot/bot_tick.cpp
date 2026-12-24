@@ -5707,14 +5707,18 @@ void BotEngine::tick() {
 				g_logger().info("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
 					"rollHit={} rollMiss={} pushes={} pushOk={} pushFail={} pushNoTile={} pushCapped={} pushCool={} pushNotPushable={} pushReal={} "
 					"| total waits={} clear={} timeout={} repick={} giveupUnreachable={} giveupBlocked={} rollHit={} rollMiss={} pushes={} pushOk={} "
-					"pushFail={} pushReal={} pushChancePct={}",
+					"pushFail={} pushReal={} pushChancePct={} | npc={} npcNotPushable={} npcTalking={} npcPushes={} npcPushOk={} npcTotal={} "
+					"npcPushesTotal={} npcPushOkTotal={} pushNpcs={}",
 					s_crowd60sWaits, s_crowd60sClear, s_crowd60sTimeout, s_crowd60sYield, s_crowd60sRepick, s_crowd60sGiveUnreach, s_crowd60sGiveBlocked,
 					(s_crowd60sClear + s_crowd60sTimeout) ? s_crowd60sWaitMsSum / (s_crowd60sClear + s_crowd60sTimeout) : 0, s_crowd60sWaitMsMax,
 					s_crowd60sRollHit, s_crowd60sRollMiss, s_crowd60sPush, s_crowd60sPushOk, s_crowd60sPushFail, s_crowd60sPushNoTile, s_crowd60sPushCap,
 					s_crowd60sPushCool, s_crowd60sPushNotPushable, s_crowd60sPushReal,
 					s_crowdTotWaits, s_crowdTotClear, s_crowdTotTimeout, s_crowdTotRepick, s_crowdTotGiveUnreach, s_crowdTotGiveBlocked,
 					s_crowdTotRollHit, s_crowdTotRollMiss, s_crowdTotPush, s_crowdTotPushOk, s_crowdTotPushFail, s_crowdTotPushReal,
-					g_configManager().getNumber(BOT_CROWD_PUSH_CHANCE_PCT));
+					g_configManager().getNumber(BOT_CROWD_PUSH_CHANCE_PCT), s_crowd60sNpc, s_crowd60sNpcNotPushable, s_crowd60sNpcTalk,
+					s_crowd60sNpcPush, s_crowd60sNpcPushOk, s_crowdTotNpc, s_crowdTotNpcPush, s_crowdTotNpcPushOk,
+					g_configManager().getBoolean(BOT_CROWD_PUSH_NPCS) ? 1 : 0);
+				s_crowd60sNpc = s_crowd60sNpcNotPushable = s_crowd60sNpcTalk = s_crowd60sNpcPush = s_crowd60sNpcPushOk = 0;
 				s_crowd60sRollHit = s_crowd60sRollMiss = s_crowd60sPush = s_crowd60sPushOk = s_crowd60sPushFail = s_crowd60sPushNoTile = 0;
 				s_crowd60sPushCap = s_crowd60sPushCool = s_crowd60sPushNotPushable = s_crowd60sPushReal = 0;
 				s_wt60sSteps = s_wt60sProbeSkips = s_wt60sLogs = 0;

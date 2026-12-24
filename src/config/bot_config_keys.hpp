@@ -1112,6 +1112,11 @@
 	   stock drag, miss (or no push possible) = the wait beside the way.         \
 	   0 = never push, 100 = always try */                                           \
 	INT (BOT_CROWD_PUSH_CHANCE_PCT,        "botCrowdPushChancePct",         70)       \
+	/* The same push for an NPC that blocks the way (same roll, path, tile and  \
+	   cooldown). Off by default: on Global no player can push an NPC, and the stock  \
+	   drag refuses every NPC anyway (Npc::isPushable / canInteract); on only acts on \
+	   a core that lets players push NPCs. Never while somebody talks to the NPC */   \
+	BOOL(BOT_CROWD_PUSH_NPCS,              "botCrowdPushNpcs",              false)    \
 	/* Bots spend Oramond voting rights at Marvin's tally (the real KV, the     \
 	   rank gates kept), spread over each 14-day period: data/scripts/bot_events/      \
 	   oramond_voting.lua */                                                         \

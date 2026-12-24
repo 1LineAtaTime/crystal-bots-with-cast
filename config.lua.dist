@@ -1423,6 +1423,11 @@ botEventRetreatHpPct = 35
 -- a PZ, never onto stairs, holes or fields), at most one push of the same real player per 10 s and 3 per minute.
 -- On a miss, or when no push is possible, it waits beside the way (up to 5 min). 0 = never push, 100 = always try.
 botCrowdPushChancePct = 70
+-- Also push an NPC that blocks the way, with the same roll and rules (and never while somebody is talking to it).
+-- Off by default, as on Global no player can push an NPC. The stock server refuses every NPC push anyway (an NPC is
+-- pushable only with flags.pushable = true in its Lua file, none sets it, and the drag then still refuses it), so this
+-- only acts on a server whose core lets players push NPCs.
+botCrowdPushNpcs = false
 
 -- Rathleton (Oramond) voting: bots spend voting rights at Marvin's tally like players do
 -- (the same KV tallies, the same rank gates: shortcut for everyone, dungeon from Commoner = 50
