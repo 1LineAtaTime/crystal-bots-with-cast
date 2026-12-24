@@ -1,8 +1,8 @@
 -- Fork only: bot players at Last Creep Standing (data-global/scripts/annual_events/last_creep_standing/).
 -- Casper gives bots the Shapechanger as anyone (EventId LCS_ROUND); a round takes at most
 -- BOT_ROUND_CAP bots from the carpet, never more, so the eight teleporters and the white floor stay a player's
--- challenge (the cap is logged with the real players on the carpet); the chest's ring and Casper's reward boxes
--- stay for real players.
+-- challenge (the cap is logged with the real players on the carpet). Since that change a bot earns the
+-- chest's ring and Casper's reward boxes as a player does (a playerbot's play counts like a player's).
 
 LastCreep = LastCreep or {}
 
@@ -28,5 +28,5 @@ function LastCreep.takeFromCarpet(players, k)
 end
 
 function LastCreep.noRewards(player)
-	return player:isBotPlayer()
+	return false
 end

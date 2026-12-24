@@ -360,3 +360,5 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2194,Event leg: the witches' cauldron to Venore,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Venore,,0
 2195,Event leg: Thais to the Demon Mother,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
 2196,Event leg: the Demon Mother to Thais,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Thais,,0
+2197,Event leg: Carlin to Vega (Santa's house),0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0
+2198,Event leg: Vega to Carlin,0,1,9999,31,0,3,3,3,1,0,traveling,manual,bot_event,Carlin,,0

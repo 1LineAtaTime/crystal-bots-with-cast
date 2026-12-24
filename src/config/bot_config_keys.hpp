@@ -1106,7 +1106,14 @@
 	INT (BOT_EVENT_PERFORM_MIN_SEC,        "botEventPerformMinSec",         600)      \
 	INT (BOT_EVENT_PERFORM_MAX_SEC,        "botEventPerformMaxSec",         1500)     \
 	/* below this HP percent a bot leaves the fight (retreat) */                      \
-	INT (BOT_EVENT_RETREAT_HP_PCT,         "botEventRetreatHpPct",          35)
+	INT (BOT_EVENT_RETREAT_HP_PCT,         "botEventRetreatHpPct",          35)       \
+	/* Bots spend Oramond voting rights at Marvin's tally (the real KV, the     \
+	   rank gates kept), spread over each 14-day period: data/scripts/bot_events/      \
+	   oramond_voting.lua */                                                         \
+	BOOL(BOT_ORAMOND_VOTING_ENABLE,        "botOramondVotingEnable",        true)     \
+	INT (BOT_ORAMOND_VOTES_PER_PERIOD_MIN, "botOramondVotesPerPeriodMin",   150)      \
+	INT (BOT_ORAMOND_VOTES_PER_PERIOD_MAX, "botOramondVotesPerPeriodMax",   450)      \
+	STR (BOT_ORAMOND_VOTE_TOPIC_WEIGHTS,   "botOramondVoteTopicWeights",    "shortcut=40,dungeon=30,boss=20,raid=10")
 
 // ============================================================================
 // WORLD_AREA tunables (#5 area music, #71 ambient bots stay in cities).

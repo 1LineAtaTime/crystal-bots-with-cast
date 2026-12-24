@@ -19,6 +19,7 @@ function startup.onStartup()
 	local WISHES = E.WISHES
 	local WISH_BY_KEY = E.WISH_BY_KEY
 	local STATS = E.STATS
+	local TUNE = E.TUNE
 
 	EventActions.register(ID, {
 		aliases = { "lullaby" },
@@ -61,6 +62,29 @@ function startup.onStartup()
 				rec.wish, rec.left, rec.attentiveUntil = w.index, 0, 0
 				saveBaby(player, rec)
 				return "wish set to " .. w.key .. " (use the infant to hear it)"
+			end),
+			-- test hook: another character's wish (a bot's), e.g. `/event wishfor demons_lullaby ship Some Bot`
+			wishfor = act("<key|n> <player>", function(player, args)
+				local w = WISH_BY_KEY[args[1] or ""] or WISHES[tonumber(args[1]) or 0]
+				local name = table.concat(args, " ", 2):trim()
+				local target = name ~= "" and Player(name) or nil
+				if not w or not target then
+					return "usage: /event wishfor demons_lullaby <key|n> <player>"
+				end
+				local rec = babyOf(target)
+				rec.wish, rec.left, rec.attentiveUntil, rec.sleepUntil = w.index, 0, 0, 0
+				saveBaby(target, rec)
+				return string.format("%s's infant now wishes %s", target:getName(), w.key)
+			end),
+			-- test tunable: the sleep after a wish, in seconds, until restart (official: 72000)
+			sleep = act("<secs>", function(player, args)
+				local n = tonumber(args[1])
+				if not n or n < 0 then
+					return "usage: /event sleep demons_lullaby <secs>"
+				end
+				TUNE.sleepSecs = math.floor(n)
+				logger.info("[Annual Events] demons_lullaby: sleep after a wish set to {} s (test tunable, official {})", TUNE.sleepSecs, E.SLEEP_SECS)
+				return string.format("sleep after a wish = %d s until restart (official %d)", TUNE.sleepSecs, E.SLEEP_SECS)
 			end),
 			left = act("<n>", function(player, args)
 				local n = tonumber(args[1])

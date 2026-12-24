@@ -36,6 +36,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace botevent {
@@ -3411,35 +3412,67 @@ namespace botevent {
 		inline bool canTag(int32_t mine, int32_t theirs, bool theyJoined) {
 			return !theyJoined && mix(mine, theirs) >= 0;
 		}
-		// Demon's Lullaby: what a bot does with the infant's wish (demons_lullaby.lua WISHES, 1-based). The wishes it
-		// fulfils on the spot: sand (the Jakundaf Desert round the Demon Mother), the food it carries (ham, worms, mouldy
-		// cheese: the infant used on it) and the tools (the fishing rod for the stomach, a hammer for the pacifier: used
-		// on the infant). The rest (a creature, a far place, a beer cask, a war drum, another infant, ripe wheat) is out of
-		// a bot's reach: the run ends and the wish waits, as on Global (no neglect timeout).
+		// Demon's Lullaby: what a bot does with the infant's wish (demons_lullaby.lua WISHES, 1-based). Every wish is a
+		// player's errand (owner rule 2026-12-23: a bot that joins finishes the whole activity):
+		//  - FEED / TOOL / CARRY: where the bot stands, with the food / tool / war drum a player carries or buys (the infant
+		//    used on the food or the drum, the tool used on the infant);
+		//  - PLACE_HERE: the sand round the Demon Mother;
+		//  - PLACE: a far place (lava, the Venore ship, Draconia, Santa's house, snow): the bot travels there and uses the
+		//    infant standing on it;
+		//  - CREATURE: the infant used on a living creature (black sheep, a dragon, a fire devil, Emperor Kruzak);
+		//  - MAP_ITEM / MAP_FEED: the infant used on a map item (a firefly, a beer cask) / on ripe wheat, one bite each;
+		//  - KISS: the infant used on another Demon Infant, which a helper (another bot at the Demon Mother) puts down.
+		// The far ones have their sites in bot_event.cpp (kDlWish).
 		enum class WishPlan : uint8_t { NONE,
 			                            PLACE_HERE,
 			                            FEED,
-			                            TOOL };
+			                            TOOL,
+			                            CARRY,
+			                            PLACE,
+			                            CREATURE,
+			                            MAP_ITEM,
+			                            MAP_FEED,
+			                            KISS };
 		struct Wish {
 			const char* key;
 			WishPlan plan;
-			uint16_t item; // the food / tool a bot uses (0 for a place)
+			uint16_t item; // the food / tool / carried item a bot uses, the map item it looks for (0 for a place / creature)
 		};
 		inline constexpr int32_t WISHES = 20;
 		inline Wish wishOf(int32_t idx) {
 			static const Wish w[WISHES] = {
-				{ "ham", WishPlan::FEED, 3583 }, { "firefly", WishPlan::NONE, 0 }, { "worms", WishPlan::FEED, 3492 },
-				{ "sheep", WishPlan::NONE, 0 }, { "cheese", WishPlan::FEED, 3120 }, { "stomach", WishPlan::TOOL, 3483 },
-				{ "kissbaby", WishPlan::NONE, 0 }, { "kissdragon", WishPlan::NONE, 0 }, { "kissdevil", WishPlan::NONE, 0 },
-				{ "lava", WishPlan::NONE, 0 }, { "pacifier", WishPlan::TOOL, 3460 }, { "ship", WishPlan::NONE, 0 },
-				{ "draconia", WishPlan::NONE, 0 }, { "emperor", WishPlan::NONE, 0 }, { "santa", WishPlan::NONE, 0 },
-				{ "beer", WishPlan::NONE, 0 }, { "drum", WishPlan::NONE, 0 }, { "sand", WishPlan::PLACE_HERE, 0 },
-				{ "wheat", WishPlan::NONE, 0 }, { "snow", WishPlan::NONE, 0 },
+				{ "ham", WishPlan::FEED, 3583 }, { "firefly", WishPlan::MAP_ITEM, 6490 }, { "worms", WishPlan::FEED, 3492 },
+				{ "sheep", WishPlan::CREATURE, 0 }, { "cheese", WishPlan::FEED, 3120 }, { "stomach", WishPlan::TOOL, 3483 },
+				{ "kissbaby", WishPlan::KISS, 0 }, { "kissdragon", WishPlan::CREATURE, 0 }, { "kissdevil", WishPlan::CREATURE, 0 },
+				{ "lava", WishPlan::PLACE, 0 }, { "pacifier", WishPlan::TOOL, 3460 }, { "ship", WishPlan::PLACE, 0 },
+				{ "draconia", WishPlan::PLACE, 0 }, { "emperor", WishPlan::CREATURE, 0 }, { "santa", WishPlan::PLACE, 0 },
+				{ "beer", WishPlan::MAP_ITEM, 2520 }, { "drum", WishPlan::CARRY, 2966 }, { "sand", WishPlan::PLACE_HERE, 0 },
+				{ "wheat", WishPlan::MAP_FEED, 3653 }, { "snow", WishPlan::PLACE, 0 },
 			};
 			return idx >= 1 && idx <= WISHES ? w[idx - 1] : Wish { "none", WishPlan::NONE, 0 };
 		}
+		inline int32_t wishIndex(const char* key) {
+			for (int32_t i = 1; i <= WISHES; ++i) {
+				if (std::string_view(wishOf(i).key) == key) {
+					return i;
+				}
+			}
+			return 0;
+		}
+		// Done where the bot stands (no trip): the food, the tools, the drum.
+		inline bool wishOnTheSpot(WishPlan p) {
+			return p == WishPlan::FEED || p == WishPlan::TOOL || p == WishPlan::CARRY;
+		}
+		// Done at the Demon Mother: the sand, a kiss (the helpers wait there).
+		inline bool wishAtMother(WishPlan p) {
+			return p == WishPlan::PLACE_HERE || p == WishPlan::KISS;
+		}
+		// A far wish: a trip to one of its sites.
+		inline bool wishFar(WishPlan p) {
+			return p == WishPlan::PLACE || p == WishPlan::CREATURE || p == WishPlan::MAP_ITEM || p == WishPlan::MAP_FEED;
+		}
 		inline const char* wishPlanName(WishPlan p) {
-			static const char* n[] = { "far", "here", "feed", "tool" };
+			static const char* n[] = { "none", "here", "feed", "tool", "carry", "place", "creature", "mapitem", "mapfeed", "kiss" };
 			return n[static_cast<uint8_t>(p)];
 		}
 		// The infant's state for the join and the run (demons_lullaby.lua baby record + the item): NONE = no infant this

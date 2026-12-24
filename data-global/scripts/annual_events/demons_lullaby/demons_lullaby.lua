@@ -62,6 +62,8 @@ local OWNER_ATTR = "dl_owner"
 
 local WISHES_NEEDED = 6
 local SLEEP_SECS = 20 * 3600
+-- test tunables (/event sleep demons_lullaby <secs>, until restart); the live value is always SLEEP_SECS
+local TUNE = { sleepSecs = SLEEP_SECS }
 local ATTENTIVE_SECS = 15
 local FEED_MIN, FEED_MAX = 1, 7 -- DEFAULT (see header)
 local PULLS_MIN, PULLS_MAX = 1, 4 -- DEFAULT (see header)
@@ -298,7 +300,7 @@ local function fulfil(player, item, rec, wish)
 	rec.points = (tonumber(rec.points) or 0) + 1
 	rec.wish, rec.left, rec.attentiveUntil = 0, 0, 0
 	-- the 6th wish: no sleep, the next use makes it pleased (use it once more)
-	rec.sleepUntil = rec.points >= WISHES_NEEDED and os.time() or (os.time() + SLEEP_SECS)
+	rec.sleepUntil = rec.points >= WISHES_NEEDED and os.time() or (os.time() + TUNE.sleepSecs)
 	saveBaby(player, rec)
 	STATS.wishes = STATS.wishes + 1
 	item:transform(SLEEPING)
@@ -649,4 +651,6 @@ AnnualEvents.internals.demons_lullaby = {
 	WISHES = WISHES,
 	WISH_BY_KEY = WISH_BY_KEY,
 	STATS = STATS,
+	TUNE = TUNE,
+	SLEEP_SECS = SLEEP_SECS,
 }

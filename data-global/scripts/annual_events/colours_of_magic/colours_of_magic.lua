@@ -35,9 +35,9 @@
 	  * Shared party bonus: +30 % of the shared experience while the party shares it.
 	  * Sculpting x10 on Crystal's own chances (ice 22.3 % per stage -> 100 %, statue 10 % -> 100 %).
 	  * The exchange takes FULL powders (an inference from the 2013 thread; not stated).
-	  * Bots: a playerbot can be the partner of a real player. The first time someone tags it in
-	    an occurrence it rolls BOT_MARK_PCT (25 %, botEventJoinChancePct's default; that key is not
-	    exported to Lua) for a random colour, kept for the occurrence. Bots never tag anyone.
+	  * Bots: a playerbot takes part as a player does (the engine's COLOURS_TAG strategy, gated by
+	    botEventJoinChancePct): its own envelope, its own powder, its own join, counted as a vote.
+	    Only a bot that marked itself can be a partner (no rolled shadow mark).
 
 	State
 	  player KV `colours_of_magic`/`me` = { mark, markOcc, joinedOcc, wizard, points, exOcc,
@@ -86,7 +86,6 @@ end
 local ENVELOPE_CHANCE = 7500 -- of 100000 (DEFAULT, see header)
 local FESTIVE_CHANCE = 9000 -- of 100000 per item (DEFAULT)
 local FESTIVE = { 6576, 6572, 2992, 6578 } -- fireworks rocket, party trumpet, snowball, party hat
-local BOT_MARK_PCT = 25
 
 local POINTS_MARK, POINTS_JOIN = 10, 10
 local EXCHANGE_SET, EXCHANGE_MAX = 5, 10
@@ -265,34 +264,8 @@ local function rewardWizard(now)
 	return nil, w
 end
 
--- the mark of a bot, rolled the first time somebody tags it in this occurrence
-local function botMark(bot)
-	local occ = currentOcc()
-	local r = bot:kv():scoped(ID):get("botmark")
-	if type(r) == "table" and r.occ == occ then
-		return r.mark ~= "" and r.mark or nil
-	end
-	local mark = ""
-	if math.random(100) <= BOT_MARK_PCT then
-		mark = COLOURS[math.random(#COLOURS)]
-	end
-	bot:kv():scoped(ID):set("botmark", { occ = occ, mark = mark })
-	log("bot %s rolled its mark: %s", bot:getName(), mark ~= "" and mark or "none")
-	return mark ~= "" and mark or nil
-end
-
+-- a bot's mark is the one its own powder gave it, as a player's (no rolled shadow mark)
 local function markOf(player)
-	if player:isBotPlayer() then
-		-- a bot that takes part (its own envelope and powder) has a real mark; one that does not, the rolled one
-		local r = meOf(player)
-		if r.mark then
-			return r.mark
-		end
-		if joinedNow(r) then
-			return nil
-		end
-		return botMark(player)
-	end
 	return meOf(player).mark
 end
 

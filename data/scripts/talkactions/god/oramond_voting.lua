@@ -5,6 +5,8 @@
 --   /oramond set <topic> <option>            set a standing result and apply it
 --   /oramond rights|cast|rank <n> [player]   set a player's voting rights, votes cast or rank
 --   /oramond where [player]                  a player's position, rights, votes cast and rank
+--   /oramond botstatus|botvote <n>|botreset  the bots' votes (data/scripts/bot_events/oramond_voting.lua): the
+--                                            period's plan, n bot votes cast now, a fresh plan (target + mood)
 -- Every reply is also logged as "[ORAMOND] ..." for the test harness.
 local oramond = TalkAction("/oramond")
 
@@ -85,8 +87,21 @@ function oramond.onSay(player, words, param)
 		end
 		local pos = target:getPosition()
 		reply(player, string.format("where %s (%d,%d,%d) rights=%d cast=%d rank=%d", target:getName(), pos.x, pos.y, pos.z, OramondVoting.getVotingRights(target), OramondVoting.getVotesCast(target), OramondVoting.getRank(target)))
+	elseif cmd == "botstatus" or cmd == "botvote" or cmd == "botreset" then
+		if not BotOramond then
+			reply(player, "bot voting not loaded")
+			return true
+		end
+		if cmd == "botvote" then
+			local want = tonumber(args[2] or "") or 10
+			reply(player, string.format("botvote cast %d of %d", BotOramond.cast(want), want))
+		elseif cmd == "botreset" then
+			local plan = BotOramond.reset()
+			reply(player, string.format("botreset period=%d target=%d", plan.period, plan.target))
+		end
+		reply(player, BotOramond.status())
 	else
-		reply(player, "usage: /oramond status|vote|count|set|rights|cast|rank|where")
+		reply(player, "usage: /oramond status|vote|count|set|rights|cast|rank|where|botstatus|botvote|botreset")
 	end
 	return true
 end

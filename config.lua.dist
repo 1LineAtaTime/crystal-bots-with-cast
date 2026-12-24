@@ -1417,6 +1417,17 @@ botEventPerformMinSec = 600
 botEventPerformMaxSec = 1500
 -- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
 botEventRetreatHpPct = 35
+-- Rathleton (Oramond) voting: bots spend voting rights at Marvin's tally like players do
+-- (the same KV tallies, the same rank gates: shortcut for everyone, dungeon from Commoner = 50
+-- votes cast, boss from Inhabitant, raid from Citizen). Bots don't do the Oramond tasks, so a bot
+-- is handed the rights it casts (as the event haul). Per 14-day period the bots together cast a
+-- random number of votes in [Min, Max], spread over the period; real players' votes count the same
+-- and can outweigh them. Topic weights: how often a bot picks each topic its rank allows
+-- ("topic=weight,..."; a topic left out or at 0 is never picked). `/oramond botstatus|botvote <n>`.
+botOramondVotingEnable = true
+botOramondVotesPerPeriodMin = 150
+botOramondVotesPerPeriodMax = 450
+botOramondVoteTopicWeights = "shortcut=40,dungeon=30,boss=20,raid=10"
 
 -- #5 Area music (official 13.00+ behaviour): a Cyclopedia area's track (0x85 music, the ids of the
 -- client's MusicTemplate table) starts 2-5 s after a real player or cast viewer arrives, plays once

@@ -9350,6 +9350,13 @@ private:
 		uint8_t calTalkIdx = 0, calStep = 0;
 		std::vector<int32_t> calSkip;
 		bool calHauled = false, calDirty = true, calLeft = false, calTool = false, calSaid = false;
+		// Demon's Lullaby: the "where it stands" site (run.site DL_SITE_HERE, a wish done on the spot); a kiss helper's
+		// infant put down (where, when, for whom); the wish site search started (ms).
+		botevent::Site calHere {};
+		Position calDropPos {};
+		std::weak_ptr<Item> calDropItem; // the infant a Lullaby kiss helper put down
+		int64_t calDropMs = 0, calSearchMs = 0;
+		uint32_t calHelpFor = 0;
 		// crowd wait (eventCrowdStep): since when the bot waits for a creature it may not pass on the way to its spot,
 		// the tile it waits on (beside the way, never in a 1-wide passage), the blocker, the next probe, the last move (a
 		// stall starts the probe), the wait this job has had, and the job's bounded wait spent.
@@ -9467,6 +9474,8 @@ private:
 	bool eventCalVintage(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
 	bool eventCalColours(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
 	bool eventCalLullaby(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player, botevent::Ctx& c);
+	bool eventCalLullabyStart(BotState& bot, EventRun& run, const std::shared_ptr<Player>& player);
+	bool eventCalLullabyNext(BotState& bot, const std::shared_ptr<Player>& player, const std::string& why);
 	bool eventCalLeaveStep(BotState& bot, EventRun& run);
 	void eventCalEnd(BotState& bot, EventRun& run, const std::string& why, bool abort);
 	int32_t eventPickGrynchCity(const BotState& bot) const; // Christmas, the raided city (#59)

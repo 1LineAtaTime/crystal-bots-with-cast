@@ -277,7 +277,8 @@ eventCommand:register()
 
 -- Test hook: EVENT_BOOT_COMMANDS="start christmas 2;stop halloween" runs /event commands at
 -- startup, without a game client. start/stop/clear apply as the scripts load (before the map's
--- spawns and before any onStartup), the others once the server has started.
+-- spawns and before any onStartup), the others once the server has started (GM test actions that
+-- need no character too, e.g. "sleep demons_lullaby 120").
 local bootCommands = os.getenv and os.getenv("EVENT_BOOT_COMMANDS")
 if bootCommands and bootCommands ~= "" then
 	local later = {}
@@ -309,7 +310,11 @@ if bootCommands and bootCommands ~= "" then
 		function bootEvent.onStartup()
 			addEvent(function()
 				for _, command in ipairs(later) do
-					local text = runEventCommand(nil, command)
+					-- a GM test action that needs no character (e.g. "sleep demons_lullaby 120"), else a scheduler verb
+					local ok, actionText = pcall(function()
+						return EventActions and EventActions.run(nil, command) or nil
+					end)
+					local text = ok and actionText or runEventCommand(nil, command)
 					logger.info("[Event] EVENT_BOOT_COMMANDS: /event {} -> {}", command, (text:gsub("\n", " | ")))
 				end
 			end, 1000)

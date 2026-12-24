@@ -10244,6 +10244,54 @@ namespace {
 	const Position kMotherPos(32633, 32121, 7);
 	// Legs 2195 / 2196: Thais <-> the Demon Mother (a free walk from Kazordoon or Thais finds no way: smoke run, 10 of 10 stuck).
 	const botevent::Site kDlSite { "Demon Mother (Jakundaf Desert)", TOWN_THAIS, { 32590, 32080, 32680, 32160, 6, 8 }, 2195, { 32633, 32124, 7 }, 4, 2196, {} };
+	// the far wishes (demons_lullaby.lua WISHES / PLACES): where a bot takes its infant. Several sites per wish where
+	// one may fail (a crowd, a spawn a low bot can't face); a site three runs gave up on is skipped by everybody
+	// (CAL_BAD_AFTER, like the Spring nests). Stands and legs from live `/cavebot route ... wide` probes (2026-12-23):
+	// Ab'Dendriel temple -> its fireflies 1-6 tiles; Thais temple -> beside the tavern casks 146 tiles, the east farm
+	// 106 tiles; Venore temple -> Captain Fearless' deck 62 tiles; the Demon Mother -> the cave under the desert (z11,
+	// lava + fire devils) 214 tiles; the Vega landing -> Santa's house 89 tiles; Kazordoon -> the throne room door,
+	// then the planner's door tier; the dragons by hunt legs (30 / 1434 / 301), whose patrol the bot walks.
+	enum class DlPlace : uint8_t { NONE, LAVA, SHIP, DRACONIA, SANTA, SNOW };
+	struct DlWishSite {
+		const char* wish; // demons_lullaby.lua key
+		botevent::Site site;
+		int32_t minLevel; // own default: the creatures round the site
+		DlPlace place;
+		std::array<const char*, 2> names; // creature names (lower case)
+		std::array<uint16_t, 4> items; // map items (any of)
+		uint32_t patrolHunt; // a hunt whose patrol rows the bot walks to find the creature (0 = round the stand)
+	};
+	// Box helpers for the wish places (demons_lullaby.lua VENORE_SHIPS / DRACONIA / SANTA_HOUSE).
+	const botevent::Box kDlShipBox { 32897, 32008, 32967, 32027, 5, 6 };
+	const botevent::Box kDlDraconiaBox { 32765, 31547, 32835, 31625, 0, 15 };
+	const botevent::Box kDlSantaBox { 31943, 31705, 31955, 31717, 6, 7 };
+	const std::array<DlWishSite, 13> kDlWish { {
+		{ "firefly", { "Ab'Dendriel temple (fireflies)", 5, { 32700, 31600, 32770, 31670, 6, 8 }, 0, { 32732, 31634, 7 }, 4, 0, {} }, 8, DlPlace::NONE, {}, { 6490, 6493, 6494, 6497 }, 0 },
+		{ "beer", { "Thais tavern (beer casks)", TOWN_THAIS, { 32290, 32190, 32330, 32225, 6, 7 }, 0, { 32310, 32205, 7 }, 2, 0, {} }, 8, DlPlace::NONE, {}, { 2520, 0, 0, 0 }, 0 },
+		{ "wheat", { "Thais east farm (ripe wheat)", TOWN_THAIS, { 32395, 32215, 32470, 32275, 7, 7 }, 0, { 32424, 32240, 7 }, 3, 0, {} }, 8, DlPlace::NONE, {}, { 3653, 0, 0, 0 }, 0 },
+		{ "ship", { "Venore harbour (the ship)", 9, { 32885, 31995, 32975, 32040, 5, 7 }, 0, { 32957, 32023, 6 }, 3, 0, {} }, 8, DlPlace::SHIP, {}, {}, 0 },
+		{ "emperor", { "Kazordoon throne room (Emperor Kruzak)", 7, { 32585, 31905, 32640, 31955, 3, 3 }, 0, { 32625, 31926, 3 }, 3, 0, { 32649, 31925, 11 } }, 8, DlPlace::NONE, { "emperor kruzak", nullptr }, {}, 0 },
+		// the lava of z10 east of the cave (the z11 lava west of the cave stand is a separate cave, run 2 gave it up)
+		{ "lava", { "Under the Jakundaf Desert (lava)", TOWN_THAIS, { 32570, 32060, 32700, 32160, 7, 12 }, 2195, { 32687, 32084, 10 }, 3, 2196, {} }, 30, DlPlace::LAVA, {}, {}, 0 },
+		// the fire devils of z8 under the Demon Mother (z11 west of the cave stand is a separate cave): from the cave
+		// up two ropes and a ladder (route probe: 290 tiles from the Demon Mother, 0 failed legs)
+		{ "kissdevil", { "Under the Jakundaf Desert (fire devils)", TOWN_THAIS, { 32570, 32060, 32690, 32160, 7, 12 }, 2195, { 32628, 32136, 8 }, 3, 2196, {} }, 30, DlPlace::NONE, { "fire devil", nullptr }, {}, 0 },
+		{ "santa", { "Vega (Santa's house)", TOWN_CARLIN, { 31925, 31675, 32035, 31725, 6, 7 }, 2197, { 31949, 31711, 6 }, 2, 2198, { 32341, 31782, 7 } }, 8, DlPlace::SANTA, {}, {}, 0 },
+		{ "snow", { "Svargrond (snow)", 16, { 32170, 31100, 32260, 31180, 7, 7 }, 0, { 32212, 31140, 7 }, 3, 0, {} }, 8, DlPlace::SNOW, {}, {}, 0 },
+		{ "snow", { "Vega (snow)", TOWN_CARLIN, { 31925, 31675, 32035, 31725, 6, 7 }, 2197, { 32020, 31692, 7 }, 2, 2198, { 32341, 31782, 7 } }, 8, DlPlace::SNOW, {}, {}, 0 },
+		{ "kissdragon", { "Kazordoon mountain (dragons)", 7, { 32600, 31840, 32710, 31935, 4, 8 }, 30, { 32642, 31903, 7 }, 3, 0, { 32649, 31925, 11 } }, 60, DlPlace::NONE, { "dragon", "dragon hatchling" }, {}, 30 },
+		{ "kissdragon", { "Darashia dragon lair", TOWN_DARASHIA, { 33195, 32200, 33300, 32320, 7, 11 }, 1434, { 33259, 32275, 9 }, 3, 0, { 33213, 32454, 1 } }, 60, DlPlace::NONE, { "dragon", "dragon hatchling" }, {}, 1434 },
+		{ "sheep", { "Liberty Bay countryside (black sheep)", TOWN_LIBERTY, { 32420, 32735, 32485, 32795, 6, 8 }, 0, { 32452, 32766, 7 }, 4, 0, {} }, 8, DlPlace::NONE, { "black sheep", nullptr }, {}, 0 },
+	} };
+	constexpr uint8_t DL_SITE_MOTHER = 0, DL_SITE_HERE = 250; // run.site: 0 the Demon Mother, 1..N kDlWish[N-1], 250 where the bot stands
+	constexpr int64_t DL_SEARCH_MS = 240000; // a wish site with no target found in 4 min is given up (own default)
+	constexpr int64_t DL_KISS_REQ_MS = 20000; // a kiss request is fresh this long (refreshed every tick by the kisser)
+	constexpr int64_t DL_KISS_WAIT_MS = 600000; // a kisser waits this long for a helper's infant (own default)
+	constexpr int64_t DL_DROP_MAX_MS = 45000; // a helper takes its infant back after this at the latest
+	constexpr int64_t DL_FAR_BUDGET_SEC = 1800;
+	constexpr int32_t DL_CHAIN_MAX = 16;
+	constexpr int64_t DL_SLEEP_WAIT_SEC = 600; // a sleep this short is waited out by a bot that joined (own default)
+	constexpr int64_t DL_CONTINUE_MAX_WAIT_MS = 1800000; // a continuation not started by then (the bot never idle) is dropped // runs that follow one another without a join roll (own default) // the least budget of a run to a far wish site (trip + search + trip back)
 
 	struct CalWorld {
 		int64_t nextMs = 0;
@@ -10280,6 +10328,10 @@ namespace {
 		// lullaby
 		uint32_t dlMother = 0;
 		int32_t dlReturned = 0;
+		std::array<uint8_t, 13> dlBad {}; // runs that gave a wish site up (CAL_BAD_AFTER = skipped by all)
+		std::unordered_map<uint32_t, std::pair<Position, int64_t>> dlKiss; // kisser guid -> where it waits, last refresh (ms)
+		std::unordered_map<uint32_t, int32_t> dlChain; // bot guid -> Lullaby runs chained since its last join roll
+		std::unordered_map<uint32_t, int64_t> dlContinue; // bot guid -> when its next Lullaby run starts (ms)
 		// closed-loop counters per event (60 s line, /cavebot event status)
 		std::array<std::map<std::string, uint64_t>, 7> cnt;
 		std::unordered_map<uint64_t, int64_t> hauled; // guid << 8 | event -> last haul
@@ -10443,6 +10495,7 @@ namespace {
 		return g_actions().useItem(player, fromPos, fromStack, item, false);
 	}
 	// Use a carried item on a map thing / a creature / another carried item.
+	constexpr uint8_t CAL_USE_CID = 14; // the container id a bot opens a nested bag under (bot_trade uses 15)
 	bool calUseWith(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &tool, const Position &toPos, const std::shared_ptr<Item> &onItem,
 	                const std::shared_ptr<Creature> &onCreature) {
 		if (!tool) {
@@ -10459,7 +10512,12 @@ namespace {
 			}
 			calFace(player, player->getPosition(), toPos);
 		} else if (onItem) {
-			// a carried target: its own inventory / container position (Position(0xFFFF, cid | 0x40, index))
+			// a carried target: its own inventory / container position (Position(0xFFFF, cid | 0x40, index)). A bag the
+			// bot never opened has no container id (the core would resolve no target: a plain use), so it opens it
+			// first, as a player does (worms in a fishing bag).
+			if (const auto bag = std::dynamic_pointer_cast<Container>(onItem->getParent()); bag && player->getContainerID(bag) < 0) {
+				player->addContainer(CAL_USE_CID, bag);
+			}
 			uint8_t st = 0;
 			g_game().internalGetPosition(onItem, to, st);
 			sp = st;
@@ -10471,6 +10529,9 @@ namespace {
 	bool calUseMapOn(const std::shared_ptr<Player> &player, const Position &mapPos, const std::shared_ptr<Item> &mapItem, const std::shared_ptr<Item> &carried) {
 		if (!mapItem || !carried) {
 			return false;
+		}
+		if (const auto bag = std::dynamic_pointer_cast<Container>(carried->getParent()); bag && player->getContainerID(bag) < 0) {
+			player->addContainer(CAL_USE_CID, bag); // as calUseWith
 		}
 		Position toPos;
 		uint8_t toStack = 0;
@@ -10781,6 +10842,12 @@ const botevent::Site* BotEngine::eventCalSite(const EventRun &run) const {
 		case EventId::COLOURS_TAG:
 			return &kCmFan[std::min<size_t>(run.site, 2)].site;
 		case EventId::LULLABY_INFANT:
+			if (run.site == DL_SITE_HERE) {
+				return &run.calHere;
+			}
+			if (run.site >= 1 && run.site <= kDlWish.size()) {
+				return &kDlWish[run.site - 1].site;
+			}
 			return &kDlSite;
 		default:
 			return nullptr;
@@ -10830,6 +10897,45 @@ std::string BotEngine::eventCalStatus() const {
 // ---- join ---------------------------------------------------------------------------------------------------------
 
 namespace {
+	static_assert(std::tuple_size_v<decltype(kDlWish)> == std::tuple_size_v<decltype(CalWorld::dlBad)>);
+	// Demon's Lullaby: the site for a far wish, -1 = none a bot of this level can reach (the wish waits). The bot's own
+	// town first, then the nearest town (a rough trip estimate).
+	int32_t dlPickWishSite(const BotState &bot, int32_t wish, int32_t level) {
+		const char* key = botevent::cal::wishOf(wish).key;
+		int32_t best = -1;
+		int64_t bestCost = INT64_MAX;
+		for (size_t i = 0; i < kDlWish.size(); ++i) {
+			const auto &w = kDlWish[i];
+			if (std::string_view(w.wish) != key || s_cal.dlBad[i] >= CAL_BAD_AFTER || level < w.minLevel) {
+				continue;
+			}
+			const int64_t cost = (bot.townId == w.site.townId ? 0 : 1000000) + evCheb(bot.currentPos, toPos(w.site.stand));
+			if (cost < bestCost) {
+				bestCost = cost;
+				best = static_cast<int32_t>(i);
+			}
+		}
+		return best;
+	}
+	// A bot of another run waits for a kiss (its request refreshed within DL_KISS_REQ_MS).
+	bool dlKissWanted(uint32_t notGuid, int64_t now) {
+		for (const auto &[g, r] : s_cal.dlKiss) {
+			if (g != notGuid && now - r.second < DL_KISS_REQ_MS) {
+				return true;
+			}
+		}
+		return false;
+	}
+	bool dlIsInfant(uint16_t id) {
+		return id >= kInfantAwake && id <= kInfantKiss;
+	}
+	std::shared_ptr<Item> dlCarriedInfant(const std::shared_ptr<Player> &player) {
+		std::shared_ptr<Item> infant;
+		for (const uint16_t id : { kInfantAwake, kInfantGreedy, kInfantSleeping, kInfantPleased, kInfantKiss }) {
+			infant = infant ? infant : g_game().findItemOfType(player, id, true, -1);
+		}
+		return infant;
+	}
 	// Spring into Life: the bot's nests (its town's groups) not used this occurrence and not given up by the world.
 	std::vector<int32_t> spOpenNests(const CalRec &rec, uint32_t townId, int32_t occ, int32_t* groupOut) {
 		const std::string found = rec.found && static_cast<int32_t>(rec.n("occ")) == occ ? rec.s("found") : std::string();
@@ -10897,7 +11003,19 @@ bool BotEngine::eventCalJoinGate(BotState &bot, EventId ev, const std::shared_pt
 			                                + calCarried(player, kInfantPleased) + calCarried(player, kInfantKiss)) > 0;
 			const auto st = botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, carried, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0,
 			                                           cur ? static_cast<int32_t>(b.n("wish")) : 0, cur ? static_cast<int32_t>(b.n("points")) : 0, nowTs);
-			full = !botevent::cal::infantWork(st, cur ? static_cast<int32_t>(b.n("wish")) : 0);
+			const int32_t wish = cur ? static_cast<int32_t>(b.n("wish")) : 0;
+			full = !botevent::cal::infantWork(st, wish);
+			// a far wish no site of this bot's level reaches waits (as on Global, no neglect timeout)
+			if (!full && st == botevent::cal::Infant::WISH && botevent::cal::wishFar(botevent::cal::wishOf(wish).plan)
+			    && dlPickWishSite(bot, wish, static_cast<int32_t>(bot.cachedLevel)) < 0) {
+				full = true;
+				calCnt(ev, "joinWishBlocked")++;
+			}
+			// a bot with nothing to do for its own infant comes to help a kisser (puts its infant down)
+			if (full && carried && st != botevent::cal::Infant::RETURNED && dlKissWanted(bot.guid, now)) {
+				full = false;
+				calCnt(ev, "joinKissHelper")++;
+			}
 			break;
 		}
 		default:
@@ -10937,6 +11055,11 @@ bool BotEngine::eventCalStart(BotState &bot, EventRun &run, bool force) {
 		case EventId::VINTAGE_CELLAR:
 			run.site = calInBox(kCellarBox, bot.currentPos) ? 1 : 0;
 			break;
+		case EventId::LULLABY_INFANT:
+			if (!eventCalLullabyStart(bot, run, player)) {
+				return false;
+			}
+			break;
 		case EventId::COLOURS_TAG: {
 			int32_t best = -1;
 			int64_t bestEta = INT64_MAX;
@@ -10961,6 +11084,10 @@ bool BotEngine::eventCalStart(BotState &bot, EventRun &run, bool force) {
 	const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 	const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 	run.performUntilMs = now + uniform_random(lo, hi) * 1000LL; // the whole errand's budget, trip included (checked between jobs)
+	if (run.ev == EventId::LULLABY_INFANT && run.site >= 1 && run.site <= kDlWish.size()) {
+		// a wish across the map (a boat, a desert cave, a dragon lair): the trip alone can take 10 min
+		run.performUntilMs = std::max<int64_t>(run.performUntilMs, now + DL_FAR_BUDGET_SEC * 1000LL);
+	}
 	calCnt(run.ev, "starts")++;
 	const auto* s = eventCalSite(run);
 	g_logger().info("[EVENT] cal start bot='{}' guid={} ev={} site='{}' town={} lvl={} budget={}s {}", bot.name, bot.guid, botevent::eventName(run.ev),
@@ -12125,7 +12252,167 @@ bool BotEngine::eventCalColours(BotState &bot, EventRun &run, const std::shared_
 	}
 }
 
-// ---- Demon's Lullaby: the Demon Mother's infant, the wishes a bot fulfils on the spot (the official Demon's Lullaby quest details)
+// ---- Demon's Lullaby: the Demon Mother's infant and its 20 wishes (the official Demon's Lullaby quest details)
+// A bot that joins does every wish a player does. At the run's start an awake infant is used where the bot stands
+// (the core picks the wish), and the wish decides the site: the food / tools / drum where the bot stands (DL_SITE_HERE),
+// the sand and a kiss at the Demon Mother, every other wish at one of its kDlWish sites (a trip). There the bot finds
+// its target (a place, a creature, a map item), makes the infant attentive (a plain use) and fulfils the wish with the
+// core's own use / use-with. A fulfilled wish sends the infant to sleep (20 h on Global): the run ends and a later
+// run wakes it. A kiss needs another infant: a helper bot at the Demon Mother puts its own infant down next to the
+// kisser and picks it up again.
+namespace {
+	bool dlPlaceOk(DlPlace p, const Position &pos) {
+		switch (p) {
+			case DlPlace::SHIP:
+				return calInBox(kDlShipBox, pos);
+			case DlPlace::DRACONIA:
+				return calInBox(kDlDraconiaBox, pos);
+			case DlPlace::SANTA:
+				return calInBox(kDlSantaBox, pos);
+			case DlPlace::SNOW:
+				return lower(Item::items[calGroundId(pos)].name) == "snow";
+			case DlPlace::LAVA:
+				// demons_lullaby.lua PLACES.lava: any of the 8 neighbours carries lava (ground or item)
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					for (int32_t dy = -1; dy <= 1; ++dy) {
+						if (dx == 0 && dy == 0) {
+							continue;
+						}
+						const Position n(static_cast<uint16_t>(pos.x + dx), static_cast<uint16_t>(pos.y + dy), pos.z);
+						const auto tile = g_game().map.getTile(n);
+						if (!tile) {
+							continue;
+						}
+						if (const auto g = tile->getGround(); g && lower(Item::items[g->getID()].name) == "lava") {
+							return true;
+						}
+						if (const auto* items = tile->getItemList()) {
+							for (const auto &it : *items) {
+								if (it && lower(Item::items[it->getID()].name) == "lava") {
+									return true;
+								}
+							}
+						}
+					}
+				}
+				return false;
+			default:
+				return false;
+		}
+	}
+	// A use from here reaches `to` (Actions::canUseFar: 7 x 5, same floor, line of sight).
+	bool dlInUseReach(const Position &from, const Position &to) {
+		return from.z == to.z && std::abs(from.x - to.x) <= 7 && std::abs(from.y - to.y) <= 5 && g_game().canThrowObjectTo(from, to, SightLine_CheckSightLine);
+	}
+	bool dlNameIs(const std::string &n, const std::array<const char*, 2> &names) {
+		const std::string l = lower(n);
+		return std::ranges::any_of(names, [&](const char* x) { return x && l == x; });
+	}
+} // namespace
+
+bool BotEngine::eventCalLullabyStart(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player) {
+	run.site = DL_SITE_MOTHER;
+	if (!player) {
+		return true;
+	}
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	const int32_t occ = calOcc(5);
+	calPlayerRecDirty(bot.guid);
+	auto b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", 0);
+	auto infant = dlCarriedInfant(player);
+	auto stateOf = [&]() {
+		const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == occ;
+		return botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, infant != nullptr, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0,
+		                                  cur ? static_cast<int32_t>(b.n("wish")) : 0, cur ? static_cast<int32_t>(b.n("points")) : 0, nowTs);
+	};
+	auto st = stateOf();
+	bool heard = false;
+	for (int32_t use = 0; use < 2 && st == botevent::cal::Infant::AWAKE && infant; ++use) {
+		// hear the wish where the bot stands (the core's own use picks it; a sleeping infant whose sleep is over wakes
+		// on the first use and wishes on the second), then go where the wish leads
+		calUseCarried(player, infant);
+		calCnt(run.ev, "infantUses")++;
+		calPlayerRecDirty(bot.guid);
+		b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", 0);
+		infant = dlCarriedInfant(player);
+		st = stateOf();
+		heard = st == botevent::cal::Infant::WISH;
+	}
+	const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == occ;
+	const int32_t wish = cur ? static_cast<int32_t>(b.n("wish")) : 0;
+	const auto w = botevent::cal::wishOf(wish);
+	if (heard) {
+		calCnt(run.ev, "wishesHeard")++;
+		calCnt(run.ev, botevent::cal::wishFar(w.plan) ? "wishFar" : "wishHere")++;
+		g_logger().info("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={} where=start", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan),
+		                cur ? static_cast<int32_t>(b.n("points")) : 0);
+	}
+	const char* siteName = kDlSite.name;
+	if (st == botevent::cal::Infant::WISH) {
+		if (botevent::cal::wishOnTheSpot(w.plan)) {
+			const Position here = player->getPosition();
+			run.calHere = botevent::Site { "where it stands", bot.townId, { here.x - 30, here.y - 30, here.x + 30, here.y + 30, std::max(0, here.z - 1), std::min(15, here.z + 1) }, 0, toPt(here), 40, 0, {} };
+			run.site = DL_SITE_HERE;
+			siteName = run.calHere.name;
+		} else if (botevent::cal::wishFar(w.plan)) {
+			const int32_t i = dlPickWishSite(bot, wish, static_cast<int32_t>(bot.cachedLevel));
+			if (i < 0) {
+				calCnt(run.ev, "wishBlocked")++;
+				g_logger().info("[EVENT] cal lullaby-blocked bot='{}' guid={} wish={} lvl={} (no site of its level left)", bot.name, bot.guid, w.key, bot.cachedLevel);
+				return false;
+			}
+			run.site = static_cast<uint8_t>(i + 1);
+			siteName = kDlWish[i].site.name;
+			calCnt(run.ev, fmt::format("site_{}", kDlWish[i].wish).c_str())++;
+		}
+	}
+	run.calStep = static_cast<uint8_t>(st);
+	run.calPrev = wish;
+	g_logger().info("[EVENT] cal lullaby-start bot='{}' guid={} infant={} wish={} plan={} site={} '{}'", bot.name, bot.guid, botevent::cal::infantName(st), w.key,
+	                botevent::cal::wishPlanName(w.plan), run.site, siteName);
+	return true;
+}
+
+// After a run that ended normally: does the infant have work at another site right now (a wish, the pleased infant to
+// return)? At most DL_CHAIN_MAX runs follow one another (a guard: a run that keeps ending without progress).
+bool BotEngine::eventCalLullabyNext(BotState &bot, const std::shared_ptr<Player> &player, const std::string &why) {
+	if (!player || bot.hibernated || why == "event_over" || why == "off" || why == "command" || why == "hibernate" || why == "death") {
+		s_cal.dlChain.erase(bot.guid);
+		return false;
+	}
+	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+	calPlayerRecDirty(bot.guid);
+	const auto &b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", 0);
+	const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == calOcc(5);
+	const bool carried = dlCarriedInfant(player) != nullptr;
+	const int32_t wish = cur ? static_cast<int32_t>(b.n("wish")) : 0;
+	const auto st = botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, carried, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0, wish,
+	                                           cur ? static_cast<int32_t>(b.n("points")) : 0, nowTs);
+	bool next = botevent::cal::infantWork(st, wish) && (st == botevent::cal::Infant::PLEASED || st == botevent::cal::Infant::WISH || st == botevent::cal::Infant::AWAKE);
+	int64_t delayMs = 0;
+	const int64_t sleepLeft = cur ? static_cast<int64_t>(b.n("sleepUntil")) - nowTs : 0;
+	if (!next && st == botevent::cal::Infant::SLEEPING && carried && sleepLeft > 0 && sleepLeft <= DL_SLEEP_WAIT_SEC) {
+		// a short sleep is waited out, as a player waits for it (20 h on Global: never; the next join roll wakes it)
+		next = true;
+		delayMs = (sleepLeft + uniform_random(3, 20)) * 1000LL;
+	}
+	if (next && st == botevent::cal::Infant::WISH && botevent::cal::wishFar(botevent::cal::wishOf(wish).plan)) {
+		next = dlPickWishSite(bot, wish, static_cast<int32_t>(bot.cachedLevel)) >= 0;
+	}
+	auto &n = s_cal.dlChain[bot.guid];
+	if (!next || ++n > DL_CHAIN_MAX) {
+		if (next) {
+			calCnt(EventId::LULLABY_INFANT, "chainCap")++;
+		}
+		s_cal.dlChain.erase(bot.guid);
+		return false;
+	}
+	g_logger().info("[EVENT] cal lullaby-continue bot='{}' guid={} infant={} wish={} chain={} after={} inSec={}", bot.name, bot.guid, botevent::cal::infantName(st),
+	                botevent::cal::wishOf(wish).key, n, why, delayMs / 1000);
+	s_cal.dlContinue[bot.guid] = OTSYS_TIME() + delayMs;
+	return true;
+}
+
 bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, botevent::Ctx &c) {
 	const int64_t now = OTSYS_TIME();
 	const int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
@@ -12134,15 +12421,13 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 	const auto &b = calPlayerRec(player, bot.guid, "demons_lullaby", "baby", run.calDirty ? 0 : 4000);
 	run.calDirty = false;
 	const bool cur = b.found && static_cast<int32_t>(b.n("occ")) == occ;
-	std::shared_ptr<Item> infant;
-	for (const uint16_t id : { kInfantAwake, kInfantGreedy, kInfantSleeping, kInfantPleased, kInfantKiss }) {
-		infant = infant ? infant : g_game().findItemOfType(player, id, true, -1);
-	}
+	auto infant = dlCarriedInfant(player); // re-read after a use that transforms it (useAtOnce)
 	const int32_t wish = cur ? static_cast<int32_t>(b.n("wish")) : 0;
 	const int32_t points = cur ? static_cast<int32_t>(b.n("points")) : 0;
 	const auto st = botevent::cal::infantState(cur && b.n("got") != 0, cur && b.n("returned") != 0, infant != nullptr, cur ? static_cast<int64_t>(b.n("sleepUntil")) : 0, wish,
 	                                           points, nowTs);
 	const auto w = botevent::cal::wishOf(wish);
+	const DlWishSite* ws = run.site >= 1 && run.site <= kDlWish.size() ? &kDlWish[run.site - 1] : nullptr;
 	// what the core's record says changed since the last tick
 	if (st != static_cast<botevent::cal::Infant>(run.calStep)) {
 		const auto prev = static_cast<botevent::cal::Infant>(run.calStep);
@@ -12151,29 +12436,110 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 		}
 		if (prev == botevent::cal::Infant::WISH && (st == botevent::cal::Infant::SLEEPING || st == botevent::cal::Infant::PLEASED || st == botevent::cal::Infant::AWAKE)) {
 			calCnt(run.ev, "wishesDone")++;
+			calCnt(run.ev, fmt::format("done_{}", botevent::cal::wishOf(run.calPrev).key).c_str())++;
 			run.calJobs++;
-			g_logger().info("[EVENT] cal lullaby-wish-done bot='{}' guid={} wish={} points={}", bot.name, bot.guid, botevent::cal::wishOf(run.calPrev).key, points);
+			g_logger().info("[EVENT] cal lullaby-wish-done bot='{}' guid={} wish={} points={} site={} sec={}", bot.name, bot.guid, botevent::cal::wishOf(run.calPrev).key, points,
+			                run.site, (now - run.joinedMs) / 1000);
 		}
 		if (st == botevent::cal::Infant::WISH) {
 			calCnt(run.ev, "wishesHeard")++;
-			calCnt(run.ev, w.plan == botevent::cal::WishPlan::NONE ? "wishFar" : "wishHere")++;
+			calCnt(run.ev, botevent::cal::wishFar(w.plan) ? "wishFar" : "wishHere")++;
 			run.calPrev = wish;
 			g_logger().info("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={}", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan), points);
 		}
 		if (st == botevent::cal::Infant::RETURNED && prev == botevent::cal::Infant::PLEASED) {
 			calCnt(run.ev, "returned")++;
 			run.calJobs++;
+			g_logger().info("[EVENT] cal lullaby-returned bot='{}' guid={} sec={}", bot.name, bot.guid, (now - run.joinedMs) / 1000);
 		}
 		run.calStep = static_cast<uint8_t>(st);
 		run.calTries = 0;
+		run.calSearchMs = 0;
 	}
+	const bool attentive = infant && (infant->getID() == kInfantGreedy || infant->getID() == kInfantKiss) && cur && static_cast<int64_t>(b.n("attentiveUntil")) - nowTs >= 2;
+
+	// ---- the kiss helper: an infant put down for a kisser is picked up again (kissed, the kisser gone, or late) ----
+	if (run.calDropPos.x != 0) {
+		const auto kr = s_cal.dlKiss.find(run.calHelpFor);
+		const bool stillWanted = kr != s_cal.dlKiss.end() && now - kr->second.second < DL_KISS_REQ_MS;
+		if (!stillWanted || now - run.calDropMs > DL_DROP_MAX_MS) {
+			const auto tile = g_game().map.getTile(run.calDropPos);
+			auto mine = run.calDropItem.lock();
+			if (mine && (mine->isRemoved() || !tile || mine->getTile() != tile)) {
+				mine.reset(); // someone else picked it up
+			}
+			if (!mine) {
+				calCnt(run.ev, "helperLost")++;
+				g_logger().warn("[EVENT] cal lullaby-helper-lost bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, run.calDropPos.x, run.calDropPos.y, run.calDropPos.z);
+				run.calDropPos = {};
+				run.calDropItem.reset();
+				run.calHelpFor = 0;
+			} else if (here.z != run.calDropPos.z || evCheb(here, run.calDropPos) > 1) {
+				goTo(bot, run.calDropPos, 1);
+				return true;
+			} else {
+				const auto rv = g_game().internalMoveItem(tile, player, INDEX_WHEREEVER, mine, 1, nullptr, 0, player);
+				calCnt(run.ev, rv == RETURNVALUE_NOERROR ? "helperPickedUp" : "helperPickFail")++;
+				g_logger().info("[EVENT] cal lullaby-helper-pickup bot='{}' guid={} rv={} kissed={}", bot.name, bot.guid, static_cast<int>(rv), stillWanted ? 0 : 1);
+				if (rv == RETURNVALUE_NOERROR) {
+					run.calDropPos = {};
+					run.calDropItem.reset();
+					run.calHelpFor = 0;
+					run.calDirty = true;
+				}
+				run.nextActMs = now + 1200;
+				return true;
+			}
+		} else {
+			c.calDone = false;
+			c.calWork = false;
+			c.calNeedTalk = false;
+			eventCalDecide(bot, run, c, "helper: infant put down");
+			if (here.z != run.calDropPos.z || evCheb(here, run.calDropPos) > 1) {
+				goTo(bot, run.calDropPos, 1);
+			}
+			return true;
+		}
+	}
+
 	const auto mother = calNpc(kMotherPos, "demon mother", 6);
 	const bool atMother = mother && mother->getPosition().z == here.z && evCheb(mother->getPosition(), here) <= 3;
-	const bool needMother = st == botevent::cal::Infant::NONE || (st == botevent::cal::Infant::PLEASED && infant && infant->getID() == kInfantPleased);
-	c.calDone = !botevent::cal::infantWork(st, wish) || run.calTalkTries >= 3 || run.calTries >= 8;
+	const bool atMotherSite = run.site == DL_SITE_MOTHER;
+	const bool needMother = atMotherSite && (st == botevent::cal::Infant::NONE || (st == botevent::cal::Infant::PLEASED && infant && infant->getID() == kInfantPleased));
+	// a wish that belongs to another site (forced, or heard on the way): this run is over, the next one goes there
+	bool wrongSite = st == botevent::cal::Infant::PLEASED && !atMotherSite; // the Demon Mother takes it back
+	if (st == botevent::cal::Infant::WISH) {
+		if (ws) {
+			wrongSite = std::string_view(ws->wish) != w.key;
+		} else if (run.site == DL_SITE_HERE) {
+			wrongSite = !botevent::cal::wishOnTheSpot(w.plan);
+		} else {
+			wrongSite = botevent::cal::wishFar(w.plan); // the food / tools / drum are fine at the Demon Mother too
+		}
+	}
+	// the kiss helper role: nothing of its own to do at the Demon Mother, an infant carried, a kisser near
+	uint32_t kisser = 0;
+	Position kisserPos;
+	if (atMotherSite && infant && !needMother && (st != botevent::cal::Infant::WISH || w.plan != botevent::cal::WishPlan::KISS || wrongSite)) {
+		for (const auto &[g, r] : s_cal.dlKiss) {
+			if (g != bot.guid && now - r.second < DL_KISS_REQ_MS && r.first.z == here.z && evCheb(r.first, here) <= 12) {
+				kisser = g;
+				kisserPos = r.first;
+				break;
+			}
+		}
+	}
+	const bool ownWork = !wrongSite && botevent::cal::infantWork(st, wish) && !(st == botevent::cal::Infant::AWAKE && !atMotherSite);
+	c.calDone = (!ownWork && kisser == 0) || run.calTalkTries >= 3 || run.calTries >= 10;
 	c.calNeedTalk = needMother && atMother;
-	c.calWork = !needMother && infant != nullptr && botevent::cal::infantWork(st, wish);
-	const auto act = eventCalDecide(bot, run, c, fmt::format("infant={} wish={} plan={} points={}", botevent::cal::infantName(st), w.key, botevent::cal::wishPlanName(w.plan), points).c_str());
+	c.calWork = (!needMother && infant != nullptr && ownWork) || kisser != 0;
+	if (wrongSite && c.calDone) {
+		calCnt(run.ev, "wrongSite")++;
+	}
+	const auto act = eventCalDecide(bot, run, c,
+	                                fmt::format("infant={} wish={} plan={} points={} site={}{}", botevent::cal::infantName(st), w.key, botevent::cal::wishPlanName(w.plan), points, run.site,
+	                                            kisser ? " helper" : "")
+	                                    .c_str());
 	switch (act) {
 		case Act::TALK:
 			if (run.calTalk.empty() && c.calNeedTalk) {
@@ -12188,50 +12554,276 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 			}
 			return true;
 		case Act::PLAY: {
-			const bool attentive = infant && (infant->getID() == kInfantGreedy || infant->getID() == kInfantKiss) && cur && static_cast<int64_t>(b.n("attentiveUntil")) > nowTs;
 			run.calDirty = true;
-			run.nextActMs = now + uniform_random(1300, 2300);
-			if (st != botevent::cal::Infant::WISH || !attentive || w.plan == botevent::cal::WishPlan::PLACE_HERE) {
-				// plain use: wakes it, makes it tell its wish / listen again, makes it pleased, or (attentive on sand) the sand wish
-				if (w.plan == botevent::cal::WishPlan::PLACE_HERE && attentive && lower(Item::items[calGroundId(here)].name) != "sand") {
-					// off the sand: a sand tile near the mother
-					for (int32_t i = 0; i < 12; ++i) {
-						const Position p(here.x + uniform_random(-4, 4), here.y + uniform_random(-4, 4), here.z);
-						if (lower(Item::items[calGroundId(p)].name) == "sand" && calStandable(p, player)) {
-							eventCalWalk(bot, run, player, p, 0);
-							break;
-						}
-					}
+			if (kisser != 0) {
+				// put the infant down on a free tile next to this bot and within the kisser's reach
+				run.nextActMs = now + uniform_random(900, 1500);
+				if (kisserPos.z != here.z || evCheb(kisserPos, here) > 3) {
+					goTo(bot, kisserPos, 2);
 					return true;
 				}
+				for (int32_t dx = -1; dx <= 1; ++dx) {
+					for (int32_t dy = -1; dy <= 1; ++dy) {
+						const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+						const auto tile = g_game().map.getTile(p);
+						if ((dx == 0 && dy == 0) || !tile || !calStandable(p, nullptr) || tile->hasFlag(TILESTATE_PROTECTIONZONE) || !dlInUseReach(kisserPos, p)) {
+							continue;
+						}
+						const auto rv = g_game().internalMoveItem(infant->getParent(), tile, INDEX_WHEREEVER, infant, 1, nullptr, 0, player);
+						g_logger().info("[EVENT] cal lullaby-helper-drop bot='{}' guid={} for={} at=({},{},{}) rv={}", bot.name, bot.guid, kisser, p.x, p.y, p.z, static_cast<int>(rv));
+						if (rv == RETURNVALUE_NOERROR) {
+							calCnt(run.ev, "helperDrops")++;
+							run.calDropPos = p;
+							run.calDropItem = infant;
+							run.calDropMs = now;
+							run.calHelpFor = kisser;
+							return true;
+						}
+					}
+				}
+				calCnt(run.ev, "helperNoTile")++;
+				return true;
+			}
+			run.nextActMs = now + uniform_random(1300, 2300);
+			// the bot's own infant: first get to the wish's target, then make it attentive, then fulfil
+			Position usePos;
+			std::shared_ptr<Item> useItem;
+			std::shared_ptr<Creature> useCreature;
+			bool inPlace = true; // positioned for the wish (or the wish needs no place)
+			if (st == botevent::cal::Infant::WISH) {
+				switch (w.plan) {
+					case botevent::cal::WishPlan::PLACE_HERE:
+						if (lower(Item::items[calGroundId(here)].name) != "sand") {
+							inPlace = false;
+							for (int32_t i = 0; i < 12; ++i) {
+								const Position p(here.x + uniform_random(-4, 4), here.y + uniform_random(-4, 4), here.z);
+								if (lower(Item::items[calGroundId(p)].name) == "sand" && calStandable(p, player)) {
+									eventCalWalk(bot, run, player, p, 0);
+									break;
+								}
+							}
+						}
+						break;
+					case botevent::cal::WishPlan::PLACE:
+						if (ws && !dlPlaceOk(ws->place, here)) {
+							inPlace = false;
+							// the nearest standable tile of the place round the bot (rings out to 12)
+							Position best;
+							for (int32_t r = 1; r <= 12 && best.x == 0; ++r) {
+								for (int32_t dx = -r; dx <= r && best.x == 0; ++dx) {
+									for (int32_t dy = -r; dy <= r; ++dy) {
+										if (std::max(std::abs(dx), std::abs(dy)) != r) {
+											continue;
+										}
+										const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+										if (calStandable(p, player) && dlPlaceOk(ws->place, p)) {
+											best = p;
+											break;
+										}
+									}
+								}
+							}
+							eventCalWalk(bot, run, player, best.x != 0 ? best : toPos(ws->site.stand), 0);
+						}
+						break;
+					case botevent::cal::WishPlan::CREATURE: {
+						std::shared_ptr<Creature> nearest;
+						int32_t nd = INT32_MAX;
+						for (const auto &cr : Spectators().find<Creature>(here, false, 10, 10, 8, 8)) {
+							if (!cr || cr->isRemoved() || cr->getPlayer() || cr->getHealth() <= 0 || cr->getPosition().z != here.z || !ws || !dlNameIs(cr->getName(), ws->names)) {
+								continue;
+							}
+							const int32_t d = evCheb(cr->getPosition(), here);
+							if (d < nd) {
+								nd = d;
+								nearest = cr;
+							}
+						}
+						if (nearest && dlInUseReach(here, nearest->getPosition())) {
+							useCreature = nearest;
+							usePos = nearest->getPosition();
+						} else if (nearest) {
+							inPlace = false;
+							goTo(bot, nearest->getPosition(), 2);
+						} else {
+							inPlace = false;
+							// none in view: the hunt's patrol rows (a dragon lair), else round the stand
+							const HuntScript* hs = nullptr;
+							for (const auto &s : huntScripts_) {
+								if (ws && ws->patrolHunt != 0 && s.id == ws->patrolHunt) {
+									hs = &s;
+									break;
+								}
+							}
+							if (player->listWalkDir.empty() && !bot.hasWalkTarget) {
+								Position goal = ws ? toPos(ws->site.stand) : here;
+								if (hs && !hs->patrolWaypoints.empty()) {
+									goal = hs->patrolWaypoints[static_cast<size_t>(uniform_random(0, static_cast<int32_t>(hs->patrolWaypoints.size()) - 1))].pos;
+								} else if (ws) {
+									goal = Position(static_cast<uint16_t>(ws->site.stand.x + uniform_random(-12, 12)), static_cast<uint16_t>(ws->site.stand.y + uniform_random(-12, 12)),
+									                static_cast<uint8_t>(ws->site.stand.z));
+								}
+								eventCalWalk(bot, run, player, goal, 1);
+							}
+						}
+						break;
+					}
+					case botevent::cal::WishPlan::MAP_ITEM:
+					case botevent::cal::WishPlan::MAP_FEED: {
+						Position best;
+						std::shared_ptr<Item> bestItem;
+						int32_t bd = INT32_MAX;
+						for (int32_t dx = -10; dx <= 10 && ws; ++dx) {
+							for (int32_t dy = -10; dy <= 10; ++dy) {
+								const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+								std::shared_ptr<Item> it;
+								for (const uint16_t id : ws->items) {
+									it = it ? it : (id ? calItemOn(p, id) : nullptr);
+								}
+								if (it) {
+									// a creature on the tile would be the use's target (STACKPOS_USETARGET), not the item
+									const auto tile = g_game().map.getTile(p);
+									if (!tile || tile->getTopVisibleCreature(player)) {
+										it = nullptr;
+									}
+								}
+								const int32_t d = std::max(std::abs(dx), std::abs(dy));
+								if (it && d < bd) {
+									bd = d;
+									best = p;
+									bestItem = it;
+								}
+							}
+						}
+						if (bestItem && dlInUseReach(here, best)) {
+							useItem = bestItem;
+							usePos = best;
+						} else {
+							inPlace = false;
+							if (bestItem) {
+								goTo(bot, best, 1);
+							} else if (player->listWalkDir.empty() && !bot.hasWalkTarget && ws) {
+								eventCalWalk(bot, run, player,
+								             Position(static_cast<uint16_t>(ws->site.stand.x + uniform_random(-6, 6)), static_cast<uint16_t>(ws->site.stand.y + uniform_random(-6, 6)),
+								                      static_cast<uint8_t>(ws->site.stand.z)),
+								             1);
+							}
+						}
+						break;
+					}
+					case botevent::cal::WishPlan::KISS: {
+						// another infant on the ground within reach (a helper's), else ask for one and wait by the Demon Mother
+						for (int32_t dx = -7; dx <= 7 && !useItem; ++dx) {
+							for (int32_t dy = -5; dy <= 5 && !useItem; ++dy) {
+								const Position p(static_cast<uint16_t>(here.x + dx), static_cast<uint16_t>(here.y + dy), here.z);
+								const auto tile = g_game().map.getTile(p);
+								if (!tile || !tile->getItemList() || !dlInUseReach(here, p)) {
+									continue;
+								}
+								if (tile->getTopVisibleCreature(player)) {
+									continue; // the use would target the creature standing on it
+								}
+								for (const auto &it : *tile->getItemList()) {
+									if (it && dlIsInfant(it->getID()) && it != infant) {
+										useItem = it;
+										usePos = p;
+										break;
+									}
+								}
+							}
+						}
+						if (!useItem) {
+							inPlace = false;
+							s_cal.dlKiss[bot.guid] = { here, now };
+							if (!atMother && mother) {
+								eventCalWalk(bot, run, player, mother->getPosition(), 3);
+							}
+							if (run.calSearchMs == 0) {
+								run.calSearchMs = now;
+								g_logger().info("[EVENT] cal lullaby-kiss-wait bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, here.x, here.y, here.z);
+							}
+						}
+						break;
+					}
+					default:
+						break;
+				}
+			}
+			if (!inPlace) {
+				// the search for the wish's target, bounded (a site with nothing found is given up for everybody after 3)
+				if (run.calSearchMs == 0) {
+					run.calSearchMs = now;
+				} else if (now - run.calSearchMs > (w.plan == botevent::cal::WishPlan::KISS ? DL_KISS_WAIT_MS : DL_SEARCH_MS)) {
+					if (ws) {
+						s_cal.dlBad[run.site - 1]++;
+						eventCalSkip(bot, run, "wishSiteNoTarget");
+						g_logger().info("[EVENT] cal lullaby-site-giveup bot='{}' guid={} wish={} site='{}' strikes={}", bot.name, bot.guid, w.key, ws->site.name, s_cal.dlBad[run.site - 1]);
+					} else {
+						eventCalSkip(bot, run, w.plan == botevent::cal::WishPlan::KISS ? "kissNoHelper" : "wishNoTarget");
+					}
+					s_cal.dlKiss.erase(bot.guid);
+					eventCalLeave(bot, run, "wish_no_target");
+				}
+				return true;
+			}
+			if (st != botevent::cal::Infant::WISH || !attentive || w.plan == botevent::cal::WishPlan::PLACE_HERE || w.plan == botevent::cal::WishPlan::PLACE) {
+				// plain use: wakes it, makes it tell its wish / listen again, makes it pleased, or (attentive at the place) the place wish
 				calUseCarried(player, infant);
 				run.calTries++;
 				calCnt(run.ev, "infantUses")++;
-				return true;
-			}
-			// attentive with a wish a bot fulfils: the food (the infant used on it) or the tool (used on the infant)
-			if (w.plan == botevent::cal::WishPlan::FEED || w.plan == botevent::cal::WishPlan::TOOL) {
-				auto item = g_game().findItemOfType(player, w.item, true, -1);
-				if (!item && !run.calTool) {
-					run.calTool = true;
-					// the food a player carries / buys (ham, worms, cheese: up to 7 bites), the tool from a shop
-					calGive(player, w.item, w.plan == botevent::cal::WishPlan::FEED ? 7 : 1);
-					calCnt(run.ev, "bought")++;
-					item = g_game().findItemOfType(player, w.item, true, -1);
-				}
-				if (!item) {
-					calCnt(run.ev, "noItem")++;
-					run.calTries = 8;
+				// a creature / map target in reach right now: it listens at once (the core's use made it attentive), so
+				// the use-with follows in the same moment, before the target moves off or dies (fire devils attack)
+				infant = dlCarriedInfant(player);
+				const bool listens = infant && st == botevent::cal::Infant::WISH && (useCreature || useItem) && w.plan != botevent::cal::WishPlan::PLACE
+					&& w.plan != botevent::cal::WishPlan::PLACE_HERE && (infant->getID() == kInfantGreedy || infant->getID() == kInfantKiss);
+				if (!listens) {
 					return true;
 				}
-				if (w.plan == botevent::cal::WishPlan::FEED) {
-					calUseWith(player, infant, Position(0xFFFF, 0, 0), item, nullptr);
-				} else {
-					calUseWith(player, item, Position(0xFFFF, 0, 0), infant, nullptr);
-				}
-				run.calTries++;
-				calCnt(run.ev, w.plan == botevent::cal::WishPlan::FEED ? "feeds" : "toolUses")++;
+				calCnt(run.ev, "useAtOnce")++;
 			}
+			// attentive: fulfil it with the core's use-with
+			switch (w.plan) {
+				case botevent::cal::WishPlan::FEED:
+				case botevent::cal::WishPlan::TOOL:
+				case botevent::cal::WishPlan::CARRY: {
+					auto item = g_game().findItemOfType(player, w.item, true, -1);
+					if (!item && !run.calTool) {
+						run.calTool = true;
+						// the food a player carries / buys (ham, worms, cheese: up to 7 bites), the tool or the war drum from a shop
+						calGive(player, w.item, w.plan == botevent::cal::WishPlan::FEED ? 7 : 1);
+						calCnt(run.ev, "bought")++;
+						item = g_game().findItemOfType(player, w.item, true, -1);
+					}
+					if (!item) {
+						calCnt(run.ev, "noItem")++;
+						run.calTries = 10;
+						return true;
+					}
+					if (w.plan == botevent::cal::WishPlan::TOOL) {
+						calUseWith(player, item, Position(0xFFFF, 0, 0), infant, nullptr);
+					} else {
+						calUseWith(player, infant, Position(0xFFFF, 0, 0), item, nullptr);
+					}
+					calCnt(run.ev, w.plan == botevent::cal::WishPlan::FEED ? "feeds" : (w.plan == botevent::cal::WishPlan::TOOL ? "toolUses" : "carryUses"))++;
+					break;
+				}
+				case botevent::cal::WishPlan::CREATURE:
+					calUseWith(player, infant, usePos, nullptr, useCreature);
+					calCnt(run.ev, "creatureUses")++;
+					break;
+				case botevent::cal::WishPlan::MAP_ITEM:
+				case botevent::cal::WishPlan::MAP_FEED:
+				case botevent::cal::WishPlan::KISS:
+					calUseWith(player, infant, usePos, useItem, nullptr);
+					calCnt(run.ev, w.plan == botevent::cal::WishPlan::KISS ? "kissUses" : "mapUses")++;
+					if (w.plan == botevent::cal::WishPlan::KISS) {
+						s_cal.dlKiss.erase(bot.guid);
+					}
+					break;
+				default:
+					break;
+			}
+			run.calTries++;
 			return true;
 		}
 		case Act::SEARCH:
@@ -12262,7 +12854,17 @@ bool BotEngine::eventCalLeaveStep(BotState &bot, EventRun &run) {
 	}
 	if (site && site->backScriptId != 0 && site->region.contains(toPt(bot.currentPos)) && t.script < botevent::MAX_SCRIPT_TRIES) {
 		// the first row of the way back: Cormaya's tower edge (leg 2157), the cauldron (2194), the Demon Mother (2196)
-		const Position start = run.ev == EventId::SPRING_NESTS ? toPos(kSpCormayaBackStart) : toPos(site->stand);
+		Position start = run.ev == EventId::SPRING_NESTS ? toPos(kSpCormayaBackStart) : toPos(site->stand);
+		if (run.ev == EventId::LULLABY_INFANT) {
+			// a Lullaby wish site shares its way back (the desert cave: 2196 from the Demon Mother; Vega: 2198 from
+			// the landing): the back leg's own first row
+			for (const auto &hs : huntScripts_) {
+				if (hs.id == site->backScriptId && !hs.travelToWaypoints.empty()) {
+					start = hs.travelToWaypoints.front().pos;
+					break;
+				}
+			}
+		}
 		if ((bot.currentPos.z != start.z || evCheb(bot.currentPos, start) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, start);
@@ -12288,6 +12890,25 @@ void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why
 	                botevent::eventName(run.ev), why, abort ? 1 : 0, run.calJobs, run.calFails, run.kills, (OTSYS_TIME() - run.joinedMs) / 1000, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	calPlayerRecDirty(bot.guid);
+	if (run.ev == EventId::LULLABY_INFANT) {
+		s_cal.dlKiss.erase(bot.guid);
+		// a wish site the bot could not get to or out of: a strike for the site (3 = no bot is sent there again)
+		if (abort && run.site >= 1 && run.site <= kDlWish.size() && (why == "stuck" || why == "displaced" || why == "travel_fail" || why == "no_route")) {
+			s_cal.dlBad[run.site - 1]++;
+			g_logger().info("[EVENT] cal lullaby-site-strike bot='{}' guid={} site='{}' reason={} strikes={}", bot.name, bot.guid, kDlWish[run.site - 1].site.name, why,
+			                s_cal.dlBad[run.site - 1]);
+		}
+		// an infant a kiss helper still has on the ground: back into its bag (the run is over before it walked back)
+		if (const auto it = run.calDropItem.lock(); it && !it->isRemoved() && !bot.hibernated) {
+			if (const auto player = bot.getPlayer(); player && it->getTile()) {
+				const auto rv = g_game().internalMoveItem(it->getTile(), player, INDEX_WHEREEVER, it, 1, nullptr, 0, player);
+				calCnt(run.ev, "helperEndPickup")++;
+				g_logger().info("[EVENT] cal lullaby-helper-end-pickup bot='{}' guid={} rv={}", bot.name, bot.guid, static_cast<int>(rv));
+			}
+		}
+		run.calDropItem.reset();
+		run.calDropPos = {};
+	}
 	// a bot whose run ends in the cellar on an abort: where Gruffy would have put it (the cellar has no other way out)
 	if (run.ev == EventId::VINTAGE_CELLAR && abort && why != "death" && calInBox(kCellarBox, bot.currentPos)) {
 		const auto player = bot.hibernated ? nullptr : bot.getPlayer();
@@ -12604,6 +13225,9 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	if (run.ev == EventId::CAKE && run.stage == 2 && player) {
 		cakeBiteRead(bot.guid, player); // the #3 join gate reads this while the bot is hibernated
 	}
+	if (run.ev == EventId::LULLABY_INFANT && !abort) {
+		eventCalLullabyNext(bot, player, why); // the infant's next step: a continuation run (s_cal.dlContinue)
+	}
 	eventRuns_.erase(it);
 	s_ev.cakeChase.erase(bot.guid);
 	s_ev.cakeSkip.erase(bot.guid);
@@ -12630,6 +13254,21 @@ void BotEngine::dropEventRun(uint32_t guid, const char* reason) {
 
 bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &player) {
 	auto it = eventRuns_.find(bot.guid);
+	if (it == eventRuns_.end() && !s_cal.dlContinue.empty()) {
+		// (eventCalLullabyNext): the bot's next Lullaby run, once due, from an idle moment (never mid-hunt)
+		if (const auto ct = s_cal.dlContinue.find(bot.guid); ct != s_cal.dlContinue.end() && OTSYS_TIME() >= ct->second) {
+			const bool idle = bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING;
+			if (!player || bot.hibernated || OTSYS_TIME() - ct->second > DL_CONTINUE_MAX_WAIT_MS) {
+				s_cal.dlContinue.erase(ct);
+				calCnt(EventId::LULLABY_INFANT, "continueDropped")++;
+			} else if (idle) {
+				s_cal.dlContinue.erase(ct);
+				const bool ok = startEventRun(bot, EventId::LULLABY_INFANT, "continue", false);
+				calCnt(EventId::LULLABY_INFANT, ok ? "continued" : "continueFail")++;
+				it = eventRuns_.find(bot.guid);
+			}
+		}
+	}
 	if (it == eventRuns_.end()) {
 		// crystal #88 (fix re-run, mwc arm): a bot with no run can still end up in the Fury Dungeon: its town
 		// route crossed the gate tile, which takes anyone (fury_gates.lua). It then dwelt on the landing, its

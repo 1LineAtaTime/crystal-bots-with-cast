@@ -209,9 +209,7 @@ end
 
 -- helped this year (berries, treading, sugar or water): Berry Picker after three years
 local function helped(player)
-	if player:isBotPlayer() then
-		return
-	end
+	-- bots too (a playerbot's help counts like a player's)
 	local r = meOf(player)
 	local year = tostring(os.date("*t").year)
 	if r.years[year] then
@@ -223,7 +221,7 @@ local function helped(player)
 	for _ in pairs(r.years) do
 		n = n + 1
 	end
-	log("%s helped in %s (%d years)", player:getName(), year, n)
+	log("%s helped in %s (%d years)%s", player:getName(), year, n, player:isBotPlayer() and " bot" or "")
 	if n >= 3 and not player:hasAchievement("Berry Picker") then
 		player:addAchievement("Berry Picker")
 	end
