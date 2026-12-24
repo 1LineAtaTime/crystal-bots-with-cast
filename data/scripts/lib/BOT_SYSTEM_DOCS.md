@@ -2500,6 +2500,38 @@ activity applied at once. Telemetry: `[VHOUSE] start bot= house= town= mode= sec
 Acceptance: after 30 min with no player online, `starts` > 0 with `towns` >= 3; a wake into a house logs
 its `[VHOUSE] wake ... action=` line in the same tick as `Woke bot`.
 
+**Getting out of a house.** A 500-bot soak on a DB with the house furniture restored (`tile_store`)
+had bots wedged in furnished houses. Three causes, three fixes:
+- *Furniture is a wall.* The bot A* passes movable solid items because the bot pushes them aside,
+  but nobody may push furniture out of a house (stock `Monster::pushItem` refuses house tiles too), so a
+  path through it stalled on the first piece. `Map::canWalkTo` (our `FORK(bot)` hunk) and the creature-blind
+  adapter now read a solid house tile as a wall for a bot.
+- *Never placed where no walk out starts.* `houseExitReach` (bot_house.cpp) floods a house's entry floor
+  from its exit position over live tiles (solid = wall unless it holds an openable door, FC / teleport =
+  wall, 8 neighbours, 5-min memo). The visit picker (idle, dummy, locker, hireling, shrine, bed) and the bed
+  logout only use tiles that flood reaches, so the boot warm start and the virtual arrival can no longer
+  put a bot into a sealed room. Other floors of a house are "unknown" and left alone.
+- *Walk out to the exit first.* A planner walk from inside house H to anywhere outside H walks to H's exit
+  position first (`houseExitLegTarget`, `PLAN: inside a house -- walking out to its exit`), so the door BFS
+  always finds the house door. A far target used to go to the floor-hop tier, whose door search did not
+  reach that far: the leg had 0 doors and the bot stood at the closed door ("queued nothing").
+- *House exit guard* (`houseExitGuard` / `houseExitOnWake`): a bot stands only in a BOT-owned house, and only
+  where a walk out starts. Hibernated (a wake about to place it): moved to the house exit position before
+  the landing is chosen, so the in-view guard places it as any other wake (`how=wake_entry`). Awake (every
+  5 s, at activation, on a `[NAV_WEDGED]` on a house tile for 13 s+, or after standing still 45 s in a house
+  while it wants to move: a walk, a planner walk, a route, a hunt or a trip, not DWELLING, no visit, no
+  event run; an NPC dwell in a shop house does not count): `alana sio "<own name>"` (house_kick.lua: everyone may cast it on
+  themselves; the house exit), engine teleport if the spell is refused, but only while no real player or
+  cast viewer sees the bot or the exit, else it waits (`how=held`). Pinned bots, bed sleepers and bots with a
+  pending rescue are left alone.
+- Telemetry: `[HOUSE_EXIT] bot= guid= house= reason=boxed|foreign|wedged how=spell|teleport|wake_entry|held|failed
+  why=activate|tick|wedged|still|wake from= to=` (held: once a minute per bot) and, every minute,
+  `[HOUSE_EXIT] 60s boxed= foreign= wedged= spell= teleport= wakeEntry= held= failed= exitLegs= | total= memo=`.
+  `/cavebot <bot> houseexit [x,y,z]` prints the verdict for a tile; `houseexit scan` counts the idle tiles
+  of every bot house that no walk out reaches.
+- Acceptance (city soak, 15 min, 500 bots): 0 `[NAV_WEDGED]` lines on a house tile, `failed=0`, and no
+  `how=spell|teleport` while the bot or the exit is on a watcher's screen.
+
 ---
 
 ## 11. Cast (spectator) system

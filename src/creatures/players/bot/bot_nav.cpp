@@ -945,6 +945,13 @@ void BotEngine::noteNavStartedButIdle(BotState& bot) {
 	                (now - rec.since) / 1000);
 	trackNavEvent("nav_wedged", bot, 0, "", bot.townId, "",
 		fmt::format("target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+	// Wedged on a house tile for the second warning running (13 s+): leave the house as a player
+	// would instead of standing there (the guard holds while anyone could see it).
+	if (now - rec.since >= WARN_AFTER_MS + WARN_REPEAT_MS) {
+		if (const auto& t = g_game().map.getTile(bot.currentPos); t && t->getHouse()) {
+			houseExitGuard(bot, "wedged", true, true);
+		}
+	}
 }
 
 // "This leg is finished." Says WHICH of the two ways it finished, because the result struct
@@ -996,6 +1003,19 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		}
 		return false;
 	}
+
+	// Inside a house, any walk to a place outside it first walks to the house's exit position (a
+	// short leg whose door search always finds the house door). Not recursive: the exit is outside.
+	if (const Position houseExit = houseExitLegTarget(bot, target); houseExit.x != 0) {
+		if (s_houseExitLegLast[bot.guid] != houseExit) {
+			s_houseExitLegLast[bot.guid] = houseExit;
+			houseExit60s_.exitLegs++;
+			castLog(bot, fmt::format("PLAN: inside a house -- walking out to its exit ({},{},{}) first, then ({},{},{})",
+				houseExit.x, houseExit.y, houseExit.z, target.x, target.y, target.z));
+		}
+		return planScopedWalk(bot, houseExit, 0);
+	}
+	s_houseExitLegLast.erase(bot.guid);
 
 	// An active hop plan means tiers 1 and 2 have ALREADY been proven not to work for this
 	// target, so re-running them every tick of a 40-tile approach walk would buy nothing and

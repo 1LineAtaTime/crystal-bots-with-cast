@@ -3099,6 +3099,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			const size_t sp = command.find(' ');
 			return forceHouseVisit(bot, sp == std::string::npos ? "" : command.substr(sp + 1));
 		}
+		if (command == "houseexit" || command.rfind("houseexit ", 0) == 0) { //
+			const size_t sp = command.find(' ');
+			return describeHouseExit(bot, sp == std::string::npos ? "" : command.substr(sp + 1));
+		}
 		if (command == "houseinfo" || command.rfind("houseinfo ", 0) == 0) {
 			const size_t sp = command.find(' ');
 			return describeHouseInterior(bot, sp == std::string::npos ? "" : command.substr(sp + 1));

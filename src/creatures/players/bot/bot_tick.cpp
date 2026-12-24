@@ -5701,6 +5701,7 @@ void BotEngine::tick() {
 				for (const auto& [k, v] : s_wt60sBy) {
 					by += fmt::format(" {}={}", k, v);
 				}
+				g_logger().info("{}", houseExitSummary60s()); // always logged (zeros included)
 				g_logger().info("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
 					s_wt60sProbeSkips, s_wtTotalSteps, g_game().isExpertPvp() ? 1 : 0, by);
 				g_logger().info("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
@@ -7113,6 +7114,9 @@ void BotEngine::processBot(BotState& bot) {
 	// the tile the bot is really on. After the teleport / z-change handling above (they clear the
 	// queue themselves) and before the FC machine and the state handler.
 	checkWalkDesync(bot, player);
+
+	// Never in a house a bot does not own, never where no walk out of a house starts (5 s cadence).
+	houseExitGuard(bot, "tick", false);
 
 	// #368 item 3 / #377 item 6: drag a movable solid item off the next walk tile before the step, as a
 	// player would (pushMovableBlocker, bot_liveness.cpp; [MOVE_BLOCKER]). The planner paths through such

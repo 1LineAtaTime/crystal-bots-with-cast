@@ -593,7 +593,13 @@ std::shared_ptr<Tile> Map::canWalkTo(const std::shared_ptr<Creature> &creature, 
 		// PORT(crystal): canary has this in its per-node getPathfindingTile; Crystal's A* node test
 		// is this function (used by getPathMatching), as it was on canary before that refactor.
 		if (const auto &player = creature->getPlayer(); player && player->isBotPlayer()) {
-			flags |= FLAG_IGNOREBLOCKITEM;
+			// Never on a house tile with a solid item on it. A player cannot drag furniture out of a
+			// house (stock Monster::pushItem refuses house tiles too, and the bot pusher routes round them),
+			// so a path through it only stalls at the first piece: a shrine in front of the door wedged bots
+			// inside furnished houses (NAV_WEDGED, "queued nothing").
+			if (!tile || !tile->getHouse() || !tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+				flags |= FLAG_IGNOREBLOCKITEM;
+			}
 			if (tile && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
 				flags |= FLAG_IGNOREBLOCKCREATURE;
 			} else if (const CreatureVector* creatures = tile ? tile->getCreatures() : nullptr; creatures && !creatures->empty()) {

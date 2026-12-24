@@ -744,6 +744,8 @@ bool BotEngine::activateBot(uint32_t guid) {
 	if (!isHouseVisiting(guid) && bedSleepers_.count(guid) == 0) {
 		if (const auto& t = g_game().map.getTile(player->getPosition()); t && t->getHouse()) {
 			s_houseExitPlanner.insert(guid);
+			// ...unless no walk out starts there, or no bot owns the house: it leaves at once.
+			houseExitGuard(bot, "activate", true);
 		}
 	}
 	return true;
@@ -1856,6 +1858,11 @@ bool BotEngine::wakeBot(uint32_t guid) {
 			return false;
 		}
 	}
+
+	// A hibernated bot on a house tile it could not walk out of (or in a house no bot owns) is
+	// moved to the house's exit position before any landing is chosen -- unseen, so the in-view guard
+	// places it like any other wake.
+	houseExitOnWake(bot);
 
 	// #463: a bot a trade delivery has just walked off screen and logged out is not woken again by the
 	// plain proximity offer (round 17: hibernated 16:01:54.661, proximity-woken 0.2 s later). Refused

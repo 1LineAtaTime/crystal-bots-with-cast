@@ -3183,6 +3183,10 @@ struct BotBlindQueryAdapter : BotTileQueryAdapter {
 			return -1;
 		}
 		if (creature->getTile() != tile) {
+			// House furniture is a wall to a bot (Map::canWalkTo's rule; nobody pushes it out of a house).
+			if (tile->getHouse() && tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+				return -1;
+			}
 			const uint32_t flags = FLAG_PATHFINDING | FLAG_IGNOREFIELDDAMAGE | FLAG_IGNOREBLOCKITEM | FLAG_IGNOREBLOCKCREATURE;
 			if (tile->queryAdd(0, creature, 1, flags) != RETURNVALUE_NOERROR) {
 				if (!tempWallPassable || !tileHasTempWall(tile) || tile->hasFlag(TILESTATE_FLOORCHANGE)) {
@@ -9381,6 +9385,36 @@ private:
 	// crystal #75: a bot boxed in inside a house (player furniture round the door) leaves the way any
 	// character can: `alana sio "<own name>"` (House: "Everyone can cast this on themselves").
 	bool escapeHouseBySpell(BotState& bot, const char* why);
+	// house exit guard (bot_house.cpp): a bot stands only in a bot-owned house and only where a walk
+	// out starts. Hibernated -> moved to the house exit before a wake places it (houseExitOnWake); awake ->
+	// `alana sio` (engine teleport if refused) while nobody sees it, else held (houseExitGuard).
+	// `[HOUSE_EXIT] bot= house= reason=boxed|foreign|wedged how=spell|teleport|wake_entry|held|failed why=` + 60s line.
+	static constexpr uint8_t HOUSE_EXIT_OK = 0, HOUSE_EXIT_BOXED = 1, HOUSE_EXIT_FOREIGN = 2, HOUSE_EXIT_WEDGED = 3;
+	static constexpr int64_t HOUSE_EXIT_CHECK_MS = 5000;
+	struct HouseExitStats {
+		uint32_t boxed = 0, foreign = 0, wedged = 0, spell = 0, teleport = 0, wakeEntry = 0, held = 0, failed = 0;
+		uint32_t exitLegs = 0; // planner legs redirected to the house exit (houseExitLegTarget)
+	};
+	static constexpr int64_t HOUSE_EXIT_STILL_MS = 45000;
+	struct HouseExitStill {
+		Position at;
+		int64_t since = 0;
+	};
+	std::unordered_map<uint32_t, HouseExitStill> houseExitStill_;
+	std::unordered_map<uint32_t, Position> s_houseExitLegLast; // last exit a planner leg was redirected to (log once)
+	Position houseExitLegTarget(const BotState& bot, const Position& target) const;
+	HouseExitStats houseExit60s_;
+	uint64_t houseExitTotal_ = 0;
+	std::unordered_map<uint32_t, int64_t> houseExitNextCheck_;
+	std::unordered_map<uint32_t, int64_t> houseExitHeldLogNext_;
+	uint8_t houseExitVerdict(const Position& p, uint32_t& outHouseId) const;
+	static const char* houseExitReasonName(uint8_t verdict);
+	void noteHouseExit(const BotState& bot, uint32_t houseId, uint8_t verdict, const char* how, const char* why,
+		const Position& from, const Position& to);
+	void houseExitOnWake(BotState& bot);
+	void houseExitGuard(BotState& bot, const char* why, bool force, bool wedged = false);
+	std::string houseExitSummary60s();
+	std::string describeHouseExit(const BotState& bot, const std::string& arg) const;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
 	// v3 (#31): a cake lurer with a golem on the hook never gives way to the bot-yield system (bot_event.cpp).
 	bool eventHoldsPlace(uint32_t guid) const;

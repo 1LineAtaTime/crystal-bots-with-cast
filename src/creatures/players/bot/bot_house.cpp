@@ -260,6 +260,81 @@ const std::vector<HouseShrineStand>& houseShrineStands(uint32_t houseId, uint8_t
 	return slot.stands;
 }
 
+// Which tiles of a house floor a character can walk OUT of. Found in a 500-bot soak: house 3207's
+// owner put an imbuing shrine on the only straight tile in front of the front door, and the visit picker
+// (which only checked the stand tile itself) kept placing bots in that room; the boot warm start and the
+// virtual arrival put them there directly. A flood from the house's exit position inward over LIVE tiles
+// (house furniture comes from tile_store, never the OTBM cache): a solid tile is a wall unless it holds
+// an openable door (getDoorTable, the planner's definition), FC and teleport tiles are walls, creatures
+// do not count. 8-neighbour, like a player's own steps (Tibia has no corner rule). Only the entry's floor
+// is answered: another floor of the house is "unknown" (-1), which callers treat as fine.
+struct HouseExitMemo {
+	std::unordered_set<uint64_t> reach; // botTileKey of the house tiles a walk out can start from
+	int64_t builtAt = 0;
+};
+std::unordered_map<uint32_t, HouseExitMemo> s_houseExitMemo; // houseId -> entry floor
+constexpr int64_t HOUSE_EXIT_MEMO_TTL_MS = 300000; // furniture moves rarely; 5 min bounds a rearrangement
+constexpr size_t HOUSE_EXIT_FLOOD_MAX = 4096;      // the biggest house floor is a few hundred tiles
+
+bool houseExitCellPassable(const Position& p, uint32_t houseId) {
+	const auto& tile = g_game().map.getTile(p);
+	if (!tile || !tile->getGround()) {
+		return false;
+	}
+	const auto& house = tile->getHouse();
+	if (!house || house->getId() != houseId) {
+		return false;
+	}
+	if (tile->hasFlag(TILESTATE_FLOORCHANGE) || tile->hasFlag(TILESTATE_TELEPORT)) {
+		return false;
+	}
+	if (!tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+		return true;
+	}
+	if (const auto* items = tile->getItemList()) {
+		for (const auto& item : *items) {
+			if (item && BotEngine::getDoorTable().count(item->getID())) {
+				return true; // a closed door the walk opens
+			}
+		}
+	}
+	return false;
+}
+
+// 1 = a walk out exists, 0 = boxed in, -1 = unknown (not a house tile, no entry, another floor).
+int32_t houseExitReach(uint32_t houseId, const Position& p) {
+	const auto& house = g_game().map.houses.getHouse(houseId);
+	if (!house) {
+		return -1;
+	}
+	const Position entry = house->getEntryPosition();
+	if (entry.x == 0 || entry.z != p.z) {
+		return -1;
+	}
+	const int64_t now = OTSYS_TIME();
+	auto& memo = s_houseExitMemo[houseId];
+	if (memo.builtAt == 0 || now - memo.builtAt >= HOUSE_EXIT_MEMO_TTL_MS) {
+		memo.reach.clear();
+		memo.builtAt = now;
+		std::vector<Position> queue { entry };
+		std::unordered_set<uint64_t> seen { botTileKey(entry) };
+		for (size_t head = 0; head < queue.size() && seen.size() < HOUSE_EXIT_FLOOD_MAX; ++head) {
+			const Position cur = queue[head];
+			for (int32_t dx = -1; dx <= 1; ++dx) {
+				for (int32_t dy = -1; dy <= 1; ++dy) {
+					if (dx == 0 && dy == 0) continue;
+					const Position np(static_cast<uint16_t>(cur.x + dx), static_cast<uint16_t>(cur.y + dy), cur.z);
+					if (!seen.insert(botTileKey(np)).second) continue;
+					if (!houseExitCellPassable(np, houseId)) continue;
+					memo.reach.insert(botTileKey(np));
+					queue.push_back(np);
+				}
+			}
+		}
+	}
+	return memo.reach.count(botTileKey(p)) ? 1 : 0;
+}
+
 } // namespace
 
 // ============================================================================
@@ -489,6 +564,7 @@ bool BotEngine::findBedLogoutSpot(const BotState& bot, bool live, BedLogoutSpot&
 				if (isHouseTileClaimed(bp, bot.guid) || !botBedLogoutGate(bp, houseId, sex, premium, nullptr)) continue;
 				for (const auto& stand : houseStandsAround(bp, houseId)) {
 					if (isHouseTileClaimed(stand, bot.guid)) continue;
+					if (houseExitReach(houseId, stand) == 0) continue; // no walk out of there
 					const int32_t d = houseCheb(stand, from);
 					if (d > BED_LOGOUT_MAX_DIST) continue;
 					if (d < bestDist) {
@@ -603,6 +679,7 @@ std::vector<std::pair<Position, Position>> BotEngine::houseBedSpots(const std::v
 	std::vector<std::pair<Position, Position>> beds;
 	for (const auto& t : idleTiles) {
 		if (isHouseTileClaimed(t, guid) || !houseTileStandable(t, houseId)) continue;
+		if (houseExitReach(houseId, t) == 0) continue; // a bed in a room nobody walks out of
 		for (int dx = -1; dx <= 1; ++dx) {
 			for (int dy = -1; dy <= 1; ++dy) {
 				if (dx == 0 && dy == 0) continue;
@@ -760,6 +837,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 			for (int32_t i = 0; i < n; ++i) {
 				const auto& cand = shrineStands[(start + i) % n];
 				if (isHouseTileClaimed(cand.stand, bot.guid)) continue;
+				if (houseExitReach(houseId, cand.stand) == 0) continue; //
 				run.mode = HouseMode::SHRINE;
 				run.feature = cand.shrine;
 				run.tile = cand.stand;
@@ -799,7 +877,9 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		if (run.mode == HouseMode::IDLE) {
 			std::vector<Position> free;
 			for (const auto& t : floor.idleTiles) {
-				if (!isHouseTileClaimed(t, bot.guid) && houseTileStandable(t, houseId)) {
+				// And only where a walk out of the house starts (the boot warm start and the
+				// virtual arrival put the bot on this tile directly).
+				if (!isHouseTileClaimed(t, bot.guid) && houseTileStandable(t, houseId) && houseExitReach(houseId, t) != 0) {
 					free.push_back(t);
 				}
 			}
@@ -825,7 +905,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 			// the harvested idle list — a cached approximation — was dropping perfectly good ones.
 			std::vector<Position> adjacent;
 			for (const auto& t : houseStandsAround(run.feature, houseId)) {
-				if (!isHouseTileClaimed(t, bot.guid)) {
+				if (!isHouseTileClaimed(t, bot.guid) && houseExitReach(houseId, t) != 0) { //
 					adjacent.push_back(t);
 				}
 			}
@@ -1388,6 +1468,252 @@ bool BotEngine::escapeHouseBySpell(BotState& bot, const char* why) {
 		house->getId(), from.x, from.y, from.z, to.x, to.y, to.z, moved ? 1 : 0, static_cast<int>(res));
 	castLog(bot, fmt::format("HOUSE: boxed in, '{}' -> {}", said, moved ? "out at the door" : "refused"));
 	return moved;
+}
+
+// ============================================================================
+// House exit guard
+// ============================================================================
+//
+// A bot may only ever stand in a BOT-owned house, and only where it can walk out. Two ways out, both a
+// player's own:
+//   * hibernated (a wake about to materialise it): the virtual twin moves it to the house's exit
+//     position before the body appears, so the in-view guard places it as any other wake (nobody can
+//     see a hibernated bot move);
+//   * awake: `alana sio "<own name>"` (house_kick.lua: everyone can cast it on themselves; the house
+//     exit position), only while no real player or cast viewer sees the bot or the exit -- else it
+//     waits (`how=held`) and is re-checked every HOUSE_EXIT_CHECK_MS. A refused spell (level < 8,
+//     exhaust) falls back to the engine teleport, under the same unseen rule.
+// A bot on another floor of a house (the entry floor is the only one the flood answers) is left alone.
+uint8_t BotEngine::houseExitVerdict(const Position& p, uint32_t& outHouseId) const {
+	outHouseId = 0;
+	const auto& tile = g_game().map.getTile(p);
+	const auto house = tile ? tile->getHouse() : nullptr;
+	if (!house) {
+		return HOUSE_EXIT_OK;
+	}
+	outHouseId = house->getId();
+	if (!isBotOwnedHouse(outHouseId)) {
+		return HOUSE_EXIT_FOREIGN;
+	}
+	return houseExitReach(outHouseId, p) == 0 ? HOUSE_EXIT_BOXED : HOUSE_EXIT_OK;
+}
+
+const char* BotEngine::houseExitReasonName(uint8_t verdict) {
+	switch (verdict) {
+		case HOUSE_EXIT_BOXED: return "boxed";
+		case HOUSE_EXIT_FOREIGN: return "foreign";
+		case HOUSE_EXIT_WEDGED: return "wedged";
+		default: return "ok";
+	}
+}
+
+void BotEngine::noteHouseExit(const BotState& bot, uint32_t houseId, uint8_t verdict, const char* how, const char* why,
+	const Position& from, const Position& to) {
+	auto& s = houseExit60s_;
+	if (verdict == HOUSE_EXIT_FOREIGN) s.foreign++;
+	else if (verdict == HOUSE_EXIT_WEDGED) s.wedged++;
+	else s.boxed++;
+	if (std::strcmp(how, "spell") == 0) s.spell++;
+	else if (std::strcmp(how, "teleport") == 0) s.teleport++;
+	else if (std::strcmp(how, "wake_entry") == 0) s.wakeEntry++;
+	else if (std::strcmp(how, "held") == 0) s.held++;
+	else s.failed++;
+	houseExitTotal_++;
+	if (std::strcmp(how, "held") == 0) {
+		int64_t& next = houseExitHeldLogNext_[bot.guid];
+		const int64_t now = OTSYS_TIME();
+		if (now < next) return;
+		next = now + 60000;
+	}
+	g_logger().info("[HOUSE_EXIT] bot='{}' guid={} house={} reason={} how={} why={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid,
+		houseId, houseExitReasonName(verdict), how, why, from.x, from.y, from.z, to.x, to.y, to.z);
+}
+
+// Hibernated: called at the top of wakeBot, before any landing is chosen.
+void BotEngine::houseExitOnWake(BotState& bot) {
+	if (!bot.hibernated || bedSleepers_.count(bot.guid) > 0 || bot.currentPos.x == 0) {
+		return;
+	}
+	uint32_t houseId = 0;
+	const uint8_t verdict = houseExitVerdict(bot.currentPos, houseId);
+	if (verdict == HOUSE_EXIT_OK) {
+		return;
+	}
+	const auto& house = g_game().map.houses.getHouse(houseId);
+	const Position exitPos = house ? house->getEntryPosition() : Position();
+	if (exitPos.x == 0) {
+		return;
+	}
+	const Position from = bot.currentPos;
+	endHouseVisit(bot.guid, "house_exit");
+	s_houseExitPlanner.erase(bot.guid);
+	bot.currentPos = exitPos;
+	bot.lastPos = exitPos;
+	bot.hasWalkTarget = false;
+	bot.currentPOI = nullptr;
+	bot.nextRerollTime = 0;
+	noteHouseExit(bot, houseId, verdict, "wake_entry", "wake", from, exitPos);
+}
+
+// Awake: once per HOUSE_EXIT_CHECK_MS per bot (processBot), and at once from activateBot and from a
+// [NAV_WEDGED] on a house tile. `wedged`: the walk out stood still for 13 s+ although the flood found a
+// way (a disagreement between the flood and the walker): leave the same way rather than stand there.
+void BotEngine::houseExitGuard(BotState& bot, const char* why, bool force, bool wedged) {
+	if (bot.hibernated || bedSleepers_.count(bot.guid) > 0 || s_debugPinned.count(bot.guid) > 0
+	    || pendingRescues_.count(bot.guid) > 0) {
+		return;
+	}
+	const int64_t now = OTSYS_TIME();
+	int64_t& next = houseExitNextCheck_[bot.guid];
+	if (!force && now < next) {
+		return;
+	}
+	next = now + HOUSE_EXIT_CHECK_MS;
+	auto player = bot.getPlayer();
+	if (!player || player->isRemoved()) {
+		return;
+	}
+	const Position from = player->getPosition();
+	uint32_t houseId = 0;
+	uint8_t verdict = houseExitVerdict(from, houseId);
+	if (houseId == 0) {
+		houseExitStill_.erase(bot.guid);
+		return;
+	}
+	// Standing still inside a house with no visit (and no event run) for HOUSE_EXIT_STILL_MS: whatever it
+	// is trying to do, it is not getting out (a hunt route or a town walk that cannot open the house door).
+	if (verdict == HOUSE_EXIT_OK && !wedged) {
+		auto& st = houseExitStill_[bot.guid];
+		// Only a bot that WANTS to move counts: one with a walk, a planner walk, a route or a hunt/travel to
+		// do. A bot dwelling at an NPC or a POI that happens to stand on a house tile (shop houses), or on a
+		// visit / event run, restarts the clock (after a dwell_end the exit planner gets its full window).
+		const bool wantsToMove = bot.state != BotAIState::DWELLING
+			&& (bot.hasWalkTarget || !bot.pendingNavDest.empty() || bot.followingCityRoute
+		        || s_plannerWalk.count(bot.guid) > 0 || bot.state == BotAIState::HUNTING
+		        || bot.state == BotAIState::TRAVELING);
+		if (st.at != from || !wantsToMove || isHouseVisiting(bot.guid) || isEventRunning(bot.guid)) {
+			st.at = from;
+			st.since = now;
+		} else if (now - st.since >= HOUSE_EXIT_STILL_MS) {
+			wedged = true;
+			why = "still";
+		}
+	}
+	if (verdict == HOUSE_EXIT_OK && wedged) {
+		verdict = HOUSE_EXIT_WEDGED;
+	}
+	if (verdict == HOUSE_EXIT_OK) {
+		return;
+	}
+	const auto& house = g_game().map.houses.getHouse(houseId);
+	const Position exitPos = house ? house->getEntryPosition() : Position();
+	if (exitPos.x == 0) {
+		return;
+	}
+	refreshAnchorsIfStale(100);
+	const bool selfCam = player->getCastViewerCount() > 0;
+	if (selfCam || rescueWatched(from, from, false) || rescueWatched(exitPos, from, false)) {
+		noteHouseExit(bot, houseId, verdict, "held", why, from, exitPos);
+		return;
+	}
+	endHouseVisit(bot.guid, "house_exit");
+	s_houseExitPlanner.erase(bot.guid);
+	const char* how = "spell";
+	if (!escapeHouseBySpell(bot, why)) {
+		how = BOT_RESCUE_TELEPORT(bot, player, exitPos, false) == RETURNVALUE_NOERROR ? "teleport" : "failed";
+	}
+	const Position to = player->getPosition();
+	if (to != from) {
+		bot.currentPos = to;
+		bot.lastPos = to;
+		syncTownIdToPos(bot);
+	}
+	clearPlannerWalk(bot.guid);
+	bot.hasWalkTarget = false;
+	bot.pendingNavDest.clear();
+	bot.followingCityRoute = false;
+	bot.currentPOI = nullptr;
+	bot.pathFailCount = 0;
+	if (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING) {
+		bot.state = BotAIState::IDLE;
+		bot.nextRerollTime = 0;
+	}
+	noteHouseExit(bot, houseId, verdict, how, why, from, to);
+}
+
+// The planner's walk out of a house: a bot inside house H walking to anywhere outside H first walks to
+// H's exit position (a short same-floor leg, so the door BFS always finds the house door). Without it a far
+// target went to the floor-hop tier, whose door search did not reach that far: the leg was built with
+// 0 doors, A* could not pass the closed house door, and the bot stood there ("queued nothing").
+// Unset = not applicable (not in a house, walking within it, another floor, or no walk out from here).
+Position BotEngine::houseExitLegTarget(const BotState& bot, const Position& target) const {
+	const auto& tile = g_game().map.getTile(bot.currentPos);
+	const auto house = tile ? tile->getHouse() : nullptr;
+	if (!house) {
+		return {};
+	}
+	const Position e = house->getEntryPosition();
+	if (e.x == 0 || e.z != bot.currentPos.z || e == target) {
+		return {};
+	}
+	if (const auto& tt = g_game().map.getTile(target); tt && tt->getHouse() == house) {
+		return {}; // a walk inside the house (a visit's own tile)
+	}
+	if (houseExitReach(house->getId(), bot.currentPos) != 1) {
+		return {};
+	}
+	return e;
+}
+
+std::string BotEngine::houseExitSummary60s() {
+	const auto& s = houseExit60s_;
+	std::string out = fmt::format("[HOUSE_EXIT] 60s boxed={} foreign={} wedged={} spell={} teleport={} wakeEntry={} held={} failed={} exitLegs={} | total={} memo={}",
+		s.boxed, s.foreign, s.wedged, s.spell, s.teleport, s.wakeEntry, s.held, s.failed, s.exitLegs, houseExitTotal_, s_houseExitMemo.size());
+	houseExit60s_ = HouseExitStats {};
+	return out;
+}
+
+// `/cavebot <bot> houseexit [x,y,z]`: the guard's verdict for the bot's tile (or a given one), no action.
+std::string BotEngine::describeHouseExit(const BotState& bot, const std::string& arg) const {
+	if (arg == "scan") {
+		// Every indexed bot house, entry floor: how many standable harvested idle tiles have no walk out (the picker
+		// skips them now). Builds every house's memo once.
+		uint32_t houses = 0, tiles = 0, boxed = 0, boxedHouses = 0;
+		std::string first;
+		for (const auto& [houseId, interior] : houseInteriors_) {
+			if (!isBotOwnedHouse(houseId) || interior.entry.x == 0) continue;
+			const auto fit = interior.floors.find(interior.entry.z);
+			if (fit == interior.floors.end()) continue;
+			houses++;
+			uint32_t hb = 0;
+			for (const auto& t : fit->second.idleTiles) {
+				// Only tiles a bot can stand on today (live furniture covers many harvested OTBM tiles).
+				if (!houseTileStandable(t, houseId, true)) continue;
+				tiles++;
+				if (houseExitReach(houseId, t) == 0) {
+					boxed++;
+					if (hb++ == 0 && first.size() < 600) {
+						first += fmt::format(" {}:({},{},{})", houseId, t.x, t.y, t.z);
+					}
+				}
+			}
+			if (hb > 0) boxedHouses++;
+		}
+		return fmt::format("[HOUSE_EXIT] scan houses={} idleTiles={} boxed={} boxedHouses={} first:{}", houses, tiles, boxed, boxedHouses,
+			first);
+	}
+	Position p = bot.currentPos;
+	int x = 0, y = 0, z = 0;
+	if (!arg.empty() && std::sscanf(arg.c_str(), "%d,%d,%d", &x, &y, &z) == 3) {
+		p = Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
+	}
+	uint32_t houseId = 0;
+	const uint8_t verdict = houseExitVerdict(p, houseId);
+	const auto& house = houseId ? g_game().map.houses.getHouse(houseId) : nullptr;
+	const Position e = house ? house->getEntryPosition() : Position();
+	return fmt::format("[HOUSE_EXIT] at=({},{},{}) house={} botOwned={} reach={} verdict={} exit=({},{},{})", p.x, p.y, p.z, houseId,
+		houseId && isBotOwnedHouse(houseId) ? "yes" : "no", houseId ? houseExitReach(houseId, p) : -1, houseExitReasonName(verdict),
+		e.x, e.y, e.z);
 }
 
 // ============================================================================
