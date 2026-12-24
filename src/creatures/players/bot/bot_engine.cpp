@@ -3735,6 +3735,9 @@ void BotEngine::doPopulationManagement() {
 
 	if (engineStartTime_ == 0) engineStartTime_ = now;
 
+	// The roam / wake-density limits follow the curve (s_roamCurve; inert while the curve is off).
+	updateRoamCurve(now);
+
 	// config.lua botPopulationTimeOfDay. Off (the default) = everything below, unchanged.
 	if (g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY)) {
 		doTimeOfDayPopulation(now);
@@ -3924,6 +3927,13 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		// Guild forcefield with no stone storage (adventurers_guild.lua error) before this check.
 		if (bot.advStoneActive || isOnAdvStoneIsland(bot.currentPos) || bot.partyHuntId != 0 || isHouseVisiting(bot.guid)
 		    || isShrineVisiting(bot.guid) || isEventRunning(bot.guid) || isFishing(bot.guid)) {
+			continue;
+		}
+		// Nor an ambient roamer. It is staged just off a player's screen, so the in-view guard
+		// below does not hold it, and logging it out there wasted every injection at a low hour
+		// (injected, removed 3 s later, the next one injected 4 s after that). A roamer leaves through
+		// its own session end (walk-off, then hibernate), after which it is an ordinary candidate.
+		if (s_roam.count(bot.guid) > 0) {
 			continue;
 		}
 		if (s_debugPinned.count(bot.guid) > 0) {

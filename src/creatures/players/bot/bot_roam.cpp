@@ -907,12 +907,15 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 	if (!enabled) return;
 	if (currentAnchors_.empty() && roamDebugAnchor_.x == 0) return;
 
-	const int32_t reserve = std::max(0, static_cast<int32_t>(g_configManager().getNumber(BOT_ROAM_RESERVE_SLOTS)));
+	// The *Now() accessors are the config values while the time-of-day curve is off, the
+	// hour-scaled ones while it is on. A lowered limit only stops injection here; surplus roamers
+	// leave through their normal session_ttl walk-off.
+	const int32_t reserve = std::max(0, static_cast<int32_t>(botRoamReserveSlotsNow()));
 	const int32_t perCluster = std::min(
-		std::max(0, static_cast<int32_t>(g_configManager().getNumber(BOT_ROAM_TARGET_PER_CLUSTER))),
+		std::max(0, static_cast<int32_t>(botRoamTargetPerClusterNow())),
 		reserve > 0 ? reserve : 0);
 	if (perCluster <= 0) return;
-	const int32_t maxTotal = std::max(0, static_cast<int32_t>(g_configManager().getNumber(BOT_ROAM_MAX_TOTAL)));
+	const int32_t maxTotal = std::max(0, static_cast<int32_t>(botRoamMaxTotalNow()));
 	if (maxTotal > 0 && static_cast<int32_t>(s_roam.size()) >= maxTotal) return;
 
 	const int64_t interval = std::max<int64_t>(500, g_configManager().getNumber(BOT_ROAM_INJECT_INTERVAL_MS));
@@ -1135,6 +1138,12 @@ std::string BotEngine::buildRoamReport() {
 		g_configManager().getNumber(BOT_ROAM_RADIUS),
 		s_roam.size(), s_roamLedger.size(), roamRegions_.size(),
 		roamReachHits_, roamReachMisses_);
+	if (s_roamCurve.on) {
+		out += fmt::format("  time-of-day curve: hour {:02d}:{:02d}{} frac={:.3f} -> reserve={} target/cluster={} "
+			"maxTotal={} density caps={}/{}/{}\n", s_roamCurve.hour, s_roamCurve.minute, s_roamCurve.fakeHour ? " (fake)" : "",
+			s_roamCurve.frac, s_roamCurve.reserve, s_roamCurve.perCluster, s_roamCurve.maxTotal,
+			s_roamCurve.caps[0], s_roamCurve.caps[1], s_roamCurve.caps[2]);
+	}
 
 	if (roamDebugAnchor_.x > 0) {
 		out += fmt::format("  debug anchor: ({},{},{})\n",
@@ -1271,4 +1280,83 @@ void BotEngine::tickRoamCastDigest(int64_t nowMs) {
 		}
 		it = drop ? roamCastLast_.erase(it) : std::next(it);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Roam curve (see BotRoamCurve, bot_engine_impl.hpp)
+// ---------------------------------------------------------------------------
+
+// From doPopulationManagement, every tick; recomputes at most once a second. Curve off: a no-op
+// unless the curve was on until now (one "off" line, then the accessors read config.lua again).
+// [ROAM_CURVE] on every change of the scaled limits and every 60 s while on.
+void BotEngine::updateRoamCurve(int64_t now) {
+	if (!g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY)) {
+		if (s_roamCurve.on) {
+			s_roamCurve = BotRoamCurve {};
+			s_roamCurveNextMs = 0;
+			g_logger().info("[ROAM_CURVE] off: roam and density limits back to config.lua");
+		}
+		return;
+	}
+	if (s_roamCurve.on && now < s_roamCurveNextMs) {
+		return;
+	}
+	s_roamCurveNextMs = now + 1000;
+
+	const uint32_t loaded = countTotalBots();
+	const BotPopulationTarget t = botPopulationTarget(loaded);
+	BotRoamCurve c;
+	c.on = true;
+	c.hour = t.hour;
+	c.minute = t.minute;
+	c.fakeHour = t.fakeHour;
+	c.pct = t.pct;
+	c.target = t.target;
+	c.loaded = loaded;
+	c.frac = loaded > 0 ? std::clamp(static_cast<double>(t.target) / static_cast<double>(loaded), 0.0, 1.0) : 1.0;
+	c.perCluster = botRoamCurveScale(g_configManager().getNumber(BOT_ROAM_TARGET_PER_CLUSTER), c.frac);
+	c.maxTotal = botRoamCurveScale(g_configManager().getNumber(BOT_ROAM_MAX_TOTAL), c.frac);
+	c.reserve = botRoamCurveScale(g_configManager().getNumber(BOT_ROAM_RESERVE_SLOTS), c.frac);
+	c.caps[0] = static_cast<uint32_t>(botRoamCurveScale(pctOfBotTotal(BOT_DENSITY_CAP_INNER_LIMIT_PCT), c.frac));
+	c.caps[1] = static_cast<uint32_t>(botRoamCurveScale(pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT), c.frac));
+	c.caps[2] = static_cast<uint32_t>(botRoamCurveScale(pctOfBotTotal(BOT_DENSITY_CAP_OUTER_LIMIT_PCT), c.frac));
+
+	const bool changed = !s_roamCurve.on || c.perCluster != s_roamCurve.perCluster || c.maxTotal != s_roamCurve.maxTotal
+		|| c.reserve != s_roamCurve.reserve || c.caps != s_roamCurve.caps || c.hour != s_roamCurve.hour;
+	// Not keyed on `target`: it moves every second of the boot ramp as bots register (loaded grows)
+	// while the fraction, and so every limit, stays put.
+	s_roamCurve = c;
+	if (!changed && now - s_roamCurveLogMs < 60000) {
+		return;
+	}
+	s_roamCurveLogMs = now;
+
+	// What a player sees: awake (non-hibernated) bots and roamers summed over the anchor clusters'
+	// rings (the same counts the density gate reads), plus the server-wide totals.
+	std::array<uint32_t, 3> nearAwake { 0, 0, 0 }, nearRoam { 0, 0, 0 };
+	for (const auto &cl : currentAnchors_) {
+		for (int r = 0; r < 3; ++r) {
+			nearAwake[r] += cl.counts[r];
+			nearRoam[r] += cl.roamCounts[r];
+		}
+	}
+	uint32_t awake = 0;
+	for (const auto &bot : bots_) {
+		if (bot.active && !bot.hibernated) {
+			awake++;
+		}
+	}
+	g_logger().info("[ROAM_CURVE] hour={:02d}:{:02d}{} pct={} target={}/{} frac={:.3f} perCluster={}/{} maxTotal={}/{} "
+	                "reserve={}/{} caps={}/{}/{} (base {}/{}/{}) | online={} awake={} roamers={} clusters={} "
+	                "near=[{},{},{}] roamNear=[{},{},{}]{}",
+	                c.hour, c.minute, c.fakeHour ? " (fake)" : "", c.pct, c.target, c.loaded, c.frac,
+	                c.perCluster, g_configManager().getNumber(BOT_ROAM_TARGET_PER_CLUSTER),
+	                c.maxTotal, g_configManager().getNumber(BOT_ROAM_MAX_TOTAL),
+	                c.reserve, g_configManager().getNumber(BOT_ROAM_RESERVE_SLOTS),
+	                c.caps[0], c.caps[1], c.caps[2],
+	                pctOfBotTotal(BOT_DENSITY_CAP_INNER_LIMIT_PCT), pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT),
+	                pctOfBotTotal(BOT_DENSITY_CAP_OUTER_LIMIT_PCT),
+	                countActiveBots(), awake, s_roam.size(), currentAnchors_.size(),
+	                nearAwake[0], nearAwake[1], nearAwake[2], nearRoam[0], nearRoam[1], nearRoam[2],
+	                changed ? " (change)" : "");
 }

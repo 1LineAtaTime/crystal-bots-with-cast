@@ -1325,6 +1325,59 @@ static inline uint32_t pctOfBotTotal(const ConfigKey_t pctKey) {
 }
 
 // ============================================================================
+// Roam curve: with the time-of-day population on (botPopulationTimeOfDay), the ambient-roam
+// limits (botRoamTargetPerCluster, botRoamMaxTotal, botRoamReserveSlots) and the near-player wake
+// density caps (inner/mid/outer) scale by the hour's fraction = hour target / loaded bots (loaded =
+// botPlayersOnline whenever the DB holds that many). A positive limit never scales below 1, so a town
+// always keeps one roamer and one wake slot per ring; 0 stays 0 (botRoamMaxTotal 0 = no limit, outer
+// cap 0 = band mode). Refreshed once a second by BotEngine::updateRoamCurve (bot_roam.cpp) from
+// doPopulationManagement. Curve off: `on` is false and every accessor below returns exactly the
+// expression it replaced, so behaviour is byte-identical. A lowered limit only stops NEW roamers and
+// wakes: a roamer already out keeps its session and leaves through the normal session_ttl walk-off
+// (off-screen first), so nobody is pulled off a player's screen.
+// ============================================================================
+struct BotRoamCurve {
+	bool on = false;
+	int hour = 0;
+	int minute = 0;
+	bool fakeHour = false;
+	int32_t pct = 100;
+	int32_t target = 0;
+	uint32_t loaded = 0;
+	double frac = 1.0;
+	int64_t perCluster = 0;  // scaled botRoamTargetPerCluster (still min()'d with the reserve)
+	int64_t maxTotal = 0;
+	int64_t reserve = 0;
+	std::array<uint32_t, 3> caps = { 0, 0, 0 };  // scaled density inner / mid / outer limits
+};
+inline BotRoamCurve s_roamCurve;
+inline int64_t s_roamCurveNextMs = 0;
+inline int64_t s_roamCurveLogMs = 0;
+
+// A configured limit scaled by the hour's fraction: <= 0 unchanged, otherwise at least 1; a full
+// hour (frac >= 1) returns the configured value itself.
+inline int64_t botRoamCurveScale(int64_t base, double frac) {
+	if (base <= 0 || frac >= 1.0) {
+		return base;
+	}
+	return std::max<int64_t>(1, std::llround(static_cast<double>(base) * frac));
+}
+
+inline int64_t botRoamReserveSlotsNow() {
+	return s_roamCurve.on ? s_roamCurve.reserve : g_configManager().getNumber(BOT_ROAM_RESERVE_SLOTS);
+}
+inline int64_t botRoamTargetPerClusterNow() {
+	return s_roamCurve.on ? s_roamCurve.perCluster : g_configManager().getNumber(BOT_ROAM_TARGET_PER_CLUSTER);
+}
+inline int64_t botRoamMaxTotalNow() {
+	return s_roamCurve.on ? s_roamCurve.maxTotal : g_configManager().getNumber(BOT_ROAM_MAX_TOTAL);
+}
+// ring 0/1/2 = inner/mid/outer; pctKey is that ring's *_LIMIT_PCT key (used as is when the curve is off).
+static inline uint32_t botDensityLimitNow(int ring, const ConfigKey_t pctKey) {
+	return s_roamCurve.on ? s_roamCurve.caps[ring] : pctOfBotTotal(pctKey);
+}
+
+// ============================================================================
 // Engine-local constants and pure helpers (BOT_NAV_REALISM Phase 11).
 //
 // These were anonymous-namespace blocks inside bot_engine.cpp. They are shared
@@ -10358,6 +10411,7 @@ private:
 	// Population scheduling
 	void doPopulationManagement();
 	void doTimeOfDayPopulation(int64_t now); // bot_engine.cpp
+	void updateRoamCurve(int64_t now); // bot_roam.cpp: s_roamCurve + [ROAM_CURVE]
 
 	// Autonomous activity reroll
 	void doActivityReroll(BotState& bot);

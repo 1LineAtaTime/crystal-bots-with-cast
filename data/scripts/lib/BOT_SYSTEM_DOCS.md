@@ -75,8 +75,9 @@ This is a concise operator/user reference. For day-to-day setup see the repo
   default curve is 15 % at 5:00 and 100 % 19:00-20:29), never below `botPopulationMinOnline`
   (capped at the loaded count). Off = every loaded bot online, as before. A logout is a true
   offline (`deactivateBot`) of a bot BETWEEN tasks: IDLE/DWELLING and not on an Adventurer's Stone
-  trip (or its island), a party hunt, a house / shrine / event visit or fishing; never a pinned
-  bot, a guild-assist ally or a bot a player sees (guard); hibernated bots first. So a lower
+  trip (or its island), a party hunt, a house / shrine / event visit, fishing or an ambient-roam
+  session; never a pinned bot, a guild-assist ally or a bot a player sees (guard);
+  hibernated bots first. So a lower
   target is reached as bots finish what they are doing, like players logging off after a hunt
   (measured, 500 loaded: a jump from 65 % to the 5 am floor went 325 -> 211 in 2 min, then
   ~8 bots/min as hunts ended; the real curve moves a few % per hour). A login skips a bot whose
@@ -86,6 +87,19 @@ This is a concise operator/user reference. For day-to-day setup see the repo
   online= loaded=` on every target change and every 5 min, plus `[BOT_POP] activated=|deactivated=`
   per pass. `/cavebot schedule status` shows the same; `/cavebot schedule hour <0-23>|off` pins a
   fake hour for tests (runtime only).
+  - **What a player sees follows the curve too.** With the curve on, the ambient-roam limits
+    (`botRoamTargetPerCluster`, `botRoamMaxTotal`, `botRoamReserveSlots`) and the near-player wake
+    density caps (inner/mid/outer) are multiplied by the hour's fraction = hour target / loaded bots
+    (rounded; a positive limit never below 1, so a town always keeps one roamer per cluster; 0 stays
+    0). At 500 loaded with the default curve: 5:00 (15 %) = 1 roamer per cluster, 4 total, caps 1/2,
+    12:00 (60 %) = 2 per cluster, 14 total, caps 2/6; 19:00 (100 %) = the configured 3 / 24 / 3/10.
+    A lowered limit only stops NEW roamers and wakes: a roamer already out keeps its session and
+    leaves through the normal `session_ttl` walk-off (off-screen first, `botRoamSessionMaxMs`), so
+    nobody is pulled off a player's screen and the drop is gradual. Curve off = config values,
+    unchanged. Journal `[ROAM_CURVE] hour= pct= target= frac= perCluster=/base maxTotal=/base
+    reserve=/base caps=i/m/o (base ...) | online= awake= roamers= near=[i,m,o] roamNear=[i,m,o]` on
+    every change and every 60 s; `/cavebot roam` shows the scaled limits. No session/goodbye lines:
+    bots still leave only through the paths above.
 - **`botPlayersShowAsOnline`** — whether bots (awake or hibernated) count toward
   the displayed online list / player count.
 - Loading is **stratified** (evenly sampled), not "first N", so any
@@ -2414,6 +2428,10 @@ a cast on stage where the player actually is.
 slots per ring, and the organic arm of the cap subtracts them, so ordinary proximity wakes keep
 their full budget. At the live config that means inner 3+3 and mid 10+3, of which at most 3 are
 roamers.
+
+**Time of day.** With `botPopulationTimeOfDay = true` the roam limits and the density caps
+scale with the hour's population fraction (minimum 1 roamer per cluster); see the time-of-day population
+entry in §2 and the `[ROAM_CURVE]` line.
 
 There is **no new `BotAIState`** — a roamer is an ordinary IDLE/DWELLING bot to every other
 subsystem, which is what gives it combat, chat, supply and hibernation for free. The session lives

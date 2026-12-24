@@ -1027,6 +1027,10 @@ botMaxLevel = 1800
 -- the first botBootWarmStartWindowSec after startup fill without the limit). Only bots between tasks
 -- log out (a lower target is reached as hunts and trips end), hibernated ones first, never one a
 -- player sees. Journal [BOT_POP]; test: /cavebot schedule hour <0-23>|off.
+-- While on, the ambient-roam limits (botRoamTargetPerCluster, botRoamMaxTotal,
+-- botRoamReserveSlots) and the density caps (botDensityCap*LimitPct) scale by the hour's fraction
+-- (hour target / loaded bots), never below 1 roamer per cluster; roamers already out finish their
+-- session. Journal [ROAM_CURVE].
 botPopulationTimeOfDay = false
 botPopulationHourlyPct = "60,45,32,22,17,15,17,22,30,38,46,54,60,64,68,72,78,85,93,100,100,92,82,72"
 botPopulationMinOnline = 0
@@ -1112,6 +1116,7 @@ botRoamReserveSlots = 3
 -- one). Effective value is min(this, botRoamReserveSlots) — a higher number would only produce
 -- permanently-gated attempts and noisy telemetry.
 botRoamTargetPerCluster = 3
+-- These three limits (and the density caps) scale with the hour when botPopulationTimeOfDay is on.
 botRoamMaxTotal = 24
 -- Leg destinations come from within this many tiles of the player; floors each way.
 botRoamRadius = 20

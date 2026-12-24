@@ -226,9 +226,10 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 	const int32_t innerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_INNER_RADIUS));
 	const int32_t midRadius   = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
 	const int32_t outerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_OUTER_RADIUS));
-	const uint32_t innerLimit = pctOfBotTotal(BOT_DENSITY_CAP_INNER_LIMIT_PCT);
-	const uint32_t midLimit   = pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT);
-	const uint32_t outerLimit = pctOfBotTotal(BOT_DENSITY_CAP_OUTER_LIMIT_PCT);
+	// hour-scaled while the time-of-day curve is on (s_roamCurve), else exactly pctOfBotTotal.
+	const uint32_t innerLimit = botDensityLimitNow(0, BOT_DENSITY_CAP_INNER_LIMIT_PCT);
+	const uint32_t midLimit   = botDensityLimitNow(1, BOT_DENSITY_CAP_MID_LIMIT_PCT);
+	const uint32_t outerLimit = botDensityLimitNow(2, BOT_DENSITY_CAP_OUTER_LIMIT_PCT);
 
 	// outerLimitPct=0 → hard no-wake zone beyond midRadius of EVERY anchor: liveness
 	// concentrates within midRadius of where players actually are. Measured against
@@ -301,7 +302,7 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 		// arms — mixing that with nearest-anchor geometry would index one array under two
 		// different partitions.
 		const uint32_t reserve = roamWake
-			? static_cast<uint32_t>(std::max<int64_t>(0, g_configManager().getNumber(BOT_ROAM_RESERVE_SLOTS)))
+			? static_cast<uint32_t>(std::max<int64_t>(0, botRoamReserveSlotsNow()))
 			: 0u;
 		auto organic = [&](int ring) -> uint32_t {
 			// Clamped: an underflow here would wrap to ~4 billion and silently disable the cap.
