@@ -33,7 +33,7 @@ function Creature:onTargetCombat(target)
 		if self:isMonster() then
 			local isProtected = target:kv():get("combat-protection") or 0
 
-			if target:getIp() == 0 then -- If player is disconnected, monster shall ignore to attack the player
+			if target:getIp() == 0 and not target:isBotPlayer() then -- If player is disconnected, monster shall ignore to attack the player
 				if target:isPzLocked() then
 					return true
 				end
