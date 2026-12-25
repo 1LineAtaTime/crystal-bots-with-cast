@@ -498,6 +498,11 @@ function botShutdown.onShutdown()
 		.. "ON DUPLICATE KEY UPDATE `config_value` = '1'"
 	)
 	logger.info("[BotManager] Bot states saved. Restore flag set for next boot.")
+
+	-- Nobody is online on a server that is down.
+	db.query(string.format(
+		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s)",
+		BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql()))
 	return true
 end
 

@@ -12550,7 +12550,10 @@ void Player::onCreatureAppear(const std::shared_ptr<Creature> &creature, bool is
 
 		g_game().changePlayerSpeed(static_self_cast<Player>(), 0);
 		g_game().checkSpecialTiles(static_self_cast<Player>());
-		IOLoginData::updateOnlineStatus(guid, true);
+		// With botPlayersShowAsOnline, bot_manager.lua keeps the rows of all bots, awake or asleep.
+		if (!isBotPlayer() || !g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE)) {
+			IOLoginData::updateOnlineStatus(guid, true);
+		}
 	}
 }
 
@@ -12585,7 +12588,9 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature> &creature, bool is
 		}
 
 		closeShopWindow();
-		IOLoginData::updateOnlineStatus(guid, false);
+		if (!isBotPlayer() || !g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE)) {
+			IOLoginData::updateOnlineStatus(guid, false);
+		}
 		// PERF FIX (2026-05-26): skip savePlayer for bot players during hibernate.
 		// Bot hibernate calls removeCreature(player, false) → onRemoveCreature with
 		// isLogout=false. The save here was firing a ~15-20 query sync sequence
