@@ -10521,7 +10521,7 @@
 	<item id="3430" article="a" name="copper shield">
 		<attribute key="primarytype" value="shields" />
 		<attribute key="weaponType" value="shield" />
-		<attribute key="defense" value="19" />
+		<attribute key="defense" value="25" />
 		<attribute key="weight" value="6300" />
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="shield" />
@@ -10694,7 +10694,7 @@
 	<item id="3442" article="a" name="tempest shield">
 		<attribute key="primarytype" value="shields" />
 		<attribute key="weaponType" value="shield" />
-		<attribute key="defense" value="36" />
+		<attribute key="defense" value="47" />
 		<attribute key="weight" value="5100" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="elemental protection death" value="3" />
@@ -20635,7 +20635,7 @@
 	<item id="7460" article="a" name="norse shield">
 		<attribute key="primarytype" value="shields" />
 		<attribute key="weaponType" value="shield" />
-		<attribute key="defense" value="28" />
+		<attribute key="defense" value="37" />
 		<attribute key="weight" value="4100" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="elemental protection death" value="3" />
@@ -25256,7 +25256,7 @@
 		<attribute key="primarytype" value="shields" />
 		<attribute key="description" value="A sturdy shield made of old meat" />
 		<attribute key="weaponType" value="shield" />
-		<attribute key="defense" value="10" />
+		<attribute key="defense" value="13" />
 		<attribute key="weight" value="500" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="elemental protection death" value="3" />
@@ -44492,7 +44492,7 @@
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="50" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="axe" />
+			<attribute key="weaponType" value="club" />
 		</attribute>
 	</item>
 	<item id="22172" article="an" name="ogre choppa">
@@ -76598,7 +76598,7 @@
 			<attribute key="avatar of steel" value="cooldown">
 				<attribute key="value" value="900000" />
 			</attribute>
-			<attribute key="fierce beserk" value="critical extra damage">
+			<attribute key="fierce berserk" value="critical extra damage">
 				<attribute key="value" value="800" />
 			</attribute>
 		</attribute>
@@ -77451,7 +77451,7 @@
 		</attribute>
 		<attribute key="augments" value="1">
 			<attribute key="wrath of nature" value="base">
-				<attribute key="value" value="8" />
+				<attribute key="value" value="800" />
 			</attribute>
 		</attribute>
 		<attribute key="script" value="moveevent">
@@ -83242,7 +83242,7 @@
 		<attribute key="skillclub" value="2" />
 		<attribute key="absorbpercentphysical" value="3" />
 		<attribute key="absorbpercentdeath" value="6" />
-		<attribute key="weight" value="2600" />
+		<attribute key="weight" value="2400" />
 		<attribute key="augments" value="1">
 			<attribute key="front sweep" value="ManaLeech">
 				<attribute key="value" value="300" />
@@ -83288,7 +83288,7 @@
 		<attribute key="magiclevelpoints" value="2" />
 		<attribute key="absorbpercentphysical" value="2" />
 		<attribute key="absorbpercentdeath" value="6" />
-		<attribute key="weight" value="1500" />
+		<attribute key="weight" value="1600" />
 		<attribute key="augments" value="1">
 			<attribute key="energy wave" value="ManaLeech">
 				<attribute key="value" value="400" />
@@ -83310,7 +83310,7 @@
 		<attribute key="magiclevelpoints" value="2" />
 		<attribute key="healingmagiclevelpoints" value="1" />
 		<attribute key="absorbpercentphysical" value="2" />
-		<attribute key="absorbpercentdeath" value="2" />
+		<attribute key="absorbpercentdeath" value="5" />
 		<attribute key="weight" value="1500" />
 		<attribute key="augments" value="1">
 			<attribute key="terra wave" value="ManaLeech">
@@ -83653,16 +83653,15 @@
 		<attribute key="defense" value="31" />
 		<attribute key="skillaxe" value="3" />
 		<attribute key="weight" value="6700" />
-		<attribute key="weight" value="6400" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="mana leech" value="3" />
 			<attribute key="life leech" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -83676,16 +83675,15 @@
 		<attribute key="defense" value="31" />
 		<attribute key="skillaxe" value="3" />
 		<attribute key="weight" value="6700" />
-		<attribute key="weight" value="6400" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="mana leech" value="3" />
 			<attribute key="critical hit" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -83699,16 +83697,15 @@
 		<attribute key="defense" value="31" />
 		<attribute key="skillaxe" value="3" />
 		<attribute key="weight" value="6700" />
-		<attribute key="weight" value="6400" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="life leech" value="3" />
 			<attribute key="critical hit" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -83723,16 +83720,15 @@
 		<attribute key="extradef" value="3" />
 		<attribute key="skillaxe" value="4" />
 		<attribute key="weight" value="8500" />
-		<attribute key="weight" value="6400" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="mana leech" value="3" />
 			<attribute key="life leech" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -83747,16 +83743,15 @@
 		<attribute key="extradef" value="3" />
 		<attribute key="skillaxe" value="4" />
 		<attribute key="weight" value="8500" />
-		<attribute key="weight" value="6400" />
 		<attribute key="imbuementslot" value="1">
 			<attribute key="mana leech" value="3" />
 			<attribute key="critical hit" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -83774,12 +83769,12 @@
 		<attribute key="imbuementslot" value="1">
 			<attribute key="life leech" value="3" />
 			<attribute key="critical hit" value="3" />
-			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300" />
 			<attribute key="unproperly" value="true" />
-			<attribute key="weaponType" value="sword" />
+			<attribute key="weaponType" value="axe" />
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -86559,9 +86554,9 @@
 		<attribute key="absorbpercentphysical" value="3" />
 		<attribute key="absorbpercentice" value="6" />
 		<attribute key="weight" value="3200" />
-		<attribute key="imbuementslot" value="1">
+		<attribute key="imbuementslot" value="2">
 			<attribute key="mana leech" value="3" />
-			<attribute key="skillboost fist" value="3" />
+			<attribute key="skillboost distance" value="3" />
 		</attribute>
 		<attribute key="augments" value="1">
 			<attribute key="ethereal spear" value="base">
@@ -86585,7 +86580,7 @@
 		<attribute key="absorbpercentphysical" value="2" />
 		<attribute key="absorbpercentice" value="5" />
 		<attribute key="weight" value="1400" />
-		<attribute key="imbuementslot" value="1">
+		<attribute key="imbuementslot" value="2">
 			<attribute key="mana leech" value="3" />
 			<attribute key="skillboost fist" value="3" />
 		</attribute>
@@ -86608,6 +86603,15 @@
 		<attribute key="skillaxe" value="3" />
 		<attribute key="absorbpercentphysical" value="4" />
 		<attribute key="weight" value="14800" />
+		<attribute key="imbuementslot" value="2">
+			<attribute key="life leech" value="3" />
+			<attribute key="elemental protection death" value="3" />
+			<attribute key="elemental protection earth" value="3" />
+			<attribute key="elemental protection fire" value="3" />
+			<attribute key="elemental protection ice" value="3" />
+			<attribute key="elemental protection energy" value="3" />
+			<attribute key="elemental protection holy" value="3" />
+		</attribute>
 		<attribute key="augments" value="1">
 			<attribute key="brutal strike" value="cooldown">
 				<attribute key="value" value="2000" />
@@ -86692,8 +86696,8 @@
 		<attribute key="absorbpercentdeath" value="4" />
 		<attribute key="weight" value="1150" />
 		<attribute key="augments" value="1">
-			<attribute key="ultimate energy strike" value="base">
-				<attribute key="value" value="33" />
+			<attribute key="ultimate terra strike" value="base">
+				<attribute key="value" value="3300" />
 			</attribute>
 		</attribute>
 		<attribute key="script" value="moveevent">
@@ -86713,7 +86717,7 @@
 			<attribute key="Greater Tiger Clash" value="critical hit chance">
 				<attribute key="value" value="250" />
 			</attribute>
-			<attribute key="reater Tiger Clash" value="critical extra damage">
+			<attribute key="Greater Tiger Clash" value="critical extra damage">
 				<attribute key="value" value="1000" />
 			</attribute>
 		</attribute>
@@ -86725,13 +86729,19 @@
 	</item>
 	<item id="51268" name="norcferatu goretrampers">
 		<attribute key="primarytype" value="boots" />
+		<attribute key="speed" value="15" />
 		<attribute key="absorbpercentearth" value="5" />
 		<attribute key="absorbpercentphysical" value="5" />
 		<attribute key="imbuementslot" value="1">
-			<attribute key="increase speed" value="3" />
+			<attribute key="paralysis removal" value="3" />
 		</attribute>
 		<attribute key="armor" value="3" />
 		<attribute key="weight" value="1250" />
+		<attribute key="augments" value="1">
+			<attribute key="brutal strike" value="base">
+				<attribute key="value" value="3300" />
+			</attribute>
+		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="level" value="270" />
 			<attribute key="slot" value="feet" />
@@ -86744,6 +86754,10 @@
 		<attribute key="magiclevelpoints" value="1" />
 		<attribute key="absorbpercentdeath" value="3" />
 		<attribute key="weight" value="1100" />
+		<attribute key="imbuementslot" value="1">
+			<attribute key="increase speed" value="3" />
+			<attribute key="paralysis removal" value="3" />
+		</attribute>
 		<attribute key="augments" value="1">
 			<attribute key="ultimate energy strike" value="base">
 				<attribute key="value" value="3300" />
@@ -87769,7 +87783,7 @@
 		<attribute key="shootType" value="energy" />
 		<attribute key="absorbpercentfire" value="6" />
 		<attribute key="magiclevelpoints" value="4" />
-		<attribute key="range" value="5" />
+		<attribute key="range" value="7" />
 		<attribute key="weight" value="2000" />
 		<attribute key="imbuementslot" value="2">
 			<attribute key="critical hit" value="3" />
@@ -87779,11 +87793,11 @@
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="450" />
-			<attribute key="mana" value="23" />
-			<attribute key="fromDamage" value="94" />
-			<attribute key="toDamage" value="116" />
+			<attribute key="mana" value="10" />
+			<attribute key="fromDamage" value="85" />
+			<attribute key="toDamage" value="135" />
 			<attribute key="weaponType" value="wand" />
-			<attribute key="wandType" value="energy" />
+			<attribute key="wandType" value="physical" />
 			<attribute key="vocation" value="Sorcerer;true, Master Sorcerer" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -87806,10 +87820,10 @@
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="450" />
 			<attribute key="mana" value="22" />
-			<attribute key="fromDamage" value="95" />
-			<attribute key="toDamage" value="115" />
+			<attribute key="fromDamage" value="85" />
+			<attribute key="toDamage" value="135" />
 			<attribute key="weaponType" value="wand" />
-			<attribute key="wandType" value="earth" />
+			<attribute key="wandType" value="physical" />
 			<attribute key="vocation" value="Druid;true, Elder Druid" />
 			<attribute key="slot" value="hand" />
 		</attribute>
@@ -89799,16 +89813,19 @@
 	<item id="53229" article="a" name="moonsilver battle visor">
 		<attribute key="primarytype" value="helmets" />
 		<attribute key="armor" value="14" />
-		<attribute key="absorbpercentphysical" value="7" />
+		<attribute key="absorbpercentphysical" value="8" />
 		<attribute key="absorbpercentfire" value="10" />
 		<attribute key="skillsword" value="4" />
 		<attribute key="skillclub" value="4" />
 		<attribute key="skillaxe" value="4" />
+		<attribute key="magiclevelpoints" value="1" />
 		<attribute key="weight" value="1450" />
 		<attribute key="imbuementslot" value="2">
-			<attribute key="life leech" value="3" />
 			<attribute key="mana leech" value="3" />
-			<attribute key="critical hit" value="3" />
+			<attribute key="skillboost sword" value="3" />
+			<attribute key="skillboost axe" value="3" />
+			<attribute key="skillboost club" value="3" />
+			<attribute key="skillboost shielding" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="head" />
@@ -89816,22 +89833,23 @@
 			<attribute key="vocation" value="Knight;true, Elite Knight" />
 		</attribute>
 		<attribute key="augments" value="1">
-			<attribute key="groundshaker" value="mana leech">
-				<attribute key="value" value="400" />
+			<attribute key="groundshaker" value="critical extra damage">
+				<attribute key="value" value="1200" />
 			</attribute>
 		</attribute>
 	</item>
 	<item id="53230" article="a" name="moonsilver trail hood">
 		<attribute key="primarytype" value="helmets" />
 		<attribute key="armor" value="12" />
-		<attribute key="absorbpercentphysical" value="5" />
+		<attribute key="absorbpercentphysical" value="6" />
 		<attribute key="absorbpercentearth" value="10" />
 		<attribute key="skilldist" value="4" />
+		<attribute key="holymagiclevelpoints" value="2" />
 		<attribute key="weight" value="1200" />
 		<attribute key="imbuementslot" value="2">
-			<attribute key="life leech" value="3" />
 			<attribute key="mana leech" value="3" />
-			<attribute key="critical hit" value="3" />
+			<attribute key="skillboost distance" value="3" />
+			<attribute key="skillboost shielding" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="head" />
@@ -89839,8 +89857,8 @@
 			<attribute key="vocation" value="Paladin;true, Royal Paladin" />
 		</attribute>
 		<attribute key="augments" value="1">
-			<attribute key="divine barrage" value="mana leech">
-				<attribute key="value" value="200" />
+			<attribute key="divine barrage" value="critical extra damage">
+				<attribute key="value" value="800" />
 			</attribute>
 		</attribute>
 	</item>
@@ -89852,9 +89870,9 @@
 		<attribute key="magiclevelpoints" value="4" />
 		<attribute key="weight" value="1300" />
 		<attribute key="imbuementslot" value="2">
-			<attribute key="life leech" value="3" />
 			<attribute key="mana leech" value="3" />
-			<attribute key="critical hit" value="3" />
+			<attribute key="skillboost magic level" value="3" />
+			<attribute key="skillboost shielding" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="head" />
@@ -89862,8 +89880,8 @@
 			<attribute key="vocation" value="Sorcerer;true, Master Sorcerer" />
 		</attribute>
 		<attribute key="augments" value="1">
-			<attribute key="death echo" value="mana leech">
-				<attribute key="value" value="300" />
+			<attribute key="death echo" value="critical extra damage">
+				<attribute key="value" value="800" />
 			</attribute>
 		</attribute>
 	</item>
@@ -89871,13 +89889,13 @@
 		<attribute key="primarytype" value="helmets" />
 		<attribute key="armor" value="10" />
 		<attribute key="absorbpercentphysical" value="3" />
-		<attribute key="absorbpercentearth" value="8" />
+		<attribute key="absorbpercentenergy" value="8" />
 		<attribute key="magiclevelpoints" value="4" />
 		<attribute key="weight" value="3800" />
 		<attribute key="imbuementslot" value="2">
-			<attribute key="life leech" value="3" />
 			<attribute key="mana leech" value="3" />
-			<attribute key="critical hit" value="3" />
+			<attribute key="skillboost magic level" value="3" />
+			<attribute key="skillboost shielding" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="head" />
@@ -89885,8 +89903,8 @@
 			<attribute key="vocation" value="Druid;true, Elder Druid" />
 		</attribute>
 		<attribute key="augments" value="1">
-			<attribute key="forked glacier" value="mana leech">
-				<attribute key="value" value="300" />
+			<attribute key="forked glacier" value="critical extra damage">
+				<attribute key="value" value="800" />
 			</attribute>
 		</attribute>
 	</item>
@@ -89896,12 +89914,13 @@
 		<attribute key="absorbpercentphysical" value="5" />
 		<attribute key="absorbpercentearth" value="8" />
 		<attribute key="skillfist" value="4" />
-		<attribute key="magiclevelpoints" value="2" />
+		<attribute key="magiclevelpoints" value="3" />
+		<attribute key="mantra" value="13" />
 		<attribute key="weight" value="4100" />
 		<attribute key="imbuementslot" value="2">
-			<attribute key="life leech" value="3" />
 			<attribute key="mana leech" value="3" />
-			<attribute key="critical hit" value="3" />
+			<attribute key="skillboost fist" value="3" />
+			<attribute key="skillboost shielding" value="3" />
 		</attribute>
 		<attribute key="script" value="moveevent">
 			<attribute key="slot" value="head" />
@@ -89909,8 +89928,11 @@
 			<attribute key="vocation" value="Monk;true, Exalted Monk" />
 		</attribute>
 		<attribute key="augments" value="1">
-			<attribute key="thousand fist blows" value="mana leech">
-				<attribute key="value" value="600" />
+			<attribute key="thousand fist blows" value="critical extra damage">
+				<attribute key="value" value="1200" />
+			</attribute>
+			<attribute key="restore balance" value="base">
+				<attribute key="value" value="1000" />
 			</attribute>
 		</attribute>
 	</item>
