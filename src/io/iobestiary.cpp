@@ -161,6 +161,9 @@ bool IOBestiary::parseDefensiveCharmCombat(const std::shared_ptr<Charm> &charm, 
 			target->addCondition(numb);
 			break;
 		}
+		case CHARM_MINOR_CLEANSE:
+			// Handled where the monster applies the condition (Combat::CombatConditionFunc).
+			break;
 
 		default:
 			g_logger().warn("[{}] - No handler found for defensive charm id {}.", __FUNCTION__, charm->id);
