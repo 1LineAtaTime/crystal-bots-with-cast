@@ -534,31 +534,60 @@ suite<"account"> accountTest = [] {
 		expect(eq(std::string{"Failed to get password for account[1]!"}, logger.logs[0].message));
 	};
 
-	test("Account::addPremiumDays sets premium remaining days") = [] {
-		Account acc { 1 };
-		acc.addPremiumDays(100);
-
-		expect(eq(acc.getPremiumRemainingDays(), 100));
+	test("Account::addPremiumDays returns error if not yet loaded") = [] {
+		expect(eqEnum(Account { 1 }.addPremiumDays(100), AccountErrors_t::NotInitialized));
 	};
 
-	test("Account::addPremiumDays can increase premium") = [] {
+	test("Account::addPremiumDays sets premium remaining days") = [&injectionFixture] {
+		auto [accountRepository] = injectionFixture.get<AccountRepository>();
+		accountRepository.addAccount("crystal@test.com", AccountInfo { 1, 0, 0, AccountType::ACCOUNT_TYPE_NORMAL });
+
 		Account acc { 1 };
+		expect(eqEnum(acc.load(), AccountErrors_t::Ok));
+		expect(eqEnum(acc.addPremiumDays(100), AccountErrors_t::Ok));
 
-		acc.setPremiumDays(50);
-		acc.addPremiumDays(50);
-
-		expect(approx(acc.getPremiumLastDay(), getTimeNow() + (100 * 86400), 60 * 60 * 1000));
-		expect(eq(acc.getPremiumRemainingDays(), 100));
+		expect(approx(acc.getPremiumLastDay(), getTimeNow() + (100 * 86400), 60));
+		expect(ge(acc.getPremiumRemainingDays(), 99));
 	};
 
-	test("Account::addPremiumDays can reduce premium") = [] {
+	test("Account::addPremiumDays appends to the running premium time") = [&injectionFixture] {
+		auto [accountRepository] = injectionFixture.get<AccountRepository>();
+		const auto lastDay = getTimeNow() + (50 * 86400) + 3600;
+		accountRepository.addAccount("crystal@test.com", AccountInfo { 1, 50, lastDay, AccountType::ACCOUNT_TYPE_NORMAL });
+
 		Account acc { 1 };
+		expect(eqEnum(acc.load(), AccountErrors_t::Ok));
+		expect(eqEnum(acc.addPremiumDays(50), AccountErrors_t::Ok));
+		expect(eq(acc.getPremiumLastDay(), lastDay + (50 * 86400)));
 
-		acc.setPremiumDays(50);
-		acc.addPremiumDays(-30);
+		expect(eqEnum(acc.addPremiumDays(-30), AccountErrors_t::Ok));
+		expect(eq(acc.getPremiumLastDay(), lastDay + (20 * 86400)));
+		expect(eq(acc.getPremiumRemainingDays(), 70));
+	};
 
-		expect(approx(acc.getPremiumLastDay(), getTimeNow() - (20 * 86400), 60 * 60 * 1000));
-		expect(eq(acc.getPremiumRemainingDays(), 20));
+	test("Account::addPremiumDays adds up over two characters of one account") = [&injectionFixture] {
+		auto [accountRepository] = injectionFixture.get<AccountRepository>();
+		const auto lastDay = getTimeNow() + (10 * 86400) + 3600;
+		accountRepository.addAccount("crystal@test.com", AccountInfo { 1, 10, lastDay, AccountType::ACCOUNT_TYPE_NORMAL });
+
+		Account first { 1 };
+		Account second { 1 };
+		expect(eqEnum(first.load(), AccountErrors_t::Ok));
+		expect(eqEnum(second.load(), AccountErrors_t::Ok));
+
+		expect(eqEnum(first.addPremiumDays(30), AccountErrors_t::Ok));
+		expect(eqEnum(second.addPremiumDays(5), AccountErrors_t::Ok));
+		expect(eq(second.getPremiumLastDay(), lastDay + (35 * 86400)));
+	};
+
+	test("Account::addPremiumDays returns error if the repository fails") = [&injectionFixture] {
+		auto [accountRepository] = injectionFixture.get<AccountRepository>();
+		accountRepository.addAccount("crystal@test.com", AccountInfo { 1, 1, 1, AccountType::ACCOUNT_TYPE_NORMAL });
+
+		Account acc { 1 };
+		expect(eqEnum(acc.load(), AccountErrors_t::Ok));
+		accountRepository.accounts.clear();
+		expect(eqEnum(acc.addPremiumDays(1), AccountErrors_t::Storage));
 	};
 
 	test("Account::setPremiumDays sets to 0 if day is negative") = [] {
