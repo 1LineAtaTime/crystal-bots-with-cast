@@ -102,6 +102,13 @@ public:
 	uint8_t getMaxProficiencyLevelForItem(uint16_t itemId) const;
 	uint8_t getMaxPerksPerProficiencyLevelForItem(uint16_t itemId, uint8_t level) const;
 
+	// Proficiency level (0-9) that this experience reaches.
+	static uint8_t getLevelByExperience(uint32_t experience, WeaponProficiencyTrack_t track);
+	// A weapon is mastered two levels above the last level of its tree.
+	static bool isMastered(uint8_t level, uint8_t treeLevels);
+	// Level and position are 1-based, like the stored perks.
+	static bool hasPerkSlot(const WeaponProficiencyStruct &proficiency, uint8_t level, uint8_t position);
+
 	// 15.30 SHAPE catalogue helpers (pure functions over the constant tables, mirror the official client).
 	// cipVocation = Vocation_t client id (1 knight, 2 paladin, 3 sorcerer, 4 druid, 5 monk; promotions already folded).
 	static uint8_t getShapeRegionForVocation(uint16_t cipVocation);

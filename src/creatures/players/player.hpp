@@ -174,6 +174,18 @@ struct WeaponProficiencyData {
 	uint8_t pendingReshapeLevel = 0;
 	uint8_t pendingReshapePosition = 0;
 	std::vector<WeaponProficiencyPerkType_t> pendingReshapeOffers;
+
+	bool isPerkActive(uint8_t level, uint8_t position) const {
+		return std::ranges::any_of(activePerks, [&](const WeaponProficiencyPerk &perk) {
+			return perk.proficiencyLevel == level && perk.perkPosition == position;
+		});
+	}
+
+	bool isSlotShaped(uint8_t level, uint8_t position) const {
+		return std::ranges::any_of(modifiedSlots, [&](const WeaponProficiencyModifiedSlot &slot) {
+			return slot.proficiencyLevel == level && slot.perkPosition == position;
+		});
+	}
 };
 
 struct WeaponProficiencyAugment {
@@ -189,7 +201,7 @@ struct EquippedWeaponProficiencyBonuses {
 	std::map<skills_t, uint8_t> skillBonus;
 	int32_t specialMagicLevel[COMBAT_COUNT] = { 0 };
 	std::vector<WeaponProficiencyAugment> spellAugments;
-	float bestiaryRacePercentDamageGain = 0;
+	std::map<uint8_t, float> bestiaryRacePercentDamageGain; // bestiary class -> bonus
 	float damageGainBossAndSinisterEmbraced = 0;
 	uint16_t critHitChance = 0;
 	int32_t critHitChanceForElementIdToSpellsAndRunes[COMBAT_COUNT] = { 0 };
@@ -216,8 +228,6 @@ struct EquippedWeaponProficiencyBonuses {
 	float armorPenetration = 0; // ignores X% of target's physical armor
 	float elementalPierce[COMBAT_COUNT] = { 0 }; // ignores X% of target's elemental resistance per combat type
 
-	uint8_t bestiaryId = 0;
-
 	void reset() {
 		attack = 0;
 		defense = 0;
@@ -225,7 +235,7 @@ struct EquippedWeaponProficiencyBonuses {
 		skillBonus.clear();
 		std::fill(std::begin(specialMagicLevel), std::end(specialMagicLevel), 0);
 		spellAugments.clear();
-		bestiaryRacePercentDamageGain = 0;
+		bestiaryRacePercentDamageGain.clear();
 		damageGainBossAndSinisterEmbraced = 0;
 		critHitChance = 0;
 		std::fill(std::begin(critHitChanceForElementIdToSpellsAndRunes), std::end(critHitChanceForElementIdToSpellsAndRunes), 0);
@@ -251,8 +261,6 @@ struct EquippedWeaponProficiencyBonuses {
 		omegaStrikeExtraDamage = 0;
 		armorPenetration = 0;
 		std::fill(std::begin(elementalPierce), std::end(elementalPierce), 0.0f);
-
-		bestiaryId = 0;
 	}
 };
 

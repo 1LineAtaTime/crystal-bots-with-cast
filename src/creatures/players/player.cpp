@@ -14037,20 +14037,15 @@ void Player::tryProcWeaponProficiencyHomingMissile(const std::shared_ptr<Creatur
 		return;
 	}
 
+	const uint8_t unlockedLevel = Proficiencies::getLevelByExperience(playerProficiencyData.experience, Item::items[itemId].proficiencyTrack);
 	for (const auto &lvl : proficiencyData->proficiencyDataLevel) {
 		for (const auto &perk : lvl.proficiencyDataPerks) {
 			if (perk.perkType != PROFICIENCY_PERK_ON_HIT_HOMING_MISSILE) {
 				continue;
 			}
 
-			// Active only if the player has unlocked this exact slot (level + position).
-			const bool isActive = std::any_of(
-				playerProficiencyData.activePerks.begin(), playerProficiencyData.activePerks.end(),
-				[&](const WeaponProficiencyPerk &p) {
-					return p.proficiencyLevel == lvl.proficiencyLevel && p.perkPosition == perk.positionSlot;
-				}
-			);
-			if (!isActive) {
+			// Active only if the player has unlocked and picked this exact slot (level + position) and not shaped it.
+			if (lvl.proficiencyLevel > unlockedLevel || !playerProficiencyData.isPerkActive(lvl.proficiencyLevel, perk.positionSlot) || playerProficiencyData.isSlotShaped(lvl.proficiencyLevel, perk.positionSlot)) {
 				continue;
 			}
 
@@ -14363,8 +14358,9 @@ void Player::sanitizeWeaponProficiencyShapes(const uint16_t itemId) {
 }
 
 void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t proficiencyLevel, const uint8_t perkPosition) {
-	// 15.30 (official "Perk Shaping" rules): the first shaped slot of a weapon costs 250 dust, the second one 1000 dust
-	// (the client additionally requires mastery of the weapon for it) and a weapon never has more than two shaped slots.
+	// 15.30 (official "Perk Shaping" rules): the first shaped slot of a weapon costs 250 dust and needs proficiency
+	// level 3, the second one costs 1000 dust and needs mastery, and a weapon never has more than two shaped slots.
+	static constexpr uint8_t MODIFY_FIRST_SLOT_LEVEL = 3;
 	static constexpr uint64_t MODIFY_FIRST_SLOT_DUST_COST = 250;
 	static constexpr uint64_t MODIFY_SECOND_SLOT_DUST_COST = 1000;
 	static constexpr size_t MAX_SHAPED_SLOTS = 2;
@@ -14382,6 +14378,12 @@ void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t pr
 	const uint8_t storedLevel = static_cast<uint8_t>(proficiencyLevel + 1);
 	const uint8_t storedPosition = static_cast<uint8_t>(perkPosition + 1);
 	auto &proficiency = it->second;
+	const WeaponProficiencyStruct* proficiencyData = g_proficiencies().getProficiencyByItemId(itemId);
+	const uint8_t unlockedLevel = Proficiencies::getLevelByExperience(proficiency.experience, Item::items[itemId].proficiencyTrack);
+	if (!proficiencyData || !Proficiencies::hasPerkSlot(*proficiencyData, storedLevel, storedPosition) || storedLevel > unlockedLevel) {
+		sendTextMessage(MESSAGE_FAILURE, "You have not unlocked this perk.");
+		return;
+	}
 	for (const auto &slot : proficiency.modifiedSlots) {
 		if (slot.proficiencyLevel == storedLevel && slot.perkPosition == storedPosition) {
 			sendTextMessage(MESSAGE_FAILURE, "This slot is already shaped. Use Reshape to change its perk.");
@@ -14391,6 +14393,14 @@ void Player::modifyWeaponProficiencySlot(const uint16_t itemId, const uint8_t pr
 	const size_t shapedCount = proficiency.modifiedSlots.size();
 	if (shapedCount >= MAX_SHAPED_SLOTS) {
 		sendTextMessage(MESSAGE_FAILURE, "You cannot shape more than two perks on the same weapon.");
+		return;
+	}
+	if (shapedCount == 0 && unlockedLevel < MODIFY_FIRST_SLOT_LEVEL) {
+		sendTextMessage(MESSAGE_FAILURE, fmt::format("The weapon must be at least at proficiency level {} to shape a perk.", MODIFY_FIRST_SLOT_LEVEL));
+		return;
+	}
+	if (shapedCount > 0 && !Proficiencies::isMastered(unlockedLevel, proficiencyData->maxProficiencyLevel)) {
+		sendTextMessage(MESSAGE_FAILURE, "You must master this weapon before you can shape a second perk.");
 		return;
 	}
 	const uint64_t cost = shapedCount == 0 ? MODIFY_FIRST_SLOT_DUST_COST : MODIFY_SECOND_SLOT_DUST_COST;
@@ -14596,7 +14606,16 @@ void Player::resetAllWeaponProficiencyPerks(const uint16_t itemId) {
 		return;
 	}
 
+	const auto &tile = getTile();
+	if (!tile || !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+		sendTextMessage(MESSAGE_FAILURE, "You can only change or remove perks inside a protection zone.");
+		sendWeaponProficiencyInfo(itemId);
+		return;
+	}
+
 	it->second.activePerks.clear();
+	applyWeaponProficiencyIfEquipped(itemId);
+	sendWeaponProficiencyInfo(itemId);
 }
 
 bool Player::isWeaponProficiencyItemEquipped(const uint16_t itemId) const {
@@ -14627,11 +14646,16 @@ void Player::setWeaponProficiencyActivePerks(const uint16_t itemId, const std::v
 		return;
 	}
 
+	const uint8_t unlockedLevel = Proficiencies::getLevelByExperience(it->second.experience, Item::items[itemId].proficiencyTrack);
 	std::vector<WeaponProficiencyPerk> activePerks;
 	activePerks.reserve(perks.size());
 	for (const auto &[level, position] : perks) {
 		// Wire values are 0-based, the tree and the stored perks are 1-based
 		if (level >= proficiencyData->proficiencyDataLevel.size() || position >= proficiencyData->proficiencyDataLevel[level].proficiencyDataPerks.size()) {
+			return;
+		}
+		if (level >= unlockedLevel) {
+			sendWeaponProficiencyInfo(itemId);
 			return;
 		}
 		const auto storedLevel = static_cast<uint8_t>(level + 1);
@@ -14642,6 +14666,19 @@ void Player::setWeaponProficiencyActivePerks(const uint16_t itemId, const std::v
 			return;
 		}
 		activePerks.push_back({ storedLevel, static_cast<uint8_t>(position + 1) });
+	}
+
+	// A perk can be picked anywhere, but only be changed or removed in a protection zone.
+	const bool keepsPicked = std::ranges::all_of(it->second.activePerks, [&](const WeaponProficiencyPerk &picked) {
+		return picked.proficiencyLevel > unlockedLevel || std::ranges::any_of(activePerks, [&](const WeaponProficiencyPerk &perk) {
+				   return perk.proficiencyLevel == picked.proficiencyLevel && perk.perkPosition == picked.perkPosition;
+			   });
+	});
+	const auto &tile = getTile();
+	if (!keepsPicked && (!tile || !tile->hasFlag(TILESTATE_PROTECTIONZONE))) {
+		sendTextMessage(MESSAGE_FAILURE, "You can only change or remove perks inside a protection zone.");
+		sendWeaponProficiencyInfo(itemId);
+		return;
 	}
 
 	it->second.activePerks = std::move(activePerks);
@@ -14663,16 +14700,15 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 
 	equippedWeaponProficiency.reset();
 
+	const uint8_t unlockedLevel = Proficiencies::getLevelByExperience(playerProficiencyData.experience, Item::items[itemId].proficiencyTrack);
 	for (const auto &lvl : proficiencyData->proficiencyDataLevel) {
-		for (const auto &perk : lvl.proficiencyDataPerks) {
-			auto perkActive = std::find_if(
-				playerProficiencyData.activePerks.begin(), playerProficiencyData.activePerks.end(),
-				[&](const WeaponProficiencyPerk &p) {
-					return p.proficiencyLevel == lvl.proficiencyLevel && p.perkPosition == perk.positionSlot;
-				}
-			);
+		if (lvl.proficiencyLevel > unlockedLevel) {
+			continue;
+		}
 
-			if (perkActive == playerProficiencyData.activePerks.end()) {
+		for (const auto &perk : lvl.proficiencyDataPerks) {
+			// A shaped slot replaces the perk of the tree, it is applied further down.
+			if (!playerProficiencyData.isPerkActive(lvl.proficiencyLevel, perk.positionSlot) || playerProficiencyData.isSlotShaped(lvl.proficiencyLevel, perk.positionSlot)) {
 				continue;
 			}
 
@@ -14776,7 +14812,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 					break;
 				}
 				case PROFICIENCY_PERK_SPECIAL_MAGIC_LEVEL: {
-					if (damageTypeIndex > 0) {
+					if (damageTypeIndex >= 0 && damageTypeIndex < COMBAT_COUNT) {
 						equippedWeaponProficiency.specialMagicLevel[damageTypeIndex] = std::max(0, equippedWeaponProficiency.specialMagicLevel[damageTypeIndex] + static_cast<int32_t>(perk.perkValue));
 					}
 					break;
@@ -14793,8 +14829,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 				}
 				case PROFICIENCY_PERK_BESTIARY_DAMAGE: {
 					if (perk.bestiaryId > 0) {
-						equippedWeaponProficiency.bestiaryRacePercentDamageGain += perk.perkValue;
-						equippedWeaponProficiency.bestiaryId = perk.bestiaryId;
+						equippedWeaponProficiency.bestiaryRacePercentDamageGain[perk.bestiaryId] += perk.perkValue;
 					}
 					break;
 				}
@@ -14807,7 +14842,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 					break;
 				}
 				case PROFICIENCY_PERK_CRITICAL_HIT_CHANCE_FOR_ELEMENT_ID_SPELLS_AND_RUNES: {
-					if (damageTypeIndex > 0) {
+					if (damageTypeIndex >= 0 && damageTypeIndex < COMBAT_COUNT) {
 						equippedWeaponProficiency.critHitChanceForElementIdToSpellsAndRunes[damageTypeIndex] = std::max(0, equippedWeaponProficiency.critHitChanceForElementIdToSpellsAndRunes[damageTypeIndex] + static_cast<uint16_t>(perk.perkValue * 10000.0f));
 					}
 					break;
@@ -14825,7 +14860,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 					break;
 				}
 				case PROFICIENCY_PERK_CRITICAL_EXTRA_DAMAGE_FOR_ELEMENT_ID_SPELLS_AND_RUNES: {
-					if (damageTypeIndex > 0) {
+					if (damageTypeIndex >= 0 && damageTypeIndex < COMBAT_COUNT) {
 						equippedWeaponProficiency.critExtraDamageForElementIdToSpellsAndRunes[damageTypeIndex] = std::max(0, equippedWeaponProficiency.critExtraDamageForElementIdToSpellsAndRunes[damageTypeIndex] + static_cast<uint16_t>(perk.perkValue * 10000.0f));
 					}
 					break;
@@ -14922,7 +14957,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 		}
 	}
 
-	// 15.30 SHAPE: apply the dust-shaped slots on top of the tree perks. modSlot.perkType is a CLIENT CATALOGUE INDEX
+	// 15.30 SHAPE: apply the dust-shaped slots in place of the tree perks. modSlot.perkType is a CLIENT CATALOGUE INDEX
 	// (1-323, see WEAPON_PROFICIENCY_SHAPE_* in proficiencies_definitions.hpp) and modSlot.value its rank 0-10. Both
 	// decode exactly like the client (Proficiencies::decodeShapeIndex mirrors its index decoder and rank curves), so
 	// the bonus the player reads in the Shape dialog is the bonus the server applies.
@@ -14941,6 +14976,10 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 		return best;
 	};
 	for (const auto &modSlot : playerProficiencyData.modifiedSlots) {
+		// Counts only while its slot is the picked perk of an unlocked level.
+		if (modSlot.proficiencyLevel > unlockedLevel || !playerProficiencyData.isPerkActive(modSlot.proficiencyLevel, modSlot.perkPosition) || !Proficiencies::hasPerkSlot(*proficiencyData, modSlot.proficiencyLevel, modSlot.perkPosition)) {
+			continue;
+		}
 		const auto entry = Proficiencies::decodeShapeIndex(static_cast<uint16_t>(modSlot.perkType));
 		if (!entry.valid) {
 			g_logger().warn("[{}] Player {} weapon {}: unknown shaped perk index {}", __FUNCTION__, getName(), itemId, static_cast<uint16_t>(modSlot.perkType));
@@ -14957,8 +14996,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 				break;
 			}
 			case PROFICIENCY_PERK_BESTIARY_DAMAGE: {
-				equippedWeaponProficiency.bestiaryRacePercentDamageGain += value;
-				equippedWeaponProficiency.bestiaryId = entry.bestiaryId; // single-slot field: the last decoded race wins
+				equippedWeaponProficiency.bestiaryRacePercentDamageGain[entry.bestiaryId] += value;
 				break;
 			}
 			case PROFICIENCY_PERK_CRITICAL_HIT_CHANCE_FOR_OFFENSIVE_RUNES: {
@@ -14995,6 +15033,7 @@ void Player::applyEquippedWeaponProficiency(const uint16_t itemId) {
 			}
 			case PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_DAMAGE_FOR_SPELLS: {
 				equippedWeaponProficiency.skillPercentageAsExtraDamageForSpells[highestCombatSkill()] += value;
+				break;
 			}
 			case PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_HEALING_FOR_SPELLS: {
 				equippedWeaponProficiency.skillPercentageAsExtraHealingForSpells[highestCombatSkill()] += value;

@@ -12762,6 +12762,7 @@ void ProtocolGame::parseWeaponProficiency(NetworkMessage &msg) {
 
 	} else if (type == WEAPON_PROFICIENCY_RESET_PERKS) {
 		const uint16_t itemId = msg.get<uint16_t>();
+		player->resetAllWeaponProficiencyPerks(itemId);
 
 	} else if (type == WEAPON_PROFICIENCY_APPLY_PERKS) {
 		const uint16_t itemId = msg.get<uint16_t>();

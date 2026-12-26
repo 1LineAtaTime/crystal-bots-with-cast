@@ -58,6 +58,22 @@ enum WeaponProficiencyPerkType_t : uint16_t {
 	PROFICIENCY_PERK_HIGHEST_COMBAT_SKILL_PERCENTAGE_AS_EXTRA_HEALING_FOR_SPELLS = 35,
 };
 
+// How much experience a weapon needs per proficiency level (see WEAPON_PROFICIENCY_LEVEL_EXPERIENCE).
+enum WeaponProficiencyTrack_t : uint8_t {
+	PROFICIENCY_TRACK_STANDARD = 0,
+	PROFICIENCY_TRACK_KNIGHT = 1, // weapons only knights can wield
+	PROFICIENCY_TRACK_CROSSBOW = 2,
+};
+
+inline constexpr uint8_t WEAPON_PROFICIENCY_MAX_LEVEL = 9;
+// Experience to reach level 1-9; a weapon has perks on its first 1-7 levels
+// and is mastered two levels above the last one.
+inline constexpr uint32_t WEAPON_PROFICIENCY_LEVEL_EXPERIENCE[3][WEAPON_PROFICIENCY_MAX_LEVEL] = {
+	{ 1750, 25000, 100000, 400000, 2000000, 8000000, 30000000, 60000000, 90000000 },
+	{ 1250, 20000, 80000, 300000, 1500000, 6000000, 20000000, 40000000, 60000000 },
+	{ 600, 8000, 30000, 150000, 650000, 2500000, 10000000, 20000000, 30000000 },
+};
+
 enum WeaponProficiencyPerkSkills_t : int8_t {
 	PROFICIENCY_SKILL_MAGIC = 1,
 	PROFICIENCY_SKILL_SHIELD = 6,

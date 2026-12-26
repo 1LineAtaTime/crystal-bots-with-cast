@@ -149,6 +149,8 @@ void Items::loadFromProtobuf() {
 	using namespace Crystal::protobuf::appearances;
 
 	uint16_t countProficiencyItems = 0;
+	uint16_t countKnightTrack = 0;
+	uint16_t countCrossbowTrack = 0;
 
 	bool supportAnimation = g_configManager().getBoolean(OLD_PROTOCOL);
 	for (uint32_t it = 0; it < g_game().m_appearancesPtr->object_size(); ++it) {
@@ -259,6 +261,17 @@ void Items::loadFromProtobuf() {
 
 		if (object.flags().proficiency().has_proficiency_id()) {
 			iType.proficiencyId = static_cast<uint32_t>(object.flags().proficiency().proficiency_id());
+			// Crossbows and weapons that only knights can wield level faster.
+			const auto &vocations = object.flags().restrict_to_vocation();
+			if (object.flags().weapon_type() == WEAPON_TYPE_CROSSBOW) {
+				iType.proficiencyTrack = PROFICIENCY_TRACK_CROSSBOW;
+				countCrossbowTrack++;
+			} else if (vocations.size() == 1 && vocations.Get(0) == Crystal::protobuf::appearances::VOCATION_KNIGHT) {
+				iType.proficiencyTrack = PROFICIENCY_TRACK_KNIGHT;
+				countKnightTrack++;
+			} else {
+				iType.proficiencyTrack = PROFICIENCY_TRACK_STANDARD;
+			}
 			countProficiencyItems++;
 		} else {
 			iType.proficiencyId = 0;
@@ -269,7 +282,7 @@ void Items::loadFromProtobuf() {
 		}
 	}
 
-	g_logger().info("Loaded {} items with proficiency.", countProficiencyItems);
+	g_logger().info("Loaded {} items with proficiency ({} knight weapons, {} crossbows).", countProficiencyItems, countKnightTrack, countCrossbowTrack);
 
 	items.shrink_to_fit();
 }

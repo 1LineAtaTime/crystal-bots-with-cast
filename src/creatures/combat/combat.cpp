@@ -3355,13 +3355,10 @@ CombatDamage Combat::applyWeaponProficiencyDamage(const std::shared_ptr<Player> 
 		const auto &proficiencyPerk = attackerPlayer->getEquippedWeaponProficiency();
 
 		// Proficiency Perk: bestiaryRacePercentDamageGain
-		const uint8_t weaponProficiencyBestiaryId = proficiencyPerk.bestiaryId;
-		if (weaponProficiencyBestiaryId > 0) {
-			if (targetMonsterType->info.bestiaryRace == static_cast<BestiaryType_t>(weaponProficiencyBestiaryId)) {
-				const float bonusPercent = proficiencyPerk.bestiaryRacePercentDamageGain;
-				damage.primary.value += static_cast<int32_t>(std::ceil(damage.primary.value * bonusPercent));
-				damage.secondary.value += static_cast<int32_t>(std::ceil(damage.secondary.value * bonusPercent));
-			}
+		if (const auto it = proficiencyPerk.bestiaryRacePercentDamageGain.find(static_cast<uint8_t>(targetMonsterType->info.bestiaryRace)); it != proficiencyPerk.bestiaryRacePercentDamageGain.end()) {
+			const float bonusPercent = it->second;
+			damage.primary.value += static_cast<int32_t>(std::ceil(damage.primary.value * bonusPercent));
+			damage.secondary.value += static_cast<int32_t>(std::ceil(damage.secondary.value * bonusPercent));
 		}
 
 		// Proficiency Perk: damageGainBossAndSinisterEmbraced

@@ -187,6 +187,23 @@ uint8_t Proficiencies::getMaxPerksPerProficiencyLevelForItem(uint16_t itemId, ui
 	return 0;
 }
 
+uint8_t Proficiencies::getLevelByExperience(uint32_t experience, WeaponProficiencyTrack_t track) {
+	uint8_t level = 0;
+	while (level < WEAPON_PROFICIENCY_MAX_LEVEL && experience >= WEAPON_PROFICIENCY_LEVEL_EXPERIENCE[track][level]) {
+		++level;
+	}
+	return level;
+}
+
+bool Proficiencies::isMastered(uint8_t level, uint8_t treeLevels) {
+	return level >= treeLevels + 2;
+}
+
+bool Proficiencies::hasPerkSlot(const WeaponProficiencyStruct &proficiency, uint8_t level, uint8_t position) {
+	return level > 0 && level <= proficiency.proficiencyDataLevel.size()
+		&& position > 0 && position <= proficiency.proficiencyDataLevel[level - 1].proficiencyDataPerks.size();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // 15.30 SHAPE catalogue helpers. Pure functions over WEAPON_PROFICIENCY_SHAPE_* that mirror the official client:
 // the index decoder (client FUN_140ef6410), the per-vocation option arrays and the rank curves (client FUN_140ef7de0).

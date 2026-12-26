@@ -19,6 +19,7 @@
 #include <memory>
 class MonsterType;
 #include "creatures/creatures_definitions.hpp"
+#include "creatures/players/proficiencies/proficiencies_definitions.hpp"
 #include "game/movement/position.hpp"
 #include "items/items_definitions.hpp"
 #include "utils/utils_definitions.hpp"
@@ -397,6 +398,7 @@ public:
 	int16_t mantra = 0;
 
 	uint32_t proficiencyId = 0;
+	WeaponProficiencyTrack_t proficiencyTrack = PROFICIENCY_TRACK_STANDARD;
 };
 
 class Items {
