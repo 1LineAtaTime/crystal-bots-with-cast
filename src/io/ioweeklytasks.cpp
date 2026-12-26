@@ -198,7 +198,7 @@ void IOWeeklyTasks::generateWeeklyTasks(const std::shared_ptr<Player> &player, u
 		WeeklyDeliveryTask task;
 		task.index = static_cast<uint8_t>(deliveryTasksGenerated);
 		task.itemId = deliveryItem.itemId;
-		task.totalItems = deliveryItem.count;
+		task.totalItems = rollDeliveryCount(deliveryItem);
 		task.collectedItems = 0;
 		weeklyData.deliveryTasks.push_back(task);
 		deliveryTasksGenerated++;
@@ -764,6 +764,10 @@ void IOWeeklyTasks::initializeShopOffers() {
 	g_logger().info("Loaded {} weekly task shop offers from Lua", shopOffers.size());
 }
 
+uint16_t IOWeeklyTasks::rollDeliveryCount(const DeliveryItemDef &deliveryItem) {
+	return static_cast<uint16_t>(uniform_random(deliveryItem.minCount, deliveryItem.count));
+}
+
 void IOWeeklyTasks::initializeDeliveryItems() {
 	if (!g_configManager().getBoolean(WEEKLY_TASKS_ENABLED)) {
 		return;
@@ -797,6 +801,13 @@ void IOWeeklyTasks::initializeDeliveryItems() {
 			lua_getfield(L, -1, "count");
 			item.count = static_cast<uint16_t>(lua_tointeger(L, -1));
 			lua_pop(L, 1);
+
+			lua_getfield(L, -1, "minCount");
+			item.minCount = static_cast<uint16_t>(lua_tointeger(L, -1));
+			lua_pop(L, 1);
+			if (item.minCount == 0 || item.minCount > item.count) {
+				item.minCount = std::max<uint16_t>(1, item.count / 2);
+			}
 
 			if (item.itemId > 0 && item.count > 0) {
 				deliveryItems.push_back(item);
@@ -1211,7 +1222,7 @@ void IOWeeklyTasks::ensureWeeklyTaskCount(const std::shared_ptr<Player> &player)
 			WeeklyDeliveryTask task;
 			task.index = static_cast<uint8_t>(weeklyData.deliveryTasks.size());
 			task.itemId = deliveryItem.itemId;
-			task.totalItems = deliveryItem.count;
+			task.totalItems = rollDeliveryCount(deliveryItem);
 			task.collectedItems = 0;
 			task.delivered = 0;
 			weeklyData.deliveryTasks.push_back(task);

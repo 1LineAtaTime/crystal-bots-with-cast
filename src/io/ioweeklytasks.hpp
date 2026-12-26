@@ -38,10 +38,11 @@ static constexpr uint8_t WEEKLY_KILL_TASKS_EXPANSION = 8;
 static constexpr uint8_t WEEKLY_DELIVERY_TASKS_NORMAL = 6;
 static constexpr uint8_t WEEKLY_DELIVERY_TASKS_EXPANSION = 9;
 
-// Delivery item definition (loaded from Lua)
+// Delivery item definition (loaded from Lua), a task asks for minCount to count items
 struct DeliveryItemDef {
 	uint16_t itemId = 0;
 	uint16_t count = 0;
+	uint16_t minCount = 0;
 };
 
 // Weekly kill task entry
@@ -266,6 +267,9 @@ private:
 	std::vector<HuntingTaskShopOffer> shopOffers;
 	std::vector<DeliveryItemDef> deliveryItems;
 	uint32_t globalResetTimestamp = 0;
+
+	// Helper to roll the amount of a delivery task
+	static uint16_t rollDeliveryCount(const DeliveryItemDef &deliveryItem);
 
 	// Helper to calculate kill count for specific creature tasks
 	uint16_t getTaskKillCount(uint32_t playerLevel, uint8_t difficulty) const;
