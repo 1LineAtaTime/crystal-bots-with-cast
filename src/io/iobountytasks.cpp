@@ -557,7 +557,7 @@ void IOBountyTasks::claimTaskReward(const std::shared_ptr<Player> &player) {
 
 	player->addExperience(nullptr, rewardExp, true);
 	player->addBountyPoints(static_cast<uint8_t>(rewardPoints));
-	bountyData.rerollTasks += rerollTasksGain;
+	bountyData.rerollTasks = static_cast<uint8_t>(std::min<uint32_t>(bountyData.rerollTasks + rerollTasksGain, std::numeric_limits<uint8_t>::max()));
 
 	player->sendTextMessage(MESSAGE_STATUS, "You have claimed your bounty task reward! (+" + std::to_string(rewardExp) + " exp, +" + std::to_string(rewardPoints) + " bounty points)");
 
