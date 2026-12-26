@@ -639,6 +639,10 @@ void Npc::onPlayerSellItem(const std::shared_ptr<Player> &player, uint16_t itemI
 
 	const uint32_t willRemove = std::min<uint32_t>(amount, eligibleCount);
 	if (willRemove == 0) {
+		// The loot pouch comes here once per item id, only a single sale gets the message.
+		if (!parent) {
+			player->sendTextMessage(MESSAGE_FAILURE, "You cannot sell tiered, imbued or equipped items.");
+		}
 		return;
 	}
 
