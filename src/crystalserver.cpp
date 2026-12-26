@@ -393,6 +393,8 @@ void CrystalServer::loadModules() {
 
 	// Load XML folder dependencies (order matters)
 	modulesLoadHelper(g_vocations().loadFromXml(), "XML/vocations.xml");
+	// The flags of an event that ended while the server was off are still in the KV store.
+	g_eventsScheduler().reset();
 	modulesLoadHelper(g_eventsScheduler().loadScheduleEventFromXml(), "XML/events.xml");
 	modulesLoadHelper(g_eventsScheduler().loadScheduleEventFromJson(), "json/eventscheduler/events.json");
 	modulesLoadHelper(g_eventsScheduler().writeCalendar(), "XML/events_calendar.xml");
