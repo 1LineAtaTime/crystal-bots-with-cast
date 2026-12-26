@@ -1796,6 +1796,11 @@ bool Combat::doCombatChain(const std::shared_ptr<Creature> &caster, const std::s
 							Combat::doChainEffect(origin, nextTarget->getPosition(), combat->params.chainEffect);
 						}
 
+						// The chain effect stands in for every missile but a thrown weapon (Executioner's Throw)
+						if (combat->params.distanceEffect == CONST_ANI_WEAPONTYPE) {
+							Combat::addDistanceEffect(caster, origin, nextTarget->getPosition(), combat->params.distanceEffect);
+						}
+
 						CombatDamage damage = combat->getCombatDamage(caster, nextTarget);
 						damage.affected = affected;
 
