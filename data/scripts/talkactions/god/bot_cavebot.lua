@@ -154,6 +154,10 @@ function cavebotCmd.onSay(player, words, param)
 
 	-- Send one engine command and print whatever it returns, line by line.
 	local function csvCall(cmd)
+		if cmd:find("0,0,0", 1, true) then
+			player:sendTextMessage(MESSAGE_STATUS, "[cavebot] Give the position as x,y,z: the server console has none.")
+			return true
+		end
 		local result = tostring(cavebotCall("_global", cmd))
 		for line in result:gmatch("[^\n]+") do
 			player:sendTextMessage(MESSAGE_STATUS, line)
@@ -804,6 +808,10 @@ function cavebotCmd.onSay(player, words, param)
 	-- Special handling: "active" without coords → use admin's position
 	if cmdStr == "active" then
 		local pos = player:getPosition()
+		if pos.x == 0 then
+			player:sendTextMessage(MESSAGE_STATUS, "[cavebot] Give the position, active x,y,z: the server console has none.")
+			return true
+		end
 		cmdStr = string.format("active %d,%d,%d", pos.x, pos.y, pos.z)
 	end
 

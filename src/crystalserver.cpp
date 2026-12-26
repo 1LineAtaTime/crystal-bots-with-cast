@@ -44,6 +44,7 @@
 #include "server/network/protocol/protocollogin.hpp"
 #include "server/network/protocol/protocolstatus.hpp"
 #include "server/network/webhook/webhook.hpp"
+#include "server/server_console.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 
 #ifdef FEATURE_EXTENSIONS
@@ -178,6 +179,7 @@ int CrystalServer::run() {
 	const auto &curWorld = g_game().worlds().getCurrentWorld();
 	logger.info("World [{} - {} - {}] on port [{}] is online!", curWorld->id, curWorld->name, g_game().getWorldTypeNames().at(curWorld->type), curWorld->port);
 	g_logger().setLevel(g_configManager().getString(LOGLEVEL));
+	g_dispatcher().addEvent([] { g_serverConsole().start(); }, "ServerConsole::start");
 
 	serviceManager.run();
 
@@ -284,7 +286,7 @@ void CrystalServer::badAllocationHandler() {
 	g_logger().error("Allocation failed, server out of memory, "
 	                 "decrease the size of your map or compile in 64 bits mode");
 
-	if (isatty(STDIN_FILENO)) {
+	if (isatty(STDIN_FILENO) && !ServerConsole::isReading()) {
 		getchar();
 	}
 

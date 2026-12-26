@@ -200,7 +200,7 @@ bool BotEngine::botMoveShapeFor(BotState& bot, const std::shared_ptr<Player>& pl
 		s_move60sDiag += w.diag ? 1 : 0;
 		s_move60sWall += w.wall ? 1 : 0;
 		if (botMoveLogFor(player)) {
-			g_logger().info("[MOVE_WALK] bot='{}' from=({},{},{}) to=({},{},{}) salt={} diag={} wall={} wb={}",
+			botlog::debug("[MOVE_WALK] bot='{}' from=({},{},{}) to=({},{},{}) salt={} diag={} wall={} wb={}",
 				bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, target.x, target.y, target.z,
 				w.salt, w.diag ? 1 : 0, w.wall ? 1 : 0, bot.walkBias());
 		}
@@ -301,7 +301,7 @@ bool BotEngine::botMoveHoldWalk(BotState& bot, const std::shared_ptr<Player>& pl
 	}
 	s_move60sUturn++;
 	if (botMoveLogFor(player)) {
-		g_logger().info("[MOVE_HOLD] bot='{}' kind=uturn ms={} at=({},{},{}) turn={}", bot.name, ms,
+		botlog::debug("[MOVE_HOLD] bot='{}' kind=uturn ms={} at=({},{},{}) turn={}", bot.name, ms,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, turn * 45);
 	}
 	scheduleWalkPause(bot, dirs, ms, true, bot.walkBias(), "uturn");
@@ -352,7 +352,7 @@ void BotEngine::botMoveDoorOpened(BotState& bot, const std::shared_ptr<Player>& 
 	placeHolds()[bot.guid] = { now + ms, now, "door" };
 	s_move60sDoor++;
 	if (botMoveLogFor(player)) {
-		g_logger().info("[MOVE_HOLD] bot='{}' kind=door ms={} door=({},{},{})", bot.name, ms, doorPos.x, doorPos.y, doorPos.z);
+		botlog::debug("[MOVE_HOLD] bot='{}' kind=door ms={} door=({},{},{})", bot.name, ms, doorPos.x, doorPos.y, doorPos.z);
 	}
 }
 
@@ -383,7 +383,7 @@ bool BotEngine::botMoveStairHold(BotState& bot, const std::shared_ptr<Player>& p
 	}
 	s_move60sStair++;
 	if (botMoveLogFor(player)) {
-		g_logger().info("[MOVE_HOLD] bot='{}' kind=stairs ms={} stairs=({},{},{}) fc={}", bot.name, ms,
+		botlog::debug("[MOVE_HOLD] bot='{}' kind=stairs ms={} stairs=({},{},{}) fc={}", bot.name, ms,
 			stairPos.x, stairPos.y, stairPos.z, bot.fcState != FloorChangeState::NONE ? 1 : 0);
 	}
 	return bot.fcState != FloorChangeState::NONE;
@@ -401,7 +401,7 @@ void BotEngine::botMoveFaceCreature(BotState& bot, const std::shared_ptr<Player>
 		botTurn(player, face);
 	}
 	if (botMoveLogFor(player)) {
-		g_logger().info("[MOVE_FACE] bot='{}' why={} at=({},{},{}) dir={}", bot.name, why, at.x, at.y, at.z,
+		botlog::debug("[MOVE_FACE] bot='{}' why={} at=({},{},{}) dir={}", bot.name, why, at.x, at.y, at.z,
 			static_cast<int>(face));
 	}
 }

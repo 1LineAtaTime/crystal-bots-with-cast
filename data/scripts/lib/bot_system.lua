@@ -35,7 +35,7 @@ do
 		end
 	end
 	if #missing > 0 then
-		logger.error("[BotConfig] configKeys is missing {} bot key(s): {} -- the bot Lua would silently use fallbacks. Check config_functions.cpp (#154).", #missing, table.concat(missing, ", "))
+		BotLog.error("[BotConfig] configKeys is missing {} bot key(s): {} -- the bot Lua would silently use fallbacks. Check config_functions.cpp (#154).", #missing, table.concat(missing, ", "))
 	end
 end
 
@@ -652,7 +652,7 @@ function BotSystem.checkZLevel(player, state)
 	end
 
 	local spawnPos = BotSystem.getSpawnPosition(player)
-	logger.info("[Bot] " .. player:getName() ..
+	BotLog.debug("[Bot] " .. player:getName() ..
 		" z-level recovery: was at z=" .. pos.z ..
 		", expected z=" .. expectedZ .. ", teleporting to city surface")
 	player:teleportTo(spawnPos)
@@ -689,7 +689,7 @@ function BotSystem.debugLog(state, msg)
 			end
 			fcDebugLastLog[name] = now
 		end
-		logger.info("[CavebotDebug:" .. (state.botName or "?") .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. (state.botName or "?") .. "] " .. msg)
 	end
 end
 
@@ -704,7 +704,7 @@ function BotSystem.castDebug(player, state, msg)
 	if not player then return end
 	if state and state.verboseLog then
 		player:sendChannelMessage("", "[Bot] " .. msg, CAST_TALK_TYPE, CHANNEL_CAST)
-		logger.info("[CavebotDebug:" .. (state.botName or "?") .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. (state.botName or "?") .. "] " .. msg)
 	end
 end
 
@@ -1123,7 +1123,7 @@ function BotSystem.executeReload(opts)
 		if opts.player and not opts.player:isRemoved() then
 			opts.player:sendTextMessage(MESSAGE_STATUS, "[cavebot] " .. msg)
 		end
-		logger.info("[reload:{}] {}", source, msg)
+		BotLog.info("[reload:{}] {}", source, msg)
 	end
 
 	if BotSystem._reloadInProgress then
@@ -1144,17 +1144,17 @@ function BotSystem.executeReload(opts)
 			-- (Only `== false`: a binary older than this third return value gives nil.)
 			emit("reload UNAVAILABLE — nothing was touched:")
 			emit("  " .. tostring(abiDetail))
-			logger.warn("[reload:{}] refused, no hot-reload in this build: {}", source, tostring(abiDetail))
+			BotLog.warn("[reload:{}] refused, no hot-reload in this build: {}", source, tostring(abiDetail))
 			return { ok = false, message = "reload unavailable: " .. tostring(abiDetail), lines = lines }
 		end
 		if not abiOk then
 			emit("reload REFUSED — libbot_engine.so does not match this canary binary, nothing was touched:")
 			emit("  " .. tostring(abiDetail))
 			emit("  Rebuild canary + libbot_engine.so from the same commit, ship both, and restart.")
-			logger.error("[reload:{}] ABI pre-flight refused: {}", source, tostring(abiDetail))
+			BotLog.error("[reload:{}] ABI pre-flight refused: {}", source, tostring(abiDetail))
 			return { ok = false, message = "abi pre-flight refused: " .. tostring(abiDetail), lines = lines }
 		end
-		logger.info("[reload:{}] ABI pre-flight ok ({})", source, tostring(abiDetail))
+		BotLog.info("[reload:{}] ABI pre-flight ok ({})", source, tostring(abiDetail))
 	end
 
 	-- BOT_CSV pre-flight. Authored data lives in data/bot/authored/*.csv, and
@@ -1179,12 +1179,12 @@ function BotSystem.executeReload(opts)
 				if Game.botDiscardLibraryCheck then Game.botDiscardLibraryCheck() end -- #114: no staged-copy residue
 				return { ok = false, message = "csv pre-flight failed: " .. csvResult, lines = lines }
 			end
-			logger.info("[reload:{}] csv pre-flight {}", source, csvResult)
+			BotLog.info("[reload:{}] csv pre-flight {}", source, csvResult)
 		else
 			-- Older .so without csvcheck, or an unexpected return: do not block the
 			-- reload on a missing diagnostic. Say so, so it is visible rather than
 			-- silently skipped.
-			logger.warn("[reload:{}] csv pre-flight unavailable — proceeding without it", source)
+			BotLog.warn("[reload:{}] csv pre-flight unavailable — proceeding without it", source)
 		end
 	end
 
@@ -1258,7 +1258,7 @@ function BotSystem.executeReload(opts)
 			-- would create second Player objects, so skip step 4b; steps 5-7 re-register and
 			-- re-activate the force-deactivated bots in the same old engine.
 			hibernatedNames = {}
-			logger.error("[reload:{}] {}", source, tostring(result))
+			BotLog.error("[reload:{}] {}", source, tostring(result))
 		end
 
 		-- 4. Restart the 100ms tick loop (old cycleEvent may be stale after dlclose/dlopen)
@@ -1268,7 +1268,7 @@ function BotSystem.executeReload(opts)
 		BotSystem._reloadInProgress = false
 		-- #114: if the error came before Game.botReload() consumed the staged copy, drop it.
 		if Game.botDiscardLibraryCheck then Game.botDiscardLibraryCheck() end
-		logger.error("[reload:{}] prefix error: {}", source, tostring(prefixErr))
+		BotLog.error("[reload:{}] prefix error: {}", source, tostring(prefixErr))
 		return { ok = false, message = "reload prefix failed: " .. tostring(prefixErr), lines = lines }
 	end
 
@@ -1291,7 +1291,7 @@ function BotSystem.executeReload(opts)
 	local finalized = false
 	local function finalizeReload()
 		if finalized then
-			logger.warn("[reload:{}] finalizeReload called twice — skipping", source)
+			BotLog.warn("[reload:{}] finalizeReload called twice — skipping", source)
 			return
 		end
 		finalized = true
@@ -1562,7 +1562,7 @@ function BotSystem.executeReload(opts)
 		emit("reload finalized; active=" .. reactivated .. " debug=" .. (debugCount and tostring(debugCount) or "preserve"))
 		end) -- pcall wrap of finalize body
 		if not finalizeOk then
-			logger.error("[reload:{}] finalize error: {}", source, tostring(finalizeErr))
+			BotLog.error("[reload:{}] finalize error: {}", source, tostring(finalizeErr))
 			-- Surface to admin if possible (player ref may be stale by now — emit guards it)
 			emit("reload finalize FAILED: " .. tostring(finalizeErr))
 		end
@@ -1586,7 +1586,7 @@ function BotSystem.executeReload(opts)
 					end
 				end)
 				if not ok then
-					logger.error("[reload:materialize] error loading bot '" .. name .. "': " .. tostring(err))
+					BotLog.error("[reload:materialize] error loading bot '" .. name .. "': " .. tostring(err))
 				end
 				pendingMaterializations = pendingMaterializations - 1
 				if pendingMaterializations == 0 then
@@ -1629,15 +1629,15 @@ function BotSystem.pollGlobalCommandQueue()
 			local guid = player:getGuid()
 			local state = BotState[guid]
 			if state then
-				logger.info("[CavebotDebug:{}] Command from queue: {}", botName, cmd)
+				BotLog.debug("[CavebotDebug:{}] Command from queue: {}", botName, cmd)
 				local result = BotSystem.executeCavebotCommand(player, state, cmd)
 				if result then
-					logger.info("[CavebotDebug:{}] {}", botName, result)
+					BotLog.debug("[CavebotDebug:{}] {}", botName, result)
 					BotSystem.castDebug(player, state, "CMD result: " .. result)
 				end
 			end
 		else
-			logger.warn("[CavebotDebug:" .. botName .. "] Bot not found for command: " .. cmd)
+			BotLog.warn("[CavebotDebug:" .. botName .. "] Bot not found for command: " .. cmd)
 		end
 	until not Result.next(resultId)
 	Result.free(resultId)
@@ -1732,12 +1732,12 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 			msg = msg .. " cmd=" .. state.cavebotCommand
 		end
 		msg = msg .. " fc_state=" .. state.floorChangeState
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
 		return msg
 
 	elseif cmd == "pos" then
 		local msg = player:getName() .. " at (" .. pos.x .. "," .. pos.y .. "," .. pos.z .. ")"
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
 		return msg
 
 	elseif cmd == "goto" then
@@ -1751,7 +1751,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		state.cavebotTarget = Position(tonumber(x), tonumber(y), tonumber(z))
 		state.state = BOT_STATE.HUNTING -- prevent z-recovery
 		state.verboseLog = true
-		logger.info("[CavebotDebug:" .. player:getName() .. "] goto " .. x .. "," .. y .. "," .. z)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] goto " .. x .. "," .. y .. "," .. z)
 		return "Walking to " .. x .. "," .. y .. "," .. z
 
 	elseif cmd == "stairs" then
@@ -1759,9 +1759,9 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		local goDown = (args:lower() == "down")
 		local transitions = BotSystem.findZTransitions(pos, 15, goDown)
 		local msg = (goDown and "DOWN" or "UP") .. " transitions: " .. #transitions
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
 		for i, t in ipairs(transitions) do
-			logger.info("[CavebotDebug:" .. player:getName() .. "]   #" .. i .. ": "
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "]   #" .. i .. ": "
 				.. t.type .. " at (" .. t.pos.x .. "," .. t.pos.y .. "," .. t.pos.z .. ") dist=" .. t.dist)
 		end
 		if #transitions > 0 then
@@ -1776,15 +1776,15 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		local radius = tonumber(args) or 10
 		local upT = BotSystem.findZTransitions(pos, radius, false)
 		local downT = BotSystem.findZTransitions(pos, radius, true)
-		logger.info("[CavebotDebug:" .. player:getName() .. "] SCAN radius=" .. radius)
-		logger.info("[CavebotDebug:" .. player:getName() .. "] UP transitions: " .. #upT)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] SCAN radius=" .. radius)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] UP transitions: " .. #upT)
 		for _, t in ipairs(upT) do
-			logger.info("[CavebotDebug:" .. player:getName() .. "]   " .. t.type
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "]   " .. t.type
 				.. " at (" .. t.pos.x .. "," .. t.pos.y .. "," .. t.pos.z .. ") dist=" .. t.dist)
 		end
-		logger.info("[CavebotDebug:" .. player:getName() .. "] DOWN transitions: " .. #downT)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] DOWN transitions: " .. #downT)
 		for _, t in ipairs(downT) do
-			logger.info("[CavebotDebug:" .. player:getName() .. "]   " .. t.type
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "]   " .. t.type
 				.. " at (" .. t.pos.x .. "," .. t.pos.y .. "," .. t.pos.z .. ") dist=" .. t.dist)
 		end
 		return "UP=" .. #upT .. " DOWN=" .. #downT
@@ -1800,7 +1800,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		if not dir then return "Usage: step north|south|east|west|ne|nw|se|sw" end
 		player:move(dir)
 		local newPos = player:getPosition()
-		logger.info("[CavebotDebug:" .. player:getName() .. "] step " .. args
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] step " .. args
 			.. " -> (" .. newPos.x .. "," .. newPos.y .. "," .. newPos.z .. ")")
 		return "Moved " .. args
 
@@ -1812,21 +1812,21 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		if not x then return "Usage: teleport x,y,z" end
 		player:teleportTo(Position(tonumber(x), tonumber(y), tonumber(z)))
 		local newPos = player:getPosition()
-		logger.info("[CavebotDebug:" .. player:getName() .. "] teleported to ("
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] teleported to ("
 			.. newPos.x .. "," .. newPos.y .. "," .. newPos.z .. ")")
 		return "Teleported"
 
 	elseif cmd == "stop" then
 		BotSystem.clearAllTasks(player, state)
 		state.state = BOT_STATE.IDLE
-		logger.info("[CavebotDebug:" .. player:getName() .. "] stopped")
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] stopped")
 		return "Stopped"
 
 	elseif cmd == "resume" then
 		BotSystem.clearAllTasks(player, state)
 		state.state = BOT_STATE.IDLE
 		state.verboseLog = false
-		logger.info("[CavebotDebug:" .. player:getName() .. "] resumed normal AI")
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] resumed normal AI")
 		return "Resumed"
 
 	elseif cmd == "advstone" then
@@ -1835,17 +1835,17 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		-- runs startAdventurerStoneTrip(). Useful as a SQL test trigger:
 		--   INSERT INTO bot_commands (bot_name, command) VALUES ('<Bot>', 'advstone');
 		local result = Game.botCommand(player:getName(), "advstone")
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. tostring(result))
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. tostring(result))
 		return result
 
 	elseif cmd == "log" then
 		if args:lower() == "on" then
 			state.verboseLog = true
-			logger.info("[CavebotDebug:" .. player:getName() .. "] verbose logging ON")
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "] verbose logging ON")
 			return "Logging ON"
 		elseif args:lower() == "off" then
 			state.verboseLog = false
-			logger.info("[CavebotDebug:" .. player:getName() .. "] verbose logging OFF")
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "] verbose logging OFF")
 			return "Logging OFF"
 		end
 		return "Usage: log on|off"
@@ -1881,7 +1881,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 			-- Check if hunt is in a different city — travel there first
 			if huntTownId and botTownId and huntTownId ~= botTownId then
 				local townName = script.town_name or ("town " .. huntTownId)
-				logger.info("[CavebotDebug:" .. player:getName() .. "] hunt " .. scriptId
+				BotLog.debug("[CavebotDebug:" .. player:getName() .. "] hunt " .. scriptId
 					.. " is in " .. townName .. " (bot in town " .. botTownId .. "), traveling first")
 				BotSystem.castDebug(player, state, "Hunt: need to travel to " .. townName .. " first")
 				-- Set up travel to the hunt's city
@@ -1893,7 +1893,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 			end
 
 			BotSystem.beginHuntPhase(player, state, HUNT_PHASE.PREPARING)
-			logger.info("[CavebotDebug:" .. player:getName() .. "] starting hunt script " .. scriptId)
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "] starting hunt script " .. scriptId)
 			return "Hunt started: " .. scriptId .. " (preparing: depot + shops)"
 		else
 			return "Hunt script " .. scriptId .. " already reserved"
@@ -1907,7 +1907,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 			.. " state=" .. state.state
 			.. " fc_state=" .. state.floorChangeState
 			.. " stuck=" .. tostring(BotSystem.isStuck(state))
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
 		return msg
 
 	elseif cmd == "poi" then
@@ -1915,7 +1915,7 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		local poiName, poiDist = BotHuntData.detectNearestPOI(townId, player:getPosition())
 		local msg = "Nearest POI: " .. (poiName or "none") .. " (dist=" .. (poiDist or 999) .. ")"
 			.. " townId=" .. townId
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
 		return msg
 
 	elseif cmd == "routes" then
@@ -1923,12 +1923,12 @@ function BotSystem.executeCavebotCommand(player, state, cmdStr)
 		local pois = BotHuntData.listPOIs(townId)
 		local routes = BotHuntData.listRoutes(townId)
 		local msg = "Town " .. townId .. ": " .. #pois .. " POIs, " .. #routes .. " route pairs"
-		logger.info("[CavebotDebug:" .. player:getName() .. "] " .. msg)
-		logger.info("[CavebotDebug:" .. player:getName() .. "]   POIs: " .. table.concat(pois, ", "))
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] " .. msg)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "]   POIs: " .. table.concat(pois, ", "))
 		-- Log first 20 routes
 		for i = 1, math.min(20, #routes) do
 			local r = routes[i]
-			logger.info("[CavebotDebug:" .. player:getName() .. "]   " .. r.src .. " -> " .. r.dst)
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "]   " .. r.src .. " -> " .. r.dst)
 		end
 		return msg .. "\nPOIs: " .. table.concat(pois, ", ")
 
@@ -2310,7 +2310,7 @@ function BotSystem.processCavebotNavigate(player, state)
 	if state.navDepotWaitUntil then
 		if os.time() >= state.navDepotWaitUntil then
 			BotSystem.castDebug(player, state, "Navigate: depot wait complete, done")
-			logger.info("[CavebotDebug:" .. player:getName() .. "] Navigate depot visit complete")
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "] Navigate depot visit complete")
 			state.navDepotWaitUntil = nil
 			state.cavebotCommand = nil
 			state.cavebotNavRoute = nil
@@ -2326,7 +2326,7 @@ function BotSystem.processCavebotNavigate(player, state)
 	if result == "arrived" then
 		local dest = state.cavebotNavDest or "?"
 		BotSystem.castDebug(player, state, "Navigate: ARRIVED at " .. dest)
-		logger.info("[CavebotDebug:" .. player:getName() .. "] Navigate arrived at " .. dest)
+		BotLog.debug("[CavebotDebug:" .. player:getName() .. "] Navigate arrived at " .. dest)
 
 		-- If destination is depot, find and walk to a depot locker
 		if dest == "depot" then
@@ -2379,7 +2379,7 @@ function BotSystem.processCavebotNavigate(player, state)
 		end
 	elseif result == "failed" then
 		BotSystem.castDebug(player, state, "Navigate: FAILED to reach " .. (state.cavebotNavDest or "?"))
-		logger.warn("[CavebotDebug:" .. player:getName() .. "] Navigate failed to reach " .. (state.cavebotNavDest or "?"))
+		BotLog.warn("[CavebotDebug:" .. player:getName() .. "] Navigate failed to reach " .. (state.cavebotNavDest or "?"))
 		state.cavebotNavRoute = nil
 		state.cavebotNavDest = nil
 		state.cavebotNavSrc = nil
@@ -2587,7 +2587,7 @@ function BotSystem.processCavebotSequence(player, state)
 		if idx >= #seq then
 			-- All legs done
 			BotSystem.castDebug(player, state, "Sequence: ALL LEGS COMPLETE")
-			logger.info("[CavebotDebug:" .. player:getName() .. "] Sequence complete")
+			BotLog.debug("[CavebotDebug:" .. player:getName() .. "] Sequence complete")
 			state.cavebotCommand = nil
 			state.cavebotSequence = nil
 			state.cavebotSequenceIdx = nil
@@ -2613,7 +2613,7 @@ function BotSystem.processCavebotSequence(player, state)
 		local waypoints, reversed = BotHuntData.findRoute(townId, src, dst)
 		if not waypoints then
 			BotSystem.castDebug(player, state, "Sequence: no route from " .. src .. " to " .. dst .. ", aborting")
-			logger.warn("[CavebotDebug:" .. player:getName() .. "] Sequence: no route " .. src .. " -> " .. dst)
+			BotLog.warn("[CavebotDebug:" .. player:getName() .. "] Sequence: no route " .. src .. " -> " .. dst)
 			state.cavebotCommand = nil
 			state.cavebotSequence = nil
 			return
@@ -3127,7 +3127,7 @@ function BotSystem.activateBot(player)
 
 	local pos = player:getPosition()
 	local townName = town and town:getName() or "unknown"
-	logger.info("[Bot] Activated " .. player:getName() ..
+	BotLog.debug("[Bot] Activated " .. player:getName() ..
 		" in " .. townName ..
 		" at (" .. pos.x .. "," .. pos.y .. "," .. pos.z .. ")" ..
 		" speed=" .. player:getSpeed() ..
@@ -3233,7 +3233,7 @@ function BotSystem.thinkEvent(guid)
 						end
 					elseif source == "hunt" and result == "failed" then
 						-- Hunt z-transition failed — skip the current waypoint
-						logger.warn("[Bot:" .. player:getName() .. "] HUNTING floor change FAILED, skipping waypoint "
+						BotLog.warn("[Bot:" .. player:getName() .. "] HUNTING floor change FAILED, skipping waypoint "
 							.. (state.huntWaypointIdx or "?"))
 						BotSystem.skipHuntWaypoint(player, state, "z-transition failed")
 					end
@@ -3287,7 +3287,7 @@ function BotSystem.thinkEvent(guid)
 		state.thinkErrors = (state.thinkErrors or 0) + 1
 		-- Log every error for the first 5, then every 60th to avoid spam
 		if state.thinkErrors <= 5 or state.thinkErrors % 60 == 0 then
-			logger.error("[Bot] " .. player:getName() .. " thinkEvent error #"
+			BotLog.error("[Bot] " .. player:getName() .. " thinkEvent error #"
 				.. state.thinkErrors .. ": " .. tostring(err))
 		end
 	end
@@ -3306,7 +3306,7 @@ function BotSystem.thinkEvent(guid)
 	if Game.monotonicMs then
 		local jitter_thinkMs = Game.monotonicMs() - jitter_thinkStart
 		if jitter_thinkMs > 10 then
-			logger.warn(string.format("[THINK_SLOW] guid=%d name=%s duration=%dms",
+			BotLog.warn(string.format("[THINK_SLOW] guid=%d name=%s duration=%dms",
 				guid, jitter_botName or "?", jitter_thinkMs))
 		end
 	end
@@ -3371,7 +3371,7 @@ function BotSystem.doReturnHome(player, state)
 								destPos.z = destPos.z + 1
 							end
 							player:teleportTo(destPos, true)
-							logger.info("[Bot] " .. player:getName() .. " return: used " .. entry.type
+							BotLog.debug("[Bot] " .. player:getName() .. " return: used " .. entry.type
 								.. " at (" .. fc.x .. "," .. fc.y .. "," .. fc.z
 								.. ") -> (" .. destPos.x .. "," .. destPos.y .. "," .. destPos.z .. ")")
 							table.remove(state.returnBreadcrumbs, 1)
@@ -3414,7 +3414,7 @@ function BotSystem.doReturnHome(player, state)
 				end
 			else
 				-- No transitions found — give up returning, just z-recover normally
-				logger.info("[Bot] " .. player:getName() .. " return: no transitions found, giving up")
+				BotLog.debug("[Bot] " .. player:getName() .. " return: no transitions found, giving up")
 				state.returningHome = false
 				state.returnBreadcrumbs = {}
 				state.returnDestination = nil
@@ -3433,7 +3433,7 @@ function BotSystem.doReturnHome(player, state)
 			local dist = math.max(math.abs(pos.x - dest.x), math.abs(pos.y - dest.y))
 			if dist <= 3 then
 				-- Close enough — done returning
-				logger.info("[Bot] " .. player:getName() .. " returned home successfully")
+				BotLog.debug("[Bot] " .. player:getName() .. " returned home successfully")
 				state.returningHome = false
 				state.returnBreadcrumbs = {}
 				state.returnDestination = nil
@@ -3446,14 +3446,14 @@ function BotSystem.doReturnHome(player, state)
 				player:startAutoWalk(dirs)
 			else
 				-- Can't path — close enough or blocked, give up
-				logger.info("[Bot] " .. player:getName() .. " return: can't path to origin, stopping")
+				BotLog.debug("[Bot] " .. player:getName() .. " return: can't path to origin, stopping")
 				state.returningHome = false
 				state.returnBreadcrumbs = {}
 				state.returnDestination = nil
 			end
 		else
 			-- Still on wrong z but no breadcrumbs left — give up
-			logger.info("[Bot] " .. player:getName() .. " return: wrong z but no breadcrumbs, giving up")
+			BotLog.debug("[Bot] " .. player:getName() .. " return: wrong z but no breadcrumbs, giving up")
 			state.returningHome = false
 			state.returnBreadcrumbs = {}
 			state.returnDestination = nil
@@ -3512,7 +3512,7 @@ function BotSystem.doIdle(player, state)
 
 			BotSystem.castDebug(player, state, "IDLE: arrived at " .. state.currentPOI.name
 				.. ", dwelling for " .. math.floor(dwellTime / 60) .. "m" .. (dwellTime % 60) .. "s")
-			logger.info("[Bot] " .. player:getName() ..
+			BotLog.debug("[Bot] " .. player:getName() ..
 				" arrived at " .. state.currentPOI.name ..
 				", dwelling for " .. math.floor(dwellTime / 60) .. "m" .. (dwellTime % 60) .. "s")
 
@@ -3545,7 +3545,7 @@ function BotSystem.doIdle(player, state)
 			local pos = player:getPosition()
 			BotSystem.castDebug(player, state, "IDLE: heading to " .. poi.name
 				.. " (" .. poi.pos.x .. "," .. poi.pos.y .. "," .. poi.pos.z .. ")")
-			logger.info("[Bot] " .. player:getName() ..
+			BotLog.debug("[Bot] " .. player:getName() ..
 				" heading to " .. poi.name ..
 				" from (" .. pos.x .. "," .. pos.y .. ")")
 		end
@@ -3563,7 +3563,7 @@ function BotSystem.doIdle(player, state)
 				state.pathFailCount = 0
 
 				if state.consecutivePOIFails >= BOT_CONFIG.STUCK_THRESHOLD then
-					logger.info("[Bot] " .. player:getName() ..
+					BotLog.debug("[Bot] " .. player:getName() ..
 						" stuck! Emergency teleport to temple")
 					local town = player:getTown()
 					if town then
@@ -3670,7 +3670,7 @@ function BotSystem.startTravel(player, state)
 	state.currentPOI = nil
 
 	BotSystem.castDebug(player, state, "TRAVEL: " .. town:getName() .. " -> " .. destTown:getName())
-	logger.info("[Bot] " .. player:getName() .. " traveling from " ..
+	BotLog.debug("[Bot] " .. player:getName() .. " traveling from " ..
 		town:getName() .. " to " .. destTown:getName())
 
 	-- Use proper boat travel: walk to boat -> say hi -> wait -> teleport -> walk from boat
@@ -3680,7 +3680,7 @@ end
 function BotSystem.doTraveling(player, state)
 	-- Legacy fallback: startTravel() now uses boat-based travel via startCavebotTravel(),
 	-- so this state should no longer be reached. If it is, recover gracefully.
-	logger.warn("[Bot] " .. player:getName() .. " in legacy TRAVELING state, recovering to IDLE")
+	BotLog.warn("[Bot] " .. player:getName() .. " in legacy TRAVELING state, recovering to IDLE")
 	state.state = BOT_STATE.IDLE
 	state.travelDestTownId = nil
 	state.travelUntil = nil
@@ -3846,7 +3846,7 @@ function BotSystem.doSelfDefense(player, state)
 				if math.random(1, 2) == 1 then
 					BotSystem.sayRandom(player, state, "combat")
 				end
-				logger.info("[Bot] " .. player:getName() .. " (lv" .. botLevel ..
+				BotLog.debug("[Bot] " .. player:getName() .. " (lv" .. botLevel ..
 					") FIGHTING weaker attacker " .. attacker:getName() .. " (lv" .. attackerLevel .. ")")
 			else
 				-- Ignore: hit once maybe, then go back to normal
@@ -3855,7 +3855,7 @@ function BotSystem.doSelfDefense(player, state)
 				state.combatDecision = nil
 				state.combatStartTime = nil
 				state.attackerId = nil
-				logger.info("[Bot] " .. player:getName() .. " (lv" .. botLevel ..
+				BotLog.debug("[Bot] " .. player:getName() .. " (lv" .. botLevel ..
 					") IGNORING weak attacker " .. attacker:getName() .. " (lv" .. attackerLevel .. ")")
 				return
 			end
@@ -3867,14 +3867,14 @@ function BotSystem.doSelfDefense(player, state)
 				if math.random(1, 2) == 1 then
 					BotSystem.sayRandom(player, state, "combat")
 				end
-				logger.info("[Bot] " .. player:getName() .. " FIGHTING " .. attacker:getName())
+				BotLog.debug("[Bot] " .. player:getName() .. " FIGHTING " .. attacker:getName())
 			else
 				state.state = BOT_STATE.FLEEING
 				state.combatDecision = "flee"
 				if math.random(1, 2) == 1 then
 					BotSystem.sayRandom(player, state, "flee")
 				end
-				logger.info("[Bot] " .. player:getName() .. " FLEEING from " .. attacker:getName())
+				BotLog.debug("[Bot] " .. player:getName() .. " FLEEING from " .. attacker:getName())
 			end
 		end
 	end
@@ -3890,7 +3890,7 @@ function BotSystem.doSelfDefense(player, state)
 		local skull = attacker:getSkull()
 		local hasPKSkull = skull and skull >= 3
 		if not stillTargeting and not hasPKSkull then
-			logger.info("[Bot] " .. player:getName() .. " disengaging: attacker "
+			BotLog.debug("[Bot] " .. player:getName() .. " disengaging: attacker "
 				.. attacker:getName() .. " no longer targeting us and no skull")
 			BotSystem.exitCombat(player, state)
 			return
@@ -4043,7 +4043,7 @@ function BotSystem.chaseTarget(player, state, target)
 							toZ = destPos.z,
 							type = entry.type
 						})
-						logger.info("[Bot] " .. player:getName() .. " z-pursuit: used " .. entry.type
+						BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: used " .. entry.type
 							.. " at (" .. fc.x .. "," .. fc.y .. "," .. fc.z
 							.. ") -> z=" .. destPos.z)
 						walked = true
@@ -4054,7 +4054,7 @@ function BotSystem.chaseTarget(player, state, target)
 					local dirs = player:getPathTo(fc, 0, 0, true, false, BOT_CONFIG.PATH_MAX_DIST)
 					if dirs and type(dirs) == "table" and #dirs > 0 then
 						player:startAutoWalk(dirs)
-						logger.info("[Bot] " .. player:getName() .. " z-pursuit: walking to "
+						BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: walking to "
 							.. entry.type .. " at (" .. fc.x .. "," .. fc.y .. "," .. fc.z
 							.. ") dist=" .. dist)
 						walked = true
@@ -4063,7 +4063,7 @@ function BotSystem.chaseTarget(player, state, target)
 				else
 					-- Stairs: A* rejects these tiles, so path to adjacent then step on
 					if dist == 0 then
-						logger.info("[Bot] " .. player:getName() .. " ON stairs at ("
+						BotLog.debug("[Bot] " .. player:getName() .. " ON stairs at ("
 							.. fc.x .. "," .. fc.y .. "," .. fc.z .. ") waiting for z-transition")
 						walked = true
 						break
@@ -4081,7 +4081,7 @@ function BotSystem.chaseTarget(player, state, target)
 								toZ = destZ,
 								type = "stairs"
 							})
-							logger.info("[Bot] " .. player:getName() .. " z-pursuit: stepping onto stairs at ("
+							BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: stepping onto stairs at ("
 								.. fc.x .. "," .. fc.y .. "," .. fc.z .. ")")
 							walked = true
 							break
@@ -4091,7 +4091,7 @@ function BotSystem.chaseTarget(player, state, target)
 					local dirs = player:getPathTo(fc, 1, 1, true, false, BOT_CONFIG.PATH_MAX_DIST)
 					if dirs and type(dirs) == "table" and #dirs > 0 then
 						player:startAutoWalk(dirs)
-						logger.info("[Bot] " .. player:getName() .. " z-pursuit: walking near stairs at ("
+						BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: walking near stairs at ("
 							.. fc.x .. "," .. fc.y .. "," .. fc.z .. ") dist=" .. dist)
 						walked = true
 						break
@@ -4103,11 +4103,11 @@ function BotSystem.chaseTarget(player, state, target)
 				if not BotSystem.tryOpenDoors(player, allTransitions[1].pos) then
 					BotSystem.tryAttackBlockingCreature(player, state, allTransitions[1].pos)
 				end
-				logger.info("[Bot] " .. player:getName() .. " z-pursuit: can't reach any of "
+				BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: can't reach any of "
 					.. #allTransitions .. " transitions (" .. (goDown and "DOWN" or "UP") .. ")")
 			end
 		elseif #allTransitions == 0 then
-			logger.info("[Bot] " .. player:getName() .. " z-pursuit: no "
+			BotLog.debug("[Bot] " .. player:getName() .. " z-pursuit: no "
 				.. (goDown and "DOWN" or "UP") .. " transitions found")
 		end
 		return
@@ -4297,7 +4297,7 @@ function BotSystem.tryOpenDoors(player, targetPos)
 					local openId = CLOSED_TO_OPEN_DOOR[itemId]
 					if openId then
 						item:transform(openId)
-						logger.info("[Bot] " .. player:getName() ..
+						BotLog.debug("[Bot] " .. player:getName() ..
 							" opened door at (" .. tilePos.x .. "," .. tilePos.y .. "," .. tilePos.z .. ")")
 						return true
 					end
@@ -4351,7 +4351,7 @@ function BotSystem.exitCombat(player, state)
 		state.zBreadcrumbs = {}
 		state.state = BOT_STATE.HUNTING
 		BotSystem.castDebug(player, state, "COMBAT EXIT: resuming hunt phase=" .. (state.huntPhase or "?"))
-		logger.info("[Bot] " .. player:getName() .. " exiting combat, resuming hunt "
+		BotLog.debug("[Bot] " .. player:getName() .. " exiting combat, resuming hunt "
 			.. (state.huntScriptId or "?") .. " phase=" .. (state.huntPhase or "?"))
 		return
 	end
@@ -4374,14 +4374,14 @@ function BotSystem.exitCombat(player, state)
 		state.returnBreadcrumbs = reversed
 		state.returnDestination = state.preCombatPos
 		state.state = BOT_STATE.IDLE
-		logger.info("[Bot] " .. player:getName() .. " exiting combat, returning home via "
+		BotLog.debug("[Bot] " .. player:getName() .. " exiting combat, returning home via "
 			.. #reversed .. " z-transition(s)")
 	else
 		state.returningHome = false
 		state.returnBreadcrumbs = {}
 		state.returnDestination = nil
 		state.state = BOT_STATE.IDLE
-		logger.info("[Bot] " .. player:getName() .. " exiting combat (attacker left or dead)")
+		BotLog.debug("[Bot] " .. player:getName() .. " exiting combat (attacker left or dead)")
 	end
 
 	state.preCombatPos = nil
@@ -4491,7 +4491,7 @@ function BotSystem.checkAttackPKer(player, state)
 				end
 
 				local targetName = pker:getName() or "unknown"
-				logger.info("[Bot] " .. player:getName() .. " (lv" .. botLevel
+				BotLog.debug("[Bot] " .. player:getName() .. " (lv" .. botLevel
 					.. ") vigilante attacking PKer " .. targetName .. " (lv" .. pkerLevel .. ")")
 				return
 			else
@@ -4595,7 +4595,7 @@ function BotSystem.exitPK(player, state)
 		local cpos = player:getPosition()
 		state.preCombatPos = { x = cpos.x, y = cpos.y, z = cpos.z }
 		state.zBreadcrumbs = {}
-		logger.info("[Bot] " .. player:getName() .. " PK ended, still under attack by "
+		BotLog.debug("[Bot] " .. player:getName() .. " PK ended, still under attack by "
 			.. nearbyAttacker:getName() .. " — entering COMBAT")
 	else
 		state.state = BOT_STATE.IDLE
@@ -4780,7 +4780,7 @@ function BotSystem.learnAllSpells(player)
 	player:learnSpell("exura")
 	player:learnSpell("exura vita")
 
-	logger.info("[Bot] " .. player:getName() .. " learned " .. count .. " spells (voc=" .. baseVoc .. ")")
+	BotLog.debug("[Bot] " .. player:getName() .. " learned " .. count .. " spells (voc=" .. baseVoc .. ")")
 end
 
 -- Throwing weapon item IDs that need stacking (paladin ammo)
@@ -4807,7 +4807,7 @@ function BotSystem.equipBot(player)
 
 	local loadout = BotEquipmentData.getLoadout(level, baseVoc)
 	if not loadout then
-		logger.warn("[Bot] " .. player:getName() .. " no equipment loadout for lv=" .. level .. " voc=" .. baseVoc)
+		BotLog.warn("[Bot] " .. player:getName() .. " no equipment loadout for lv=" .. level .. " voc=" .. baseVoc)
 		return
 	end
 
@@ -4846,11 +4846,11 @@ function BotSystem.equipBot(player)
 	end
 
 	if #failed > 0 then
-		logger.warn("[Bot] " .. player:getName() .. " equip FAILED for: " .. table.concat(failed, ", ")
+		BotLog.warn("[Bot] " .. player:getName() .. " equip FAILED for: " .. table.concat(failed, ", ")
 			.. " (lv=" .. level .. " voc=" .. baseVoc .. ")")
 	end
 	if updated > 0 then
-		logger.info("[Bot] " .. player:getName() .. " equipped " .. equipped .. "/6 items, " .. updated .. " updated"
+		BotLog.debug("[Bot] " .. player:getName() .. " equipped " .. equipped .. "/6 items, " .. updated .. " updated"
 			.. " (lv=" .. level .. " voc=" .. baseVoc .. ")")
 	end
 end
@@ -5209,7 +5209,7 @@ function BotSystem.tryStartHunt(player, state)
 		BotSystem.castDebug(player, state, "HUNT START: traveling to " .. pick.script.town_name
 			.. " for " .. pick.script.name
 			.. " (duration=" .. math.floor(duration / 60) .. "m)")
-		logger.info("[Bot] " .. player:getName() .. " traveling to " .. pick.script.town_name
+		BotLog.debug("[Bot] " .. player:getName() .. " traveling to " .. pick.script.town_name
 			.. " for hunt: " .. pick.script.name
 			.. " (duration=" .. math.floor(duration / 60) .. "m)")
 		return true
@@ -5221,7 +5221,7 @@ function BotSystem.tryStartHunt(player, state)
 		.. " (duration=" .. math.floor(duration / 60) .. "m"
 		.. " targets=" .. #(state.huntTargets or {}) .. ")")
 	BotSystem.beginHuntPhase(player, state, HUNT_PHASE.PREPARING)
-	logger.info("[Bot] " .. player:getName() .. " starting hunt: " .. pick.script.name
+	BotLog.debug("[Bot] " .. player:getName() .. " starting hunt: " .. pick.script.name
 		.. " in " .. pick.script.town_name
 		.. " (duration=" .. math.floor(duration / 60) .. "m)")
 	return true
@@ -5260,7 +5260,7 @@ function BotSystem.beginHuntPhase(player, state, phase)
 		state.resupplyDepotTarget = nil
 		state.resupplyDepotWaitUntil = nil
 		state.resupplyLastPOI = nil
-		logger.info("[Bot] " .. player:getName() .. " preparing for hunt: depot + shops")
+		BotLog.debug("[Bot] " .. player:getName() .. " preparing for hunt: depot + shops")
 	elseif phase == HUNT_PHASE.TRAVEL_TO then
 		state.huntWaypoints = BotHuntData.getPhaseWaypoints(state.huntScriptId, "travel_to")
 		if not state.huntWaypoints or #state.huntWaypoints == 0 then
@@ -5298,7 +5298,7 @@ function BotSystem.beginHuntPhase(player, state, phase)
 			if dist > 30 or pos.z ~= firstWp.pos_z then
 				local tpPos = Position(firstWp.pos_x, firstWp.pos_y, firstWp.pos_z)
 				player:teleportTo(tpPos)
-				logger.info("[Bot] " .. player:getName() .. " teleported to patrol start ("
+				BotLog.debug("[Bot] " .. player:getName() .. " teleported to patrol start ("
 					.. tpPos.x .. "," .. tpPos.y .. "," .. tpPos.z .. ") dist=" .. dist)
 			end
 		end
@@ -5339,7 +5339,7 @@ function BotSystem.beginHuntPhase(player, state, phase)
 			if dist > 30 or pos.z ~= expectedZ then
 				local tpPos = Position(templePos.x, templePos.y, expectedZ)
 				player:teleportTo(tpPos)
-				logger.info("[Bot] " .. player:getName() .. " teleported to town for resupply ("
+				BotLog.debug("[Bot] " .. player:getName() .. " teleported to town for resupply ("
 					.. tpPos.x .. "," .. tpPos.y .. "," .. tpPos.z .. ")")
 			end
 		end
@@ -5778,7 +5778,7 @@ function BotSystem.clearPathBlocker(player, state, targetPos)
 					BotSystem.castDebug(player, state, "BLOCKER: attacking " .. creature:getName()
 						.. " at (" .. checkPos.x .. "," .. checkPos.y .. "," .. checkPos.z .. ")"
 						.. " attempt=" .. state.blockerFailCount)
-					logger.info("[Bot:" .. player:getName() .. "] HUNTING clearing blocker "
+					BotLog.debug("[Bot:" .. player:getName() .. "] HUNTING clearing blocker "
 						.. creature:getName() .. " at (" .. checkPos.x .. "," .. checkPos.y .. "," .. checkPos.z .. ")"
 						.. " attempt=" .. state.blockerFailCount)
 				else
@@ -5894,7 +5894,7 @@ function BotSystem.combatLog(player, state, msg)
 	if state and state.verboseLog and player then
 		player:sendChannelMessage("", "[Bot] " .. msg, CAST_TALK_TYPE, CHANNEL_CAST)
 	end
-	logger.info("[Bot:" .. player:getName() .. "] " .. msg)
+	BotLog.debug("[Bot:" .. player:getName() .. "] " .. msg)
 end
 
 -- Force a combat log (bypasses throttle, for important one-time events)
@@ -5904,7 +5904,7 @@ function BotSystem.combatLogForce(player, state, msg)
 	if state and state.verboseLog and player then
 		player:sendChannelMessage("", "[Bot] " .. msg, CAST_TALK_TYPE, CHANNEL_CAST)
 	end
-	logger.info("[Bot:" .. player:getName() .. "] " .. msg)
+	BotLog.debug("[Bot:" .. player:getName() .. "] " .. msg)
 end
 
 -- Check if a monster is in the temporary ignore list
@@ -6157,7 +6157,7 @@ function BotSystem.scanAndAttackHuntTarget(player, state)
 			end
 		end
 		if tCount > 3 then targetStr = targetStr .. ",+" .. (tCount - 3) end
-		logger.info("[Bot] " .. name .. " hunt-scan at ("
+		BotLog.debug("[Bot] " .. name .. " hunt-scan at ("
 			.. pos.x .. "," .. pos.y .. "," .. pos.z .. ") spectators=" .. #spectators
 			.. " nearby=[" .. nearbyStr .. "]"
 			.. (failStr ~= "" and (" matchfail=[" .. failStr .. "]") or "")
@@ -6480,7 +6480,7 @@ function BotSystem.doHuntResupply(player, state)
 		BotSystem.castDebug(player, state, "RESUPPLY: timeout (300s), phase=" .. (state.huntPhase or "?"))
 		if state.huntPhase == HUNT_PHASE.PREPARING then
 			-- Timeout during prep — skip to travel_to anyway
-			logger.info("[Bot] " .. player:getName() .. " prepare timeout, heading to spawn")
+			BotLog.debug("[Bot] " .. player:getName() .. " prepare timeout, heading to spawn")
 			BotSystem.beginHuntPhase(player, state, HUNT_PHASE.TRAVEL_TO)
 		else
 			BotSystem.endHunt(player, state)
@@ -6708,7 +6708,7 @@ function BotSystem.doHuntResupply(player, state)
 		if state.huntPhase == HUNT_PHASE.PREPARING then
 			-- Preparation complete — now head to the spawn
 			BotSystem.castDebug(player, state, "RESUPPLY: preparation complete, heading to spawn")
-			logger.info("[Bot] " .. player:getName() .. " preparation done, heading to spawn")
+			BotLog.debug("[Bot] " .. player:getName() .. " preparation done, heading to spawn")
 			BotSystem.beginHuntPhase(player, state, HUNT_PHASE.TRAVEL_TO)
 		elseif state.huntPhase == HUNT_PHASE.RESUPPLYING then
 			-- Post-hunt resupply done — re-roll for another hunt or end
@@ -6737,7 +6737,7 @@ function BotSystem.finishResupplyAndReroll(player, state)
 
 	BotSystem.castDebug(player, state, "REROLL: resupply done (hunt: " .. scriptName
 		.. " kills=" .. kills .. "), rolling for next hunt")
-	logger.info("[Bot] " .. player:getName() .. " resupply done (hunt: " .. scriptName
+	BotLog.debug("[Bot] " .. player:getName() .. " resupply done (hunt: " .. scriptName
 		.. " kills=" .. kills .. "), rolling for next hunt")
 
 	-- Roll for another hunt (same chance as normal idle roll)
@@ -6772,7 +6772,7 @@ function BotSystem.finishResupplyAndReroll(player, state)
 
 		-- Try to start a new hunt (prefer same town since we're already here)
 		if BotSystem.tryStartHunt(player, state) then
-			logger.info("[Bot] " .. player:getName() .. " re-hunting after resupply!")
+			BotLog.debug("[Bot] " .. player:getName() .. " re-hunting after resupply!")
 			return
 		end
 	end
@@ -6796,7 +6796,7 @@ function BotSystem.endHunt(player, state)
 	BotSystem.castDebug(player, state, "HUNT END: " .. scriptName
 		.. " kills=" .. kills
 		.. " duration=" .. math.floor(duration / 60) .. "m")
-	logger.info("[Bot] " .. player:getName() .. " finished hunt: " .. scriptName
+	BotLog.debug("[Bot] " .. player:getName() .. " finished hunt: " .. scriptName
 		.. " kills=" .. kills
 		.. " duration=" .. math.floor(duration / 60) .. "m")
 
@@ -6865,7 +6865,7 @@ function BotSystem.abortHunt(player, state, reason)
 		.. " reason=" .. (reason or "unknown")
 		.. " kills=" .. (state.huntKillCount or 0)
 		.. " phase=" .. (state.huntPhase or "?"))
-	logger.warn("[Bot] " .. player:getName() .. " ABORTING hunt: " .. scriptName
+	BotLog.warn("[Bot] " .. player:getName() .. " ABORTING hunt: " .. scriptName
 		.. " reason=" .. (reason or "unknown")
 		.. " kills=" .. (state.huntKillCount or 0)
 		.. " phase=" .. (state.huntPhase or "?"))
@@ -6885,7 +6885,7 @@ function BotSystem.abortHunt(player, state, reason)
 		if pos.z ~= expectedZ or dist > 50 then
 			local spawnPos = BotSystem.getSpawnPosition(player)
 			player:teleportTo(spawnPos)
-			logger.info("[Bot] " .. player:getName() .. " teleported home from ("
+			BotLog.debug("[Bot] " .. player:getName() .. " teleported home from ("
 				.. pos.x .. "," .. pos.y .. "," .. pos.z .. ") dist=" .. dist)
 		end
 	end
@@ -7082,7 +7082,7 @@ function BotSystem.exitParty(player, state)
 		player:teleportTo(spawnPos)
 	end
 
-	logger.info("[Bot] " .. player:getName() .. " left party, returning to IDLE")
+	BotLog.debug("[Bot] " .. player:getName() .. " left party, returning to IDLE")
 end
 
-logger.info("[BotSystem] Bot system library loaded (200 bots, all cities, travel, fight/flight, PK, hunting, party)")
+BotLog.debug("[BotSystem] Bot system library loaded (200 bots, all cities, travel, fight/flight, PK, hunting, party)")

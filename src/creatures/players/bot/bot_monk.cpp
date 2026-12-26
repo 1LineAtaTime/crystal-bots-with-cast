@@ -300,7 +300,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 
 	auto logCast = [&](const char* kind, const char* words, uint8_t hBefore, int32_t n) {
 		if (!watched) return;
-		g_logger().info("[MONK] {} bot='{}' lvl={} h={}->{} spell='{}' n={} target='{}' hp={}% dist={} pvp={} serene={} virtue={} state={}",
+		botlog::debug("[MONK] {} bot='{}' lvl={} h={}->{} spell='{}' n={} target='{}' hp={}% dist={} pvp={} serene={} virtue={} state={}",
 			kind, bot.name, level, hBefore, player->getHarmony(), words, n, target->getName(), tHp, dist, pvp ? 1 : 0,
 			botcompat::isSerene(player) ? 1 : 0, virtueName(botcompat::getVirtue(player)), botStateName(bot.state));
 	};
@@ -433,7 +433,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 		const uint8_t hBefore = player->getHarmony();
 		if (!castAttack(MK_OUTBURST, "spend", hits, nullptr, false)) return false;
 		s_monkStats.ultCasts++;
-		g_logger().info("[ULT_AOE] cast bot='{}' spell='{}' monsters={} need={} pvp={} players={} state={} h={}",
+		botlog::debug("[ULT_AOE] cast bot='{}' spell='{}' monsters={} need={} pvp={} players={} state={} h={}",
 			bot.name, MK_OUTBURST, monsters, livenessCfg_.ultAoeMinMonsters, pvp ? 1 : 0, players,
 			botStateName(bot.state), hBefore);
 		return true;
@@ -587,7 +587,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 	auto woundSkip = [&](const char* why) {
 		if (!woundKnown || !why) return;
 		if (const uint32_t n = botSpellSkipDue(MK_INFLICT_WOUND, why)) {
-			g_logger().info("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=9 target='{}' hp={}/{} h={} landed={:.0f} strike={:.0f} state={}",
+			botlog::debug("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=9 target='{}' hp={}/{} h={} landed={:.0f} strike={:.0f} state={}",
 				MK_INFLICT_WOUND, why, n, bot.name, level, target->getName(), target->getHealth(), target->getMaxHealth(),
 				player->getHarmony(), woundLanded, woundStrike, botStateName(bot.state));
 		}
@@ -690,7 +690,7 @@ bool BotEngine::monkEnsureVirtue(BotState& bot, Virtue_t want, const char* why, 
 	s_monkStats.virtues++;
 	castLog(bot, fmt::format("MONK: virtue {} -> {} ({})", virtueName(before), virtueName(want), why));
 	if (livenessCfg_.monkLogAll || bot.verboseLog || player->getCastViewerCount() > 0 || getDebugCfg(bot.guid)) {
-		g_logger().info("[MONK] virtue bot='{}' lvl={} {}->{} why={} state={}", bot.name, player->getLevel(),
+		botlog::debug("[MONK] virtue bot='{}' lvl={} {}->{} why={} state={}", bot.name, player->getLevel(),
 			virtueName(before), virtueName(want), why, botStateName(bot.state));
 	}
 	return true;
@@ -709,7 +709,7 @@ bool BotEngine::monkEmergencyHeal(BotState& bot, int32_t hpPct, bool pvp) {
 	s_monkStats.heals++;
 	castLog(bot, fmt::format("HEAL: {} h={} (emergency, {}%)", MK_MASS_SPIRIT_MEND, h, hpPct));
 	if (livenessCfg_.monkLogAll || bot.verboseLog || player->getCastViewerCount() > 0 || getDebugCfg(bot.guid)) {
-		g_logger().info("[MONK] heal bot='{}' spell='{}' h={}->{} hp={}% why=solo_emergency state={}", bot.name,
+		botlog::debug("[MONK] heal bot='{}' spell='{}' h={}->{} hp={}% why=solo_emergency state={}", bot.name,
 			MK_MASS_SPIRIT_MEND, h, player->getHarmony(), hpPct, botStateName(bot.state));
 	}
 	return true;
@@ -729,7 +729,7 @@ bool BotEngine::monkHealOther(BotState& bot, const std::shared_ptr<Player>& who,
 	s_monkStats.heals++;
 	castLog(bot, fmt::format("HEAL: {} \"{}\" ({}%, {})", MK_RESTORE_BALANCE, who->getName(), monkHpPct(who), why));
 	if (livenessCfg_.monkLogAll || bot.verboseLog || player->getCastViewerCount() > 0 || getDebugCfg(bot.guid)) {
-		g_logger().info("[MONK] heal bot='{}' spell='{}' target='{}' hp={}% why={} state={}", bot.name,
+		botlog::debug("[MONK] heal bot='{}' spell='{}' target='{}' hp={}% why={} state={}", bot.name,
 			MK_RESTORE_BALANCE, who->getName(), monkHpPct(who), why, botStateName(bot.state));
 	}
 	return true;
@@ -743,7 +743,7 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 		if (s_monkStatsNextMs != 0 && (st.builds + st.spends + st.focus + st.virtues + st.heals + st.fails + st.wounds + st.enlighten) > 0) {
 			// #378: manaAvg/manaMin/manaLow (% of samples below MONK_MANA_STARVE_PCT), starveMaxS (longest
 			// run below it, and whose), potions (need-potion drinks per id), casts (per spell words).
-			g_logger().info("[MONK_STATS] builds={} spends={} spendLow={} executes={} ult={} ultSkip={} focus={} virtues={} heals={} fails={} wounds={} enlighten={} enlightenHeld={} manaAvg={}% manaMin={}% manaLow={}% starveMaxS={:.1f} starveBot='{}' potions={} casts={} window={}s",
+			botlog::debug("[MONK_STATS] builds={} spends={} spendLow={} executes={} ult={} ultSkip={} focus={} virtues={} heals={} fails={} wounds={} enlighten={} enlightenHeld={} manaAvg={}% manaMin={}% manaLow={}% starveMaxS={:.1f} starveBot='{}' potions={} casts={} window={}s",
 				st.builds, st.spends, st.spendLow, st.executes, st.ultCasts, st.ultSkips, st.focus, st.virtues, st.heals,
 				st.fails, st.wounds, st.enlighten, st.enlightenHeld,
 				st.manaSamples > 0 ? st.manaPctSum / st.manaSamples : 0, st.manaSamples > 0 ? st.manaMinPct : 0,
@@ -793,7 +793,7 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 				for (const auto& c : Spectators().find<Creature>(player->getPosition(), false, 1, 1, 1, 1)) {
 					if (c && c.get() != player.get() && !c->getNpc()) ++adj;
 				}
-				g_logger().info("[BOT_SERENE] {} bot='{}' lvl={} party={} adjacent={} state={}", v == 2 ? "on" : "off",
+				botlog::debug("[BOT_SERENE] {} bot='{}' lvl={} party={} adjacent={} state={}", v == 2 ? "on" : "off",
 					bot.name, player->getLevel(), player->getParty() ? 1 : 0, adj, botStateName(bot.state));
 			}
 			seen = v;
@@ -820,7 +820,7 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 			const int32_t hp = monkHpPct(player);
 			if (nearNow) {
 				if (held && watched) {
-					g_logger().info("[MONK_VIRTUE] grace_end bot='{}' result=healer_back absent={}ms party=#{}", bot.name,
+					botlog::debug("[MONK_VIRTUE] grace_end bot='{}' result=healer_back absent={}ms party=#{}", bot.name,
 						now - seenMs, bot.partyHuntId);
 				}
 				seenMs = now;
@@ -828,14 +828,14 @@ void BotEngine::maybeMonkUpkeep(BotState& bot) {
 				why = "party";
 			} else if (seenMs != 0 && now - seenMs < MONK_HEALER_GRACE_MS && hp > MONK_HEALER_DANGER_PCT) {
 				if (!held && watched) {
-					g_logger().info("[MONK_VIRTUE] grace_hold bot='{}' virtue={} hp={}% party=#{}", bot.name,
+					botlog::debug("[MONK_VIRTUE] grace_hold bot='{}' virtue={} hp={}% party=#{}", bot.name,
 						virtueName(botcompat::getVirtue(player)), hp, bot.partyHuntId);
 				}
 				held = 1;
 				why = "party_healer_grace";
 			} else {
 				if (held && watched) {
-					g_logger().info("[MONK_VIRTUE] grace_end bot='{}' result={} absent={}ms hp={}% party=#{}", bot.name,
+					botlog::debug("[MONK_VIRTUE] grace_end bot='{}' result={} absent={}ms hp={}% party=#{}", bot.name,
 						hp <= MONK_HEALER_DANGER_PCT ? "danger" : "expired", now - seenMs, hp, bot.partyHuntId);
 				}
 				held = 0;
@@ -955,7 +955,7 @@ void BotEngine::doPartyHuntMonk(BotState& bot, BotState* leaderBot) {
 							castLog(bot, fmt::format("PARTY_HUNT: {} ({} members in range, {} without the buff)",
 								MK_ENLIGHTEN_PARTY, inRange, missing));
 							if (livenessCfg_.monkLogAll || bot.verboseLog || player->getCastViewerCount() > 0) {
-								g_logger().info("[MONK] support bot='{}' spell='{}' members={} missing={} party=#{}", bot.name,
+								botlog::debug("[MONK] support bot='{}' spell='{}' members={} missing={} party=#{}", bot.name,
 									MK_ENLIGHTEN_PARTY, inRange, missing, bot.partyHuntId);
 							}
 						}
@@ -1133,7 +1133,7 @@ void BotEngine::tickMonkDrill(BotState& bot) {
 		bot.aiPaused = d.wasPaused;
 		if (player) {
 			player->setAttackedCreature(nullptr);
-			g_logger().info("[MONK] drill_end bot='{}' h={}", bot.name, player->getHarmony());
+			botlog::debug("[MONK] drill_end bot='{}' h={}", bot.name, player->getHarmony());
 		}
 		s_monkDrills.erase(it);
 		return;

@@ -631,6 +631,10 @@ public:
 	[[nodiscard]] bool hasRealCastViewers() const {
 		return !castViewers.empty();
 	}
+	// FORK(bot): the stand-in admin behind the server's console, see server/server_console.hpp.
+	void setServerConsole() {
+		serverConsole = true;
+	}
 	bool isBotPlayer() const {
 		return botPlayer;
 	}
@@ -2313,6 +2317,7 @@ private:
 
 	std::shared_ptr<Account> account;
 	bool online = true;
+	bool serverConsole = false;
 
 	bool hasQuiverEquipped() const;
 

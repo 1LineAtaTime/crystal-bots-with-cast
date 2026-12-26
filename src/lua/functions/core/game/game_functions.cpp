@@ -34,6 +34,7 @@
 #include "io/iobestiary.hpp"
 #include "io/iologindata.hpp"
 #include "items/item.hpp"
+#include "lib/logging/bot_log.hpp"
 #include "lua/callbacks/event_callback.hpp"
 #include "lua/callbacks/events_callbacks.hpp"
 #include "lua/creature/events.hpp"
@@ -42,6 +43,7 @@
 #include "lua/functions/events/event_callback_functions.hpp"
 #include "lua/scripts/lua_environment.hpp"
 #include "map/spectators.hpp"
+#include "server/server_console.hpp"
 #include "lua/functions/lua_functions_loader.hpp"
 #include "creatures/players/bot/bot_engine.hpp"
 #include "creatures/players/bot/bot_engine_loader.hpp"
@@ -150,6 +152,7 @@ void GameFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Game", "botGetStatusText", GameFunctions::luaGameBotGetStatusText);
 	Lua::registerMethod(L, "Game", "botInParty", GameFunctions::luaGameBotInParty);
 	Lua::registerMethod(L, "Game", "botIsActive", GameFunctions::luaGameBotIsActive);
+	Lua::registerMethod(L, "Game", "setConsoleCommands", GameFunctions::luaGameSetConsoleCommands);
 	Lua::registerMethod(L, "Game", "botSaveStates", GameFunctions::luaGameBotSaveStates);
 	Lua::registerMethod(L, "Game", "botRestoreStates", GameFunctions::luaGameBotRestoreStates);
 	Lua::registerMethod(L, "Game", "botClearPersistedStates", GameFunctions::luaGameBotClearPersistedStates);
@@ -1082,12 +1085,12 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 		return 1;
 	}
 	const std::string &name = Lua::getString(L, 1);
-	g_logger().info("[Game.loadBotPlayer] Loading bot player '{}'...", name);
+	botlog::debug("[Game.loadBotPlayer] Loading bot player '{}'...", name);
 
 	// If already online, return existing
 	auto existing = g_game().getPlayerByName(name);
 	if (existing) {
-		g_logger().info("[Game.loadBotPlayer] Bot '{}' already online, reusing", name);
+		botlog::debug("[Game.loadBotPlayer] Bot '{}' already online, reusing", name);
 		existing->setBotPlayer(true);
 		Lua::pushUserdata<Player>(L, existing);
 		Lua::setMetatable(L, -1, "Player");
@@ -1101,12 +1104,12 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 	// isBotPlayer() false for the whole load and the skip never fired.
 	player->setBotPlayer(true);
 	if (!IOLoginData::loadPlayerByName(player, name, false)) {
-		g_logger().warn("[Game.loadBotPlayer] Failed to load bot '{}' from database", name);
+		botlog::warn("[Game.loadBotPlayer] Failed to load bot '{}' from database", name);
 		lua_pushnil(L);
 		return 1;
 	}
 
-	g_logger().info("[Game.loadBotPlayer] Loaded '{}' from DB (level {}, vocation {})", name, player->getLevel(), player->getVocationId());
+	botlog::debug("[Game.loadBotPlayer] Loaded '{}' from DB (level {}, vocation {})", name, player->getLevel(), player->getVocationId());
 
 	player->setBotPlayer(true);
 	player->setOnline(true);
@@ -1132,7 +1135,7 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 		if (!g_game().map.getTile(INACTIVE_POS)) {
 			g_game().map.getOrCreateTile(INACTIVE_POS, true);
 		}
-		g_logger().info("[Game.loadBotPlayer] Using staging fallback for '{}'", name);
+		botlog::debug("[Game.loadBotPlayer] Using staging fallback for '{}'", name);
 		placed = g_game().internalPlaceCreature(player, INACTIVE_POS, false, true);
 	}
 
@@ -1145,7 +1148,7 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 		}
 	}
 	if (!placed) {
-		g_logger().warn("[Game.loadBotPlayer] Failed to place bot '{}' in world — no valid position", name);
+		botlog::warn("[Game.loadBotPlayer] Failed to place bot '{}' in world — no valid position", name);
 		player->setOnline(false);
 		lua_pushnil(L);
 		return 1;
@@ -1174,7 +1177,7 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 	g_botEngine().registerBot(player);
 
 	auto finalPos = player->getPosition();
-	g_logger().info("[Game.loadBotPlayer] Bot '{}' placed successfully at ({}, {}, {})", name, finalPos.x, finalPos.y, finalPos.z);
+	botlog::debug("[Game.loadBotPlayer] Bot '{}' placed successfully at ({}, {}, {})", name, finalPos.x, finalPos.y, finalPos.z);
 
 	Lua::pushUserdata<Player>(L, player);
 	Lua::setMetatable(L, -1, "Player");
@@ -2125,4 +2128,30 @@ int GameFunctions::luaGameIsDebugBuild(lua_State* L) {
 	Lua::pushBoolean(L, false);
 #endif
 	return 1;
+}
+
+int GameFunctions::luaGameSetConsoleCommands(lua_State* L) {
+	// Game.setConsoleCommands(commands): see data/scripts/lib/console_commands.lua
+	luaL_checktype(L, 1, LUA_TTABLE);
+	const auto minArguments = [L] {
+		return lua_isnumber(L, -1) ? Lua::getNumber<int>(L, -1) : Lua::getBoolean(L, -1) ? 0
+		                                                                                 : ServerConsole::Command::NEVER;
+	};
+	ServerConsole::Commands commands;
+	lua_pushnil(L);
+	while (lua_next(L, 1) != 0) {
+		auto &command = commands[Lua::getString(L, -2)];
+		if (lua_istable(L, -1)) {
+			lua_pushnil(L);
+			while (lua_next(L, -2) != 0) {
+				command.byFirstArgument[Lua::getString(L, -2)] = minArguments();
+				lua_pop(L, 1);
+			}
+		} else {
+			command.minArguments = minArguments();
+		}
+		lua_pop(L, 1);
+	}
+	g_serverConsole().setCommands(std::move(commands));
+	return 0;
 }

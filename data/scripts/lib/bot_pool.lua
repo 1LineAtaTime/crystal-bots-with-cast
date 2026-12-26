@@ -421,19 +421,19 @@ end
 function BotPool.reconcile()
 	local t0 = Game.monotonicMs()
 	if not ensureRetiredTable() then
-		logger.error("[BOT_POOL] could not create bot_pool_retired: pool left as it is")
+		BotLog.error("[BOT_POOL] could not create bot_pool_retired: pool left as it is")
 		return false
 	end
 	local size, minL, maxL = BotPool.config()
 	local applied = string.format("%d:%d:%d", size, minL, maxL)
 	local stored = readAppliedConfig()
 	if stored == applied then
-		logger.info("[BOT_POOL] unchanged size={} min={} max={} (nothing written)", size, minL, maxL)
+		BotLog.debug("[BOT_POOL] unchanged size={} min={} max={} (nothing written)", size, minL, maxL)
 		return true
 	end
 	if stored == nil and size == CANON_N and minL == CANON_MIN and maxL == CANON_MAX then
 		storeAppliedConfig(applied)
-		logger.info("[BOT_POOL] adopted the existing pool with the default config size={} min={} max={} (no bot changed)", size, minL, maxL)
+		BotLog.info("[BOT_POOL] adopted the existing pool with the default config size={} min={} max={} (no bot changed)", size, minL, maxL)
 		return true
 	end
 
@@ -465,7 +465,7 @@ function BotPool.reconcile()
 			end
 		end
 		if not retireBots(gone) then
-			logger.error("[BOT_POOL] retiring {} bots failed: pool left as it is", #gone)
+			BotLog.error("[BOT_POOL] retiring {} bots failed: pool left as it is", #gone)
 			return false
 		end
 		active, nRetired = kept, #gone
@@ -480,7 +480,7 @@ function BotPool.reconcile()
 			active[#active + 1] = b
 		end
 		if not restoreBots(ids) then
-			logger.error("[BOT_POOL] restoring {} retired bots failed: pool left as it is", #ids)
+			BotLog.error("[BOT_POOL] restoring {} retired bots failed: pool left as it is", #ids)
 			return false
 		end
 		nRestored = #ids
@@ -543,13 +543,13 @@ function BotPool.reconcile()
 		table.sort(towns)
 		local ids = freeIds(#freeSlots)
 		if #anyTemplate == 0 or #ctx.columns == 0 then
-			logger.error("[BOT_POOL] cannot create {} bots: no existing bot to copy the character row from", #freeSlots)
+			BotLog.error("[BOT_POOL] cannot create {} bots: no existing bot to copy the character row from", #freeSlots)
 			nFailed = nFailed + #freeSlots
 		else
 			for i, slot in ipairs(freeSlots) do
 				local name = newName(firsts, lasts, taken)
 				if not name then
-					logger.error("[BOT_POOL] ran out of unique names after {} new bots", nCreated)
+					BotLog.error("[BOT_POOL] ran out of unique names after {} new bots", nCreated)
 					nFailed = nFailed + (#freeSlots - i + 1)
 					break
 				end
@@ -567,7 +567,7 @@ function BotPool.reconcile()
 					townCount[town] = (townCount[town] or 0) + 1
 				else
 					nFailed = nFailed + 1
-					logger.error("[BOT_POOL] creating bot '{}' (id {}) failed", name, ids[i])
+					BotLog.error("[BOT_POOL] creating bot '{}' (id {}) failed", name, ids[i])
 				end
 			end
 		end
@@ -577,11 +577,11 @@ function BotPool.reconcile()
 	if nFailed == 0 then
 		storeAppliedConfig(applied)
 	end
-	logger.info(
+	BotLog.info(
 		"[BOT_POOL] reconciled size={} min={} max={} (was {}): pool {} -> {} | retired={} restored={} created={} relevelled={} failed={} | {} ms",
 		size, minL, maxL, stored or "none", before, after, nRetired, nRestored, nCreated, nRelevel, nFailed, Game.monotonicMs() - t0)
 	if nFailed > 0 then
-		logger.warn("[BOT_POOL] {} step(s) failed: the config is not marked applied, the next boot reconciles again", nFailed)
+		BotLog.warn("[BOT_POOL] {} step(s) failed: the config is not marked applied, the next boot reconciles again", nFailed)
 	end
 	return nFailed == 0
 end

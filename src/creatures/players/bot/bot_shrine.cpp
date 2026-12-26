@@ -134,7 +134,7 @@ const ShrineMemo& BotEngine::shrineMemoForTown(uint32_t townId) {
 		}
 	}
 
-	g_logger().info("[SHRINE_SCAN] town={} reward={} imbuing={} in {} ms",
+	botlog::debug("[SHRINE_SCAN] town={} reward={} imbuing={} in {} ms",
 		townId,
 		memo.found[0] ? fmt::format("({},{},{})", memo.spot[0].shrine.x, memo.spot[0].shrine.y,
 			memo.spot[0].shrine.z) : "none",
@@ -158,7 +158,7 @@ void BotEngine::findLocalShrines(const BotState& bot, ShrineScanResult& out) con
 	const int64_t t0 = botMonoMs();
 	findNearbyShrines(bot.currentPos, SHRINE_LOCAL_RADIUS, out);
 	if (const int64_t dt = botMonoMs() - t0; dt > 20) {
-		g_logger().warn("[SHRINE_P1SCAN_SLOW] guid={} at=({},{},{}) radius={} {}ms",
+		botlog::slow(dt, "[SHRINE_P1SCAN_SLOW] guid={} at=({},{},{}) radius={} {}ms",
 		                bot.guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		                SHRINE_LOCAL_RADIUS, dt);
 	}
@@ -304,7 +304,7 @@ void BotEngine::startShrineVisit(BotState& bot) {
 	}
 	castLog(bot, fmt::format("SHRINE: standing at the {} shrine for {}s",
 		run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", secs));
-	g_logger().info("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s",
+	botlog::debug("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s",
 		bot.guid, run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
 		run.shrine.x, run.shrine.y, run.shrine.z, secs);
 }
@@ -342,7 +342,7 @@ bool BotEngine::tickShrineVisit(BotState& bot) {
 			bot.followingCityRoute = false;
 			bot.state = BotAIState::IDLE;
 			s_plannerWalk[bot.guid] = run.stand;
-			g_logger().info("[SHRINE_VISIT_RESEAT] guid={} from=({},{},{}) stand=({},{},{}) dist={} n={}",
+			botlog::debug("[SHRINE_VISIT_RESEAT] guid={} from=({},{},{}) stand=({},{},{}) dist={} n={}",
 				bot.guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 				run.stand.x, run.stand.y, run.stand.z, cheb, run.reseats);
 			return false;
@@ -400,7 +400,7 @@ bool BotEngine::hibernateShrineVisit(BotState& bot) {
 		bot.currentPOI = nullptr;
 		visitStats_.shrineArrived++;
 		visitStats_.shrineArrivedVirtual++;
-		g_logger().info("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s virtual=1",
+		botlog::debug("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s virtual=1",
 			bot.guid, run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
 			run.shrine.x, run.shrine.y, run.shrine.z, secs);
 	}
@@ -435,7 +435,7 @@ void BotEngine::endShrineVisit(uint32_t guid, const char* reason) {
 		break;
 	}
 
-	g_logger().info("[SHRINE_VISIT_END] guid={} kind={} shrine=({},{},{}) reason={} arrived={}",
+	botlog::debug("[SHRINE_VISIT_END] guid={} kind={} shrine=({},{},{}) reason={} arrived={}",
 		guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
 		shrine.x, shrine.y, shrine.z, reason, arrived ? 1 : 0);
 }
@@ -572,7 +572,7 @@ std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
 	s_plannerWalk[bot.guid] = bot.walkTarget;
 
 	visitStats_.shrineStarted++;
-	g_logger().info("[SHRINE_VISIT_START] guid={} kind={} shrine=({},{},{}) stand=({},{},{}) forced",
+	botlog::debug("[SHRINE_VISIT_START] guid={} kind={} shrine=({},{},{}) stand=({},{},{}) forced",
 		bot.guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
 		spot.shrine.x, spot.shrine.y, spot.shrine.z, spot.stand.x, spot.stand.y, spot.stand.z);
 

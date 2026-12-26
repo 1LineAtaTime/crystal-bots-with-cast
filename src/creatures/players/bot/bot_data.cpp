@@ -32,7 +32,7 @@ static uint8_t botForgeTierForLevel(uint32_t lv);
 void BotEngine::loadHuntData() {
 	// Closed-loop verification line: fires at startup + every /cavebot reload so
 	// journalctl shows the effective whole-bot limits computed from the pct keys.
-	g_logger().info("[BotEngine] pct caps: density inner={} mid={} outer={}, advstone chest+dummy={} (of botPlayersOnline={})",
+	botlog::debug("[BotEngine] pct caps: density inner={} mid={} outer={}, advstone chest+dummy={} (of botPlayersOnline={})",
 		pctOfBotTotal(BOT_DENSITY_CAP_INNER_LIMIT_PCT),
 		pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT),
 		pctOfBotTotal(BOT_DENSITY_CAP_OUTER_LIMIT_PCT),
@@ -44,7 +44,7 @@ void BotEngine::loadHuntData() {
 	// alike (game_functions.cpp:1169), always on a freshly constructed engine (§4).
 	// A failure poisons the engine (activateBot/wakeBot refuse) rather than quietly
 	// running the population on nothing.
-	g_logger().info("[BotEngine] Loading authored bot data from {} ...", BOT_AUTHORED_DIR);
+	botlog::info("[BotEngine] Loading authored bot data from {} ...", BOT_AUTHORED_DIR);
 	reloadBotData();
 	loadDangerZones();   // #96 learned danger zones (bot_hunt_danger)
 	loadTradePrices();   // #70 trade-window reference prices (bot_market_item_prices)
@@ -94,7 +94,7 @@ std::string BotEngine::reloadBotData() {
 		// validate.py (§8) and the optional csvcheck pre-flight (§4.1) keep it rare.
 		dataPoisoned_ = true;
 		dataPoisonReason_ = err;
-		g_logger().error("[BOT_CSV] LOAD FAILED — refusing ALL bot activation until the "
+		botlog::error("[BOT_CSV] LOAD FAILED — refusing ALL bot activation until the "
 			"file is fixed and /cavebot reload is run again. {}", err);
 		return fmt::format("LOAD FAILED — bot activation refused. {}", err);
 	}
@@ -152,7 +152,7 @@ std::string BotEngine::reloadBotData() {
 			if (isServiceableTown(id)) { served++; continue; }
 			skipped += fmt::format("{}{} {}", skipped.empty() ? "" : ", ", id, town->getName());
 		}
-		g_logger().info("[TOWN_DATA] serviceable={} skipped (no bot POIs) = [{}]", served, skipped);
+		botlog::debug("[TOWN_DATA] serviceable={} skipped (no bot POIs) = [{}]", served, skipped);
 	}
 	buildNpcApproachAnchors();
 	buildZPortalGraph();
@@ -184,7 +184,7 @@ std::string BotEngine::reloadBotData() {
 		if (b.huntScriptId != 0) { botsOnHunts++; }
 	}
 	const int64_t elapsed = botMonoMs() - t0;
-	g_logger().info("[BOT_DATA_RELOAD] complete scripts={} pois={} routePairs={} travelPos={} "
+	botlog::info("[BOT_DATA_RELOAD] complete scripts={} pois={} routePairs={} travelPos={} "
 		"equipment={} advStoneWps={} currentPOI_cleared={} elapsed_ms={}",
 		huntScripts_.size(), poiTotal, pairTotal, travelTotal, equipmentData_.size(),
 		adventurerStoneRoute_.size(), poiCleared, elapsed);
@@ -259,7 +259,7 @@ void BotEngine::loadHuntScriptsCsv(std::vector<HuntScript>& out, uint32_t nextSc
 		// #32: Dawnport (towns 1 and 2) is for characters of level 8 and below. On Tibia one leaves from
 		// level 8 and never returns, so no hunt there may go to a bot above it, whatever the CSV says.
 		if ((s.townId == 1 || s.townId == 2) && (s.levelMax == 0 || s.levelMax > DAWNPORT_MAX_LEVEL)) {
-			g_logger().info("[PLACE_GUARD] dawnport hunt id={} '{}' max_level {} -> {}", s.id, s.name, s.levelMax, DAWNPORT_MAX_LEVEL);
+			botlog::debug("[PLACE_GUARD] dawnport hunt id={} '{}' max_level {} -> {}", s.id, s.name, s.levelMax, DAWNPORT_MAX_LEVEL);
 			s.levelMax = DAWNPORT_MAX_LEVEL;
 		}
 		// #406: getIntOr: an empty cell means "every vocation", like 0 and 15 (huntVocMaskAllows). Bits 1 MS,
@@ -395,7 +395,7 @@ void BotEngine::loadHuntScriptsCsv(std::vector<HuntScript>& out, uint32_t nextSc
 	}
 	assignPhysicalSpawnGroups(out);
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} hunt scripts with waypoints and targets", out.size());
+		botlog::info("[BotEngine] Loaded {} hunt scripts with waypoints and targets", out.size());
 	}
 }
 
@@ -495,7 +495,7 @@ void BotEngine::assignPhysicalSpawnGroups(std::vector<HuntScript>& scripts) {
 		}
 		top += merged[g]->size() > 4 ? " ...]" : "]";
 	}
-	g_logger().info("[SPAWN_GROUPS] scripts={} groups={} merged={} largest:{}", eligibleCount, groups.size(), merged.size(), top);
+	botlog::debug("[SPAWN_GROUPS] scripts={} groups={} merged={} largest:{}", eligibleCount, groups.size(), merged.size(), top);
 }
 
 void BotEngine::loadCityPOIsCsv(std::unordered_map<uint32_t, std::vector<BotPOI>>& out) {
@@ -541,7 +541,7 @@ void BotEngine::loadCityPOIsCsv(std::unordered_map<uint32_t, std::vector<BotPOI>
 		count++;
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} POIs for {} towns", count, out.size());
+		botlog::debug("[BotEngine] Loaded {} POIs for {} towns", count, out.size());
 	}
 }
 
@@ -676,7 +676,7 @@ void BotEngine::loadCityRoutesCsv(std::unordered_map<uint32_t, CityRouteGraph>& 
 			if (def.sourceName.find("adventurer_stone") != std::string::npos) {
 				outAdvStone = def.wps;
 				if (!csvQuiet_) {
-					g_logger().info("[BotEngine] Loaded global adventurer_stone route ({} waypoints)",
+					botlog::debug("[BotEngine] Loaded global adventurer_stone route ({} waypoints)",
 						outAdvStone.size());
 				}
 			} else {
@@ -705,7 +705,7 @@ void BotEngine::loadCityRoutesCsv(std::unordered_map<uint32_t, CityRouteGraph>& 
 			// a migration whose gate is a byte-identical dump.
 			skippedUnparsed++;
 			if (skippedUnparsed <= 3 && !csvQuiet_) {
-				g_logger().warn("[BOT_CSV] city_routes.csv:{}: source_name '{}' is not "
+				botlog::debug("[BOT_CSV] city_routes.csv:{}: source_name '{}' is not "
 					"'town|src~dst:' — route skipped (pre-existing; matches the SQL loader)",
 					def.defLine, def.sourceName);
 			}
@@ -783,23 +783,23 @@ void BotEngine::loadCityRoutesCsv(std::unordered_map<uint32_t, CityRouteGraph>& 
 	if (!poiConflicts.empty() && !csvQuiet_) {
 		std::sort(poiConflicts.begin(), poiConflicts.end(),
 			[](const PoiConflict& a, const PoiConflict& b) { return a.spread > b.spread; });
-		g_logger().warn("[BOT_CSV] {} contested route POI name(s) disagree about position by >10 "
+		botlog::debug("[BOT_CSV] {} contested route POI name(s) disagree about position by >10 "
 			"tiles or across floors. The FIRST route in file order wins; the others are "
 			"ignored. Worst offenders:", poiConflicts.size());
 		for (size_t i = 0; i < poiConflicts.size() && i < 5; i++) {
 			const auto& c = poiConflicts[i];
-			g_logger().warn("[BOT_CSV]   town {} '{}' kept ({},{},{}) ignored ({},{},{}) spread={}",
+			botlog::debug("[BOT_CSV]   town {} '{}' kept ({},{},{}) ignored ({},{},{}) spread={}",
 				c.townId, c.name, c.kept.x, c.kept.y, c.kept.z,
 				c.other.x, c.other.y, c.other.z, c.spread);
 		}
 	}
 	if (skippedUnparsed > 0 && !csvQuiet_) {
-		g_logger().warn("[BOT_CSV] {} city route(s) skipped for an unparseable source_name "
+		botlog::debug("[BOT_CSV] {} city route(s) skipped for an unparseable source_name "
 			"(pre-existing; this is why {} rows yield {} pairs)",
 			skippedUnparsed, totalPairs + skippedUnparsed, totalPairs);
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} city route pairs across {} towns",
+		botlog::debug("[BotEngine] Loaded {} city route pairs across {} towns",
 			totalPairs, outGraphs.size());
 	}
 }
@@ -836,7 +836,7 @@ void BotEngine::loadTravelPositionsCsv(
 			// that semantics without blocking cold boot on legacy data cleanup. Exactly
 			// ONE such line is expected in the journal until Milestone 2 cleans the row.
 			if (!csvQuiet_) {
-				g_logger().warn("[BOT_CSV] travel position '{}' has no town mapping — skipped", sourceName);
+				botlog::warn("[BOT_CSV] travel position '{}' has no town mapping — skipped", sourceName);
 			}
 			continue;
 		}
@@ -864,7 +864,7 @@ void BotEngine::loadTravelPositionsCsv(
 			if (!townName.empty()) {
 				outNames.emplace(townId, townName);
 			}
-			g_logger().info("[BotEngine] Shrine travel position for town {} = '{}' ({},{},{})",
+			botlog::debug("[BotEngine] Shrine travel position for town {} = '{}' ({},{},{})",
 				townId, sourceName, pos.x, pos.y, pos.z);
 			continue;
 		}
@@ -876,7 +876,7 @@ void BotEngine::loadTravelPositionsCsv(
 			if (!townName.empty()) {
 				outNames.emplace(townId, townName);
 			}
-			g_logger().info("[BotEngine] Carpet exit travel position for town {} = '{}' ({},{},{})",
+			botlog::debug("[BotEngine] Carpet exit travel position for town {} = '{}' ({},{},{})",
 				townId, sourceName, pos.x, pos.y, pos.z);
 			continue;
 		}
@@ -884,14 +884,14 @@ void BotEngine::loadTravelPositionsCsv(
 		if (isCanonical) {
 			positions.insert(positions.begin(), { pos, routePOI });
 			outNames[townId] = sourceName;
-			g_logger().info("[BotEngine] Travel position for town {} = '{}' ({},{},{}) poi={}",
+			botlog::debug("[BotEngine] Travel position for town {} = '{}' ({},{},{}) poi={}",
 				townId, sourceName, pos.x, pos.y, pos.z, routePOI);
 		} else {
 			positions.push_back({ pos, routePOI });
 			if (outNames.find(townId) == outNames.end()) {
 				outNames[townId] = sourceName;
 			}
-			g_logger().info("[BotEngine] Travel position (alt) for town {} = '{}' ({},{},{}) poi={}",
+			botlog::debug("[BotEngine] Travel position (alt) for town {} = '{}' ({},{},{}) poi={}",
 				townId, sourceName, pos.x, pos.y, pos.z, routePOI);
 		}
 	}
@@ -900,7 +900,7 @@ void BotEngine::loadTravelPositionsCsv(
 		total += positions.size();
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} travel positions for {} towns", total, outPositions.size());
+		botlog::debug("[BotEngine] Loaded {} travel positions for {} towns", total, outPositions.size());
 	}
 }
 
@@ -929,12 +929,12 @@ void BotEngine::loadEquipmentCsv(std::unordered_map<uint32_t, BotEquipment>& out
 		}
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} equipment loadouts", out.size());
+		botlog::debug("[BotEngine] Loaded {} equipment loadouts", out.size());
 	}
 
 	// One-shot forge-tier map sanity dump — VERBATIM MOVE of the block previously at the
 	// tail of loadEquipmentData (bot_data.cpp:744-751). Content unchanged.
-	g_logger().info("[BotEngine] Forge-tier map: "
+	botlog::debug("[BotEngine] Forge-tier map: "
 		"lv100={} lv249={} lv250={} lv375={} lv500={} lv600={} lv700={} lv800={} lv900={} lv1050={} lv1200={} lv1800={}",
 		botForgeTierForLevel(100), botForgeTierForLevel(249), botForgeTierForLevel(250),
 		botForgeTierForLevel(375), botForgeTierForLevel(500), botForgeTierForLevel(600),
@@ -1067,9 +1067,9 @@ void BotEngine::rebuildFidgetItemPool() {
 		const ItemType& it = Item::items.getItemType(byPrice[i].second);
 		top += fmt::format("{}{} ({}) {}gp", i ? ", " : "", it.name, byPrice[i].second, byPrice[i].first);
 	}
-	g_logger().info("[BotEngine] Loaded {} gold-NPC-buyable fidget item IDs (max buy price {} gp)",
+	botlog::debug("[BotEngine] Loaded {} gold-NPC-buyable fidget item IDs (max buy price {} gp)",
 		safeFidgetItemIds_.size(), maxValue);
-	g_logger().info("[FIDGET_POOL] size={} poolMaxGp={} limitGp={} skippedTestServerNpc={} skippedResale>=limit={} top5=[{}]",
+	botlog::debug("[FIDGET_POOL] size={} poolMaxGp={} limitGp={} skippedTestServerNpc={} skippedResale>=limit={} top5=[{}]",
 		safeFidgetItemIds_.size(), poolMax, maxValue, skippedTestServer, skippedResale, top);
 }
 
@@ -1111,7 +1111,7 @@ void BotEngine::buildTravelDestinationsCache() {
 			if (dst != src) dsts.push_back(dst);
 		}
 	}
-	g_logger().info("[BotEngine] Built all-to-all travel destinations: {} sources × {} reachable destinations ({} towns pruned for missing boat→depot/carpet→depot route)",
+	botlog::debug("[BotEngine] Built all-to-all travel destinations: {} sources × {} reachable destinations ({} towns pruned for missing boat→depot/carpet→depot route)",
 		allSources.size(), validDests.size(), allSources.size() - validDests.size());
 }
 
@@ -1215,7 +1215,7 @@ void BotEngine::buildNpcApproachAnchors() {
 		npcsAnchored++;
 	}
 
-	g_logger().info("[NPC_ANCHORS] npcsSeen={} anchored={} noLegalTile={} tilesKept={} names={} towns={}",
+	botlog::debug("[NPC_ANCHORS] npcsSeen={} anchored={} noLegalTile={} tilesKept={} names={} towns={}",
 		npcsSeen, npcsAnchored, npcsNoTile, tilesKept, npcAnchors_.size(), npcNamesByTown_.size());
 }
 
@@ -1317,7 +1317,7 @@ void BotEngine::loadNpcTravelKeywordsCsv(std::unordered_map<std::string, std::ve
 	const std::string path = std::string(BOT_AUTHORED_DIR) + "/npc_travel_keywords.csv";
 	if (!std::filesystem::exists(path)) {
 		if (!csvQuiet_) {
-			g_logger().warn("[BOT_CSV] {} missing: town travel cannot pick a served keyword (served=0, board)", path);
+			botlog::warn("[BOT_CSV] {} missing: town travel cannot pick a served keyword (served=0, board)", path);
 		}
 		return;
 	}
@@ -1337,7 +1337,7 @@ void BotEngine::loadNpcTravelKeywordsCsv(std::unordered_map<std::string, std::ve
 		total++;
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} NPC travel keywords for {} NPCs", total, out.size());
+		botlog::debug("[BotEngine] Loaded {} NPC travel keywords for {} NPCs", total, out.size());
 	}
 }
 
@@ -1471,7 +1471,7 @@ std::string BotEngine::travelArrivalPOI(const BotState& bot, const char* side) {
 	const TravelDockHit hit = nearestTravelDock(bot.townId, bot.currentPos);
 	const std::string best = hit.found ? hit.poi : std::string("boat");
 	s_travelDestPOI[bot.guid] = best;
-	g_logger().info("[TRAVEL_ARRIVE_POI] bot='{}' town={} {} inferred={} at=({},{},{}) dock=({},{},{})", bot.name,
+	botlog::debug("[TRAVEL_ARRIVE_POI] bot='{}' town={} {} inferred={} at=({},{},{}) dock=({},{},{})", bot.name,
 		bot.townId, side, best, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, hit.pos.x, hit.pos.y, hit.pos.z);
 	return best;
 }
@@ -1533,7 +1533,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 		}
 	}
 	if (it == equipmentData_.end()) {
-		g_logger().warn("[BotEngine] EQUIP: No equipment data for '{}' (lv={}, baseVoc={}, key={})",
+		botlog::debug("[BotEngine] EQUIP: No equipment data for '{}' (lv={}, baseVoc={}, key={})",
 			player->getName(), level, baseVoc, level * 10 + baseVoc);
 		return;
 	}
@@ -1583,17 +1583,17 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 			if (verify && verify->getID() == s.itemId) {
 				updated++;
 			} else {
-				g_logger().warn("[BotEngine] EQUIP: addThing failed for '{}' slot={} item={}",
+				botlog::debug("[BotEngine] EQUIP: addThing failed for '{}' slot={} item={}",
 					player->getName(), s.name, s.itemId);
 			}
 		} else {
-			g_logger().warn("[BotEngine] EQUIP: CreateItem failed for '{}' slot={} item={}",
+			botlog::debug("[BotEngine] EQUIP: CreateItem failed for '{}' slot={} item={}",
 				player->getName(), s.name, s.itemId);
 		}
 	}
 
 	if (updated > 0) {
-		g_logger().info("[BotEngine] Equipped {} items for '{}' (lv={}, baseVoc={})",
+		botlog::debug("[BotEngine] Equipped {} items for '{}' (lv={}, baseVoc={})",
 			updated, player->getName(), level, baseVoc);
 	}
 
@@ -1619,7 +1619,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 				}
 				auto verify = player->getInventoryItem(CONST_SLOT_RING);
 				if (!verify || verify->getID() != ITEM_DWARVEN_RING_ACTIVATED) {
-					g_logger().warn("[BotEngine] RING: dwarven ring failed to equip for '{}' (got {})",
+					botlog::debug("[BotEngine] RING: dwarven ring failed to equip for '{}' (got {})",
 						player->getName(), verify ? verify->getID() : 0);
 				}
 			}
@@ -1634,7 +1634,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 			auto ammo = Item::CreateItem(35901, 100); // 100x diamond arrow (non-decaying)
 			if (ammo) {
 				g_game().internalAddItem(container, ammo, INDEX_WHEREEVER);
-				g_logger().info("[BotEngine] Added 100 diamond arrows to quiver for '{}'", player->getName());
+				botlog::debug("[BotEngine] Added 100 diamond arrows to quiver for '{}'", player->getName());
 			}
 		}
 	}
@@ -1684,7 +1684,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 					g_game().internalAddItem(bpContainer, rune, INDEX_WHEREEVER);
 				}
 			}
-			g_logger().info("[BotEngine] Added runes (ava/gfb/sd/mwall/para) to backpack for '{}'", player->getName());
+			botlog::debug("[BotEngine] Added runes (ava/gfb/sd/mwall/para) to backpack for '{}'", player->getName());
 		}
 
 		// Ensure-present (idempotent): backpacks stocked before the paralyze rune existed are
@@ -1712,7 +1712,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 				}
 			}
 			if (added > 0) {
-				g_logger().info("[BotEngine] Added {} Lasting Exercise weapons to '{}'", added, player->getName());
+				botlog::debug("[BotEngine] Added {} Lasting Exercise weapons to '{}'", added, player->getName());
 			}
 		}
 
@@ -1800,7 +1800,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 			const size_t topFree = bpContainer->capacity() > bpContainer->size()
 				? bpContainer->capacity() - bpContainer->size() : 0;
 			if (topFree < 3) {
-				g_logger().warn("[BotSupply] '{}' has only {} free top-level slot(s) after seeding — "
+				botlog::debug("[BotSupply] '{}' has only {} free top-level slot(s) after seeding — "
 				                "produced items may spill to the ground", player->getName(), topFree);
 			}
 		}
@@ -1841,7 +1841,7 @@ void BotEngine::applyBotImbuements(const std::shared_ptr<Player>& player, uint32
 				out[catId] = id;
 			}
 		}
-		g_logger().info("[BotEngine] Discovered {} tier-3 imbuement categories", out.size());
+		botlog::debug("[BotEngine] Discovered {} tier-3 imbuement categories", out.size());
 		return out;
 	}();
 	if (tier3IdByCategory.empty()) {
@@ -1972,7 +1972,7 @@ void BotEngine::applyBotImbuements(const std::shared_ptr<Player>& player, uint32
 	}
 
 	if (totalApplied > 0) {
-		g_logger().info("[BotEngine] Applied {} powerful imbuements to '{}' (lv={}, baseVoc={})",
+		botlog::debug("[BotEngine] Applied {} powerful imbuements to '{}' (lv={}, baseVoc={})",
 			totalApplied, player->getName(), player->getLevel(), baseVoc);
 	}
 }
@@ -2038,7 +2038,7 @@ void BotEngine::buildMonsterDamageProfiles() {
 	const std::string dir = g_configManager().getString(DATA_DIRECTORY) + "/monster";
 	std::error_code ec;
 	if (!fs::exists(dir, ec)) {
-		g_logger().warn("[HUNT_PROT] monster dir '{}' not found: hunt-aware protections off", dir);
+		botlog::warn("[HUNT_PROT] monster dir '{}' not found: hunt-aware protections off", dir);
 		return;
 	}
 	const auto t0 = std::chrono::steady_clock::now();
@@ -2089,7 +2089,7 @@ void BotEngine::buildMonsterDamageProfiles() {
 		if (!name.empty()) monsterDmg_[name] = dmg;
 	}
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-	g_logger().info("[HUNT_PROT] parsed {} monster files -> {} damage profiles in {} ms", files, monsterDmg_.size(), ms);
+	botlog::debug("[HUNT_PROT] parsed {} monster files -> {} damage profiles in {} ms", files, monsterDmg_.size(), ms);
 }
 
 const BotEngine::HuntProtProfile& BotEngine::huntProtProfile(const HuntScript& script) {
@@ -2148,7 +2148,7 @@ const BotEngine::HuntProtProfile& BotEngine::huntProtProfile(const HuntScript& s
 		if (sum[e] <= 0) continue;
 		shares += fmt::format("{}{}:{:.0f}", shares.empty() ? "" : ",", kProtElemName[e], sum[e]);
 	}
-	g_logger().info("[HUNT_PROT] profile script={} '{}' prot={}{}{} dmgPerSec={} share1={:.0f}% share2={:.0f}% monsters={}",
+	botlog::debug("[HUNT_PROT] profile script={} '{}' prot={}{}{} dmgPerSec={} share1={:.0f}% share2={:.0f}% monsters={}",
 		script.id, script.name, kProtElemName[first], prof.cat2 ? "," : "", prof.cat2 ? kProtElemName[second] : "",
 		shares, sum[first] * 100.0 / elemTotal, share2 * 100.0, names);
 	return prof;
@@ -2178,7 +2178,7 @@ static void ensureKnightManaLeech(BotState& bot, const std::shared_ptr<Player>& 
 			// #515 r3: a party hunt's knight logs that the leech IS on (it is silent otherwise, and the
 			// round-2 question "was it on this run?" had no answer in the journal).
 			if (bot.partyHuntId != 0) {
-				g_logger().info("[KNIGHT_LEECH] present bot='{}' lvl={} slot={}", bot.name, player->getLevel(),
+				botlog::debug("[KNIGHT_LEECH] present bot='{}' lvl={} slot={}", bot.name, player->getLevel(),
 					slot == CONST_SLOT_LEFT ? "weapon" : "head");
 			}
 			return; // already has it
@@ -2210,7 +2210,7 @@ static void ensureKnightManaLeech(BotState& bot, const std::shared_ptr<Player>& 
 		if (equipped) player->addItemImbuementStats(imb);
 		item->setImbuement(static_cast<uint8_t>(freeIdx), manaLeechId, 0xFFFFFF);
 		player->sendStats();
-		g_logger().info("[KNIGHT_LEECH] bot='{}' lvl={} slot={} added=mana_leech swapped='{}'", bot.name, player->getLevel(),
+		botlog::debug("[KNIGHT_LEECH] bot='{}' lvl={} slot={} added=mana_leech swapped='{}'", bot.name, player->getLevel(),
 			slot == CONST_SLOT_LEFT ? "weapon" : "head", swapped);
 		return;
 	}
@@ -2276,7 +2276,7 @@ void BotEngine::applyHuntProtections(BotState& bot, const std::shared_ptr<Player
 	}
 	if (removed + added > 0) {
 		player->sendStats();
-		g_logger().info("[HUNT_PROT] apply bot='{}' lvl={} script={} why={} removed={} added={} [{}]",
+		botlog::debug("[HUNT_PROT] apply bot='{}' lvl={} script={} why={} removed={} added={} [{}]",
 			bot.name, player->getLevel(), script.id, why, removed, added, detail);
 	}
 }
@@ -2359,7 +2359,7 @@ void BotEngine::applyBotForgeTiers(const std::shared_ptr<Player>& player) {
 		++applied;
 	}
 	if (applied > 0) {
-		g_logger().info("[BotEngine] Applied tier {} to {} slot(s) for '{}' (lv={})",
+		botlog::debug("[BotEngine] Applied tier {} to {} slot(s) for '{}' (lv={})",
 			tier, applied, player->getName(), lv);
 	}
 }
@@ -2689,7 +2689,7 @@ const std::vector<Waypoint>* BotEngine::spliceRouteCached(uint32_t townId, const
 	s_routeSpliceRoutes++;
 	s_routeSpliceWpsSaved += static_cast<uint32_t>(cut);
 	for (const auto& line : log) {
-		g_logger().info("[SPLICE] {}", line);
+		botlog::debug("[SPLICE] {}", line);
 	}
 	auto ins = routeSpliceCache_.emplace(full, std::move(copy));
 	return &ins.first->second;
@@ -2815,7 +2815,7 @@ void BotEngine::buildTravelArriveTargets() {
 		}
 		travelArriveTargets_[townId] = std::move(t);
 	}
-	g_logger().info("[ARRIVE] travel arrival index: {} town(s), {} with shops, {} with other POIs",
+	botlog::debug("[ARRIVE] travel arrival index: {} town(s), {} with shops, {} with other POIs",
 		travelArriveTargets_.size(), townsWithShops, townsWithOthers);
 }
 
@@ -2897,7 +2897,7 @@ void BotEngine::spliceCityRoutesAtLoad() {
 			}
 		}
 	}
-	g_logger().info("[SPLICE] precomputed {} authored route(s) in {}ms — {} spliced, {} waypoint(s) "
+	botlog::debug("[SPLICE] precomputed {} authored route(s) in {}ms — {} spliced, {} waypoint(s) "
 		"removed, {} left unchanged",
 		routes, OTSYS_TIME() - start, s_routeSpliceRoutes, s_routeSpliceWpsSaved,
 		routeSpliceClean_.size());
@@ -3035,14 +3035,14 @@ void BotEngine::resumeCityRouteAfterWake(BotState& bot) {
 		}
 	}
 	if (best < 0 || bestIdx == 0) {
-		g_logger().info("[ROUTE_RESUME] {} town={} {}>{} wp 1/{} kept ({} to wp1, {})", bot.name, bot.townId,
+		botlog::debug("[ROUTE_RESUME] {} town={} {}>{} wp 1/{} kept ({} to wp1, {})", bot.name, bot.townId,
 			s_lastRouteSource[bot.guid], bot.lastRouteDestination, wps.size(), cheb(wps.front().pos),
 			best < 0 ? "no waypoint on this floor walkable from here" : "wp1 is the nearest by walk");
 		return;
 	}
 	bot.cityRouteIdx = bestIdx;
 	s_routeWpTimer.erase(bot.guid);
-	g_logger().info("[ROUTE_RESUME] {} town={} {}>{} resumed at wp {}/{} ({} walk steps; wp1 was {} tiles away)",
+	botlog::debug("[ROUTE_RESUME] {} town={} {}>{} resumed at wp {}/{} ({} walk steps; wp1 was {} tiles away)",
 		bot.name, bot.townId, s_lastRouteSource[bot.guid], bot.lastRouteDestination, bestIdx + 1, wps.size(), best,
 		cheb(wps.front().pos));
 }
@@ -3300,7 +3300,7 @@ void BotEngine::loadGateCellsCsv(std::unordered_map<Position, uint16_t>& out) {
 	const std::string path = std::string(BOT_AUTHORED_DIR) + "/gate_cells.csv";
 	if (!std::filesystem::exists(path)) {
 		if (!csvQuiet_) {
-			g_logger().warn("[BOT_CSV] {} missing: no storage gate gives a hunt a hard level", path);
+			botlog::warn("[BOT_CSV] {} missing: no storage gate gives a hunt a hard level", path);
 		}
 		return;
 	}
@@ -3315,7 +3315,7 @@ void BotEngine::loadGateCellsCsv(std::unordered_map<Position, uint16_t>& out) {
 		slot = std::max(slot, lvl);
 	}
 	if (!csvQuiet_) {
-		g_logger().info("[BotEngine] Loaded {} gate cells", out.size());
+		botlog::debug("[BotEngine] Loaded {} gate cells", out.size());
 	}
 }
 
@@ -3357,10 +3357,10 @@ void BotEngine::applyHuntGateCells() {
 			++raised;
 			script.levelMin = gate;
 		}
-		g_logger().info("[GATE_LEVEL] hunt {} '{}' gate={} cell=({},{},{}){}", script.id, script.name, gate, at.x, at.y, at.z,
+		botlog::debug("[GATE_LEVEL] hunt {} '{}' gate={} cell=({},{},{}){}", script.id, script.name, gate, at.x, at.y, at.z,
 			raise ? fmt::format(" levelMin raised to {}", gate) : fmt::format(" levelMin {} kept", script.levelMin));
 	}
-	g_logger().info("[GATE_LEVEL] cells={} storage-gated hunts={} levelMin raised={} hunts with a hard gate (doors + cells)={}",
+	botlog::debug("[GATE_LEVEL] cells={} storage-gated hunts={} levelMin raised={} hunts with a hard gate (doors + cells)={}",
 		gateCellLevel_.size(), gated, raised, huntGateLevel_.size());
 }
 
@@ -3393,14 +3393,14 @@ void BotEngine::buildSpellTables() {
 	// Parse register_spells.lua matrices first — spells reference these via cardinal/diagonal
 	// matrix pointers, so they must be loaded before resolved spells are built.
 	areaMatrices_ = parseLuaAreaMatrices("data/scripts/lib/register_spells.lua");
-	g_logger().info("[BotEngine] Parsed {} area matrices from register_spells.lua",
+	botlog::debug("[BotEngine] Parsed {} area matrices from register_spells.lua",
 		areaMatrices_.size());
 
 	// Parse Lua files for combat metadata
 	auto parsedSpells = parseLuaSpellFiles("data/scripts/spells/attack");
 	auto parsedRunes = parseLuaRuneFiles("data/scripts/runes");
 
-	g_logger().info("[BotEngine] Parsed {} attack spell + {} rune definitions from Lua files",
+	botlog::debug("[BotEngine] Parsed {} attack spell + {} rune definitions from Lua files",
 		parsedSpells.size(), parsedRunes.size());
 
 	// Build per-vocation spell lists from server registry + Lua metadata
@@ -3500,7 +3500,7 @@ void BotEngine::buildSpellTables() {
 		for (const auto& s : resolvedSingleSpells_[baseVoc]) {
 			if (s.isChain) chainList += fmt::format("{}'{}'(hop={})", chainList.empty() ? "" : " ", s.words, s.chainHop);
 		}
-		g_logger().info("[BotEngine] Voc {}: {} single-target + {} AoE attack spells; ultimate AoE: {}; chain: {}",
+		botlog::debug("[BotEngine] Voc {}: {} single-target + {} AoE attack spells; ultimate AoE: {}; chain: {}",
 			baseVoc, resolvedSingleSpells_[baseVoc].size(), resolvedAoeSpells_[baseVoc].size(),
 			ultList.empty() ? "none" : ultList, chainList.empty() ? "none" : chainList);
 		// #358: stable order (registry iteration order used to break score ties) and one startup line
@@ -3515,7 +3515,7 @@ void BotEngine::buildSpellTables() {
 				table += fmt::format("{}{}({}{})", table.empty() ? "" : " ", s.words, s.isAoe ? "aoe," : "", how);
 			}
 		}
-		g_logger().info("[SPELL_TABLE] voc={} {}", baseVoc, table);
+		botlog::debug("[SPELL_TABLE] voc={} {}", baseVoc, table);
 	}
 
 	// Build resolved rune lists from parsed Lua data
@@ -3548,7 +3548,7 @@ void BotEngine::buildSpellTables() {
 		for (const auto& rr : resolvedAoeRunes_) {
 			if (rr.pzLock) pzRunes += fmt::format("{}{}", pzRunes.empty() ? "" : ",", rr.runeId);
 		}
-		g_logger().info("[BotEngine] Resolved {} AoE runes + SD rune (id={}) pzLocking=[{}]",
+		botlog::debug("[BotEngine] Resolved {} AoE runes + SD rune (id={}) pzLocking=[{}]",
 			resolvedAoeRunes_.size(), resolvedSdRune_.runeId, pzRunes);
 	}
 
@@ -3560,11 +3560,11 @@ void BotEngine::buildSpellTables() {
 			"AREA_SQUAREWAVE5", "AREA_BEAM5", "AREA_RING1_BURST3"}) {
 		auto it = areaMatrices_.find(name);
 		if (it == areaMatrices_.end()) {
-			g_logger().info("[BotEngine] AreaMatrix {}: NOT FOUND", name);
+			botlog::debug("[BotEngine] AreaMatrix {}: NOT FOUND", name);
 			continue;
 		}
 		const auto& m = it->second;
-		g_logger().info("[BotEngine] AreaMatrix {}: rows={} cols={} center=({},{}) anchor={{{}}} extent=row{}/col{}",
+		botlog::debug("[BotEngine] AreaMatrix {}: rows={} cols={} center=({},{}) anchor={{{}}} extent=row{}/col{}",
 			name, m.cells.size(), m.cells.empty() ? 0 : m.cells[0].size(),
 			m.centerRow, m.centerCol, (int)m.anchorValue,
 			m.maxRowExtent, m.maxColExtent);
@@ -3827,7 +3827,7 @@ TalkActionResult_t botSaySpell(const std::shared_ptr<Player>& player, std::strin
 		for (const auto& [k, n] : s_spellCastCounts) {
 			body += fmt::format(" {}={}", k, n);
 		}
-		g_logger().info("[SPELL_CASTS] window={}s total={}{}", (now - s_spellCastWindowStartMs) / 1000,
+		botlog::debug("[SPELL_CASTS] window={}s total={}{}", (now - s_spellCastWindowStartMs) / 1000,
 			s_spellCastTotal, body);
 		s_spellCastCounts.clear();
 		s_spellCastTotal = 0;

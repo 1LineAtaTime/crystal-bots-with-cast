@@ -583,7 +583,7 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 					// shape is theirs), and the 3 s suppression below still follows a double miss.
 					dirList.clear();
 					found = g_game().map.getPathMatchingCond(player, target, dirList, FrozenPathingConditionCall(target), fpp);
-					g_logger().info("[SHAPE_DIRECT] {} bot='{}' from=({},{},{}) to=({},{},{}) cheb={} len={}",
+					botlog::debug("[SHAPE_DIRECT] {} bot='{}' from=({},{},{}) to=({},{},{}) cheb={} len={}",
 						found ? "stock-rescue" : "both-miss", bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 						target.x, target.y, target.z, dist, found ? dirList.size() : 0);
 				}
@@ -938,7 +938,7 @@ void BotEngine::noteNavStartedButIdle(BotState& bot) {
 		return;
 	}
 	rec.lastWarn = now;
-	g_logger().warn("[NAV_WEDGED] guid={} name='{}' at=({},{},{}) target=({},{},{}) "
+	botlog::debug("[NAV_WEDGED] guid={} name='{}' at=({},{},{}) target=({},{},{}) "
 	                "nav said started but queued nothing and has not moved for {}s",
 	                bot.guid, bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 	                bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z,
@@ -1623,7 +1623,7 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 	// #344: a repeat leg to a hop this bot was refused must not happen (the planner excludes it).
 	if (gateRefusedHop(bot.guid, hop.pos, from)) {
 		++s_doorGateRepeatHops;
-		g_logger().warn("[DOOR_GATE] REPEAT hop bot='{}' level={} portal=({},{},{}) from=({},{},{}) repeatHops={}", bot.name,
+		botlog::debug("[DOOR_GATE] REPEAT hop bot='{}' level={} portal=({},{},{}) from=({},{},{}) repeatHops={}", bot.name,
 			bot.cachedLevel, hop.pos.x, hop.pos.y, hop.pos.z, from.x, from.y, from.z, s_doorGateRepeatHops);
 	}
 	std::vector<Position> doors;
@@ -1751,7 +1751,7 @@ static void noteKeyLockedDoorUse(const BotState& bot, const Position& pos, uint1
 	const int64_t now = OTSYS_TIME();
 	if (!opened || now - lastLogMs >= 30000) {
 		lastLogMs = now;
-		g_logger().info("[KEY_DOOR] bot='{}' {} key-locked door {} at ({},{},{}) hunt={} opened={} failed={}", bot.name,
+		botlog::debug("[KEY_DOOR] bot='{}' {} key-locked door {} at ({},{},{}) hunt={} opened={} failed={}", bot.name,
 			opened ? "opened" : "FAILED", id, pos.x, pos.y, pos.z, bot.huntScriptId, ok, fail);
 	}
 }
@@ -1766,7 +1766,7 @@ static bool noteQuestLevelDoorUse(const BotState& bot, const std::shared_ptr<Pla
 		return false;
 	}
 	const bool through = player->getPosition() != before;
-	g_logger().info("[QUEST_DOOR_BYPASS] bot='{}' door {} aid={} at ({},{},{}) result={} hunt={}", bot.name, id, aid, pos.x, pos.y,
+	botlog::debug("[QUEST_DOOR_BYPASS] bot='{}' door {} aid={} at ({},{},{}) result={} hunt={}", bot.name, id, aid, pos.x, pos.y,
 		pos.z, transformed ? "opened" : (through ? "through" : "refused"), bot.huntScriptId);
 	return through;
 }
@@ -2259,7 +2259,7 @@ void BotEngine::noteBotBlocked(BotState& bot, const char* site, const Position& 
 			bstate = "HUMAN";
 		}
 	}
-	g_logger().info("[BOT_BLOCKED] bot='{}' guid={} site={} kind={} blocker='{}' bstate={} bwalk={} bpos=({},{},{}) idx={} "
+	botlog::debug("[BOT_BLOCKED] bot='{}' guid={} site={} kind={} blocker='{}' bstate={} bwalk={} bpos=({},{},{}) idx={} "
 		"pos=({},{},{}) dest=({},{},{}) state={} fails={}",
 		bot.name, bot.guid, site, pr.kind == BotBlockProbe::Kind::CREATURE ? (pr.blockerIsBot ? "bot" : "human") : BotBlockProbe::kindName(pr.kind),
 		blocker, bstate, bwalk, pr.blockerPos.x, pr.blockerPos.y, pr.blockerPos.z, pr.blockIdx,
@@ -2325,7 +2325,7 @@ void BotEngine::noteWalkthroughStep(BotState& bot, const std::shared_ptr<Player>
 		if (s_wt60sLogs < 20) {
 			s_wt60sLogs++;
 			const auto op = c->getPlayer();
-			g_logger().info("[WALKTHROUGH] bot='{}' guid={} through='{}' kind={} rule={} at=({},{},{}) state={}", bot.name, bot.guid, c->getName(),
+			botlog::debug("[WALKTHROUGH] bot='{}' guid={} through='{}' kind={} rule={} at=({},{},{}) state={}", bot.name, bot.guid, c->getName(),
 			                op ? (op->isBotPlayer() ? "bot" : "player") : (c->getNpc() ? "npc" : "creature"), why, bot.currentPos.x, bot.currentPos.y,
 			                bot.currentPos.z, botStateName(bot.state));
 		}
@@ -2359,14 +2359,14 @@ void BotEngine::tickGangLeave(BotState& bot) {
 		t.taskMs = now;
 	}
 	if (bot.currentPos.z != t.exitPos.z || chebXY(bot.currentPos, t.exitPos) >= 5) {
-		g_logger().info("[GANG_LEAVE] guid={} name='{}' result=left ms={} taskAfterMs={} leaveAfterTaskMs={} blocked={} from=({},{},{}) pos=({},{},{}) state={}",
+		botlog::debug("[GANG_LEAVE] guid={} name='{}' result=left ms={} taskAfterMs={} leaveAfterTaskMs={} blocked={} from=({},{},{}) pos=({},{},{}) state={}",
 			bot.guid, bot.name, now - t.exitMs, t.taskMs ? t.taskMs - t.exitMs : -1, t.taskMs ? now - t.taskMs : -1, t.blocked, t.exitPos.x, t.exitPos.y, t.exitPos.z,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botStateName(bot.state));
 		s_gangLeave.erase(it);
 		return;
 	}
 	if (now - t.exitMs > 180000) {
-		g_logger().info("[GANG_LEAVE] guid={} name='{}' result=stuck ms={} taskAfterMs={} leaveAfterTaskMs={} blocked={} from=({},{},{}) pos=({},{},{}) state={}",
+		botlog::debug("[GANG_LEAVE] guid={} name='{}' result=stuck ms={} taskAfterMs={} leaveAfterTaskMs={} blocked={} from=({},{},{}) pos=({},{},{}) state={}",
 			bot.guid, bot.name, now - t.exitMs, t.taskMs ? t.taskMs - t.exitMs : -1, t.taskMs ? now - t.taskMs : -1, t.blocked, t.exitPos.x, t.exitPos.y, t.exitPos.z,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botStateName(bot.state));
 		s_gangLeave.erase(it);
@@ -2568,7 +2568,7 @@ BotYieldResult BotEngine::resolveBotBlock(BotState& req, const BotBlockProbe& pr
 	if (plan != botnav::YieldPlan::MOVE || mover < 0) {
 		s_yield60sNoTile++;
 		s_yieldAskedNext[b.guid] = now + 3000;
-		g_logger().info("[BOT_YIELD] notile req='{}' blocker='{}' bstate={} site={} at=({},{},{})",
+		botlog::debug("[BOT_YIELD] notile req='{}' blocker='{}' bstate={} site={} at=({},{},{})",
 			req.name, b.name, botStateName(b.state), site, b.currentPos.x, b.currentPos.y, b.currentPos.z);
 		return BotYieldResult::NONE;
 	}
@@ -2594,7 +2594,7 @@ BotYieldResult BotEngine::resolveBotBlock(BotState& req, const BotBlockProbe& pr
 	if (m.state == BotAIState::PARTY) {
 		s_yield60sParty++; // #490
 	}
-	g_logger().info("[BOT_YIELD] moved req='{}' blocker='{}' mover='{}' bstate={} site={} from=({},{},{}) to=({},{},{}) steps={}",
+	botlog::debug("[BOT_YIELD] moved req='{}' blocker='{}' mover='{}' bstate={} site={} from=({},{},{}) to=({},{},{}) steps={}",
 		req.name, b.name, m.name, botStateName(m.state), site, m.currentPos.x, m.currentPos.y, m.currentPos.z,
 		dest.x, dest.y, dest.z, dirs.size());
 	castLog(m, fmt::format("YIELD: stepping aside for {} -> ({},{},{})", req.name, dest.x, dest.y, dest.z));
@@ -2718,7 +2718,7 @@ bool BotEngine::holdBotDetour(BotState& bot, const Position& aim, int32_t arriva
 		if (auto c = g_game().getCreatureByID(pr.blockerId)) {
 			blocker = c->getName();
 		}
-		g_logger().info("[BOT_DETOUR] {} bot='{}' guid={} site={} res={} aware={} blind={} extra={} blocker='{}' bpos=({},{},{}) idx={} "
+		botlog::debug("[BOT_DETOUR] {} bot='{}' guid={} site={} res={} aware={} blind={} extra={} blocker='{}' bpos=({},{},{}) idx={} "
 			"pos=({},{},{}) aim=({},{},{}) arrival={} state={}{}",
 			held ? "held" : "taken", bot.name, bot.guid, site, kRes[static_cast<int>(res)], steps, pr.pathLen, extra, blocker,
 			pr.blockerPos.x, pr.blockerPos.y, pr.blockerPos.z, pr.blockIdx, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,

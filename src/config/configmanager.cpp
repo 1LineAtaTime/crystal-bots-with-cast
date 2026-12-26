@@ -18,6 +18,7 @@
 #include "config/configmanager.hpp"
 
 #include "lib/di/container.hpp"
+#include "lib/logging/bot_log.hpp"
 #include "game/game.hpp"
 #include "server/network/webhook/webhook.hpp"
 #include "utils/tools.hpp"
@@ -677,6 +678,16 @@ bool ConfigManager::load() {
 	loadStringConfig(L, LOGLEVEL, "logLevel", "info");
 
 	loadLuaOTCFeatures(L);
+
+	// FORK(bot): the bots' own log level, also after /reload config.
+	const std::string botLevelBefore = loaded ? botlog::getLevel() : std::string();
+	if (const auto &botLevel = getString(PLAYERBOTS_LOG_LEVEL); !botlog::setLevel(botLevel)) {
+		g_logger().warn("[BotLog] playerbotsLogLevel = \"{}\" is unknown (use trace, debug, info, warning, error or off), using info", botLevel);
+		botlog::setLevel("info");
+	}
+	if (botlog::getLevel() != botLevelBefore) {
+		g_logger().info("[BotLog] level={}", botlog::getLevel());
+	}
 
 	loaded = true;
 	lua_close(L);

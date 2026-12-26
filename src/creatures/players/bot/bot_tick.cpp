@@ -148,7 +148,7 @@ void BotEngine::recordProxSelection(int32_t chosenDist, const char* kind, uint32
 	const int64_t now = OTSYS_TIME();
 	if (now - s_lastProxBiasLogMs >= 1000) {
 		s_lastProxBiasLogMs = now;
-		g_logger().info("[PROXBIAS] kind={} guid={} pick='{}' minCheb={} anchors={}",
+		botlog::debug("[PROXBIAS] kind={} guid={} pick='{}' minCheb={} anchors={}",
 			kind, guid, pick, chosenDist, currentAnchorPts_.size());
 	}
 }
@@ -271,7 +271,7 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 			int64_t& lastLog = s_lastDensityCapHitLogMs[key];
 			if (now - lastLog > 60000) {
 				lastLog = now;
-				g_logger().info("[DENSITY] band_gate guid={} bot_pos=({},{},{}) minAnchorCheb={} midRadius={} (outerLimitPct=0 no-wake band)",
+				botlog::debug("[DENSITY] band_gate guid={} bot_pos=({},{},{}) minAnchorCheb={} midRadius={} (outerLimitPct=0 no-wake band)",
 					guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					minAnchorCheb, midRadius);
 			}
@@ -344,7 +344,7 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 			int64_t& lastLog = s_lastDensityCapHitLogMs[key];
 			if (now - lastLog > 5000) {
 				lastLog = now;
-				g_logger().info("[DENSITY] cap_hit guid={} roam={} bot_pos=({},{},{}) cluster=({},{},{}) ring={} count={} cap={} counts=[{},{},{}] roamCounts=[{},{},{}]",
+				botlog::debug("[DENSITY] cap_hit guid={} roam={} bot_pos=({},{},{}) cluster=({},{},{}) ring={} count={} cap={} counts=[{},{},{}] roamCounts=[{},{},{}]",
 					guid, roamWake ? "yes" : "no",
 					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					cluster.centroid.x, cluster.centroid.y, cluster.centroid.z,
@@ -403,7 +403,7 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 		}
 		s_wakeProx60s.burst += would;
 		s_wakeProx60s.burstEvents++;
-		g_logger().info("[WAKEPROX] burst suppressed at ({},{},{}) radius={} candidates={}",
+		botlog::debug("[WAKEPROX] burst suppressed at ({},{},{}) radius={} candidates={}",
 			pos.x, pos.y, pos.z, radius, would);
 		return 0;
 	}
@@ -443,7 +443,7 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 	}
 	s_wakeZBurstCand += guids.size() + (s_wakeZRuleOn ? zSkipped : 0);
 	if (s_wakeZRuleOn) s_wakeZBurstSkipped += zSkipped;
-	g_logger().info("[WAKEZ] burst at=({},{},{}) radius={} rule={} cand={} zskip={}", pos.x, pos.y, pos.z, radius,
+	botlog::debug("[WAKEZ] burst at=({},{},{}) radius={} rule={} cand={} zskip={}", pos.x, pos.y, pos.z, radius,
 		s_wakeZRuleOn ? "on" : "off", guids.size() + (s_wakeZRuleOn ? zSkipped : 0), zSkipped);
 
 	// Phase B: LRU sort — wake the bot with the OLDEST lastWakeAttemptMs first so a
@@ -477,7 +477,7 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 	}
 	int64_t jitter_burstWall = botMonoMs() - jitter_burstStart;
 	if (s_wakeBurstAccumMs > 20 || jitter_burstWall > 20) {
-		g_logger().warn("[WAKE_BURST] count={} total={}ms wall={}ms maxSingle={}ms callSite={}",
+		botlog::slow(jitter_burstWall, "[WAKE_BURST] count={} total={}ms wall={}ms maxSingle={}ms callSite={}",
 			s_wakeBurstCount, s_wakeBurstAccumMs, jitter_burstWall,
 			s_wakeBurstMaxSingleMs, s_wakeBurstCallSite);
 	}
@@ -504,7 +504,7 @@ void BotEngine::logHuntAssign(const BotState& bot, uint32_t scriptId, const char
 	}
 	// `tag` (#228): a recovery route borrows the nearest script's waypoints as a walk home whatever the
 	// bot's level -- say so, or a lv1143 bot "assigned" a lv8-100 hunt reads as a selection bug.
-	g_logger().info("[HuntAssign] {} (lv{} voc{}) -> '{}' (id={} town={}) spawn=({},{},{}){}{}",
+	botlog::debug("[HuntAssign] {} (lv{} voc{}) -> '{}' (id={} town={}) spawn=({},{},{}){}{}",
 		bot.name, bot.cachedLevel, static_cast<int>(bot.vocationId),
 		script->name, scriptId, townName,
 		spawnPos.x, spawnPos.y, spawnPos.z, tag ? " " : "", tag ? tag : "");
@@ -526,7 +526,7 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 		return true; // already registered, nothing to do
 	}
 	if (!player) {
-		g_logger().warn("[BotEngine] recoverOrphanForReload: null player for guid={}", guid);
+		botlog::debug("[BotEngine] recoverOrphanForReload: null player for guid={}", guid);
 		return false;
 	}
 
@@ -544,7 +544,7 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 	// the world but invisible to clients.
 	const Position stagingPos(31970, 32283, 7);
 	if (!g_game().internalPlaceCreature(player, stagingPos, false, true)) {
-		g_logger().warn("[BotEngine] recoverOrphanForReload: failed to place '{}' at staging tile",
+		botlog::debug("[BotEngine] recoverOrphanForReload: failed to place '{}' at staging tile",
 			player->getName());
 		// Roll back addPlayer to keep g_game().players_ consistent
 		g_game().removePlayer(player);
@@ -558,7 +558,7 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 	// teleport the bot to depot/boat/temple/PZ via the random distribution.
 	registerBot(player);
 
-	g_logger().info("[BotEngine] recoverOrphanForReload: '{}' (guid={}) re-attached at staging, awaiting reactivation",
+	botlog::debug("[BotEngine] recoverOrphanForReload: '{}' (guid={}) re-attached at staging, awaiting reactivation",
 		player->getName(), guid);
 	return true;
 }
@@ -733,7 +733,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		// Empty/zero route fields signal "not applicable" for the bot's current state.
 		if (lastMs != 0 && per_bot_elapsed > VT_LAG_WARN_MS && (now - s_lastVtLagWarn) > 60000) {
 			s_lastVtLagWarn = now;
-			g_logger().warn("[VT_LAG] bot guid={} name='{}' pos=({},{},{}) town='{}' state={} hunt={}:{}:{} travel='{}' advStone={}:{}:{} cityWp={} elapsed={}ms (>{}ms threshold) — sustained load deferral",
+			botlog::debug("[VT_LAG] bot guid={} name='{}' pos=({},{},{}) town='{}' state={} hunt={}:{}:{} travel='{}' advStone={}:{}:{} cityWp={} elapsed={}ms (>{}ms threshold) — sustained load deferral",
 				bot.guid, bot.name,
 				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 				bot.townName, static_cast<int>(bot.state),
@@ -787,7 +787,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 				s_fightJourney.erase(bot.guid);
 				// #386: twin of exitCombat / exitPK -- a fight that interrupted a hunt resumes the hunt.
 				if (bot.huntScriptId > 0) {
-					g_logger().info("[PK_EXIT] bot='{}' guid={} hunt={} phase={} from={} -> HUNTING side=virtual", bot.name,
+					botlog::debug("[PK_EXIT] bot='{}' guid={} hunt={} phase={} from={} -> HUNTING side=virtual", bot.name,
 						bot.guid, bot.huntScriptId, huntPhaseName(bot.huntPhase), botStateName(bot.state));
 					bot.pkTarget = 0;
 					bot.state = BotAIState::HUNTING;
@@ -824,7 +824,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 	// progressing and reports per-period throughput for soak analysis.
 	if (now - s_lastVtHeartbeat > 300000) {
 		s_lastVtHeartbeat = now;
-		g_logger().info("[VT_HEARTBEAT] advanced {} bots over 5min, index={}/{}, budget={}ms this call",
+		botlog::debug("[VT_HEARTBEAT] advanced {} bots over 5min, index={}/{}, budget={}ms this call",
 			s_vtAdvancedSinceHeartbeat, s_virtualTickIndex, bots_.size(), budget_ms);
 		s_vtAdvancedSinceHeartbeat = 0;
 	}
@@ -928,7 +928,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 					// pickAdventurerStoneIdleIdx is documented to return a valid index;
 					// hitting this means the route is malformed. Don't silently revert
 					// to WP 1 — that re-introduces the exact bug this fix addresses.
-					g_logger().error("[BotEngine] virtual AdvStone trip-start: bot guid={} mode={} "
+					botlog::error("[BotEngine] virtual AdvStone trip-start: bot guid={} mode={} "
 						"idleAt={} out of bounds (route size={}) — trip cancelled",
 						bot.guid, static_cast<int>(bot.advStoneDwellMode),
 						bot.advStoneIdleAt, adventurerStoneRoute_.size());
@@ -936,7 +936,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 					return;
 				}
 
-				g_logger().info("[BotEngine] virtual AdvStone trip start (pre-advanced): "
+				botlog::debug("[BotEngine] virtual AdvStone trip start (pre-advanced): "
 					"bot guid={} town={} mode={} idleAt={} pos=({},{},{})",
 					bot.guid, townId, static_cast<int>(bot.advStoneDwellMode),
 					bot.advStoneIdleAt, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
@@ -1062,7 +1062,7 @@ static bool virtualRepairInheritedPrepare(BotState& bot, const char* phase) {
 	if (!action) {
 		return false;
 	}
-	g_logger().info("[PREP_VT] inherited guid={} name='{}' phase={} step={} waitLeftMs={} -> {} step={}", bot.guid,
+	botlog::debug("[PREP_VT] inherited guid={} name='{}' phase={} step={} waitLeftMs={} -> {} step={}", bot.guid,
 		bot.name, phase, step, waitLeftMs, action, static_cast<int>(bot.prepareStep));
 	return true;
 }
@@ -1126,7 +1126,7 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			s_vtravelTimeoutCount++;
 			if (now - s_vtravelTimeoutLastLogMs >= 10000) {
 				s_vtravelTimeoutLastLogMs = now;
-				g_logger().warn("[VTRAVEL_TIMEOUT] bot='{}' town={} phase='{}' dest={} pos=({},{},{}) after {}s simulated ({}s wall) -- virtual travel abandoned (total={})",
+				botlog::debug("[VTRAVEL_TIMEOUT] bot='{}' town={} phase='{}' dest={} pos=({},{},{}) after {}s simulated ({}s wall) -- virtual travel abandoned (total={})",
 					bot.name, bot.townId, bot.travelPhase, bot.travelDestTownId,
 					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					sim.second / 1000, (now - travelStart) / 1000, s_vtravelTimeoutCount);
@@ -1134,7 +1134,7 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			noteTravelRestoreResult(bot, "timeout", "virtual"); // #270
 			closeRoshamuulTrip(bot, "timeout", "virtual"); // #291
 			if (auto c = s_shrineCross.find(bot.guid); c != s_shrineCross.end()) {
-				g_logger().warn("[SHRINE_CROSS] bot='{}' from={} to={} result=timeout side=virtual phase={} at=({},{},{})", bot.name,
+				botlog::debug("[SHRINE_CROSS] bot='{}' from={} to={} result=timeout side=virtual phase={} at=({},{},{})", bot.name,
 					c->second.fromTown, c->second.toTown, bot.travelPhase, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 			}
 			clearShrineTravel(bot.guid);
@@ -1376,7 +1376,7 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			const uint32_t next = then->second;
 			s_travelThenDest.erase(then);
 			if (next != bot.townId) {
-				g_logger().info("[SHRINE_VIA] bot='{}' leg2 from={} to={} side=virtual", bot.name, bot.townId, next);
+				botlog::debug("[SHRINE_VIA] bot='{}' leg2 from={} to={} side=virtual", bot.name, bot.townId, next);
 				s_travelStartTime.erase(bot.guid);
 				s_vtravelSimMs.erase(bot.guid);
 				startTravel(bot, next);
@@ -1432,7 +1432,7 @@ void BotEngine::virtualPassNpcRides(BotState &bot, const std::vector<Waypoint> &
 			bot.currentPos = spec.to;
 			bot.lastPos = spec.to;
 		}
-		g_logger().info("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} wp={}/{} npc='{}' dest='{}' -> virtual at=({},{},{}) total_virtual={}",
+		botlog::debug("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} wp={}/{} npc='{}' dest='{}' -> virtual at=({},{},{}) total_virtual={}",
 			bot.name, bot.huntScriptId, leg, i + 1, wps.size(), parsed ? spec.npc : std::string("?"), parsed ? spec.say : std::string("?"),
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, npcRideVirtual_);
 	}
@@ -1463,7 +1463,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 		int64_t &huntVt_lastWarn = lastHuntStuckWarnMs_[bot.guid];
 		if (huntVt_now - huntVt_lastWarn > 300000) {
 			huntVt_lastWarn = huntVt_now;
-			g_logger().warn("[HUNT:STUCK] bot guid={} name='{}' huntPhase={} huntScriptId={} wpIdx={} prepStep={} in_phase_ms={}",
+			botlog::debug("[HUNT:STUCK] bot guid={} name='{}' huntPhase={} huntScriptId={} wpIdx={} prepStep={} in_phase_ms={}",
 				bot.guid, bot.name, static_cast<int>(bot.huntPhase),
 				bot.huntScriptId, bot.huntWaypointIdx, bot.prepareStep, huntVt_inPhaseMs);
 		}
@@ -1499,7 +1499,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			: (botScriptIsQuest(script) ? QUEST_SAFETY_TIMEOUT : HUNT_SAFETY_TIMEOUT);
 		if (bot.huntStartTime > 0
 		    && OTSYS_TIME() - bot.huntStartTime > vtSafetyTimeout * 1000LL) {
-			g_logger().info("[HUNT:VT] guid={} name='{}' virtual safety timeout ({}s) in phase={} wpIdx={} — releasing hunt",
+			botlog::debug("[HUNT:VT] guid={} name='{}' virtual safety timeout ({}s) in phase={} wpIdx={} — releasing hunt",
 				bot.guid, bot.name, vtSafetyTimeout, static_cast<int>(bot.huntPhase), bot.huntWaypointIdx);
 			if (bot.isPartyHuntLeader && bot.partyHuntId > 0) {
 				dissolveVirtualPartyHunt(bot.partyHuntId, "virtual_safety_timeout");
@@ -1873,7 +1873,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 				bot.prepareWaitUntil = 0;
 				bot.prepareHasTarget = false;
 				bot.huntPhase = HuntPhase::TRAVEL_TO;
-				g_logger().info("[PIN] resupply kept hunt bot='{}' guid={} script={} site=virtual", bot.name,
+				botlog::debug("[PIN] resupply kept hunt bot='{}' guid={} script={} site=virtual", bot.name,
 					bot.guid, script->id);
 				break;
 			}
@@ -1937,7 +1937,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 		// from the previous phase (up to 4999ms) carries over and gives the new phase's first
 		// wp a head-start of up to ~half a waypoint. Sonnet-flagged inaccuracy; one-line fix.
 		waypointLeftoverMs_.erase(bot.guid);
-		g_logger().info("[HUNT:VT] bot guid={} name='{}' phase {}->{}  huntScriptId={} wpIdx={} state={} prev_in_phase_ms={}",
+		botlog::debug("[HUNT:VT] bot guid={} name='{}' phase {}->{}  huntScriptId={} wpIdx={} state={} prev_in_phase_ms={}",
 			bot.guid, bot.name,
 			static_cast<int>(huntVt_prevPhase), static_cast<int>(bot.huntPhase),
 			bot.huntScriptId, bot.huntWaypointIdx, static_cast<int>(bot.state),
@@ -2084,7 +2084,7 @@ void BotEngine::virtualAdvanceAdvStone(BotState &bot, int64_t elapsed_ms) {
 		// Snap to forcefield then back to start-town temple (mimics MoveEvent teleport)
 		bot.currentPos = kAdventurerStoneForcefield;
 		bot.currentPos = advStoneHomeTemple(bot.advStoneStartTownId, bot.currentPos);
-		g_logger().info("[ADVSTONE] exit reason={} bot={} virtual=1 town={}",
+		botlog::debug("[ADVSTONE] exit reason={} bot={} virtual=1 town={}",
 			deadlineExit ? "deadline" : "done", bot.name, bot.advStoneStartTownId);
 		syncTownIdToPos(bot); // the temple, not the island (findNearestTown reads that as Rookgaard)
 		advStoneTripDeadline_.erase(bot.guid);
@@ -2276,7 +2276,7 @@ bool BotEngine::virtualTryStartHunt(BotState &bot, bool warmStart) {
 		bot.pendingHuntAfterTravel = true;
 		startTravel(bot, selected->townId); // TRAVELING; resets the prep scratch state
 		s_vsoloStartTravel++;
-		g_logger().info("[HUNT_TOWN_TRAVEL] site=virtual_solo bot='{}' script={} from_town={} to_town={} state={} at=({},{},{})",
+		botlog::debug("[HUNT_TOWN_TRAVEL] site=virtual_solo bot='{}' script={} from_town={} to_town={} state={} at=({},{},{})",
 			bot.name, selected->id, fromTown, selected->townId, botStateName(bot.state),
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		return true;
@@ -2297,7 +2297,7 @@ bool BotEngine::virtualTryStartHunt(BotState &bot, bool warmStart) {
 	bot.prepareStep = 0;
 	bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(30, 90) * 1000LL;
 	bot.prepareHasTarget = false;
-	g_logger().info("[BotEngine] virtual: bot guid={} starting hunt '{}' (town {}, level {}{})",
+	botlog::debug("[BotEngine] virtual: bot guid={} starting hunt '{}' (town {}, level {}{})",
 		bot.guid, selected->name, selected->townId, level, crossTown ? ", cross-town without a boat" : "");
 	return true;
 }
@@ -2318,7 +2318,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 	const int32_t initLevel = static_cast<int32_t>(bot.cachedLevel);
 	if (initLevel < PARTY_HUNT_MIN_LEVEL) return false;
 
-	g_logger().info("[BotEngine] PARTYHUNT-VTRY: '{}' lv{} voc={} (forced={})",
+	botlog::debug("[BotEngine] PARTYHUNT-VTRY: '{}' lv{} voc={} (forced={})",
 		bot.name, initLevel, getBaseVocation(bot.vocationId), forceScriptId);
 
 	size_t rosterBestEd = 0, rosterBestMs = 0, rosterBestRp = 0, rosterBestMk = 0;
@@ -2329,7 +2329,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 		/*hibernatedOnly=*/true);
 	const uint32_t leaderGuid = electPartyLeader(roster, bot.guid);
 	if (roster.supportCount(leaderGuid) == 0) {
-		g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' no supports (target={} best ed={}, ms={}, rp={}, mk={})",
+		botlog::debug("[BotEngine] PARTYHUNT-VFAIL: '{}' no supports (target={} best ed={}, ms={}, rp={}, mk={})",
 			bot.name, roster.target, rosterBestEd, rosterBestMs, rosterBestRp, rosterBestMk);
 		return false;
 	}
@@ -2420,7 +2420,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 	if (forceScriptId <= 0) partyTeamGateLog(teamGate, leader, leaderLevel, "virtual", eligible.size());
 
 	if (eligible.empty()) {
-		g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' no eligible scripts (vocMask={} vocBits={})", leader.name,
+		botlog::debug("[BotEngine] PARTYHUNT-VFAIL: '{}' no eligible scripts (vocMask={} vocBits={})", leader.name,
 			vocMaskRej, rosterVocBits);
 		return false;
 	}
@@ -2442,7 +2442,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			// #508 acceptance: a party placed on a script it reaches only through the tolerance.
 			s_partyGate60s.teamOk++;
 			s_partyGateTeamOkTotal++;
-			g_logger().info("[PARTY_GATE] team-ok site=virtual leader='{}' lvl={} script={} min={} members={} weakest={} threshold={}{}",
+			botlog::debug("[PARTY_GATE] team-ok site=virtual leader='{}' lvl={} script={} min={} members={} weakest={} threshold={}{}",
 				leader.name, leaderLevel, script->id, script->levelMin, teamGate.members, teamGate.weakest,
 				(static_cast<int32_t>(script->levelMin) * livenessCfg_.partyTeamMinLevelPct + 99) / 100,
 				forceScriptId > 0 ? " forced=1" : "");
@@ -2577,20 +2577,20 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			memberNames += ")";
 		}
 
-		g_logger().info("[BotEngine] PARTY_HUNT #{} virtual-formed: '{}' [{}] — {} virtual members: {} (leader='{}' voc={} elected={}, initiator guid={}, target={} tol={}/{})",
+		botlog::debug("[BotEngine] PARTY_HUNT #{} virtual-formed: '{}' [{}] — {} virtual members: {} (leader='{}' voc={} elected={}, initiator guid={}, target={} tol={}/{})",
 			partyHuntId, script->name, script->id, members.size(), memberNames,
 			leader.name, getBaseVocation(leader.vocationId),
 			leader.guid == initiatorGuid ? "INITIATOR" : vocShortName(getBaseVocation(leader.vocationId)),
 			initiatorGuid, roster.target, tol.num, tol.den);
 		if (crossTown) {
-			g_logger().info("[HUNT_TOWN_TRAVEL] site=virtual_form bot='{}' party=#{} script={} from_town={} to_town={} state={}",
+			botlog::debug("[HUNT_TOWN_TRAVEL] site=virtual_form bot='{}' party=#{} script={} from_town={} to_town={} state={}",
 				leader.name, partyHuntId, script->id, fromTown, script->townId, botStateName(leader.state));
 		}
 
 		return true;
 	}
 
-	g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
+	botlog::debug("[BotEngine] PARTYHUNT-VFAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
 		leader.name, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
 	return false;
 }
@@ -2604,7 +2604,7 @@ void BotEngine::dissolveVirtualPartyHunt(uint32_t partyHuntId, const std::string
 	if (membersIt == s_partyHuntMembers.end()) return;
 
 	auto members = membersIt->second; // copy — we'll modify the map
-	g_logger().info("[BotEngine] PARTY_HUNT #{} virtual-dissolved: {}", partyHuntId, reason);
+	botlog::debug("[BotEngine] PARTY_HUNT #{} virtual-dissolved: {}", partyHuntId, reason);
 
 	auto leaderIt = s_partyHuntLeaderGuid.find(partyHuntId);
 	uint32_t leaderGuid = (leaderIt != s_partyHuntLeaderGuid.end()) ? leaderIt->second : 0;
@@ -2666,7 +2666,7 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	auto& leaderBot = bots_[lIt->second];
 	auto leaderPlayer = leaderBot.getPlayer();
 	if (!leaderPlayer) {
-		g_logger().warn("[BotEngine] materializeCanaryParty #{}: leader has no Player", partyHuntId);
+		botlog::debug("[BotEngine] materializeCanaryParty #{}: leader has no Player", partyHuntId);
 		return;
 	}
 
@@ -2681,7 +2681,7 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 
 	auto party = Party::create(leaderPlayer);
 	if (!party) {
-		g_logger().warn("[BotEngine] materializeCanaryParty #{}: Party::create returned null", partyHuntId);
+		botlog::debug("[BotEngine] materializeCanaryParty #{}: Party::create returned null", partyHuntId);
 		return;
 	}
 
@@ -2730,7 +2730,7 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 			placeAt = supportPlayer->getPosition();
 			moved++;
 		}
-		g_logger().info("[PARTY_MAT] party=#{} support='{}' how={} from=({},{},{}) to=({},{},{}) leader=({},{},{}) cheb={}",
+		botlog::debug("[PARTY_MAT] party=#{} support='{}' how={} from=({},{},{}) to=({},{},{}) leader=({},{},{}) cheb={}",
 			partyHuntId, supportBot.name, keep ? "kept" : "near_leader", from.x, from.y, from.z,
 			placeAt.x, placeAt.y, placeAt.z, leaderPos.x, leaderPos.y, leaderPos.z, cheb);
 		supportBot.currentPos = placeAt;
@@ -2743,7 +2743,7 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	}
 
 	party->setSharedExperience(leaderPlayer, true);
-	g_logger().info("[BotEngine] PARTY_HUNT #{} materialized: leader='{}' joined={} supports (kept={} moved={})",
+	botlog::debug("[BotEngine] PARTY_HUNT #{} materialized: leader='{}' joined={} supports (kept={} moved={})",
 		partyHuntId, leaderPlayer->getName(), joined, kept, moved);
 
 	// #240 closed-loop signal: the phase a party was woken in, and whether its leader stands in the
@@ -2756,7 +2756,7 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 				if (s.id == sIt->second) { scriptTown = s.townId; break; }
 			}
 		}
-		g_logger().info("[PARTY_WAKE] party=#{} leader='{}' state={} phase={} prepStep={} script={} scriptTown={} leaderTown={} cross={} travelTo={} at=({},{},{})",
+		botlog::debug("[PARTY_WAKE] party=#{} leader='{}' state={} phase={} prepStep={} script={} scriptTown={} leaderTown={} cross={} travelTo={} at=({},{},{})",
 			partyHuntId, leaderBot.name, botStateName(leaderBot.state), static_cast<int>(leaderBot.huntPhase),
 			leaderBot.prepareStep, leaderBot.huntScriptId, scriptTown, leaderBot.townId,
 			scriptTown != 0 && scriptTown != leaderBot.townId ? 1 : 0, leaderBot.travelDestTownId,
@@ -2994,7 +2994,7 @@ void BotEngine::forceDeactivateBotForReload(uint32_t guid) {
 		if (auto partyPlayer = bot.getPlayer()) {
 			if (auto party = partyPlayer->getParty()) {
 				party->leaveParty(partyPlayer, true);
-				g_logger().info("[BotEngine] reload drain: '{}' left its human-led party", bot.name);
+				botlog::debug("[BotEngine] reload drain: '{}' left its human-led party", bot.name);
 			}
 			// Pending invitation too — the same isLogout=false hole as hibernate/deactivate.
 			partyPlayer->clearPartyInvitations();
@@ -3127,7 +3127,7 @@ bool BotEngine::virtualDeathChillTick(BotState& bot, int64_t now) {
 	if (bot.partyHuntId > 0 && !bot.isPartyHuntLeader) {
 		if (s_partyHuntMembers.count(bot.partyHuntId) > 0 && s_partyHuntLeaderGuid.count(bot.partyHuntId) > 0) {
 			bot.state = s_rvMember.count(bot.guid) > 0 ? BotAIState::IDLE : BotAIState::PARTY;
-			g_logger().info("[DEATH_RESUME] bot='{}' guid={} side=virtual chill_end -> {} party={}", bot.name, bot.guid,
+			botlog::debug("[DEATH_RESUME] bot='{}' guid={} side=virtual chill_end -> {} party={}", bot.name, bot.guid,
 				botStateName(bot.state), bot.partyHuntId);
 			return false;
 		}
@@ -3137,7 +3137,7 @@ bool BotEngine::virtualDeathChillTick(BotState& bot, int64_t now) {
 		s_botToPartyHunt.erase(bot.guid);
 	}
 	bot.state = bot.preDeathState == BotAIState::PK_ATTACK ? BotAIState::IDLE : bot.preDeathState;
-	g_logger().info("[DEATH_RESUME] bot='{}' guid={} side=virtual chill_end -> {} hunt={} phase={}", bot.name, bot.guid,
+	botlog::debug("[DEATH_RESUME] bot='{}' guid={} side=virtual chill_end -> {} hunt={} phase={}", bot.name, bot.guid,
 		botStateName(bot.state), bot.huntScriptId, huntPhaseName(bot.huntPhase));
 	return false;
 }
@@ -3156,7 +3156,7 @@ void BotEngine::setAllBotsAIPaused(bool paused) {
 			affected++;
 		}
 	}
-	g_logger().info("[BotEngine] setAllBotsAIPaused({}) — applied to {} active bots", paused ? "true" : "false", affected);
+	botlog::info("[BotEngine] setAllBotsAIPaused({}) — applied to {} active bots", paused ? "true" : "false", affected);
 }
 
 bool BotEngine::reactivateBotForReload(uint32_t guid) {
@@ -3334,7 +3334,7 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 	bot.postActivationReroll = true;
 
 	// cast=kept: was already broadcasting (awake at reload); cast=restored: #131's case.
-	g_logger().info("[BotEngine] Reactivated bot '{}' for reload (guid={}, pos=({},{},{})) cast={}",
+	botlog::debug("[BotEngine] Reactivated bot '{}' for reload (guid={}, pos=({},{},{})) cast={}",
 		player->getName(), guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		castWasOn ? "kept" : "restored");
 	return true;
@@ -3630,7 +3630,7 @@ int32_t BotEngine::townPickPlanVerdict(int64_t comp, uint32_t townId, const Posi
 
 void BotEngine::townPickJobReset(const char* why) {
 	if (townPickJob_.active) {
-		g_logger().info("[TOWN_PICK] search dropped ({}) after {} slices", why, townPickJob_.slices);
+		botlog::debug("[TOWN_PICK] search dropped ({}) after {} slices", why, townPickJob_.slices);
 	}
 	townPickJob_ = TownPickJob {};
 	townPickResume_.reset();
@@ -3684,7 +3684,7 @@ void BotEngine::townPickJobTick() {
 			const int64_t now = OTSYS_TIME();
 			if (now - townPickSlowLogMs_ >= 60000) {
 				townPickSlowLogMs_ = now;
-				g_logger().info("[TOWN_PICK] slow slice us={} phase={} settles={} slice={} from=({},{},{}) to=({},{},{}) reachCache={}", us,
+				botlog::debug("[TOWN_PICK] slow slice us={} phase={} settles={} slice={} from=({},{},{}) to=({},{},{}) reachCache={}", us,
 					phase, settles, job.slices, job.req.from.x, job.req.from.y, job.req.from.z, job.req.to.x, job.req.to.y, job.req.to.z,
 					zReachCache_.size());
 			}
@@ -3767,7 +3767,7 @@ void BotEngine::townPickJobTick() {
 		townPick5m_.capMiss += (aborted || cap) ? 1 : 0;
 		townPick5m_.unclean += (aborted || cap) ? 0 : 1;
 		townPickPlans_[key] = TownPickPlan { TOWN_PICK_EST_UNKNOWN, now };
-		g_logger().info("[TOWN_PICK] search undecided from=({},{},{}) to=({},{},{}) why={} slices={} s={}", job.req.from.x,
+		botlog::debug("[TOWN_PICK] search undecided from=({},{},{}) to=({},{},{}) why={} slices={} s={}", job.req.from.x,
 			job.req.from.y, job.req.from.z, job.req.to.x, job.req.to.y, job.req.to.z, aborted ? "slices" : (cap ? "settle_cap" : "unclean"),
 			job.slices, (now - job.startMs) / 1000);
 	} else {
@@ -3884,7 +3884,7 @@ uint32_t BotEngine::pickBotTown(const BotState& bot, const char* site) {
 			const auto t = g_game().map.towns.getTown(id);
 			return t ? t->getName() : "?";
 		};
-		g_logger().info("[TOWN_PICK] bot='{}' at=({},{},{}) straight={}:{} chosen={}:{} why={} site={} est={} hunt={} state={}{}",
+		botlog::debug("[TOWN_PICK] bot='{}' at=({},{},{}) straight={}:{} chosen={}:{} why={} site={} est={} hunt={} state={}{}",
 			bot.name, pos.x, pos.y, pos.z, straight, nameOf(straight), chosen, nameOf(chosen), why, site, est, bot.huntScriptId,
 			botStateName(bot.state), bot.hibernated ? " virtual=1" : "");
 	}
@@ -3908,7 +3908,7 @@ void BotEngine::townPickSummaryTick() {
 	// failSafe = straight kept because no other town was routed; queued/waiting/slices/maxSliceUs = the
 	// background search (one at a time, TOWN_PICK_SLICE_MS per tick); capMiss = searches the settle cap or
 	// slice limit stopped (cached as unknown, never as NO); unclean = personal "no"s (not cached).
-	g_logger().info("[TOWN_PICK] 5m picks={} hunt={} event={} reach={} noalt={} failSafe={} kept={} keepRefused={} switched={} logged={} "
+	botlog::debug("[TOWN_PICK] 5m picks={} hunt={} event={} reach={} noalt={} failSafe={} kept={} keepRefused={} switched={} logged={} "
 		"queued={} queueFull={} waiting={} plans={} planNo={} capMiss={} unclean={} slices={} maxSliceUs={} slowSlices={} skippedBusy={} "
 		"rebased={} rebasedMax={} queue={} cache={} overriding={} table={}{}",
 		s.picks, s.hunt, s.event, s.reach, s.noAlt, s.failSafe, s.kept, s.keepRefused, s.switched, s.logged, s.queued, s.queueFull, s.waiting,
@@ -4006,7 +4006,7 @@ std::string BotEngine::townPickCommand(const std::string& arg) {
 				}
 			}
 		}
-		g_logger().info("{}", out);
+		botlog::debug("{}", out);
 		return out;
 	}
 	const auto& s = townPick5m_;
@@ -4081,7 +4081,7 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 			if (std::abs(static_cast<int32_t>(at.z) - static_cast<int32_t>(tp.z)) <= 1
 			    && std::max(std::abs(static_cast<int32_t>(at.x) - static_cast<int32_t>(tp.x)),
 			                std::abs(static_cast<int32_t>(at.y) - static_cast<int32_t>(tp.y))) <= HUNT_ABORT_IN_TOWN_DIST) {
-				g_logger().info("[RECOVERY_SKIP_INTOWN] bot='{}' at=({},{},{}) temple=({},{},{}) state={} phase={}",
+				botlog::debug("[RECOVERY_SKIP_INTOWN] bot='{}' at=({},{},{}) temple=({},{},{}) state={} phase={}",
 					bot.name, at.x, at.y, at.z, tp.x, tp.y, tp.z, botStateName(bot.state), static_cast<int>(bot.huntPhase));
 				return false;
 			}
@@ -4267,7 +4267,7 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 	// One line per search, chosen or not -- the closed-loop signal for #247: reach= on the pick is
 	// walk/comp (legacy when no graph is built), never unreach; oldReach= is what the Chebyshev rule
 	// would have started the bot on.
-	g_logger().info("[RECOVERY_PICK] bot='{}' at=({},{},{}) pick={} '{}' start={}#{} first=({},{},{}) cheb={} steps={} reach={} "
+	botlog::debug("[RECOVERY_PICK] bot='{}' at=({},{},{}) pick={} '{}' start={}#{} first=({},{},{}) cheb={} steps={} reach={} "
 		"cands={} unreach={} old={} oldReach={} same={}",
 		bot.name, at.x, at.y, at.z, best.script ? best.script->id : 0, best.script ? best.script->name : "",
 		best.from == RecFrom::PATROL ? "patrol" : (best.from == RecFrom::FROM ? "from" : "to"), best.idx,
@@ -4462,13 +4462,13 @@ void BotEngine::validateActivityTable(int32_t d, int32_t p, int32_t h, int32_t p
 	s_actTableSum = sum;
 	s_actTableValid = (sum == 100);
 	if (!s_actTableValid) {
-		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE A INVALID: botActivityDwell={} + botActivityPoi={} "
+		botlog::error("[BotEngine] BOT_ACTIVITY_PCT TABLE A INVALID: botActivityDwell={} + botActivityPoi={} "
 			"+ botActivityHunt={} + botActivityParty={} + botActivityTravel={} = {} (must be 100, off by {:+d}). "
 			"Values are used AS WRITTEN -- shares are out of {}, not 100. Fix config.lua and run "
 			"'/cavebot _global reloadconfig'.",
 			d, p, h, pa, t, sum, sum - 100, sum);
 	} else {
-		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE A ok: {}/{}/{}/{}/{} = 100 "
+		botlog::debug("[BotEngine] BOT_ACTIVITY_PCT TABLE A ok: {}/{}/{}/{}/{} = 100 "
 			"(dwell/poi/hunt/party/travel)", d, p, h, pa, t);
 	}
 }
@@ -4487,7 +4487,7 @@ void BotEngine::validatePoiTable() {
 	s_poiTableSum = sum;
 	s_poiTableValid = (sum == 100);
 	if (!s_poiTableValid) {
-		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE B INVALID: depot={} depotOutside={} "
+		botlog::error("[BotEngine] BOT_ACTIVITY_PCT TABLE B INVALID: depot={} depotOutside={} "
 			"temple={} boat={} shop={} npc={} water={} house={} advStone={} rewardShrine={} "
 			"imbuingShrine={} = {} (must be 100, off by {:+d}). Fix config.lua and run "
 			"'/cavebot _global reloadconfig'.",
@@ -4496,7 +4496,7 @@ void BotEngine::validatePoiTable() {
 			c.poiWeightAdvStone, c.poiWeightRewardShrine, c.poiWeightImbuingShrine,
 			sum, sum - 100);
 	} else {
-		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE B ok: sum = 100");
+		botlog::debug("[BotEngine] BOT_ACTIVITY_PCT TABLE B ok: sum = 100");
 	}
 }
 
@@ -4609,13 +4609,13 @@ void BotEngine::validateHouseTable() {
 	s_houseTableSum = sum;
 	s_houseTableValid = (sum == 100);
 	if (!s_houseTableValid) {
-		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE C INVALID: botHouseIdle={} "
+		botlog::error("[BotEngine] BOT_ACTIVITY_PCT TABLE C INVALID: botHouseIdle={} "
 			"botHouseHireling={} botHouseDummy={} botHouseLocker={} botHouseShrine={} = {} (must be "
 			"100, off by {:+d}). Fix config.lua and run '/cavebot _global reloadconfig'.",
 			c.houseIdlePct, c.houseHirelingPct, c.houseDummyPct, c.houseLockerPct, c.houseShrinePct,
 			sum, sum - 100);
 	} else {
-		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE C ok: sum = 100");
+		botlog::debug("[BotEngine] BOT_ACTIVITY_PCT TABLE C ok: sum = 100");
 	}
 }
 
@@ -4776,7 +4776,7 @@ bool BotEngine::checkIdleStuck(BotState& bot) {
 	const char* action = bot.state == BotAIState::IDLE
 		? (bot.hasWalkTarget || bot.followingCityRoute ? "walk" : "idle")
 		: botStateName(bot.state);
-	g_logger().warn("[IDLE_STUCK] bot='{}' guid={} idleSec={} hib={} streak={} pos=({},{},{}) town={} why={} -> action=reroll result={}",
+	botlog::debug("[IDLE_STUCK] bot='{}' guid={} idleSec={} hib={} streak={} pos=({},{},{}) town={} why={} -> action=reroll result={}",
 		bot.name, bot.guid, idleSec, bot.hibernated ? 1 : 0, streak, bot.currentPos.x, bot.currentPos.y,
 		bot.currentPos.z, bot.townId, why, action);
 	castLogError(bot, fmt::format("IDLE_STUCK: {}s without a reroll ({}) -- forced a reroll: {}", idleSec, why, action));
@@ -4822,7 +4822,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// self-healing; each one names its dest so a new leak site can be found.
 	if (!bot.hasWalkTarget && !bot.followingCityRoute && !bot.pendingNavDest.empty()) {
 		s_rerollOrphanNav++;
-		g_logger().warn("[REROLL_ORPHAN] bot='{}' guid={} dest='{}' state={} hib={} pos=({},{},{}) -> cleared",
+		botlog::debug("[REROLL_ORPHAN] bot='{}' guid={} dest='{}' state={} hib={} pos=({},{},{}) -> cleared",
 			bot.name, bot.guid, bot.pendingNavDest, botStateName(bot.state), bot.hibernated ? 1 : 0,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		bot.pendingNavDest.clear();
@@ -5115,7 +5115,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 							scriptId = bots_[gi->second].huntScriptId;
 						}
 					}
-					g_logger().info("[HUNT_FALLBACK] bot='{}' lvl={} solo=full (eligible={} reserved={}) -> party script={} members={} "
+					botlog::debug("[HUNT_FALLBACK] bot='{}' lvl={} solo=full (eligible={} reserved={}) -> party script={} members={} "
 						"totals try={} ok={}", bot.name, level, eligible, reserved, scriptId, members, s_huntFallbackTry,
 						s_huntFallbackOk);
 					castLog(bot, "REROLL: solo spawns full -> starting a PARTY HUNT");
@@ -5154,7 +5154,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 			// gap between bots hitting the window and parties forming. Vocation is logged so the
 			// post-change miss-rate can be attributed per vocation.
 			auto p = bot.getPlayer();
-			g_logger().info("[BotEngine] PARTYHUNT-WINDOW: '{}' (voc={}) rolled into party window (roll={} range={}-{}) but did not form (onCooldown={}, hibernated={})",
+			botlog::debug("[BotEngine] PARTYHUNT-WINDOW: '{}' (voc={}) rolled into party window (roll={} range={}-{}) but did not form (onCooldown={}, hibernated={})",
 				p ? p->getName() : bot.name, getBaseVocation(bot.vocationId), roll,
 				cumulative - wParty + 1, cumulative,
 				onCooldown, !p);
@@ -5513,7 +5513,7 @@ void BotEngine::tick() {
 			int64_t now_ms = OTSYS_TIME();
 			if (now_ms - s_lastVtDeferWarn > 60000) {
 				s_lastVtDeferWarn = now_ms;
-				g_logger().warn("[VT_DEFER] loadEwma={:.1f}ms (>={}ms threshold) — virtual sim skipped this tick",
+				botlog::debug("[VT_DEFER] loadEwma={:.1f}ms (>={}ms threshold) — virtual sim skipped this tick",
 					s_loadEwmaMs, VT_THRESH_SKIP_MS);
 			}
 		}
@@ -5542,7 +5542,7 @@ void BotEngine::tick() {
 	if (OTSYS_TIME() - s_lastProximityLog > 60000) {
 		s_lastProximityLog = OTSYS_TIME();
 		std::string report = buildProximityReport();
-		g_logger().info("{}", report);
+		botlog::debug("{}", report);
 		// In-game chat broadcast intentionally disabled: was spamming the admin
 		// console every 60s. Pull on demand via "/cavebot population" (merged
 		// surface — also prints this proximity report). Journal log above retained.
@@ -5552,10 +5552,10 @@ void BotEngine::tick() {
 		wakeDeferred60s_ = 0;
 		// #255: test-scope wake switch. Silent while on (the default) -- nothing is suppressed then.
 		if (!s_wakeProximityOn) {
-			g_logger().info("{}", wakeProxReport(s_wakeProx60s, "60s"));
+			botlog::debug("{}", wakeProxReport(s_wakeProx60s, "60s"));
 		}
 		if (!s_wakeProxSettle.empty() || s_wakeProxSettleHeld60s > 0) {
-			g_logger().info("[WAKEPROX] settle 60s: held {} in-view wake offer(s) from {} bot(s); {} bot(s) still settling, "
+			botlog::debug("[WAKEPROX] settle 60s: held {} in-view wake offer(s) from {} bot(s); {} bot(s) still settling, "
 				"window ends in {}s", s_wakeProxSettleHeld60s, s_wakeProxSettleHeldBots.size(), s_wakeProxSettle.size(),
 				std::max<int64_t>(0, (s_wakeProxSettleUntilMs - OTSYS_TIME()) / 1000));
 			s_wakeProxSettleHeld60s = 0;
@@ -5569,8 +5569,8 @@ void BotEngine::tick() {
 			for (const auto& b : bots_) {
 				if (b.active && !b.hibernated) awakeBots++;
 			}
-			g_logger().info("{}", botMove60sSummary()); // #198
-			g_logger().info("[DIRECT_FIRST] 60s hit={} miss={} suppressed={} awake={} missPerAwakeBot={:.1f}",
+			botlog::debug("{}", botMove60sSummary());
+			botlog::debug("[DIRECT_FIRST] 60s hit={} miss={} suppressed={} awake={} missPerAwakeBot={:.1f}",
 				s_directFirstHit60s, s_directFirstMiss60s, s_directFirstSuppressed60s, awakeBots,
 				awakeBots ? static_cast<double>(s_directFirstMiss60s) / awakeBots : 0.0);
 			s_directFirstHit60s = 0;
@@ -5580,7 +5580,7 @@ void BotEngine::tick() {
 			// working (a failing waypoint no longer searches every tick); chains > 0 is the regression.
 			// #248: oracle = searches the component verdict replaced; auditFalse must stay 0; searchMsMax is
 			// the slowest failed attempt (acceptance < 2 ms for the woken-quest-bot case).
-			g_logger().info("[WP_NAVFAIL] 60s fails={} backoff={} resume={} walk={} none={} skips={} chains={} awake={} "
+			botlog::debug("[WP_NAVFAIL] 60s fails={} backoff={} resume={} walk={} none={} skips={} chains={} awake={} "
 				"oracle={} oracleRun={} oracleRunWps={} oracleMsMax={:.2f} held={} audit={} auditFalse={} searchMsMax={:.2f} searchMsAvg={:.2f} "
 				"recoverSkipped={} seqKept={}",
 				s_wpNav60sFails, s_wpNav60sBackoff, s_wpNav60sResume, s_wpNav60sWalk, s_wpNav60sNone,
@@ -5594,7 +5594,7 @@ void BotEngine::tick() {
 			// #423: Player saves at hibernate (async, save queue) / deactivate (sync). Cost check: deactMsMax
 			// (dispatcher time, one save) and DISP_SLOW near a deactivate; hib is queued work, not dispatcher.
 			// #434: seededOnly = saves skipped because only seeded items changed (subset of the *Clean counts).
-			g_logger().info("[BOT_SAVE] 60s hib={} hibClean={} deact={} deactClean={} deactMsMax={:.1f} rebase={} seededOnly={}",
+			botlog::debug("[BOT_SAVE] 60s hib={} hibClean={} deact={} deactClean={} deactMsMax={:.1f} rebase={} seededOnly={}",
 				s_botSave60sHib, s_botSave60sHibClean, s_botSave60sDeact, s_botSave60sDeactClean,
 				s_botSave60sDeactUsMax / 1000.0, s_botSave60sRebase, s_botSave60sSeededOnly);
 			s_botSave60sHib = s_botSave60sHibClean = s_botSave60sDeact = s_botSave60sDeactClean = s_botSave60sRebase = 0;
@@ -5608,7 +5608,7 @@ void BotEngine::tick() {
 			// residue (noplan cases); skips >> resume + hop is the regression.
 			// #299: budget = hops past the old flat cap of 4; budgetOut should stay ~0; fcWalkTo = walk-on FC
 			// waypoints walked to, not onto.
-			g_logger().info("[WP_OFFFLOOR] 60s resume={} hop={} hopOk={} hopFail={} noplan={} wait={} skips={} skipRun={} skipRunWps={} awake={} "
+			botlog::debug("[WP_OFFFLOOR] 60s resume={} hop={} hopOk={} hopFail={} noplan={} wait={} skips={} skipRun={} skipRunWps={} awake={} "
 				"budget={} budgetOut={} fcWalkTo={} rearm={} refused={} aborts={} slowPlans={} stalled={}",
 				s_wpOff60sResume, s_wpOff60sHop, s_wpOff60sHopOk, s_wpOff60sHopFail, s_wpOff60sNoPlan,
 				s_wpOff60sWait, s_wpOff60sSkips, s_wpOff60sSkipRun, s_wpOff60sSkipRunWps, awakeBots,
@@ -5621,7 +5621,7 @@ void BotEngine::tick() {
 			// #246: planner-leg chunks aimed along the walk-step field, and the stuck clock's walking
 			// re-arms. steer = chunks the field aimed >3 tiles off the straight line (where it mattered);
 			// timeouts should stay near 0 (a ZLEG skipped on the clock is a `pathout stuck`).
-			g_logger().info("[WP_FIELD] 60s chunks={} steer={} miss={} rearm={} timeouts={} awake={}",
+			botlog::debug("[WP_FIELD] 60s chunks={} steer={} miss={} rearm={} timeouts={} awake={}",
 				s_wpField60sChunks, s_wpField60sSteer, s_wpField60sMiss, s_wpField60sRearm, s_wpField60sTimeouts, awakeBots);
 			s_wpField60sChunks = s_wpField60sSteer = s_wpField60sMiss = s_wpField60sRearm = s_wpField60sTimeouts = 0;
 			wpRankRollupTick(); // #6: [WP_RANK], self-gated to every 30 min
@@ -5671,7 +5671,7 @@ void BotEngine::tick() {
 					nEx++;
 				}
 			}
-			g_logger().info("[TOWN_POS] 60s checked={} mismatch={} awake={} hib={} idle={} travel={} transit={} hunt={} other={} rosh={}{}{}",
+			botlog::debug("[TOWN_POS] 60s checked={} mismatch={} awake={} hib={} idle={} travel={} transit={} hunt={} other={} rosh={}{}{}",
 				checked, mmAwake + mmHib, mmAwake, mmHib, mmIdle, mmTravel, mmTransit, mmHunt, mmOther, mmRosh,
 				examples.empty() ? "" : " ex:", examples);
 		}
@@ -5684,12 +5684,12 @@ void BotEngine::tick() {
 				std::nth_element(s_wide60sUs.begin(), mid, s_wide60sUs.end());
 				p50Us = *mid;
 			}
-			g_logger().info("[WIDE] 60s runs={} ok={} fcLeg={} msP50={:.2f} msMax={:.2f} maxPerTick={} deferred={} cooldownSkips={}",
+			botlog::debug("[WIDE] 60s runs={} ok={} fcLeg={} msP50={:.2f} msMax={:.2f} maxPerTick={} deferred={} cooldownSkips={}",
 				s_wide60sRuns, s_wide60sOk, s_wide60sFcLeg, p50Us / 1000.0, s_wide60sUsMax / 1000.0,
 				s_wide60sMaxPerTick, s_wide60sDeferred, s_wide60sCooldownSkips);
 			// #166: bot-to-bot blocking, always on (rare by construction: only a FAILED nav probes).
 			if (s_block60sProbes > 0 || s_block60sEvents > 0 || s_yield60sAsked > 0) {
-				g_logger().info("[BOT_BLOCKED] 60s probes={} botBlocked={} bots={} walled={} giveups={} "
+				botlog::debug("[BOT_BLOCKED] 60s probes={} botBlocked={} bots={} walled={} giveups={} "
 					"yieldAsked={} yieldMoved={} yieldNoTile={} waits={} party={} partyFixed={}{}",
 					s_block60sProbes, s_block60sEvents, s_block60sBots.size(), s_block60sWalled, s_block60sGiveups,
 					s_yield60sAsked, s_yield60sMoved, s_yield60sNoTile, s_yield60sWaits, s_yield60sParty, s_yield60sPartyFixed,
@@ -5702,10 +5702,10 @@ void BotEngine::tick() {
 				for (const auto& [k, v] : s_wt60sBy) {
 					by += fmt::format(" {}={}", k, v);
 				}
-				g_logger().info("{}", houseExitSummary60s()); // always logged (zeros included)
-				g_logger().info("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
+				botlog::debug("{}", houseExitSummary60s()); // always logged (zeros included)
+				botlog::debug("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
 					s_wt60sProbeSkips, s_wtTotalSteps, g_game().isExpertPvp() ? 1 : 0, by);
-				g_logger().info("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
+				botlog::debug("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
 					"rollHit={} rollMiss={} pushes={} pushOk={} pushFail={} pushNoTile={} pushCapped={} pushCool={} pushNotPushable={} pushReal={} "
 					"| total waits={} clear={} timeout={} repick={} giveupUnreachable={} giveupBlocked={} rollHit={} rollMiss={} pushes={} pushOk={} "
 					"pushFail={} pushReal={} pushChancePct={} | npc={} npcNotPushable={} npcTalking={} npcPushes={} npcPushOk={} npcTotal={} "
@@ -5732,7 +5732,7 @@ void BotEngine::tick() {
 			// #352: combat movement. Acceptance: farHold=0 always (bot_engine_impl.hpp has the fields).
 			// #420: hazard = keep-distance moves refused for a step-in MoveEvent cell.
 			if (s_chase60sTicks > 0 || s_chase60sTrims > 0 || s_chase60sHazard > 0) {
-				g_logger().info("[CHASE] 60s ticks={} trims={} oldEnd={} oldHold={} farHold={} noPath={} ekYields={} hazard={}",
+				botlog::debug("[CHASE] 60s ticks={} trims={} oldEnd={} oldHold={} farHold={} noPath={} ekYields={} hazard={}",
 					s_chase60sTicks, s_chase60sTrims, s_chase60sOldEnd, s_chase60sOldHold, s_chase60sFarHold,
 					s_chase60sNoPath, s_chase60sYield, s_chase60sHazard);
 			}
@@ -5740,7 +5740,7 @@ void BotEngine::tick() {
 			s_chase60sNoPath = s_chase60sYield = s_chase60sHazard = 0;
 			// #267: found paths round a bot. taken30 is the acceptance signal (~0 with the hold on).
 			if (s_detour60sChecks > 0) {
-				g_logger().info("[BOT_DETOUR] 60s checks={} probes={} botDetours={} held={} mutual={} taken={} taken30={} maxExtra={} hold={}",
+				botlog::debug("[BOT_DETOUR] 60s checks={} probes={} botDetours={} held={} mutual={} taken={} taken30={} maxExtra={} hold={}",
 					s_detour60sChecks, s_detour60sProbes, s_detour60sBot, s_detour60sHeld, s_detour60sMutual, s_detour60sTaken,
 					s_detour60sTaken30, s_detour60sMaxExtra, s_botDetourHold ? "on" : "off");
 			}
@@ -5770,7 +5770,7 @@ void BotEngine::tick() {
 				p99Us = s_zStat60sUs[std::min(s_zStat60sUs.size() - 1, s_zStat60sUs.size() * 99 / 100)];
 			}
 			const uint32_t runs = s_zStat60sRuns;
-			g_logger().info("[ZPLAN_STAT] 60s runs={} ok={} fail={} abort={} armed={} shortcut={} msP50={:.2f} msP99={:.2f} "
+			botlog::debug("[ZPLAN_STAT] 60s runs={} ok={} fail={} abort={} armed={} shortcut={} msP50={:.2f} msP99={:.2f} "
 				"msMax={:.2f} floodShare={}% floods={} settlesAvg={:.0f} legsAvg={:.0f} adhocAvg={:.1f} reachEvict={} oracle={} "
 				"stallMem={} stallOk={}",
 				runs, s_zStat60sOk, s_zStat60sFail, s_zStat60sAbort, s_zStat60sArmed, s_zStat60sShortcut, p50Us / 1000.0,
@@ -5804,7 +5804,7 @@ void BotEngine::tick() {
 					gateTop = fmt::format("({},{},{})x{}", gp.x, gp.y, gp.z, n);
 				}
 			}
-			g_logger().info("[WALK_DESYNC] 60s count={} replans={} bots={} retried={} cleared={} cooldown={} dropped={} tracked={} gate={} gatebots={} gatecells={} gatetop={} fast={} "
+			botlog::debug("[WALK_DESYNC] 60s count={} replans={} bots={} retried={} cleared={} cooldown={} dropped={} tracked={} gate={} gatebots={} gatecells={} gatetop={} fast={} "
 				"gateBounce={} gateMaxRun={} gateAbandon={} gateAbandonTotal={}",
 				walkDesync60sCount_, walkDesync60sReplans_, walkDesync60sBots_.size(), walkDesync60sRetried_,
 				walkDesync60sCleared_, walkDesync60sCooldown_, walkDesync60sDropped_, walkTrack_.size(),
@@ -5853,7 +5853,7 @@ void BotEngine::tick() {
 			const bool expired = nowMs >= it->second;
 			const bool ownerOffline = (g_game().getPlayerByGUID(it->first, false) == nullptr);
 			if (expired || ownerOffline) {
-				g_logger().info("[BotEngine] [ROAM] hunt-flag cleared for guid={} reason={}",
+				botlog::debug("[BotEngine] [ROAM] hunt-flag cleared for guid={} reason={}",
 					it->first, expired ? "expired" : "owner-offline");
 				it = playerHuntEngaged_.erase(it);
 			} else {
@@ -5864,7 +5864,7 @@ void BotEngine::tick() {
 			bool expired = nowMs >= it->second.expiresAt;
 			bool ownerOffline = (g_game().getPlayerByGUID(it->second.guid, false) == nullptr);
 			if (expired || ownerOffline) {
-				g_logger().info("[BotEngine] CLAIM-RELEASE: script {} owner='{}' reason={}",
+				botlog::debug("[BotEngine] CLAIM-RELEASE: script {} owner='{}' reason={}",
 					it->second.scriptId, it->second.ownerName, expired ? "expired" : "owner-offline");
 				it = playerClaims_.erase(it);
 			} else {
@@ -5881,7 +5881,7 @@ void BotEngine::tick() {
 	if (OTSYS_TIME() - s_lastPopulationLog > 300000) {
 		s_lastPopulationLog = OTSYS_TIME();
 		std::string report = buildPopulationReport();
-		g_logger().info("{}", report);
+		botlog::debug("{}", report);
 		// #121: the multi-line report above has no tag on its continuation lines, so nothing
 		// downstream (journal greps, the harness's [TAG] parser) can see per-town TRAVEL. One
 		// tagged line with the travelling bots per town (top 6) + the virtual-travel ceiling's
@@ -5896,7 +5896,7 @@ void BotEngine::tick() {
 		for (size_t i = 0; i < tv.size() && i < 6; i++) {
 			tvs += fmt::format(" t{}={}", tv[i].first, tv[i].second);
 		}
-		g_logger().info("[POPULATION] travel_by_town(top6){} vtravelTimeouts={}", tvs, s_vtravelTimeoutCount);
+		botlog::debug("[POPULATION] travel_by_town(top6){} vtravelTimeouts={}", tvs, s_vtravelTimeoutCount);
 		// In-game chat broadcast intentionally disabled: was spamming the admin
 		// console every 5 min. Pull on demand via "/cavebot population". Journal
 		// log above retained for server-side triage.
@@ -5925,9 +5925,9 @@ void BotEngine::tick() {
 			auto wzIt = walkZ.find(b.townId);
 			if (wzIt != walkZ.end() && b.currentPos.z != wzIt->second) wrongZ++;
 		}
-		g_logger().info("[BotEngine] States: idle={} dwell={} hunt={} travel={} combat={} party={} | wrongZ={} | active={} advStone={}",
+		botlog::info("[BotEngine] States: idle={} dwell={} hunt={} travel={} combat={} party={} | wrongZ={} | active={} advStone={}",
 			idle, dwell, hunt, travel, combat, party, wrongZ, countActiveBots(), advStone);
-		g_logger().info("[VISIT_STATS] house started={} arrived={} virtual={} cancelled={} carried={} | "
+		botlog::debug("[VISIT_STATS] house started={} arrived={} virtual={} cancelled={} carried={} | "
 			"shrine started={} arrived={} virtual={} cancelled={} carried={}",
 			visitStats_.houseStarted, visitStats_.houseArrived, visitStats_.houseArrivedVirtual,
 			visitStats_.houseCancelled, visitStats_.houseCarried,
@@ -5940,7 +5940,7 @@ void BotEngine::tick() {
 			for (const auto& [g, r] : s_houseRuns) {
 				if (r.virtualBorn && r.phase == HousePhase::IDLE) inHouse++;
 			}
-			g_logger().info("[VHOUSE] 5m starts={} boot={} towns={} wakes={} beds={} trains={} faces={} held={} ends={} "
+			botlog::debug("[VHOUSE] 5m starts={} boot={} towns={} wakes={} beds={} trains={} faces={} held={} ends={} "
 				"inHouseNow={} bedSleepersNow={}",
 				vhouse5m_.starts, vhouse5m_.bootStarts, vhouse5m_.towns.size(), vhouse5m_.wakes, vhouse5m_.beds,
 				vhouse5m_.trains, vhouse5m_.faces, vhouse5m_.held, vhouse5m_.ends, inHouse, bedSleepers_.size());
@@ -5949,14 +5949,14 @@ void BotEngine::tick() {
 
 		// BOT_NAV_REALISM Phase 1: tick-phase distribution (acceptance signal). Steady-state home
 		// for the histogram — guaranteed to have active bots here, unlike loadHuntData.
-		g_logger().info("{}", buildTickPhaseHistogram());
+		botlog::debug("{}", buildTickPhaseHistogram());
 
 		// BOT_NAV_REALISM Phase 10: human-jitter rates (aggregate — per-event logging would
 		// spam at 500 bots). Counters reset each window so this reads as events/5min.
 		// #289: how IDLE city routes ended. midRouteComplete = "complete" with the cursor short of the
 		// last waypoint, the bug class; it must read 0.
 		if (s_routeEndComplete + s_routeEndAbort + s_routeEndReroll > 0) {
-			g_logger().info("[ROUTE_END] idle complete={} abort={} reroll={} midRouteComplete={} (per 5min)",
+			botlog::debug("[ROUTE_END] idle complete={} abort={} reroll={} midRouteComplete={} (per 5min)",
 				s_routeEndComplete, s_routeEndAbort, s_routeEndReroll, s_routeEndMidRouteComplete);
 			s_routeEndComplete = 0;
 			s_routeEndAbort = 0;
@@ -5965,31 +5965,31 @@ void BotEngine::tick() {
 		}
 		// #288: hunt-route obstacles crossed with the real handlers vs not ([OBSTACLE] per attempt).
 		if (s_elev5mRides + s_elev5mWaits + s_elev5mWalks + s_elev5mTimeouts + s_elev5mAbsent + s_elev5mStandWaits + s_elev5mSkipped > 0) {
-			g_logger().info("[ELEVATOR] summary rides={} flips={} waits={} standWaits={} walks={} timeouts={} absent={} dupSkipped={} (per 5min)",
+			botlog::debug("[ELEVATOR] summary rides={} flips={} waits={} standWaits={} walks={} timeouts={} absent={} dupSkipped={} (per 5min)",
 				s_elev5mRides, s_elev5mFlips, s_elev5mWaits, s_elev5mStandWaits, s_elev5mWalks, s_elev5mTimeouts, s_elev5mAbsent, s_elev5mSkipped);
 			s_elev5mRides = s_elev5mFlips = s_elev5mWaits = s_elev5mWalks = 0;
 			s_elev5mTimeouts = s_elev5mAbsent = s_elev5mStandWaits = s_elev5mSkipped = 0;
 		}
 		if (s_obstacleOk + s_obstacleFail > 0) {
-			g_logger().info("[OBSTACLE] summary ok={} fail={} (per 5min)", s_obstacleOk, s_obstacleFail);
+			botlog::debug("[OBSTACLE] summary ok={} fail={} (per 5min)", s_obstacleOk, s_obstacleFail);
 			s_obstacleOk = 0;
 			s_obstacleFail = 0;
 		}
 		// #368 item 3: movable blockers pushed / routed round / met again after routing (acceptance: fail=0).
 		if (s_moveBlocker5mPush + s_moveBlocker5mRoute + s_moveBlocker5mFail > 0) {
-			g_logger().info("[MOVE_BLOCKER] summary push={} route={} fail={} avoided={} (per 5min)", s_moveBlocker5mPush,
+			botlog::debug("[MOVE_BLOCKER] summary push={} route={} fail={} avoided={} (per 5min)", s_moveBlocker5mPush,
 				s_moveBlocker5mRoute, s_moveBlocker5mFail, s_moveBlockerAvoid.size());
 		}
 		s_moveBlocker5mPush = s_moveBlocker5mRoute = s_moveBlocker5mFail = s_moveBlocker5mLogged = 0;
 		// #31: pushable monsters dragged aside (acceptance: ok close to issued; fail = a drag the core refused).
 		if (s_creaturePush5mIssued + s_creaturePush5mNoTile > 0) {
-			g_logger().info("[CREATURE_PUSH] summary issued={} ok={} fail={} noTile={} lure={} pending={} (per 5min)", s_creaturePush5mIssued,
+			botlog::debug("[CREATURE_PUSH] summary issued={} ok={} fail={} noTile={} lure={} pending={} (per 5min)", s_creaturePush5mIssued,
 				s_creaturePush5mOk, s_creaturePush5mFail, s_creaturePush5mNoTile, s_creaturePush5mLure, s_creaturePushPending.size());
 		}
 		s_creaturePush5mIssued = s_creaturePush5mOk = s_creaturePush5mFail = s_creaturePush5mNoTile = s_creaturePush5mLure = 0;
 		s_creaturePush5mLogged = 0;
 		if (s_jitterDwellCount > 0 || s_jitterUturnCount > 0 || s_jitterRerollCount > 0) {
-			g_logger().info("[JITTER] dwell={} uturn={} midRouteReroll={} (per 5min)",
+			botlog::debug("[JITTER] dwell={} uturn={} midRouteReroll={} (per 5min)",
 				s_jitterDwellCount, s_jitterUturnCount, s_jitterRerollCount);
 			s_jitterDwellCount = 0;
 			s_jitterUturnCount = 0;
@@ -6009,7 +6009,7 @@ void BotEngine::tick() {
 					line += fmt::format(" {}={}", site, n);
 				}
 			}
-			g_logger().info("[NAV_TELEPORT_FALLBACK] total={} sites={} |{} (per 5min)",
+			botlog::debug("[NAV_TELEPORT_FALLBACK] total={} sites={} |{} (per 5min)",
 				total, sites.size(), line);
 			teleportSites_.clear();
 		}
@@ -6017,24 +6017,24 @@ void BotEngine::tick() {
 		// tile); residual should too (a walk queued by the landing tile itself).
 		if (tpWalk5m_.teleports + tpWalk5m_.staleClears > 0) {
 			const auto& tw = tpWalk5m_;
-			g_logger().info("[TP_WALK] teleports={} dropped={} steps={} pauses={} residual={} staleClears={} staleAfterTp={} (per 5min)",
+			botlog::debug("[TP_WALK] teleports={} dropped={} steps={} pauses={} residual={} staleClears={} staleAfterTp={} (per 5min)",
 				tw.teleports, tw.dropped, tw.steps, tw.pauses, tw.residual, tw.staleClears, tw.staleAfterTp);
 			tpWalk5m_ = TpWalkStats {};
 		}
 		// BOT_NAV_REALISM Phase 8: multi-hop city routes served (each one is a teleport avoided).
 		if (s_arriveDepotCount + s_arriveTempleCount + s_arriveShopCount + s_arriveOtherCount > 0) {
-			g_logger().info("[ARRIVE] depot={} temple={} shop={} other={} fellBackToDepot={}",
+			botlog::debug("[ARRIVE] depot={} temple={} shop={} other={} fellBackToDepot={}",
 				s_arriveDepotCount, s_arriveTempleCount, s_arriveShopCount, s_arriveOtherCount,
 				s_arriveFallbackCount);
 			s_arriveDepotCount = s_arriveTempleCount = s_arriveShopCount = 0;
 			s_arriveOtherCount = s_arriveFallbackCount = 0;
 		}
 		if (s_routeSpliceRoutes > 0) {
-			g_logger().info("[SPLICE] {} route(s) spliced, {} waypoint(s) removed",
+			botlog::debug("[SPLICE] {} route(s) spliced, {} waypoint(s) removed",
 				s_routeSpliceRoutes, s_routeSpliceWpsSaved);
 		}
 		if (s_graphMultiHopCount > 0) {
-			g_logger().info("[GRAPH] multiHopRoutes={} avgLegs={} (per 5min)",
+			botlog::debug("[GRAPH] multiHopRoutes={} avgLegs={} (per 5min)",
 				s_graphMultiHopCount, s_graphHopSum / s_graphMultiHopCount);
 			s_graphMultiHopCount = 0;
 			s_graphHopSum = 0;
@@ -6043,7 +6043,7 @@ void BotEngine::tick() {
 		// counts fallbacks to the legacy greedy scan (graph had no route);
 		// hopFail counts blacklist events (bad edge quarantined + replanned).
 		if (s_zPlanOk > 0 || s_zPlanFail > 0 || s_zHopOk > 0 || s_zHopFail > 0 || s_legWideOk > 0 || s_legWideFail > 0) {
-			g_logger().info("[ZROUTE] planOk={} planFail={} hopOk={} hopFail={} legWalks={} legWide={}/{} portals={} blacklisted={} "
+			botlog::debug("[ZROUTE] planOk={} planFail={} hopOk={} hopFail={} legWalks={} legWide={}/{} portals={} blacklisted={} "
 				"unplannedHops={} (per 5min; unplannedHops cumulative, #213)",
 				s_zPlanOk, s_zPlanFail, s_zHopOk, s_zHopFail, s_zLegWalks, s_legWideOk, s_legWideOk + s_legWideFail,
 				zGraph_.size(), s_zPortalBlacklist.size(), s_fcUnplannedHops);
@@ -6061,7 +6061,7 @@ void BotEngine::tick() {
 		// spiral/temple/login tail ran out of options and a bot was placed on a bad tile.
 		if (s_tpSafeRepairs > 0 || s_tpSafeRewinds > 0 || s_tpSafeRefused > 0
 			|| s_tpSafeLastResort > 0 || s_tpSafeWakeRepairs > 0 || s_tpSafeFormationRepairs > 0) {
-			g_logger().info("[TPSAFE] repairs={} rewinds={} refused={} wake={} formation={} lastResort={} (per 5min)",
+			botlog::debug("[TPSAFE] repairs={} rewinds={} refused={} wake={} formation={} lastResort={} (per 5min)",
 				s_tpSafeRepairs, s_tpSafeRewinds, s_tpSafeRefused,
 				s_tpSafeWakeRepairs, s_tpSafeFormationRepairs, s_tpSafeLastResort);
 			s_tpSafeRepairs = 0;
@@ -6076,7 +6076,7 @@ void BotEngine::tick() {
 		// indistinguishable from desync being switched off.
 		if (s_desyncScattered > 0 || s_desyncSuppressed > 0
 		    || s_desyncNearMatched > 0 || s_desyncNearNone > 0) {
-			g_logger().info("[DESYNC] scattered={} avgPhasePct={} suppressed={} nearMatched={} nearNone={} (per 5min)",
+			botlog::debug("[DESYNC] scattered={} avgPhasePct={} suppressed={} nearMatched={} nearNone={} (per 5min)",
 				s_desyncScattered,
 				s_desyncScattered > 0 ? s_desyncPhaseSumPct / s_desyncScattered : 0,
 				s_desyncSuppressed, s_desyncNearMatched, s_desyncNearNone);
@@ -6089,7 +6089,7 @@ void BotEngine::tick() {
 		// BOT_NAV_REALISM Phase 7: lane-offset engagement (headless verification signal).
 		if (s_laneOffsetUsed > 0 || s_laneCenterFallback > 0) {
 			const uint32_t laneTotal = s_laneOffsetUsed + s_laneCenterFallback;
-			g_logger().info("[LANE] offsetUsed={} centerFallback={} ({}% lane) reserveClash={} (per 5min)",
+			botlog::debug("[LANE] offsetUsed={} centerFallback={} ({}% lane) reserveClash={} (per 5min)",
 				s_laneOffsetUsed, s_laneCenterFallback,
 				laneTotal > 0 ? (s_laneOffsetUsed * 100 / laneTotal) : 0, s_laneReserveClash);
 			s_laneOffsetUsed = 0;
@@ -6106,7 +6106,7 @@ void BotEngine::tick() {
 			const uint32_t accounted = s_rerollDwell + s_rerollPoi + s_rerollPoiFail
 				+ s_rerollHunt + s_rerollHuntFail + s_rerollParty + s_rerollPartyFail
 				+ s_rerollTravel + s_rerollCityWalk + s_rerollTravelFail + s_rerollRoundingTail;
-			g_logger().info("[BotEngine] REROLL:{} total={} accounted={} | dwell={} poi={} poiFail={} "
+			botlog::debug("[BotEngine] REROLL:{} total={} accounted={} | dwell={} poi={} poiFail={} "
 				"hunt={} huntFail={} party={} partyFail={} travel={} cityWalk={} travelFail={} "
 				"roundTail={} | ineligible: hunt={} party={} pz={}",
 				activityTableStatusSuffix(),
@@ -6116,7 +6116,7 @@ void BotEngine::tick() {
 				s_rerollTravel, s_rerollCityWalk, s_rerollTravelFail, s_rerollRoundingTail,
 				s_rerollIneligHunt, s_rerollIneligParty, s_rerollIneligPz);
 			if (accounted != s_rerollTotal) {
-				g_logger().warn("[BotEngine] REROLL: {} of {} rerolls unaccounted -- a terminal "
+				botlog::warn("[BotEngine] REROLL: {} of {} rerolls unaccounted -- a terminal "
 					"path is missing its counter", s_rerollTotal - accounted, s_rerollTotal);
 			}
 			s_rerollTotal = s_rerollDwell = s_rerollPoi = s_rerollPoiFail = 0;
@@ -6150,7 +6150,7 @@ void BotEngine::tick() {
 			if (idleDiag < 5) {
 				std::string name = p ? p->getName() : "?";
 				int walkQ = p ? static_cast<int>(p->listWalkDir.size()) : 0;
-				g_logger().info("[BotEngine] IDLE_DIAG: {} town={} z={} walkZ={} huntCD={}s rerollCD={}s hasWalk={} route={} walkQ={} depot={} fc={}",
+				botlog::debug("[BotEngine] IDLE_DIAG: {} town={} z={} walkZ={} huntCD={}s rerollCD={}s hasWalk={} route={} walkQ={} depot={} fc={}",
 					name, b.townId, b.currentPos.z,
 					walkZ.count(b.townId) ? walkZ.at(b.townId) : 0,
 					huntCD ? (b.huntCooldownUntil - OTSYS_TIME()) / 1000 : 0,
@@ -6163,7 +6163,7 @@ void BotEngine::tick() {
 		if (idle > 0) {
 			// #480: idleStuckTotal / orphanNavTotal are cumulative since engine load (checkIdleStuck,
 			// doActivityReroll's orphan clear); pendingNoWalk = IDLE with a city-route key and no walk.
-			g_logger().info("[BotEngine] IDLE_SUMMARY: huntCD={} hasWalk={} route={} walking={} depot={} depotReroll={} pending={} fc={} rerollCD={} | unblocked={} pendingNoWalk={} idleStuckTotal={} orphanNavTotal={}",
+			botlog::debug("[BotEngine] IDLE_SUMMARY: huntCD={} hasWalk={} route={} walking={} depot={} depotReroll={} pending={} fc={} rerollCD={} | unblocked={} pendingNoWalk={} idleStuckTotal={} orphanNavTotal={}",
 				idleHuntCD, idleHasWalk, idleFollowRoute, idleWalking, idleDepot, idleDepotReroll, idlePending, idleFc, idleRerollCD,
 				idle - idleHuntCD - idleHasWalk - idleFollowRoute - idleWalking - idleDepot - idleDepotReroll - idlePending - idleFc - idleRerollCD,
 				idlePendingNoWalk, s_idleStuckFired, s_rerollOrphanNav);
@@ -6195,7 +6195,7 @@ void BotEngine::tick() {
 			if (total >= 3) {
 				auto town = g_game().map.towns.getTown(townId);
 				auto tpos = town ? town->getTemplePosition() : Position(0,0,0);
-				g_logger().info("[TEMPLE_ACCUM] town={} ({}) temple=({},{},{}) within15: awake={} hib={} total={}",
+				botlog::debug("[TEMPLE_ACCUM] town={} ({}) temple=({},{},{}) within15: awake={} hib={} total={}",
 					townId, town ? town->getName() : "?", tpos.x, tpos.y, tpos.z,
 					counts.first, counts.second, total);
 			}
@@ -6448,14 +6448,14 @@ void BotEngine::tick() {
 		static int64_t s_lastBudgetLog = 0;
 		if (OTSYS_TIME() - s_lastBudgetLog > 30000) {
 			s_lastBudgetLog = OTSYS_TIME();
-			g_logger().info("[BUDGET] tier={} ewma={:.1f}ms served={} deferred={} observedExempt={}",
+			botlog::debug("[BUDGET] tier={} ewma={:.1f}ms served={} deferred={} observedExempt={}",
 				s_loadEwmaMs >= 60.0 ? "high" : "mid", s_loadEwmaMs,
 				budgetServed, budgetDeferred, budgetObservedExempt);
 		}
 	}
 
 	if (deactivatedThisTick > 0) {
-		g_logger().warn("[BotEngine] {} bots auto-deactivated this tick", deactivatedThisTick);
+		botlog::debug("[BotEngine] {} bots auto-deactivated this tick", deactivatedThisTick);
 	}
 
 	// Flush buffered navigation events to database
@@ -6563,14 +6563,14 @@ void BotEngine::tick() {
 				liveWorstGuid = g;
 			}
 		}
-		g_logger().info("[ZPLAN_DEFER] {} deferred (budget {}ms), worst streak {} guid={} (peak {}), "
+		botlog::debug("[ZPLAN_DEFER] {} deferred (budget {}ms), worst streak {} guid={} (peak {}), "
 			"{} deferring now",
 			s_zPlanDeferrals, Z_PLAN_TICK_BUDGET_MS, liveWorst, liveWorstGuid,
 			s_zPlanDeferWorstStreak, s_zPlanDeferStreak.size());
 	}
 
 	if (jitter_tickBody > 150) {
-		g_logger().warn("[TICK_SLOW] body={}ms gap={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
+		botlog::slow(jitter_tickBody, "[TICK_SLOW] body={}ms gap={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
 			jitter_tickBody, jitter_tickGap, jitter_virtualTickMs, jitter_fneMs,
 			jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
 		// #101: name the costliest processBot of this tick (values the timer already took).
@@ -6580,7 +6580,7 @@ void BotEngine::tick() {
 			const BotDiag* wd = wb ? botDiag(*wb) : nullptr;
 			// #395: the same reason fields as the window lines, with the buckets of THAT call (us).
 			botCostRoll_.slowTicks++;
-			g_logger().warn("[BOTCOST] slow_tick body={}ms botloop={}ms worst='{}' guid={} us={} ema={:.0f}us {}",
+			botlog::slow(jitter_tickBody, "[BOTCOST] slow_tick body={}ms botloop={}ms worst='{}' guid={} us={} ema={:.0f}us {}",
 				jitter_tickBody, perf_botLoopUs / 1000, wb ? wb->name : std::string("?"), botCostTickWorstGuid_,
 				botCostTickWorstUs_, wd ? wd->emaUs : 0.0f,
 				wb ? botCostWhy(*wb, botCostTickWorstAcc_, true) : std::string("state=?"));
@@ -6600,7 +6600,7 @@ void BotEngine::tick() {
 	// actually user-visible (the ≥1s events). 500ms threshold is the new
 	// signal-to-noise floor.
 	if (jitter_tickGap > 500) {
-		g_logger().warn("[GAP_SLOW] gap={}ms body={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
+		botlog::slow(jitter_tickGap, "[GAP_SLOW] gap={}ms body={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
 			jitter_tickGap, jitter_tickBody, jitter_virtualTickMs, jitter_fneMs,
 			jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
 	}
@@ -6651,7 +6651,7 @@ void BotEngine::processBot(BotState& bot) {
 			if (diag) eng.noteBotCost(*diag, guid, us, call);
 			if (us > 10000) [[unlikely]] {
 				auto it = eng.guidToIndex_.find(guid);
-				g_logger().warn("[PROCBOT_SLOW] guid={} name={} duration={}ms",
+				botlog::slow(static_cast<int64_t>(us / 1000), "[PROCBOT_SLOW] guid={} name={} duration={}ms",
 					guid, it != eng.guidToIndex_.end() ? eng.bots_[it->second].name : std::string("?"), us / 1000);
 			}
 		}
@@ -6674,7 +6674,7 @@ void BotEngine::processBot(BotState& bot) {
 		if (now - lastLog > 10000) {  // once per 10s per bot, max
 			lastLog = now;
 			auto gamePlayer = g_game().getPlayerByName(bot.name);
-			g_logger().warn("[DEACT_DIAG] {} (guid={}): player=null path. g_game lookup={} hibernated={} state={} pos=({},{},{}) town={}",
+			botlog::debug("[DEACT_DIAG] {} (guid={}): player=null path. g_game lookup={} hibernated={} state={} pos=({},{},{}) town={}",
 				bot.name, bot.guid,
 				gamePlayer ? (gamePlayer->isRemoved() ? "found_removed" : "found_alive") : "not_found",
 				bot.hibernated, static_cast<int>(bot.state),
@@ -6692,7 +6692,7 @@ void BotEngine::processBot(BotState& bot) {
 		auto &lastLog = s_lastDeactLog2[bot.guid];
 		if (now - lastLog > 10000) {
 			lastLog = now;
-			g_logger().warn("[DEACT_DIAG] {} (guid={}): isRemoved path. pos=({},{},{}) town={} state={} hibernated={}",
+			botlog::debug("[DEACT_DIAG] {} (guid={}): isRemoved path. pos=({},{},{}) town={} state={} hibernated={}",
 				bot.name, bot.guid,
 				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 				bot.townId, static_cast<int>(bot.state), bot.hibernated);
@@ -6840,7 +6840,7 @@ void BotEngine::processBot(BotState& bot) {
 			// journalctl, so mirror the decision here. Gated on actually having a route, so
 			// this fires only on the rare jump-while-routed case, not on every teleport.
 			if (bot.followingCityRoute && !bot.cityRouteWps.empty()) {
-				g_logger().info("[ROUTETP] {} jump={} tiles ({},{},{})->({},{},{}) expected={} "
+				botlog::debug("[ROUTETP] {} jump={} tiles ({},{},{})->({},{},{}) expected={} "
 					"routeIdx={}/{} dest='{}' -> route will be {}",
 					player->getName(), posDiff,
 					bot.lastPos.x, bot.lastPos.y, bot.lastPos.z,
@@ -6969,7 +6969,7 @@ void BotEngine::processBot(BotState& bot) {
 			// PREPARING / death-loop abort) instead of IDLE with the hunt and its spawn reservation left behind.
 			if (bot.preDeathState == BotAIState::PK_ATTACK) {
 				bot.state = bot.huntScriptId > 0 ? BotAIState::HUNTING : BotAIState::IDLE;
-				g_logger().info("[DEATH_RESUME] bot='{}' guid={} died_in=PK_ATTACK hunt={} -> {}", bot.name, bot.guid,
+				botlog::debug("[DEATH_RESUME] bot='{}' guid={} died_in=PK_ATTACK hunt={} -> {}", bot.name, bot.guid,
 					bot.huntScriptId, bot.huntScriptId > 0 ? "hunt decision" : "IDLE");
 			} else {
 				bot.state = bot.preDeathState;
@@ -7775,7 +7775,7 @@ void BotEngine::doIdle(BotState& bot) {
 				    && OTSYS_TIME() - tp->second.ms <= TP_WALK_STALE_WINDOW_MS) {
 					const bool stuck = player->getPosition() == tp->second.landing;
 					if (stuck) tpWalk5m_.staleAfterTp++;
-					g_logger().warn("[TP_WALK] stale bot='{}' steps={} sinceTpMs={} tpSite={} stuck={} state={} at=({},{},{})",
+					botlog::debug("[TP_WALK] stale bot='{}' steps={} sinceTpMs={} tpSite={} stuck={} state={} at=({},{},{})",
 						bot.name, player->listWalkDir.size(), OTSYS_TIME() - tp->second.ms, tp->second.site, stuck ? 1 : 0,
 						botStateName(bot.state), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 				}
@@ -7860,7 +7860,7 @@ void BotEngine::doIdle(BotState& bot) {
 			&& bot.walkTarget == fr->second.home) {
 			castLog(bot, fmt::format("FISH: home at ({},{},{}) — trip complete",
 				bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
-			g_logger().info("[BotFish] guid={} name='{}' home — trip complete", bot.guid, bot.name);
+			botlog::debug("[BotFish] guid={} name='{}' home — trip complete", bot.guid, bot.name);
 			clearFishingRun(bot.guid); // also drops the planner claim and normalizes dwellUntil
 			bot.hasWalkTarget = false;
 			bot.pendingNavDest.clear();
@@ -7940,7 +7940,7 @@ void BotEngine::doIdle(BotState& bot) {
 						// Journal signal so NPC visits are verifiable without an in-game observer
 						// (castLog only reaches cast viewers / verboseLog bots). Bounded by the
 						// 15-60s dwell, so this cannot spam even with the whole pool awake.
-						g_logger().info("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})",
+						botlog::debug("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})",
 							bot.guid, bot.name, bot.townId, nvIt->second, greet,
 							bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 					}
@@ -8160,7 +8160,7 @@ void BotEngine::doIdle(BotState& bot) {
 				if (blockedByBot) {
 					const int32_t streak = ++s_blockGiveupStreak[bot.guid];
 					s_block60sGiveups++;
-					g_logger().info("[BOT_BLOCKED] giveup bot='{}' guid={} streak={} pos=({},{},{}) dest=({},{},{})",
+					botlog::debug("[BOT_BLOCKED] giveup bot='{}' guid={} streak={} pos=({},{},{}) dest=({},{},{})",
 						bot.name, bot.guid, streak, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 						bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z);
 				} else {
@@ -8686,7 +8686,7 @@ void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
 	// Closed loop: one line per cast. Threshold: result=ok on >= 95 % of the casts (a fail is a wrong
 	// face_<dir>, mana, or a taken landing; result=0 again means the words no longer match the spell).
 	// held = ms the row waited for the cooldown (0 = none); cooling=1 on a fail = the cooldown outlived the hold cap.
-	g_logger().info("[LEVITATE] bot='{}' {} result={} face={} ({}) at=({},{},{}) wp=({},{},{}) lvl={} mana={} held={} cooling={} holds={}", bot.name,
+	botlog::debug("[LEVITATE] bot='{}' {} result={} face={} ({}) at=({},{},{}) wp=({},{},{}) lvl={} mana={} held={} cooling={} holds={}", bot.name,
 	                goUp ? "up" : "down", result == TALKACTION_BREAK ? std::string("ok") : std::to_string(static_cast<int>(result)),
 	                static_cast<int>(*faceDir), dirSource, player->getPosition().x, player->getPosition().y, player->getPosition().z, waypoint.pos.x,
 	                waypoint.pos.y, waypoint.pos.z, player->getLevel(), player->getMana(), heldMs, stillCooling ? 1 : 0, s_levitateHolds);
@@ -8756,7 +8756,7 @@ static void noteDoorKeptOpen(const BotState& bot, const Position& pos, uint16_t 
 		return;
 	}
 	lastLogMs = now;
-	g_logger().info("[DOOR_KEEP_OPEN] bot='{}' pos=({},{},{}) item={} hunt={} state={} total={}", bot.name, pos.x, pos.y,
+	botlog::debug("[DOOR_KEEP_OPEN] bot='{}' pos=({},{},{}) item={} hunt={} state={} total={}", bot.name, pos.x, pos.y,
 		pos.z, itemId, bot.huntScriptId, botStateName(bot.state), total);
 }
 
@@ -8769,7 +8769,7 @@ void BotEngine::noteObstacle(BotState& bot, const char* type, const Position& po
 	} else {
 		s_obstacleFail++;
 	}
-	g_logger().info("[OBSTACLE] bot='{}' type={} pos=({},{},{}) result={} item={} hunt={} phase={}",
+	botlog::debug("[OBSTACLE] bot='{}' type={} pos=({},{},{}) result={} item={} hunt={} phase={}",
 		bot.name, type, pos.x, pos.y, pos.z, result, itemId, bot.huntScriptId, static_cast<int>(bot.huntPhase));
 	castLog(bot, fmt::format("OBSTACLE: {} at ({},{},{}) -> {} (item {})",
 		type, pos.x, pos.y, pos.z, result, itemId));
@@ -8787,7 +8787,7 @@ void BotEngine::noteShovelUse(BotState& bot, const char* site, const Position& p
 	} else if (used) {
 		result = "used";
 	}
-	g_logger().info("[SHOVEL] bot='{}' site={} pos=({},{},{}) id={} result={} from=({},{},{}) at=({},{},{}) hunt={} phase={}",
+	botlog::debug("[SHOVEL] bot='{}' site={} pos=({},{},{}) id={} result={} from=({},{},{}) at=({},{},{}) hunt={} phase={}",
 		bot.name, site, pile.x, pile.y, pile.z, hitId, result, from.x, from.y, from.z, at.x, at.y, at.z,
 		bot.huntScriptId, static_cast<int>(bot.huntPhase));
 }
@@ -8898,7 +8898,7 @@ BotEngine::ElevatorStep BotEngine::rideElevatorLever(BotState& bot, const std::s
 	}
 	r.lastMs = now;
 	auto finish = [&](const char* result, ElevatorStep step) {
-		g_logger().info("[ELEVATOR] bot='{}' result={} platform=({},{},{}) lever=({},{},{}) uses={} waitedMs={} walks={} ms={} pos=({},{},{}) state={} route={}",
+		botlog::debug("[ELEVATOR] bot='{}' result={} platform=({},{},{}) lever=({},{},{}) uses={} waitedMs={} walks={} ms={} pos=({},{},{}) state={} route={}",
 			bot.name, result, platform.x, platform.y, platform.z, leverPos.x, leverPos.y, leverPos.z, r.uses,
 			r.waitTicks > 0 && r.waitSinceMs > 0 ? now - r.waitSinceMs : 0, r.walkTries, now - r.startMs,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botStateName(bot.state), bot.huntScriptId);
@@ -9026,7 +9026,7 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 			const int64_t nowMs = OTSYS_TIME();
 			if (nowMs - s_wpPretendLogMs >= 30000) {
 				s_wpPretendLogMs = nowMs;
-				g_logger().info("[WP_PRETEND] bot='{}' state={} at=({},{},{}) pause={}ms total={} avgMs={}", bot.name,
+				botlog::debug("[WP_PRETEND] bot='{}' state={} at=({},{},{}) pause={}ms total={} avgMs={}", bot.name,
 					botStateName(bot.state), wp.x, wp.y, wp.z, waitMs, s_wpPretendTotal, s_wpPretendMs / s_wpPretendTotal);
 			}
 			return true;
@@ -9879,7 +9879,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 							|| (plannedTpIt != s_plannedFc.end() && plannedTpIt->second.portal.pos == stepPos
 							    && plannedTpIt->second.portal.kind == botnav::ZPortalKind::TELEPORT);
 						if (!teleportPortal) {
-							g_logger().info("[FC_RELOCATED] bot='{}' at ({},{},{}) step=({},{},{}) dist={} preZ={} planned={} -> reset, not judged",
+							botlog::debug("[FC_RELOCATED] bot='{}' at ({},{},{}) step=({},{},{}) dist={} preZ={} planned={} -> reset, not judged",
 								bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, stepPos.x, stepPos.y,
 								stepPos.z, fromStep, bot.fcPreZ, plannedTpIt != s_plannedFc.end() ? 1 : 0);
 							resetFloorChange(bot);
@@ -9924,7 +9924,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 							botnav::zPortalKindName(plannedIt->second.portal.kind), plannedIt->second.portal.pos.x,
 							plannedIt->second.portal.pos.y, plannedIt->second.portal.pos.z, plannedLanding.x,
 							plannedLanding.y, plannedLanding.z));
-						g_logger().warn("[FC_UNPLANNED] bot='{}' at ({},{},{}) planned=({},{},{}) landing=({},{},{}) off={}",
+						botlog::debug("[FC_UNPLANNED] bot='{}' at ({},{},{}) planned=({},{},{}) landing=({},{},{}) off={}",
 							bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, plannedIt->second.portal.pos.x,
 							plannedIt->second.portal.pos.y, plannedIt->second.portal.pos.z, plannedLanding.x,
 							plannedLanding.y, plannedLanding.z, landingOff);

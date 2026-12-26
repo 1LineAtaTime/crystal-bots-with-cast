@@ -304,7 +304,7 @@ void BotEngine::ignoreHitBack(BotState& bot, const std::shared_ptr<Player>& play
 	bot.lastAttackTime = OTSYS_TIME();
 	castLog(bot, fmt::format("IGNORE: hit back {} for {} ({}% of {} hp, lv{} vs lv{})",
 		attacker->getName(), dmg, static_cast<int>(frac * 100.0), hp, botLevel, atkLevel));
-	g_logger().info("[PVP_IGNORE_HITBACK] bot='{}' lv{} -> '{}' lv{} dmg={} hp={}->{}",
+	botlog::debug("[PVP_IGNORE_HITBACK] bot='{}' lv{} -> '{}' lv{} dmg={} hp={}->{}",
 		player->getName(), botLevel, attacker->getName(), atkLevel, dmg, hp, attacker->getHealth());
 }
 
@@ -887,7 +887,7 @@ void BotEngine::doPKAttack(BotState& bot) {
 			+ static_cast<int64_t>((seed ^ (seed >> 29)) % static_cast<uint64_t>(PK_MAX_DURATION_MAX_MS - PK_MAX_DURATION_MIN_MS + 1));
 		if (OTSYS_TIME() - bot.combatStartTime > fightCapMs) {
 			castLog(bot, fmt::format("PK END: max duration reached ({}s)", fightCapMs / 1000));
-			g_logger().info("[PK_END] guid={} name='{}' reason=max_duration cap={}s", bot.guid, bot.name, fightCapMs / 1000);
+			botlog::debug("[PK_END] guid={} name='{}' reason=max_duration cap={}s", bot.guid, bot.name, fightCapMs / 1000);
 			s_pkExitWhy = "max_duration";
 			exitPK(bot);
 			return;
@@ -1136,7 +1136,7 @@ void BotEngine::endKiteBacktrack(BotState& bot, bool gaveUp, const char* reason)
 	const bool patrolStillOwns = bot.state == BotAIState::HUNTING && bot.huntPhase == HuntPhase::PATROLLING
 		&& run.scriptId == bot.huntScriptId;
 	if (!gaveUp && !patrolStillOwns) {
-		g_logger().info("[KITE_STALE] bot='{}' script={} run_script={} state={} phase={} cursor={} kept_wp={} reason={}",
+		botlog::debug("[KITE_STALE] bot='{}' script={} run_script={} state={} phase={} cursor={} kept_wp={} reason={}",
 			bot.name, bot.huntScriptId, run.scriptId, botStateName(bot.state), static_cast<int>(bot.huntPhase),
 			run.cursor, bot.huntWaypointIdx, reason);
 	}
@@ -1151,7 +1151,7 @@ void BotEngine::endKiteBacktrack(BotState& bot, bool gaveUp, const char* reason)
 	const int64_t cooldownUntil = gaveUp ? OTSYS_TIME() + lureCfg_.kiteCooldownMs : 0;
 	castLog(bot, fmt::format("KITE: exit ({}) legs={} resumeWp={}", reason, run.legs,
 		bot.huntWaypointIdx));
-	g_logger().info("[BotEngine] KITE {} script={} legs={} elapsed={}s resumeWp={} reason={}",
+	botlog::debug("[BotEngine] KITE {} script={} legs={} elapsed={}s resumeWp={} reason={}",
 		bot.name, bot.huntScriptId, run.legs,
 		run.startMs > 0 ? (OTSYS_TIME() - run.startMs) / 1000 : 0, bot.huntWaypointIdx, reason);
 
@@ -1793,7 +1793,7 @@ static void noteSpellCastResult(const BotState& bot, const ResolvedSpell& spell,
 	auto& last = s_spellRefusedLogMs[bot.guid];
 	if (now - last >= 10000) {
 		last = now;
-		g_logger().info("[SPELL_REFUSED] bot='{}' spell='{}' benchMs={} benches={} state={}", bot.name, spell.words,
+		botlog::debug("[SPELL_REFUSED] bot='{}' spell='{}' benchMs={} benches={} state={}", bot.name, spell.words,
 			benchMs, r.benches, botStateName(bot.state));
 	}
 }
@@ -1817,7 +1817,7 @@ bool BotEngine::humanPartyPvpBlocked(BotState& bot, const std::shared_ptr<Creatu
 	auto& last = s_pvpSkipLogMs[bot.guid];
 	if (now - last >= 5000) {
 		last = now;
-		g_logger().info("[PVP_SKIP] reason=human_party bot='{}' site={} target='{}' leader='{}' state={}",
+		botlog::debug("[PVP_SKIP] reason=human_party bot='{}' site={} target='{}' leader='{}' state={}",
 			bot.name, site, tp->getName(), leader ? leader->getName() : std::string("?"), botStateName(bot.state));
 	}
 	return true;
@@ -1882,7 +1882,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 			int64_t& at = s_pvpRefusedLogAt[bot.guid];
 			if (now - at >= 10000) {
 				at = now;
-				g_logger().info("[PVP_REFUSED] bot='{}' target='{}' ret={} ({}) state={}", bot.name, target->getName(),
+				botlog::debug("[PVP_REFUSED] bot='{}' target='{}' ret={} ({}) state={}", bot.name, target->getName(),
 					static_cast<int>(pvpRet), getReturnMessage(pvpRet), botStateName(bot.state));
 			}
 			bot.lastAttackTime = now; // same 2 s pacing as a rejected cast
@@ -2076,7 +2076,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 			const int32_t d = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(tpos.x)),
 				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(tpos.y)));
 			const bool lostSingle = e.why != nullptr && s_watchedBestSingle && e.spell != s_watchedBestSingle;
-			g_logger().info("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc={} target='{}' hp={}/{} dist={} range={} dmg={:.0f} beatenBy='{}' score={:.0f} state={}",
+			botlog::debug("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc={} target='{}' hp={}/{} dist={} range={} dmg={:.0f} beatenBy='{}' score={:.0f} state={}",
 				e.spell->words, why, n, bot.name, level, baseVoc, target->getName(), target->getHealth(), target->getMaxHealth(),
 				d, e.spell->range, e.dmg,
 				lostSingle ? s_watchedBestSingle->words : std::string(beatenBy ? beatenBy : "-"),
@@ -2936,7 +2936,7 @@ void BotEngine::logAoeFallback(BotState& bot, const std::string& aoe, const std:
 	auto& last = s_aoeFallbackLogMs[bot.guid];
 	if (now - last < 5000) return;
 	last = now;
-	g_logger().info("[AOE_FALLBACK] bot='{}' site={} aoe='{}' to={} pvp={} state={}", bot.name, site, aoe, to,
+	botlog::debug("[AOE_FALLBACK] bot='{}' site={} aoe='{}' to={} pvp={} state={}", bot.name, site, aoe, to,
 		pvp ? 1 : 0, botStateName(bot.state));
 }
 
@@ -2958,7 +2958,7 @@ void BotEngine::noteSpellSkip(BotState& bot, const char* reason, const std::stri
 	auto& w = s_skip510;
 	if (w.startMs == 0) w.startMs = now;
 	if (now - w.startMs >= 60000) {
-		g_logger().info("[SPELL_SKIP] summary window={}s nomana={} nosoul={} notarget={} bots={}",
+		botlog::debug("[SPELL_SKIP] summary window={}s nomana={} nosoul={} notarget={} bots={}",
 			(now - w.startMs) / 1000, w.nomana, w.nosoul, w.notarget, w.bots.size());
 		w = SpellSkip510Window {};
 		w.startMs = now;
@@ -2973,7 +2973,7 @@ void BotEngine::noteSpellSkip(BotState& bot, const char* reason, const std::stri
 	if (now - last < 5000) return;
 	last = now;
 	auto p = bot.getPlayer();
-	g_logger().info("[SPELL_SKIP] spell='{}' reason={} site={} bot='{}' lvl={} voc={} mana={}/{} cost={} soul={} state={}",
+	botlog::debug("[SPELL_SKIP] spell='{}' reason={} site={} bot='{}' lvl={} voc={} mana={}/{} cost={} soul={} state={}",
 		words, reason, site ? site : "-", bot.name, p ? p->getLevel() : 0, getBaseVocation(bot.vocationId),
 		p ? p->getMana() : 0, p ? p->getMaxMana() : 0, cost, p ? p->getSoul() : 0, botStateName(bot.state));
 }
@@ -3051,7 +3051,7 @@ std::string BotEngine::aoeClipsBystander(BotState& bot, const ResolvedSpell* spe
 		auto& last = s_aoeSpareLogMs[bot.guid];
 		if (now - last >= 5000) {
 			last = now;
-			g_logger().info("[AOE_SPARE] bot='{}' reason=bystander site={} aoe='{}' bystander='{}' human={} partner={} pvpTarget={} secure={}",
+			botlog::debug("[AOE_SPARE] bot='{}' reason=bystander site={} aoe='{}' bystander='{}' human={} partner={} pvpTarget={} secure={}",
 				bot.name, site, spell ? spell->words : std::string("rune"), p->getName(), p->isBotPlayer() ? 0 : 1,
 				self->isPartner(p) ? 1 : 0, anyPlayer ? 1 : 0, self->hasSecureMode() ? 1 : 0);
 		}
@@ -3127,7 +3127,7 @@ std::string BotEngine::chainReachesBystander(BotState& bot, const ResolvedSpell&
 		auto& last = s_splashChainLogMs[bot.guid];
 		if (now - last >= 5000) {
 			last = now;
-			g_logger().info("[PVP_SPLASH] bot='{}' kind=chain action=refuse site={} spell='{}' target='{}' bystander='{}' human={} hops={} state={}",
+			botlog::debug("[PVP_SPLASH] bot='{}' kind=chain action=refuse site={} spell='{}' target='{}' bystander='{}' human={} hops={} state={}",
 				bot.name, site, spell.words, target->getName(), p->getName(), p->isBotPlayer() ? 0 : 1, hops, botStateName(bot.state));
 		}
 		return p->getName();
@@ -3202,7 +3202,7 @@ std::shared_ptr<Item> BotEngine::pvpSafeAmmo(const std::shared_ptr<Player>& self
 	const auto logAmmo = [&](const char* action, const std::string& bystander, int human) {
 		if (now - st.lastLogMs < 5000) return;
 		st.lastLogMs = now;
-		g_logger().info("[PVP_SPLASH] bot='{}' kind=ammo action={} ammo={} target='{}' bystander='{}' human={} dist={} scan={} plainShots={} state={}",
+		botlog::debug("[PVP_SPLASH] bot='{}' kind=ammo action={} ammo={} target='{}' bystander='{}' human={} dist={} scan={} plainShots={} state={}",
 			bot->name, action, id, target->getName(), bystander, human, hitDist, scan, st.plainShots, botStateName(bot->state));
 	};
 	if (!hit) {
@@ -3320,7 +3320,7 @@ bool BotEngine::ultAoeAllowed(BotState& bot, const ResolvedSpell& spell, int32_t
 		auto& last = s_ultAoeSkipLogMs[bot.guid];
 		if (watched && now - last >= 5000) {
 			last = now;
-			g_logger().info("[ULT_AOE] skip bot='{}' spell='{}' monsters={} need={} pvp=0 site={} state={}",
+			botlog::debug("[ULT_AOE] skip bot='{}' spell='{}' monsters={} need={} pvp=0 site={} state={}",
 				bot.name, spell.words, monsters, need, site, botStateName(bot.state));
 		}
 	}
@@ -3418,12 +3418,12 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 		auto serverPos = player->getPosition();
 		auto spellTargetPos = getNextPosition(bestDir, serverPos);
 		if (spell->isUltimateAoe) {
-			g_logger().info("[ULT_AOE] cast bot='{}' spell='{}' monsters={} need={} pvp={} players={} state={}",
+			botlog::debug("[ULT_AOE] cast bot='{}' spell='{}' monsters={} need={} pvp={} players={} state={}",
 				bot.name, words, preCastMonsters, livenessCfg_.ultAoeMinMonsters, ultPvp ? 1 : 0, preCastPlayers,
 				botStateName(bot.state));
 		} else if (preCastPlayers > 0) {
 			// PvP AoE acceptance signal (unconditional: rare, one line per cast).
-			g_logger().info("[PVP_AOE] cast bot='{}' spell='{}' monsters={} players={} state={}",
+			botlog::debug("[PVP_AOE] cast bot='{}' spell='{}' monsters={} players={} state={}",
 				bot.name, words, preCastMonsters, preCastPlayers, botStateName(bot.state));
 		}
 		// Party AoE acceptance signal: partners inside the area that the server spares (5 s/bot).
@@ -3431,7 +3431,7 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 			auto& lastP = s_aoePartyLogMs[bot.guid];
 			if (now - lastP >= 5000) {
 				lastP = now;
-				g_logger().info("[AOE_PARTY] cast bot='{}' spell='{}' partners={} monsters={} humanLed={} state={}",
+				botlog::debug("[AOE_PARTY] cast bot='{}' spell='{}' partners={} monsters={} humanLed={} state={}",
 					bot.name, words, partners, preCastMonsters, inHumanLedParty(bot) ? 1 : 0, botStateName(bot.state));
 			}
 		}
@@ -3589,7 +3589,7 @@ void BotEngine::pvpResolveHasteSpells() {
 			if (vocMap.find(promVocId) == vocMap.end()) continue;
 			resolvedHaste_[baseVoc].emplace_back(words);
 		}
-		g_logger().info("[BotEngine] Voc {}: {} haste spell(s) resolved", baseVoc, resolvedHaste_[baseVoc].size());
+		botlog::debug("[BotEngine] Voc {}: {} haste spell(s) resolved", baseVoc, resolvedHaste_[baseVoc].size());
 	}
 }
 
@@ -3990,7 +3990,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 		auto& last = s_pvpSkipLogMs[bot.guid];
 		if (now - last >= 30000) {
 			last = now;
-			g_logger().info("[PVP_SKIP] reason=human_party bot='{}' site=gang_jump target='-' state={}", bot.name, botStateName(bot.state));
+			botlog::debug("[PVP_SKIP] reason=human_party bot='{}' site=gang_jump target='-' state={}", bot.name, botStateName(bot.state));
 		}
 		return;
 	}
@@ -4209,7 +4209,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 			constexpr int64_t GANG_DECLINE_COOLDOWN_MS = 5 * 60 * 1000;
 			auto& cd = s_gangVictimCooldown[victim->getPlayer()->getGUID()];
 			cd = std::max(cd, now + GANG_DECLINE_COOLDOWN_MS); // never shortens a real raid cooldown
-			g_logger().info("[GANG] declined RAID victim='{}' lv{} reason=outleveled strongest=lv{} ratio>={} "
+			botlog::debug("[GANG] declined RAID victim='{}' lv{} reason=outleveled strongest=lv{} ratio>={} "
 				"size={} (victim skipped for {}s)",
 				victim->getName(), victimLevel, strongest, maxRatio, memberGuids.size(),
 				GANG_DECLINE_COOLDOWN_MS / 1000);
@@ -4337,13 +4337,13 @@ void BotEngine::checkGangJump(BotState& bot) {
 			}
 		}
 		if (!partyBound.empty()) {
-			g_logger().error("[GANG] BUG: raid seated PARTY-BOUND attackers guids=[{}] victim='{}' "
+			botlog::error("[GANG] BUG: raid seated PARTY-BOUND attackers guids=[{}] victim='{}' "
 				"— the candidate filter was bypassed", partyBound, victim->getName());
 		}
 	}
 	s_gangSessions[sess.id] = std::move(sess);
 	s_gangLastInitTickMs = now;
-	g_logger().info("[GANG] formed RAID size={} victim='{}' ({}) mode={} town={} (skulled={}) — attackers walk in",
+	botlog::debug("[GANG] formed RAID size={} victim='{}' ({}) mode={} town={} (skulled={}) — attackers walk in",
 		seated.size(), victim->getName(), victimIsBot ? "bot" : "player", logMode, bot.townId, victimSkulled);
 }
 
@@ -4423,7 +4423,7 @@ std::string BotEngine::gangForceRaid(const std::string& args) {
 	const size_t n = sess.members.size();
 	const uint8_t mode = sess.openMode;
 	s_gangSessions[sess.id] = std::move(sess);
-	g_logger().info("[GANG] formed RAID size={} victim='{}' (forced gangtest) mode={} members=[{}] — attackers walk in",
+	botlog::debug("[GANG] formed RAID size={} victim='{}' (forced gangtest) mode={} members=[{}] — attackers walk in",
 		n, victim->getName(), mode, seatedNames);
 	return fmt::format("gangtest: raid size={} on '{}' members={}", n, victim->getName(), seatedNames);
 }
@@ -4456,7 +4456,7 @@ bool BotEngine::handleGangStaging(BotState& bot) {
 		const char* why = !victim ? "target_gone" : !ok ? (victim->getHealth() <= 0 || victim->isRemoved() ? "target_gone" : "victim_pz")
 			: player->isPzLocked() ? "pz_locked" : bot.state != BotAIState::IDLE ? "state"
 			: botTileInPz(player->getPosition()) ? "pz" : "stage_timeout";
-		g_logger().info("[GANG] member-exit guid={} name='{}' reason={} stage=assembly pos=({},{},{})", bot.guid, bot.name, why,
+		botlog::debug("[GANG] member-exit guid={} name='{}' reason={} stage=assembly pos=({},{},{})", bot.guid, bot.name, why,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		leaveGang(bot.guid, nullptr);
 		return false;
@@ -4490,12 +4490,12 @@ bool BotEngine::handleGangStaging(BotState& bot) {
 		if (since == 0) since = now;
 		if (auto& next = s_gangPzLogNext[bot.guid]; now >= next) {
 			next = now + 3000;
-			g_logger().info("[GANG_PZ] guid={} name='{}' stage=assembly inPzMs={} noway pos=({},{},{}) vpos=({},{},{})", bot.guid,
+			botlog::debug("[GANG_PZ] guid={} name='{}' stage=assembly inPzMs={} noway pos=({},{},{}) vpos=({},{},{})", bot.guid,
 				bot.name, now - since, cur.x, cur.y, cur.z, vpos.x, vpos.y, vpos.z);
 		}
 		if (now - since > GANG_PZ_LEAVE_MS) {
 			castLog(bot, "GANG PK: no way out of the protection zone -- dropping out");
-			g_logger().info("[GANG] member-exit guid={} name='{}' reason=pz stage=assembly inPzMs={} pos=({},{},{})", bot.guid,
+			botlog::debug("[GANG] member-exit guid={} name='{}' reason=pz stage=assembly inPzMs={} pos=({},{},{})", bot.guid,
 				bot.name, now - since, cur.x, cur.y, cur.z);
 			leaveGang(bot.guid, nullptr);
 			leftForPz = true;
@@ -4565,9 +4565,9 @@ bool BotEngine::handleGangStaging(BotState& bot) {
 
 	if (sess.openMode == 0) {
 		castSpell(bot, victim);
-		g_logger().info("[GANG] BURST guid={} mode=0 nuke-first on '{}'", bot.guid, victim->getName());
+		botlog::debug("[GANG] BURST guid={} mode=0 nuke-first on '{}'", bot.guid, victim->getName());
 	} else {
-		g_logger().info("[GANG] BURST guid={} mode=1 engage-then-trap on '{}'", bot.guid, victim->getName());
+		botlog::debug("[GANG] BURST guid={} mode=1 engage-then-trap on '{}'", bot.guid, victim->getName());
 	}
 	// Keep the session ALIVE — maintainGangBox + paralyze run from doPKAttack for its duration.
 	return true;
@@ -4656,7 +4656,7 @@ void BotEngine::maintainGangBox(BotState& bot) {
 	const bool trap = escapeOpen <= 3 || hpPctOf(victim) <= 60;
 	if (trap && !sess.trapLogged) {
 		sess.trapLogged = true;
-		g_logger().info("[GANG] trap session={} target='{}' open={} hp={}%", sess.id, victim->getName(),
+		botlog::debug("[GANG] trap session={} target='{}' open={} hp={}%", sess.id, victim->getName(),
 			escapeOpen, hpPctOf(victim));
 	}
 
@@ -4739,7 +4739,7 @@ void BotEngine::maintainGangBox(BotState& bot) {
 		sess.wallClaims[gangPackPos(W)] = { bot.guid, now + 2000 };
 		if (pvpPlaceWallAt(bot, W)) {
 			s_pvpWallCd[bot.guid] = now + GANG_TRAP_WALL_CD_MS;
-			g_logger().info("[GANG] trap-wall session={} guid={} tile=({},{},{}) open={}", sess.id, bot.guid,
+			botlog::debug("[GANG] trap-wall session={} guid={} tile=({},{},{}) open={}", sess.id, bot.guid,
 				W.x, W.y, W.z, escapeOpen);
 		}
 		s_gangBoxRollNext[bot.guid] = now + 300;
@@ -4808,9 +4808,9 @@ void BotEngine::gangParalyzeIfFleeing(BotState& bot) {
 		// #363: name the trigger that fired. A still victim that is boxed / hurt is re-paralyzed each time
 		// the 6 s paralyze (paralyze_rune.lua) runs out: that is "trapped", not "moving".
 		if (moving) {
-			g_logger().info("[GANG] PARALYZE guid={} on moving victim '{}'", bot.guid, victim->getName());
+			botlog::debug("[GANG] PARALYZE guid={} on moving victim '{}'", bot.guid, victim->getName());
 		} else {
-			g_logger().info("[GANG] PARALYZE guid={} on trapped victim '{}' escape={} hp={}%", bot.guid,
+			botlog::debug("[GANG] PARALYZE guid={} on trapped victim '{}' escape={} hp={}%", bot.guid,
 				victim->getName(), escapeOpen, victimHpPct);
 		}
 	}
@@ -4838,7 +4838,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 		auto it = s_exivaChase.find(bot.guid);
 		if (it != s_exivaChase.end()) {
 			if (it->second.lostSinceMs > 0) {
-				g_logger().info("[GANG] exiva reacquired guid={} name='{}' target='{}' afterMs={} strikes={} gang={}",
+				botlog::debug("[GANG] exiva reacquired guid={} name='{}' target='{}' afterMs={} strikes={} gang={}",
 					bot.guid, bot.name, target->getName(), now - it->second.lostSinceMs, it->second.strikes, gang);
 			}
 			s_exivaChase.erase(it);
@@ -4853,7 +4853,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 		ex.lastProgressMs = now;
 		player->setAttackedCreature(nullptr);
 		player->setFollowCreature(nullptr);
-		g_logger().info("[GANG] exiva lost guid={} name='{}' target='{}' dist={} dz={} gang={}",
+		botlog::debug("[GANG] exiva lost guid={} name='{}' target='{}' dist={} dz={} gang={}",
 			bot.guid, bot.name, target->getName(), dist, static_cast<int>(tpos.z) - static_cast<int>(me.z), gang);
 	}
 
@@ -4861,7 +4861,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 	if (ex.strikes >= EXIVA_MAX_STRIKES) giveUp = "strikes";
 	else if (now - ex.lastProgressMs > EXIVA_WINDOW_MS) giveUp = "window";
 	if (giveUp) {
-		g_logger().info("[GANG] exiva giveup guid={} name='{}' target='{}' reason={} lostMs={} strikes={} gang={}",
+		botlog::debug("[GANG] exiva giveup guid={} name='{}' target='{}' reason={} lostMs={} strikes={} gang={}",
 			bot.guid, bot.name, target->getName(), giveUp, now - ex.lostSinceMs, ex.strikes, gang);
 		castLog(bot, fmt::format("PK: lost {} ({}), giving up the exiva chase", target->getName(), giveUp));
 		s_pkExitWhy = "exiva_giveup";
@@ -4902,7 +4902,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 	if (botSaySpell(player, words) != TALKACTION_BREAK) {
 		ex.strikes++;
 		ex.nextCastMs = now + 2000; // mana / spell cooldown: try again soon, but it costs a strike
-		g_logger().info("[GANG] exiva cast-failed guid={} name='{}' target='{}' strikes={} gang={}",
+		botlog::debug("[GANG] exiva cast-failed guid={} name='{}' target='{}' strikes={} gang={}",
 			bot.guid, bot.name, target->getName(), ex.strikes, gang);
 		return true;
 	}
@@ -4925,7 +4925,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 		} else {
 			ex.strikes++;
 		}
-		g_logger().info("[GANG] exiva cast guid={} name='{}' target='{}' band={} floor={} dist={} strikes={} gang={}",
+		botlog::debug("[GANG] exiva cast guid={} name='{}' target='{}' band={} floor={} dist={} strikes={} gang={}",
 			bot.guid, bot.name, target->getName(), exivaBand(dist), goDown ? "down" : "up", dist, ex.strikes, gang);
 		return true;
 	}
@@ -4933,7 +4933,7 @@ bool BotEngine::pvpHandleLostTarget(BotState& bot, const std::shared_ptr<Player>
 	exivaBearing(dx, dy, ex.bearingDx, ex.bearingDy);
 	const int32_t walked = walkLeg(ex.bearingDx, ex.bearingDy);
 	if (walked == 0) ex.strikes++;
-	g_logger().info("[GANG] exiva cast guid={} name='{}' target='{}' band={} bearing={},{} dist={} steps={} strikes={} gang={}",
+	botlog::debug("[GANG] exiva cast guid={} name='{}' target='{}' band={} bearing={},{} dist={} steps={} strikes={} gang={}",
 		bot.guid, bot.name, target->getName(), exivaBand(dist), ex.bearingDx, ex.bearingDy, dist, walked, ex.strikes, gang);
 	castLog(bot, fmt::format("PK: exiva {} -> {} ({},{}), walking {}", target->getName(), exivaBand(dist),
 		ex.bearingDx, ex.bearingDy, walked));
@@ -4958,7 +4958,7 @@ void BotEngine::noteGangStall(BotState& bot, const std::shared_ptr<Creature>& vi
 	if (canHit) {
 		if (it != s_gangStallSince.end()) {
 			if (now - it->second >= 3000) {
-				g_logger().info("[GANG_STALL] guid={} name='{}' end stallMs={} dist={}", bot.guid, bot.name, now - it->second, dist);
+				botlog::debug("[GANG_STALL] guid={} name='{}' end stallMs={} dist={}", bot.guid, bot.name, now - it->second, dist);
 			}
 			s_gangStallSince.erase(it);
 			s_gangStallLogNext.erase(bot.guid);
@@ -4980,7 +4980,7 @@ void BotEngine::noteGangStall(BotState& bot, const std::shared_ptr<Creature>& vi
 	}
 	const bool mate = pr.kind == BotBlockProbe::Kind::CREATURE && pr.blockerIsBot && s_gangByGuid.count(pr.blockerGuid)
 		&& s_gangByGuid[pr.blockerGuid] == s_gangByGuid[bot.guid];
-	g_logger().info("[GANG_STALL] guid={} name='{}' victim='{}' stallMs={} dist={} dz={} los={} kind={} blocker='{}' mate={} pos=({},{},{}) vpos=({},{},{})",
+	botlog::debug("[GANG_STALL] guid={} name='{}' victim='{}' stallMs={} dist={} dz={} los={} kind={} blocker='{}' mate={} pos=({},{},{}) vpos=({},{},{})",
 		bot.guid, bot.name, victim->getName(), now - it->second, dist,
 		static_cast<int>(vpos.z) - static_cast<int>(bot.currentPos.z),
 		g_game().map.isSightClear(bot.currentPos, vpos, true) ? 1 : 0, BotBlockProbe::kindName(pr.kind), blocker, mate ? 1 : 0,
@@ -5053,7 +5053,7 @@ bool BotEngine::gangHandlePz(BotState& bot, const std::shared_ptr<Player>& playe
 	const int64_t now = OTSYS_TIME();
 	if (!botTileInPz(player->getPosition())) {
 		if (auto it = s_gangPzSince.find(bot.guid); it != s_gangPzSince.end()) {
-			g_logger().info("[GANG_PZ] guid={} name='{}' stage=pk out inPzMs={}", bot.guid, bot.name, now - it->second);
+			botlog::debug("[GANG_PZ] guid={} name='{}' stage=pk out inPzMs={}", bot.guid, bot.name, now - it->second);
 			s_gangPzSince.erase(it);
 		}
 		return false;
@@ -5071,7 +5071,7 @@ bool BotEngine::gangHandlePz(BotState& bot, const std::shared_ptr<Player>& playe
 	const bool walking = !player->listWalkDir.empty() || gangApproach(bot, player, target->getPosition(), "gang_pz");
 	if (auto& next = s_gangPzLogNext[bot.guid]; now >= next) {
 		next = now + 3000;
-		g_logger().info("[GANG_PZ] guid={} name='{}' stage=pk inPzMs={} {} pos=({},{},{})", bot.guid, bot.name, now - since,
+		botlog::debug("[GANG_PZ] guid={} name='{}' stage=pk inPzMs={} {} pos=({},{},{})", bot.guid, bot.name, now - since,
 			walking ? "stepping_out" : "noway", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	}
 	noteGangStall(bot, target);
@@ -5169,7 +5169,7 @@ bool BotEngine::gangTickSession(BotState& bot) {
 	if (reason) {
 		std::vector<uint32_t> guids;
 		for (const auto& m : s.members) guids.push_back(m.guid);
-		g_logger().info("[GANG] disengage session={} reason={} victim={} members={} sessionMs={} unseenMs={}",
+		botlog::debug("[GANG] disengage session={} reason={} victim={} members={} sessionMs={} unseenMs={}",
 			sessionId, reason, s.targetId, guids.size(), now - s.startedMs, now - s.lastSeenMs);
 		for (uint32_t g : guids) {
 			auto idx = guidToIndex_.find(g);
@@ -5223,7 +5223,7 @@ bool BotEngine::gangTickSession(BotState& bot) {
 		else if (!curUsable) newId = s.targetId; // nothing better on screen: back to the victim
 	}
 	if (newId != curId) {
-		g_logger().info("[GANG] focus session={} from={} to={} reason={} hp={}%->{}%",
+		botlog::debug("[GANG] focus session={} from={} to={} reason={} hp={}%->{}%",
 			sessionId, curId, newId, why, curUsable ? hpPctOf(focus) : -1,
 			hpPctOf(g_game().getCreatureByID(newId)));
 		s.focusId = newId;
@@ -5510,7 +5510,7 @@ void BotEngine::exitPK(BotState& bot) {
 	if (s_gangByGuid.count(bot.guid) > 0) {
 		const int64_t xnow = OTSYS_TIME();
 		auto st = s_gangStallSince.find(bot.guid);
-		g_logger().info("[GANG] member-exit guid={} name='{}' reason={} stalledMs={} pos=({},{},{})",
+		botlog::debug("[GANG] member-exit guid={} name='{}' reason={} stalledMs={} pos=({},{},{})",
 			bot.guid, bot.name, s_pkExitWhy ? s_pkExitWhy : "other",
 			st != s_gangStallSince.end() ? xnow - st->second : 0,
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
@@ -5531,7 +5531,7 @@ void BotEngine::exitPK(BotState& bot) {
 	// (and its spawn reservation) still held: IDLE never walks a hunt, so the spawn stayed blocked until a
 	// reroll or an abort cleared it.
 	if (bot.huntScriptId > 0) {
-		g_logger().info("[PK_EXIT] bot='{}' guid={} hunt={} phase={} -> HUNTING side=live", bot.name, bot.guid,
+		botlog::debug("[PK_EXIT] bot='{}' guid={} hunt={} phase={} -> HUNTING side=live", bot.name, bot.guid,
 			bot.huntScriptId, huntPhaseName(bot.huntPhase));
 		castLog(bot, fmt::format("PK END: resuming hunt {} ({})", bot.huntScriptId, huntPhaseName(bot.huntPhase)));
 		bot.state = BotAIState::HUNTING;
@@ -5575,7 +5575,7 @@ void BotEngine::checkVigilante(BotState& bot) {
 		auto& last = s_pvpSkipLogMs[bot.guid];
 		if (now - last >= 30000) {
 			last = now;
-			g_logger().info("[PVP_SKIP] reason=human_party bot='{}' site=vigilante target='-' state={}", bot.name, botStateName(bot.state));
+			botlog::debug("[PVP_SKIP] reason=human_party bot='{}' site=vigilante target='-' state={}", bot.name, botStateName(bot.state));
 		}
 		return;
 	}
@@ -5709,7 +5709,7 @@ namespace {
 void BotEngine::checkRandomPK(BotState& bot) {
 	if (s_randomPkLevelSkips > 0 && OTSYS_TIME() - s_randomPkLevelLogMs >= 60000) {
 		s_randomPkLevelLogMs = OTSYS_TIME();
-		g_logger().info("[PVP_SKIP] reason=random_pk_level skipped={} minLevel={}", s_randomPkLevelSkips,
+		botlog::debug("[PVP_SKIP] reason=random_pk_level skipped={} minLevel={}", s_randomPkLevelSkips,
 			g_configManager().getNumber(BOT_RANDOM_PK_MIN_VICTIM_LEVEL));
 		s_randomPkLevelSkips = 0;
 	}
@@ -5718,7 +5718,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 		auto& last = s_pvpSkipLogMs[bot.guid];
 		if (now - last >= 30000) {
 			last = now;
-			g_logger().info("[PVP_SKIP] reason=human_party bot='{}' site=random_pk target='-' state={}", bot.name, botStateName(bot.state));
+			botlog::debug("[PVP_SKIP] reason=human_party bot='{}' site=random_pk target='-' state={}", bot.name, botStateName(bot.state));
 		}
 		return;
 	}
@@ -5935,7 +5935,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 	// player_wheel.cpp). Acceptance: dmgBonus=8 with sameTile=1; dmgBonus=0 there = the bonus never reaches bots.
 	if (st.empowerCheckMs != 0 && now >= st.empowerCheckMs) {
 		st.empowerCheckMs = 0;
-		g_logger().info("[DIVINE_EMP] check bot='{}' dmgBonus={} sameTile={}", bot.name,
+		botlog::debug("[DIVINE_EMP] check bot='{}' dmgBonus={} sameTile={}", bot.name,
 			botcompat::wheel(player).getMajorStatConditional("Divine Empowerment", WheelMajor_t::DAMAGE), me == st.stillPos ? 1 : 0);
 	}
 	const Position tp = target->getPosition();
@@ -5981,7 +5981,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 		player->saySpell(TALKTYPE_SAY, words, false);
 		castLog(bot, fmt::format("BUFF: {} ({})", words, why));
 		if (bot.verboseLog || player->getCastViewerCount() > 0) {
-			g_logger().info("[COMBAT_BUFF] bot='{}' voc={} spell='{}' why={} hp={}% adj={} nearTarget={} ranged={} pvp={}",
+			botlog::debug("[COMBAT_BUFF] bot='{}' voc={} spell='{}' why={} hp={}% adj={} nearTarget={} ranged={} pvp={}",
 				bot.name, baseVoc, words, why, hpPct, adjacent, nearTarget, ranged, pvp ? 1 : 0);
 		}
 		return true;
@@ -6078,7 +6078,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 					const auto cdc = player->getCondition(CONDITION_SPELLCOOLDOWN, CONDITIONID_DEFAULT, deSp->getSpellId());
 					// gapMs / monoGapMs: since this bot's previous cast (-1 = first); serverCdMs: the cooldown
 					// the server applied (baseCdMs minus its reductions). Acceptance: gapMs >= previous serverCdMs - 100.
-					g_logger().info("[DIVINE_EMP] cast bot='{}' lvl={} mana={}/{} near5={} party={} gapMs={} monoGapMs={} serverCdMs={} baseCdMs={}",
+					botlog::debug("[DIVINE_EMP] cast bot='{}' lvl={} mana={}/{} near5={} party={} gapMs={} monoGapMs={} serverCdMs={} baseCdMs={}",
 						bot.name, player->getLevel(), player->getMana(), player->getMaxMana(), near5, bot.partyHuntId, gap, monoGap,
 						cdc ? cdc->getTicks() : -1, baseCd);
 					return true;
@@ -6087,7 +6087,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 				}
 				if (deWhy) {
 					if (const uint32_t n = botSpellSkipDue(DE_WORDS, deWhy)) {
-						g_logger().info("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=3 near5={} stillMs={} inFight={} mana={}/{} sinceLastMs={} monoSinceLastMs={} baseCdMs={} party={} state={}",
+						botlog::debug("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=3 near5={} stillMs={} inFight={} mana={}/{} sinceLastMs={} monoSinceLastMs={} baseCdMs={} party={} state={}",
 							DE_WORDS, deWhy, n, bot.name, player->getLevel(), near5, now - st.stillSinceMs,
 							player->hasCondition(CONDITION_INFIGHT) ? 1 : 0, player->getMana(), player->getMaxMana(),
 							st.empowerLastMs != 0 ? now - st.empowerLastMs : -1, st.empowerLastMonoMs != 0 ? mono - st.empowerLastMonoMs : -1,
@@ -6162,7 +6162,7 @@ void BotEngine::onBotPvpHit(const std::shared_ptr<Player>& self, const std::shar
 	const int64_t now = OTSYS_TIME();
 	auto& tally = pvpHits_[(static_cast<uint64_t>(guid) << 32) | target->getGUID()];
 	if (tally.hits > 0 && std::string_view(tally.site) != site) {
-		g_logger().info("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
+		botlog::debug("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
 		tally = {};
 	}
 	if (tally.hits == 0) {
@@ -6188,7 +6188,7 @@ void BotEngine::flushBotPvpHits(int64_t now) {
 			++it;
 			continue;
 		}
-		g_logger().info("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
+		botlog::debug("[EXPERTPVP] hit bot={} target={} site={} dmg={} hits={}", tally.bot, tally.target, tally.site, tally.damage, tally.hits);
 		it = pvpHits_.erase(it);
 	}
 }

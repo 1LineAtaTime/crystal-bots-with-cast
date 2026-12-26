@@ -53,6 +53,7 @@
 #include "map/utils/astarnodes.hpp"
 #include "map/spectators.hpp"
 #include "items/tile.hpp"
+#include "lib/logging/bot_log.hpp"
 #include "lib/logging/logger.hpp"
 #include "utils/tools.hpp"
 #include "database/database.hpp"
@@ -364,7 +365,7 @@ static std::unordered_map<std::string, AreaMatrix> parseLuaAreaMatrices(const st
 	std::unordered_map<std::string, AreaMatrix> result;
 	std::ifstream file(filePath);
 	if (!file.is_open()) {
-		g_logger().warn("[BotEngine] Could not open {} — area matrix lookup disabled", filePath);
+		botlog::warn("[BotEngine] Could not open {} — area matrix lookup disabled", filePath);
 		return result;
 	}
 
@@ -1856,7 +1857,7 @@ inline uint8_t botShrineIndexForTown(uint32_t townId) {
 			if (d < bestDist) { bestDist = d; best = static_cast<uint8_t>(i + 1); }
 		}
 	}
-	g_logger().warn("[SHRINE] town {} has no shrine entrance — falling back to exitDestination index {}",
+	botlog::warn("[SHRINE] town {} has no shrine entrance — falling back to exitDestination index {}",
 		townId, best);
 	return best;
 }
@@ -1872,7 +1873,7 @@ inline void botStampShrineIndex(const std::shared_ptr<Player>& player, uint8_t i
 	if (!player || idx < 1 || idx > std::size(kShrineTownOrder)) return;
 	if (player->getStorageValue(STORAGE_SHRINE_ENTRANCE) == static_cast<int32_t>(idx)) return;
 	player->addStorageValue(STORAGE_SHRINE_ENTRANCE, static_cast<int32_t>(idx));
-	g_logger().info("[SHRINE] {} — stamped ShrineEntrance={} (town {}) via {}",
+	botlog::debug("[SHRINE] {} — stamped ShrineEntrance={} (town {}) via {}",
 		player->getName(), idx, kShrineTownOrder[idx - 1], site);
 }
 
@@ -1899,11 +1900,11 @@ inline bool botStampShrineReturnMarker(const std::shared_ptr<Player>& player,
 	try {
 		parsed = std::stoi(extraData.substr(kPrefix.size()));
 	} catch (...) {
-		g_logger().warn("[SHRINE] malformed marker '{}' — ignoring", extraData);
+		botlog::warn("[SHRINE] malformed marker '{}' — ignoring", extraData);
 		return false;
 	}
 	if (parsed < 1 || parsed > static_cast<int>(std::size(kShrineTownOrder))) {
-		g_logger().warn("[SHRINE] marker '{}' out of range 1..{} — ignoring",
+		botlog::warn("[SHRINE] marker '{}' out of range 1..{} — ignoring",
 			extraData, std::size(kShrineTownOrder));
 		return false;
 	}
@@ -2764,7 +2765,7 @@ inline void proxCamCharge(uint32_t camId, uint32_t guid, int32_t dist, int32_t m
 	if (!b.fullLogged && static_cast<int32_t>(b.bots.size()) >= s_proxCamCap) {
 		b.fullLogged = true;
 		const auto cp = g_game().getPlayerByID(camId);
-		g_logger().info("[PROXCAM] full cam='{}' id={} bots={} cap={} window={}s (bias off for new bots until the window ends)",
+		botlog::debug("[PROXCAM] full cam='{}' id={} bots={} cap={} window={}s (bias off for new bots until the window ends)",
 			cp ? cp->getName() : std::string("?"), camId, b.bots.size(), s_proxCamCap, s_proxCamWindowMs / 1000);
 	}
 }
@@ -3287,7 +3288,7 @@ inline void botClearStaleRecovery(BotState& b, const char* site) {
 	if (!b.isRecoveryRoute && b.recoveryWaypoints.empty()) {
 		return;
 	}
-	g_logger().info("[PARTY_RECOVERY_CLEAR] bot='{}' site={} flag={} wps={}", b.name, site, b.isRecoveryRoute ? 1 : 0,
+	botlog::debug("[PARTY_RECOVERY_CLEAR] bot='{}' site={} flag={} wps={}", b.name, site, b.isRecoveryRoute ? 1 : 0,
 		b.recoveryWaypoints.size());
 	b.recoveryWaypoints.clear();
 	b.isRecoveryRoute = false;
@@ -4343,7 +4344,7 @@ inline void noteLookaheadHeld(const std::string& botName, const char* site, Wayp
 	const int64_t now = OTSYS_TIME();
 	if (now - s_lookaheadHeldLogMs >= 30000) {
 		s_lookaheadHeldLogMs = now;
-		g_logger().info("[LOOKAHEAD_HOLD] bot='{}' {} held at {} row {}/{} (old scan would skip to {}) total={}", botName, site,
+		botlog::debug("[LOOKAHEAD_HOLD] bot='{}' {} held at {} row {}/{} (old scan would skip to {}) total={}", botName, site,
 			waypointTypeName(barrier), barrierIdx + 1, routeLen, wouldSkipTo + 1, s_lookaheadHeld);
 	}
 }
@@ -4412,7 +4413,7 @@ inline botla::Result lookaheadScan(const std::string& botName, const char* site,
 		++s_lookaheadSpur;
 		if (now - s_lookaheadSpurLogMs >= 30000) {
 			s_lookaheadSpurLogMs = now;
-			g_logger().info("[LOOKAHEAD_SPUR] bot='{}' {} kept wp {}/{}: row {} is {} tiles off (limit {}), old scan would skip to {} total={}",
+			botlog::debug("[LOOKAHEAD_SPUR] bot='{}' {} kept wp {}/{}: row {} is {} tiles off (limit {}), old scan would skip to {} total={}",
 				botName, site, curIdx + 1, wps.size(), r.spurRow + 1, r.spurDist, r.spurLimit, r.spurWouldSkipTo + 1, s_lookaheadSpur);
 		}
 	}
@@ -4420,7 +4421,7 @@ inline botla::Result lookaheadScan(const std::string& botName, const char* site,
 		++s_lookaheadTip;
 		if (now - s_lookaheadTipLogMs >= 30000) {
 			s_lookaheadTipLogMs = now;
-			g_logger().info("[LOOKAHEAD_TIP] bot='{}' {} kept wp {}/{} at ({},{},{}): skip to {} would cut the spur tip row {} "
+			botlog::debug("[LOOKAHEAD_TIP] bot='{}' {} kept wp {}/{} at ({},{},{}): skip to {} would cut the spur tip row {} "
 			                "({} tiles from base row {}, the match {}, the bot {}) -> {} total={}",
 				botName, site, curIdx + 1, wps.size(), at.x, at.y, at.z, r.tipWouldSkipTo + 1, r.tipRow + 1, r.tipDist, r.tipBase + 1,
 				r.tipMatchDist, r.tipBotDist, r.skipTo >= 0 ? fmt::format("skip to {}", r.skipTo + 1) : std::string("no skip"),
@@ -5651,7 +5652,7 @@ inline void leaveGang(uint32_t guid, const char* why = "teardown") {
 	s_gangApproachNext.erase(guid);
 	s_gangPzLogNext.erase(guid);
 	if (why && s_gangByGuid.count(guid) > 0) {
-		g_logger().info("[GANG] member-exit guid={} reason={} stage=off-pk", guid, why);
+		botlog::debug("[GANG] member-exit guid={} reason={} stage=off-pk", guid, why);
 	}
 	s_gangNoAoe.erase(guid);
 	// A gang member must never carry a solo re-engage onto its (now-finished) raid victim.

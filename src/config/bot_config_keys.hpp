@@ -697,6 +697,12 @@
 // re-applies these keys after a `/cavebot reloadconfig`.
 // ============================================================================
 #define BOT_AUDIT_CONFIG_KEYS(INT, BOOL, STR)                                        \
+	/* What the bots print: trace, debug, info, warning, error or off (bot_log.hpp).      \
+	   debug = every step of every bot. /reload config applies a change. */            \
+	STR (PLAYERBOTS_LOG_LEVEL,             "playerbotsLogLevel",            "info")   \
+	/* Commands typed into the server's own console: auto, on or off                   \
+	   (server_console.hpp). Read once, at the start. */                              \
+	STR (CONSOLE_COMMANDS,                 "consoleCommands",               "auto")   \
 	/* Master switch. OFF by default: nothing is written and every hook is one load. */ \
 	BOOL(BOT_AUDIT_ENABLED,                "botAuditEnabled",               false)    \
 	/* Relative paths resolve against canary's working directory; the parent          \

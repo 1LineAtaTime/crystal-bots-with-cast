@@ -415,7 +415,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			if (!npcCandidateName.empty()) {
 				if (candidates[i]->type == POIType::NPC) {
 					s_pendingNpcVisit[bot.guid] = npcCandidateName;
-					g_logger().info("[NPC_VISIT_START] bot guid={} town={} -> '{}' tile=({},{},{}) from=({},{},{})",
+					botlog::debug("[NPC_VISIT_START] bot guid={} town={} -> '{}' tile=({},{},{}) from=({},{},{})",
 						bot.guid, bot.townId, npcCandidateName,
 						candidates[i]->pos.x, candidates[i]->pos.y, candidates[i]->pos.z,
 						bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
@@ -433,7 +433,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 				if (candidates[i]->type == POIType::HOUSE) {
 					const auto& run = s_houseRuns[bot.guid];
 					visitStats_.houseStarted++;
-					g_logger().info("[HOUSE_VISIT_START] guid={} house={} town={} mode={} tile=({},{},{}) from=({},{},{}) dist={}",
+					botlog::debug("[HOUSE_VISIT_START] guid={} house={} town={} mode={} tile=({},{},{}) from=({},{},{}) dist={}",
 						bot.guid, run.houseId, bot.townId, static_cast<int>(run.mode),
 						run.tile.x, run.tile.y, run.tile.z,
 						bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
@@ -458,7 +458,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 					s_shrineRuns[bot.guid] = ShrineRun { s.shrine, s.stand, kind,
 						ShrinePhase::APPROACH, 0, 0, 0 };
 					visitStats_.shrineStarted++;
-					g_logger().info("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
+					botlog::debug("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
 						"stand=({},{},{}) from=({},{},{}) dist={}",
 						bot.guid, bot.townId, rewardWon ? "reward" : "imbuing",
 						s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z,
@@ -473,7 +473,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			// for runtime selectNextPOI hits — without this line, runtime AdvStone selection
 			// is invisible in the journal.
 			if (candidates[i]->type == POIType::ADVENTURER_STONE) {
-				g_logger().info("[BotEngine] POI_SELECT_ADVSTONE: bot guid={} name='{}' town={} pos=({},{},{}) candidate_pool={}",
+				botlog::debug("[BotEngine] POI_SELECT_ADVSTONE: bot guid={} name='{}' town={} pos=({},{},{}) candidate_pool={}",
 					bot.guid, bot.name, bot.townId,
 					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					candidates.size());
@@ -518,7 +518,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			s_shrineRuns[bot.guid] = ShrineRun { s.shrine, s.stand, kind,
 				ShrinePhase::APPROACH, 0, 0, 0 };
 				visitStats_.shrineStarted++;
-			g_logger().info("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
+			botlog::debug("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
 				"stand=({},{},{}) (rounding fallback)",
 				bot.guid, bot.townId, rewardWon ? "reward" : "imbuing",
 				s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z);
@@ -736,7 +736,7 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 			b.nextAdvertisingTime = now + uniform_random(0, std::max(1, advMaxMs));
 			++restaggered;
 		}
-		g_logger().info(
+		botlog::debug(
 			"[BotChat] realPlayerCount 0->{} — re-jittered channel-chat timers on {} bots "
 			"(staggered over next {}ms world / {}ms adv)",
 			real, restaggered, worldMaxMs, advMaxMs);

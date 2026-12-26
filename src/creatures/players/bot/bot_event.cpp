@@ -1294,7 +1294,7 @@ namespace {
 		for (const auto &p : cl.machine) {
 			walk += golemWalkStatic(p) ? 1 : 0;
 		}
-		g_logger().info("[EVENT] lure machine city='{}' aid={} found={} tiles={} first=({},{},{}) golemWalkable={}", kRaid[i].site.name, kMachine[i].aid,
+		botlog::debug("[EVENT] lure machine city='{}' aid={} found={} tiles={} first=({},{},{}) golemWalkable={}", kRaid[i].site.name, kMachine[i].aid,
 		                cl.machineFound ? 1 : 0, cl.machine.size(), cl.machine.front().x, cl.machine.front().y, cl.machine.front().z, walk);
 	}
 	const botevent::cake::Field &lureField(size_t i, int64_t now) {
@@ -1311,7 +1311,7 @@ namespace {
 			for (const auto v : cl.field.d) {
 				cl.fieldTiles += v != botevent::cake::FIELD_INF ? 1 : 0;
 			}
-			g_logger().info("[EVENT] lure field city='{}' box=({},{})-({},{}) reachable={} ms={}", kRaid[i].site.name, cl.field.box.x0, cl.field.box.y0,
+			botlog::debug("[EVENT] lure field city='{}' box=({},{})-({},{}) reachable={} ms={}", kRaid[i].site.name, cl.field.box.x0, cl.field.box.y0,
 			                cl.field.box.x1, cl.field.box.y1, cl.fieldTiles, OTSYS_TIME() - now);
 		}
 		return cl.field;
@@ -1732,7 +1732,7 @@ namespace {
 		}
 		if (pushed > 0) {
 			st.sinceMs = now;
-			g_logger().info("[EVENT] od push bot='{}' guid={} pushed={} at=({},{},{}) total={}", player->getName(), guid, pushed, at.x, at.y, at.z, pushes);
+			botlog::debug("[EVENT] od push bot='{}' guid={} pushed={} at=({},{},{}) total={}", player->getName(), guid, pushed, at.x, at.y, at.z, pushes);
 		}
 		return pushed;
 	}
@@ -1849,7 +1849,7 @@ namespace {
 				}
 			}
 		}
-		g_logger().info("[EVENT] orcsoberfest games scan casks={} beams={} rods={} ms={}", s_od.casks.size(), s_od.beams.size(), s_od.rods.size(), OTSYS_TIME() - nowMs);
+		botlog::debug("[EVENT] orcsoberfest games scan casks={} beams={} rods={} ms={}", s_od.casks.size(), s_od.beams.size(), s_od.rods.size(), OTSYS_TIME() - nowMs);
 	}
 	// King Chuck's feast as the core mirrors it for bots (orcsoberfest_feast.lua mirrorForBots, world KV
 	// `orcsoberfest`/`feastbot`: on, stage, kind, the cook's wish and its heap's tile). Read at most once a second.
@@ -1876,7 +1876,7 @@ namespace {
 			s_od.feastEnds++;
 			s_od.feastHitsSeen += static_cast<uint64_t>(std::max(0, s_od.feastCurHits));
 			s_od.feastBestStage = std::max<uint64_t>(s_od.feastBestStage, static_cast<uint64_t>(std::max(0, s_od.feastCurStage)));
-			g_logger().info("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
+			botlog::debug("[EVENT] feast tally seq={} hits={} stage={} feasts={} hitsPerFeast={:.1f}", s_od.feastHitsSeq, s_od.feastCurHits, s_od.feastCurStage, s_od.feastEnds,
 			                static_cast<double>(s_od.feastHitsSeen) / static_cast<double>(s_od.feastEnds));
 			s_od.feastHitsSeq = -1;
 		};
@@ -2308,7 +2308,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 		// Owner decision (#10): sequential phases on the core's counters, not the goals-left split.
 		const auto ph = botevent::cake::stage1Phase(lb);
 		if (ph != s_cakeLure.phase && (s_ev.cakeStage == 1 || cakeForced)) {
-			g_logger().info("[EVENT] cake phase {} -> {} substances={} lured={} held={} afterSec={}", botevent::cake::stage1PhaseName(s_cakeLure.phase),
+			botlog::debug("[EVENT] cake phase {} -> {} substances={} lured={} held={} afterSec={}", botevent::cake::stage1PhaseName(s_cakeLure.phase),
 			                botevent::cake::stage1PhaseName(ph), lb.substances, lb.lured, lb.held,
 			                s_cakeLure.phaseSinceMs ? (nowMs - s_cakeLure.phaseSinceMs) / 1000 : 0);
 			s_cakeLure.phase = ph;
@@ -2335,7 +2335,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (s_ev.brutusId != 0) {
 				const auto c = g_game().getCreatureByID(s_ev.brutusId);
 				if (!c || c->isRemoved()) {
-					g_logger().info("[EVENT] mark brutus gone id={}", s_ev.brutusId);
+					botlog::debug("[EVENT] mark brutus gone id={}", s_ev.brutusId);
 					s_ev.brutusId = 0;
 				} else {
 					s_ev.brutusPos = c->getPosition();
@@ -2347,7 +2347,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					if (cr && !cr->isRemoved() && lower(cr->getName()) == kBrutusName) {
 						s_ev.brutusId = cr->getID();
 						s_ev.brutusPos = cr->getPosition();
-						g_logger().info("[EVENT] mark brutus seen id={} pos=({},{},{}) kvActive={}", s_ev.brutusId, s_ev.brutusPos.x, s_ev.brutusPos.y,
+						botlog::debug("[EVENT] mark brutus seen id={} pos=({},{},{}) kvActive={}", s_ev.brutusId, s_ev.brutusPos.x, s_ev.brutusPos.y,
 						                s_ev.brutusPos.z, s_ev.cakeBrutusActive ? 1 : 0);
 						break;
 					}
@@ -2366,7 +2366,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					}
 				}
 				if (s_ev.cakeBase.size() != before) {
-					g_logger().info("[EVENT] mark base tiles={} (was {})", s_ev.cakeBase.size(), before);
+					botlog::debug("[EVENT] mark base tiles={} (was {})", s_ev.cakeBase.size(), before);
 				}
 			}
 		} else {
@@ -2377,7 +2377,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 		if (s_ev.pumpkinId != 0) {
 			const auto c = g_game().getCreatureByID(s_ev.pumpkinId);
 			if (!c || c->isRemoved() || c->getHealth() <= 0) {
-				g_logger().info("[EVENT] pumpkin gone id={} lastPos=({},{},{}) engaged={}", s_ev.pumpkinId, s_ev.pumpkinPos.x,
+				botlog::debug("[EVENT] pumpkin gone id={} lastPos=({},{},{}) engaged={}", s_ev.pumpkinId, s_ev.pumpkinPos.x,
 				                s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, [this] {
 									uint32_t n = 0;
 									for (const auto &[g, r] : eventRuns_) {
@@ -2397,7 +2397,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (const auto p = nearestMonsterNamed(toPos(kPumpkinSite.stand), kPumpkinName, 45)) {
 				s_ev.pumpkinId = p->getID();
 				s_ev.pumpkinPos = p->getPosition();
-				g_logger().info("[EVENT] pumpkin seen id={} pos=({},{},{})", s_ev.pumpkinId, s_ev.pumpkinPos.x, s_ev.pumpkinPos.y, s_ev.pumpkinPos.z);
+				botlog::debug("[EVENT] pumpkin seen id={} pos=({},{},{})", s_ev.pumpkinId, s_ev.pumpkinPos.x, s_ev.pumpkinPos.y, s_ev.pumpkinPos.z);
 			}
 		}
 	}
@@ -2428,7 +2428,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 		// the spawns change at the next boot) never opens.
 		s_ev.moonWeresSeen = s_ev.moonKvActive && (s_ev.moonWeresSeen || s_ev.weresLive > 0);
 		if (wasActive != s_ev.moonKvActive || (before == 0) != (s_ev.weresLive == 0)) {
-			g_logger().info("[EVENT] full_moon world kv={} active={} endTs={} weresLive={} weresSeen={} forced={}", s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0,
+			botlog::debug("[EVENT] full_moon world kv={} active={} endTs={} weresLive={} weresSeen={} forced={}", s_ev.moonKvFound ? 1 : 0, s_ev.moonKvActive ? 1 : 0,
 			                s_ev.moonEndTs, s_ev.weresLive, s_ev.moonWeresSeen ? 1 : 0, moonForced ? 1 : 0);
 		}
 	}
@@ -2459,7 +2459,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 		}
 		s_ev.stampSeen = s_ev.stampKvActive && (s_ev.stampSeen || s_ev.elephantsLive > 0);
 		if (stampWas != s_ev.stampKvActive || (elBefore == 0) != (s_ev.elephantsLive == 0)) {
-			g_logger().info("[EVENT] stampede world kv={} active={} endTs={} elephantsLive={} seen={} forced={}", s_ev.stampKvFound ? 1 : 0,
+			botlog::debug("[EVENT] stampede world kv={} active={} endTs={} elephantsLive={} seen={} forced={}", s_ev.stampKvFound ? 1 : 0,
 			                s_ev.stampKvActive ? 1 : 0, s_ev.stampEndTs, s_ev.elephantsLive, s_ev.stampSeen ? 1 : 0, stampForced ? 1 : 0);
 		}
 		// Fury Gates: the gate on the map (fury_gates.lua loads the day's overlay at startup).
@@ -2479,7 +2479,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 		}
 		if (furyWas != s_ev.furyKvActive || gateWas != s_ev.furyGate) {
-			g_logger().info("[EVENT] fury_gates world kv={} active={} endTs={} gate={} city='{}' dungeonLive={} forced={}", s_ev.furyKvFound ? 1 : 0,
+			botlog::debug("[EVENT] fury_gates world kv={} active={} endTs={} gate={} city='{}' dungeonLive={} forced={}", s_ev.furyKvFound ? 1 : 0,
 			                s_ev.furyKvActive ? 1 : 0, s_ev.furyEndTs, s_ev.furyGate, s_ev.furyGate >= 0 ? kFury[s_ev.furyGate].city : "-", s_ev.furyLive,
 			                furyForced ? 1 : 0);
 			// crystal #88: the live gate is a tile bot pathfinding routes around (Tile::setBotAvoidStepTiles); Kazordoon's
@@ -2489,7 +2489,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (s_ev.furyGate >= 0 && s_ev.furyGate < 10) {
 				avoid.push_back(toPos(kFury[s_ev.furyGate].site.gate));
 			}
-			g_logger().info("[EVENT] fury gate avoid tiles={}{}", avoid.size(),
+			botlog::debug("[EVENT] fury gate avoid tiles={}{}", avoid.size(),
 			                avoid.empty() ? std::string() : fmt::format(" at=({},{},{})", avoid[0].x, avoid[0].y, avoid[0].z));
 			s_furyAvoid = std::move(avoid); // #85: one list with the Orcsoberfest teleports (applyBotAvoidTiles)
 			applyBotAvoidTiles();
@@ -2526,7 +2526,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 		}
 		if (wasActive != s_ev.wlKvActive || boatWas != s_ev.wlBoat || backWas != s_ev.wlBoatBack || (liveBefore == 0) != (s_ev.wlLive == 0)) {
-			g_logger().info("[EVENT] winterlight world kv={} active={} endTs={} boat={} boatBack={} islandLive={} forced={}", s_ev.wlKvFound ? 1 : 0,
+			botlog::debug("[EVENT] winterlight world kv={} active={} endTs={} boat={} boatBack={} islandLive={} forced={}", s_ev.wlKvFound ? 1 : 0,
 			                s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive, wlForced ? 1 : 0);
 		}
 	}
@@ -2564,7 +2564,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			}
 		}
 		if (wasActive != s_ev.lbKvActive || wasResult != s_ev.lbResult) {
-			g_logger().info("[EVENT] lightbearer world {}", lbWorldStr(static_cast<int64_t>(std::time(nullptr))));
+			botlog::debug("[EVENT] lightbearer world {}", lbWorldStr(static_cast<int64_t>(std::time(nullptr))));
 		}
 	}
 
@@ -2578,7 +2578,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 		s_xmas.kvActive = ev.active;
 		s_xmas.occ = ev.active ? ev.start : 0;
 		if (was != s_xmas.kvActive) {
-			g_logger().info("[EVENT] christmas world kv={} active={} occ={} santas={}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas);
+			botlog::debug("[EVENT] christmas world kv={} active={} occ={} santas={}", s_xmas.kvFound ? 1 : 0, s_xmas.kvActive ? 1 : 0, s_xmas.occ, s_xmas.santas);
 			s_xmas.nextSantaMs = 0;
 		}
 	}
@@ -2616,12 +2616,12 @@ void BotEngine::eventTick(int64_t nowMs) {
 				c.botKillsEp = 0;
 				c.raids++;
 				s_xmas.raids++;
-				g_logger().info("[EVENT] grynch raid start city='{}' live={} forced={}", kGrynch[i].name, c.live, gyForced ? 1 : 0);
+				botlog::debug("[EVENT] grynch raid start city='{}' live={} forced={}", kGrynch[i].name, c.live, gyForced ? 1 : 0);
 			} else if (c.episodeMs != 0 && c.live >= c.prevLive + 5) {
 				c.spawnedEp += c.live - c.prevLive;
 				c.waves++;
 				s_xmas.waves++;
-				g_logger().info("[EVENT] grynch wave city='{}' live={} (+{}) sec={}", kGrynch[i].name, c.live, c.live - c.prevLive, (nowMs - c.episodeMs) / 1000);
+				botlog::debug("[EVENT] grynch wave city='{}' live={} (+{}) sec={}", kGrynch[i].name, c.live, c.live - c.prevLive, (nowMs - c.episodeMs) / 1000);
 			}
 			if (c.live > 0) {
 				c.lastLiveMs = nowMs;
@@ -2630,7 +2630,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (c.episodeMs != 0 && !gyCityRaided(i, nowMs)) {
 				c.over++;
 				s_xmas.over++;
-				g_logger().info("[EVENT] grynch raid over city='{}' sec={} spawned~{} peak={} botKills={} stranded={} bots={} incoming={}", kGrynch[i].name,
+				botlog::debug("[EVENT] grynch raid over city='{}' sec={} spawned~{} peak={} botKills={} stranded={} bots={} incoming={}", kGrynch[i].name,
 				                (nowMs - c.episodeMs) / 1000, c.spawnedEp, c.peak, c.botKillsEp, c.stranded.size(), c.bots, c.incoming);
 				c.episodeMs = 0;
 			}
@@ -2674,7 +2674,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 			s_xmas.santas += id != 0 ? 1 : 0;
 		}
 		if (before != s_xmas.santas) {
-			g_logger().info("[EVENT] christmas santas={}/{} (was {}) kvActive={} occ={}", s_xmas.santas, SANTA_N, before, s_xmas.kvActive ? 1 : 0, s_xmas.occ);
+			botlog::debug("[EVENT] christmas santas={}/{} (was {}) kvActive={} occ={}", s_xmas.santas, SANTA_N, before, s_xmas.kvActive ? 1 : 0, s_xmas.occ);
 		}
 	}
 
@@ -2742,7 +2742,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				world = fmt::format("pumpkin={} hp={}% pos=({},{},{}) pumpkinKills={}", s_ev.pumpkinId, s_ev.pumpkinHpPct, s_ev.pumpkinPos.x,
 				                    s_ev.pumpkinPos.y, s_ev.pumpkinPos.z, s_ev.pumpkinKills);
 			}
-			g_logger().info("[EVENT] 60s ev={} active={} stage={} forced={} runs={} (travel={} approach={} perform={} leave={} virt={}) "
+			botlog::debug("[EVENT] 60s ev={} active={} stage={} forced={} runs={} (travel={} approach={} perform={} leave={} virt={}) "
 			                "totals join={} arrive={} leave={} abort={} bites={} biteMiss={} kills={} looted={} delivered={} "
 			                "verdicts yes={} level={} premium={} voc={} cap={} roll={} full={} | {}",
 			                botevent::eventName(spec.id), active ? 1 : 0, stage, s_ev.forcedUntil[i] > nowMs ? 1 : 0, total, ph[0], ph[1], ph[2], ph[3],
@@ -2767,7 +2767,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				const uint64_t steps = s_ev.markIsle + s_ev.markMachine;
 				auto trips = s_ev.markTripSec;
 				std::sort(trips.begin(), trips.end());
-				g_logger().info("[EVENT] 60s mark runs={} (travel={} approach={} perform={} leave={}) steps={} isle={} machine={} byCity={},{},{},{},{} stepOk={}% "
+				botlog::debug("[EVENT] 60s mark runs={} (travel={} approach={} perform={} leave={}) steps={} isle={} machine={} byCity={},{},{},{},{} stepOk={}% "
 				                "helps={} items={} cupcakes={} done={} gos={} fails={} ({}) join done={} awaitBrutus={} asleep={} tripSec p50={} max={} "
 				                "brutus={} brutusKv={} base={} reads={}",
 				                mruns, mph[0], mph[1], mph[2], mph[3], steps, s_ev.markIsle, s_ev.markMachine, s_ev.markCity[0], s_ev.markCity[1], s_ev.markCity[2],
@@ -2779,34 +2779,34 @@ void BotEngine::eventTick(int64_t nowMs) {
 			if (spec.id == EventId::WINTERLIGHT) {
 				// #58 closed loop: boat steps that landed (target boatOk >= 95 %), runs that reached the island
 				// (target arriveOk >= 90 %), no bot left on the island (exitStuck 0), kills by creature.
-				g_logger().info("[EVENT] 60s winterlight runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt,
+				botlog::debug("[EVENT] 60s winterlight runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt,
 				                wlClosedLoopStr());
 			}
 			if (isOdEvent(spec.id)) {
 				// #85 / #68 closed loop.
-				g_logger().info("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
+				botlog::debug("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
 				                ph[3], virt, odLoopStr(spec.id));
 			}
 			if (spec.id == EventId::LCS_ROUND) {
 				// #68 closed loop.
-				g_logger().info("[EVENT] 60s lcs_round runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, lcsLoopStr());
+				botlog::debug("[EVENT] 60s lcs_round runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, lcsLoopStr());
 			}
 			if (isCalEvent(spec.id)) {
 				// Closed loop.
-				g_logger().info("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
+				botlog::debug("[EVENT] 60s {} runs={} (travel={} approach={} perform={} leave={} virt={}) {}", botevent::eventName(spec.id), total, ph[0], ph[1], ph[2],
 				                ph[3], virt, eventCalLoopStr(spec.id));
 			}
 			if (spec.id == EventId::LIGHTBEARER) {
 				// #52 closed loop: lightings the core counted vs failed (target litOk >= 90 %), torches, trips.
-				g_logger().info("[EVENT] 60s lightbearer runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], lbClosedLoopStr());
+				botlog::debug("[EVENT] 60s lightbearer runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], lbClosedLoopStr());
 			}
 			if (spec.id == EventId::GRYNCH) {
 				// #59 closed loop: arrivals in a raided city that made a kill (target engaged >= 60 %).
-				g_logger().info("[EVENT] 60s grynch runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, gyLoopStr());
+				botlog::debug("[EVENT] 60s grynch runs={} (travel={} approach={} perform={} leave={} virt={}) {}", total, ph[0], ph[1], ph[2], ph[3], virt, gyLoopStr());
 			}
 			if (spec.id == EventId::SANTA) {
 				// #59 closed loop: presents the core recorded vs failed visits (target presentOk >= 90 %).
-				g_logger().info("[EVENT] 60s santa runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], santaLoopStr());
+				botlog::debug("[EVENT] 60s santa runs={} (travel={} approach={} perform={} leave={}) {}", total, ph[0], ph[1], ph[2], ph[3], santaLoopStr());
 			}
 			if (spec.id == EventId::CAKE && stage == 1) {
 				std::string cities;
@@ -2816,7 +2816,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					                      s_ev.golems[c], cl.bots, cl.lurers, botevent::cake::lurerCap(s_ev.golems[c]), cl.incoming, cl.busy, cl.starts, cl.aggro,
 					                      cl.success, cl.failed, cl.capMoves, cl.capLeaves);
 				}
-				g_logger().info("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
+				botlog::debug("[EVENT] 60s lure share={}% held={} claims={} switches={} roles->lure={} ->kill={} spared={} |{}", s_cakeLure.sharePct,
 				                s_cakeLure.held, s_cakeLure.claim.size(), s_cakeLure.switches, s_cakeLure.rolesToLure, s_cakeLure.rolesToKill, s_ev.spared, cities);
 				// v3 (#31) closed-loop line: success rate and the v3 fix counters, all cities summed.
 				uint64_t st = 0, ok = 0, lost = 0, stall = 0, pass = 0, esc = 0, boxed = 0, push = 0, narw = 0, hand = 0, yref = 0, skipC = 0, kil = 0, farX = 0;
@@ -2838,7 +2838,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					kil += cl.killed;
 					farX += cl.extractedFar;
 				}
-				g_logger().info("[EVENT] 60s lure-v3 starts={} success={} rate={}% rateExHandoff={}% lost_aggro={} stalled={} pass={} escape={} boxed={} push={} narrow={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
+				botlog::debug("[EVENT] 60s lure-v3 starts={} success={} rate={}% rateExHandoff={}% lost_aggro={} stalled={} pass={} escape={} boxed={} push={} narrow={} handoff={} yieldRefused={} pickSkipCloser={} killed={} extractedFar={}",
 				                st, ok, st ? ok * 100 / st : 0, (st > hand) ? ok * 100 / (st - hand) : 0, lost, stall, pass, esc, boxed, push, narw, hand, yref, skipC, kil, farX);
 				// v4 (#31) closed-loop line: golem_lost by cause (target <= 17 per stage-1 run), fix counters.
 				std::map<std::string, uint64_t> why;
@@ -2856,7 +2856,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 				for (const auto &[k, v] : why) {
 					whyS += fmt::format(" {}={}", k, v);
 				}
-				g_logger().info("[EVENT] 60s lure-v4 golem_lost={} legCuts={} leashStops={} handoffRefused={} lostWhy=({})", gl, cuts, leash, href,
+				botlog::debug("[EVENT] 60s lure-v4 golem_lost={} legCuts={} leashStops={} handoffRefused={} lostWhy=({})", gl, cuts, leash, href,
 				                whyS.empty() ? std::string() : whyS.substr(1));
 			}
 		}
@@ -2868,7 +2868,7 @@ void BotEngine::eventTick(int64_t nowMs) {
 					bansLive += b.untilMs > nowMs ? 1 : 0;
 				}
 			}
-			g_logger().info("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
+			botlog::debug("[EVENT] 60s guards defendResume={} stuckBans={} bansLive={} stuckSkip={} nomoveCuts={} houseEscapes={} houseEscapeFails={} "
 			                "furyFc=down:{},up:{},fail:{} furyStrandHome={} furyStray={} furyStrayRepeat={} pzWaits={} pzWaitExpired={} crowdRetargets={} crowdWaits={} "
 			                "pzWaitDone={} pzRefuge=stay:{},home:{},local:{},none:{} pzRuneSkips={} walkFastFails={} viaWalks={} viaRoutes={} viaOk={} nearSteps={}",
 			                s_guards.defendResume, s_guards.stuckBans, bansLive, s_guards.stuckSkip, s_guards.nomoveCuts, s_guards.houseEscapes,
@@ -2886,7 +2886,7 @@ bool BotEngine::eventHoldsPzRune(const BotState &bot, uint16_t runeId) {
 	}
 	s_guards.pzRuneSkips++;
 	if (s_guards.pzRuneSkips <= 20 || s_guards.pzRuneSkips % 500 == 0) {
-		g_logger().info("[EVENT] pz-rune skip bot='{}' guid={} rune={} at=({},{},{}) total={}", bot.name, bot.guid, runeId, bot.currentPos.x, bot.currentPos.y,
+		botlog::debug("[EVENT] pz-rune skip bot='{}' guid={} rune={} at=({},{},{}) total={}", bot.name, bot.guid, runeId, bot.currentPos.x, bot.currentPos.y,
 		                bot.currentPos.z, s_guards.pzRuneSkips);
 	}
 	return true;
@@ -2906,7 +2906,7 @@ void BotEngine::noteEventDefendResume(BotState &bot) {
 	if (run.pzWaitMs > 0 && OTSYS_TIME() - run.pzWaitFirstMs < PZ_WAIT_MAX_MS) {
 		run.pzWaitMs = OTSYS_TIME();
 	}
-	g_logger().info("[EVENT] defend-resume bot='{}' guid={} ev={} phase={} leg={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+	botlog::debug("[EVENT] defend-resume bot='{}' guid={} ev={} phase={} leg={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
 	                botevent::phaseName(run.phase), botevent::legName(run.leg), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.defendResume);
 	castLog(bot, fmt::format("EVENT: attacker dead, back to the {} run", botevent::eventName(run.ev)));
 }
@@ -3083,7 +3083,7 @@ bool BotEngine::eventStayUntilDone(const BotState &bot, EventRun &run) {
 	}
 	if (!why) {
 		if (run.stayHoldMs != 0) {
-			g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left=0 result=gone held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
+			botlog::debug("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left=0 result=gone held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
 			                where, (now - run.stayHoldMs) / 1000);
 			run.stayHoldMs = 0;
 		}
@@ -3092,7 +3092,7 @@ bool BotEngine::eventStayUntilDone(const BotState &bot, EventRun &run) {
 	if (run.stayHoldMs == 0) {
 		run.stayHoldMs = now;
 		s_stayHolds++;
-		g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left={} why={} runLeft={}s", bot.name, bot.guid, botevent::eventName(run.ev), where,
+		botlog::debug("[EVENT] stay-until-done bot='{}' guid={} event={} city='{}' left={} why={} runLeft={}s", bot.name, bot.guid, botevent::eventName(run.ev), where,
 		                left, why, (run.performUntilMs - now) / 1000);
 	}
 	return true;
@@ -3102,7 +3102,7 @@ bool BotEngine::eventStayUntilDone(const BotState &bot, EventRun &run) {
 bool BotEngine::eventPerformActive(const BotState &bot, EventRun &run) {
 	if (eventRunActive(run)) {
 		if (run.stayHoldMs != 0) {
-			g_logger().info("[EVENT] stay-until-done bot='{}' guid={} event={} result=resumed held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
+			botlog::debug("[EVENT] stay-until-done bot='{}' guid={} event={} result=resumed held={}s", bot.name, bot.guid, botevent::eventName(run.ev),
 			                (OTSYS_TIME() - run.stayHoldMs) / 1000);
 			run.stayHoldMs = 0;
 		}
@@ -3337,27 +3337,27 @@ bool BotEngine::tryJoinEvent(BotState &bot, int32_t forceRoll) {
 	const auto verdict = botevent::decideJoin(spec->elig, in);
 	s_ev.verdicts[evIdx(spec->id)][static_cast<size_t>(verdict)]++;
 	if (verdict == botevent::Join::FULL && spec->id == EventId::SANTA) {
-		g_logger().info("[EVENT] full bot='{}' guid={} ev=santa claimed=1 occ={} forced={}", bot.name, bot.guid, s_xmas.occ, forceRoll > 0 ? 1 : 0);
+		botlog::debug("[EVENT] full bot='{}' guid={} ev=santa claimed=1 occ={} forced={}", bot.name, bot.guid, s_xmas.occ, forceRoll > 0 ? 1 : 0);
 	} else if (verdict == botevent::Join::FULL && spec->id == EventId::LIGHTBEARER) {
 		const auto &lp = lbPlayerRead(bot.guid, player, 60000);
-		g_logger().info("[EVENT] full bot='{}' guid={} ev=lightbearer torch={} given={} lit={} reach={} lvl={} forced={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] full bot='{}' guid={} ev=lightbearer torch={} given={} lit={} reach={} lvl={} forced={}", bot.name, bot.guid,
 		                lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(in.level, 0)), in.level, forceRoll > 0 ? 1 : 0);
 	} else if (verdict == botevent::Join::FULL && stage == 3) {
-		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake stage=3 errand={} forced={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] full bot='{}' guid={} ev=cake stage=3 errand={} forced={}", bot.name, bot.guid,
 		                botevent::markGoalName(botevent::cake::markNext(errandRead(bot.guid, player, 60000), s_ev.cakeBrutusActive && s_ev.brutusId != 0, nullptr).goal),
 		                forceRoll > 0 ? 1 : 0);
 	} else if (verdict == botevent::Join::FULL && isCalEvent(spec->id)) {
-		g_logger().info("[EVENT] full bot='{}' guid={} ev={} lvl={} {} forced={}", bot.name, bot.guid, botevent::eventName(spec->id), in.level,
+		botlog::debug("[EVENT] full bot='{}' guid={} ev={} lvl={} {} forced={}", bot.name, bot.guid, botevent::eventName(spec->id), in.level,
 		                eventCalWorldStr(spec->id), forceRoll > 0 ? 1 : 0);
 	} else if (verdict == botevent::Join::FULL) {
 		(hunger == botevent::cake::Hunger::FULL ? s_ev.fullFull : s_ev.fullCooldown)++;
-		g_logger().info("[EVENT] full bot='{}' guid={} ev=cake hunger={} bites={}/{} botWindow={} window={} open={} sinceBite={}s hib={} forced={}", bot.name,
+		botlog::debug("[EVENT] full bot='{}' guid={} ev=cake hunger={} bites={}/{} botWindow={} window={} open={} sinceBite={}s hib={} forced={}", bot.name,
 		                bot.guid, botevent::cake::hungerName(hunger), bites.bites, MAX_BITES, bites.winStart, s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0,
 		                bites.lastBite > 0 ? static_cast<int64_t>(std::time(nullptr)) - bites.lastBite : -1, bot.hibernated ? 1 : 0, forceRoll > 0 ? 1 : 0);
 	}
 	if (verdict != botevent::Join::YES) {
 		if (forceRoll > 0) {
-			g_logger().info("[EVENT] tryjoin bot='{}' guid={} ev={} verdict={}", bot.name, bot.guid, botevent::eventName(spec->id), botevent::joinName(verdict));
+			botlog::debug("[EVENT] tryjoin bot='{}' guid={} ev={} verdict={}", bot.name, bot.guid, botevent::eventName(spec->id), botevent::joinName(verdict));
 		}
 		return false;
 	}
@@ -3411,7 +3411,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
-		g_logger().info("[EVENT] mark start bot='{}' guid={} found={} visited={}({}) armed={} started={} item={} cupcake={} goal={} site='{}' budget={}s brutus={} runId={}",
+		botlog::debug("[EVENT] mark start bot='{}' guid={} found={} visited={}({}) armed={} started={} item={} cupcake={} goal={} site='{}' budget={}s brutus={} runId={}",
 		                bot.name, bot.guid, found ? 1 : 0, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0,
 		                e.started ? 1 : 0, e.item ? 1 : 0, e.cupcake ? 1 : 0, botevent::markGoalName(mn.goal), markSiteName(run.site),
 		                (run.performUntilMs - now) / 1000, s_ev.brutusId, s_ev.cakeRunId);
@@ -3442,7 +3442,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
-		g_logger().info("[EVENT] lb start bot='{}' guid={} lvl={} torch={} given={} lit={} reach={} goal={} basin={} site='{}' budget={}s result={} occ={}", bot.name,
+		botlog::debug("[EVENT] lb start bot='{}' guid={} lvl={} torch={} given={} lit={} reach={} goal={} basin={} site='{}' budget={}s result={} occ={}", bot.name,
 		                bot.guid, level, lp.s.hasTorch ? 1 : 0, lp.s.torchGiven ? 1 : 0, lbMaskStr(lp.s.litMask), lbMaskStr(lbReach(level, 0)),
 		                botevent::lbGoalName(n.goal), n.basin + 1, kLbSite[run.site].site.name, (run.performUntilMs - now) / 1000, s_ev.lbResult, s_ev.lbOcc);
 	}
@@ -3475,7 +3475,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 		const int32_t lo = std::max(30, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MIN_SEC)));
 		const int32_t hi = std::max(lo, static_cast<int32_t>(g_configManager().getNumber(BOT_EVENT_PERFORM_MAX_SEC)));
 		run.performUntilMs = now + uniform_random(lo, hi) * 1000LL;
-		g_logger().info("[EVENT] santa start bot='{}' guid={} town={} santa='{}' present={} claimed={} budget={}s occ={}", bot.name, bot.guid, bot.townId,
+		botlog::debug("[EVENT] santa start bot='{}' guid={} town={} santa='{}' present={} claimed={} budget={}s occ={}", bot.name, bot.guid, bot.townId,
 		                kSantaCity[run.site].city, s_xmas.santaId[run.site] != 0 ? 1 : 0, run.santaPrev ? 1 : 0, (run.performUntilMs - now) / 1000, s_xmas.occ);
 	}
 	if (isOdEvent(ev) && !eventOdStart(bot, run, force)) {
@@ -3484,7 +3484,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 	if (ev == EventId::LCS_ROUND) {
 		run.lcsRoundTs = s_lcs.nextTs;
 		const auto player = bot.getPlayer();
-		g_logger().info("[EVENT] lcs start bot='{}' guid={} town={} wand={} startsIn={}s roundOn={} realOnCarpet={} wins={}/{}", bot.name, bot.guid, bot.townId,
+		botlog::debug("[EVENT] lcs start bot='{}' guid={} town={} wand={} startsIn={}s roundOn={} realOnCarpet={} wins={}/{}", bot.name, bot.guid, bot.townId,
 		                player && g_game().findItemOfType(player, kLcsWand, true, -1) ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1,
 		                s_lcs.roundOn ? 1 : 0, lcsRealOnCarpet(), s_lcs.wins, s_lcs.held);
 	}
@@ -3500,7 +3500,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 				if (b.ev == ev && b.site == run.site) {
 					s_guards.stuckSkip++;
 					const auto* bs = eventSite(run);
-					g_logger().info("[EVENT] skip bot='{}' guid={} ev={} site='{}' why=stuck_cooldown left={}s from=({},{},{}) total={}", bot.name, bot.guid,
+					botlog::debug("[EVENT] skip bot='{}' guid={} ev={} site='{}' why=stuck_cooldown left={}s from=({},{},{}) total={}", bot.name, bot.guid,
 					                botevent::eventName(ev), bs ? bs->name : "?", (b.untilMs - now) / 1000, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					                s_guards.stuckSkip);
 					return false;
@@ -3526,7 +3526,7 @@ bool BotEngine::startEventRun(BotState &bot, EventId ev, const char* why, bool f
 	if (bot.state == BotAIState::DWELLING) {
 		bot.state = BotAIState::IDLE;
 	}
-	g_logger().info("[EVENT] join bot='{}' guid={} ev={} stage={} site='{}' from=({},{},{}) town={} lvl={} hib={} why={} running={}",
+	botlog::debug("[EVENT] join bot='{}' guid={} ev={} stage={} site='{}' from=({},{},{}) town={} lvl={} hib={} why={} running={}",
 	                bot.name, bot.guid, botevent::eventName(ev), stage, site ? site->name : "?", bot.currentPos.x, bot.currentPos.y,
 	                bot.currentPos.z, bot.townId, bot.cachedLevel, bot.hibernated ? 1 : 0, why, running);
 	castLog(bot, fmt::format("EVENT: joining {} (stage {}) at {}", botevent::eventName(ev), stage, site ? site->name : "?"));
@@ -3571,7 +3571,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				run.pzRefuge = Position();
 				run.pzWaitFirstMs = now;
 				s_guards.pzWaits++;
-				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} fightLeftSec={} skull={} total={}", bot.name, bot.guid,
+				botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=town-pzwait to={} at=({},{},{}) maxSec={} fightLeftSec={} skull={} total={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), site.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, holdMs / 1000,
 				                inFightLeftMs(p) / 1000, static_cast<int>(p->getSkull()), s_guards.pzWaits);
 			}
@@ -3680,20 +3680,20 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 						s_plannerWalk[bot.guid] = goal;
 						s_walkTargetTimer.erase(bot.guid);
 					}
-					g_logger().info("[EVENT] pz-refuge bot='{}' guid={} ev={} kind={} at=({},{},{}) mobsHere={} to=({},{},{}) pick={} waitSec={}", bot.name,
+					botlog::debug("[EVENT] pz-refuge bot='{}' guid={} ev={} kind={} at=({},{},{}) mobsHere={} to=({},{},{}) pick={} waitSec={}", bot.name,
 					                bot.guid, botevent::eventName(run.ev), how, here.x, here.y, here.z, mobsHere, goal.x, goal.y, goal.z, run.pzRefugePicks,
 					                (now - run.pzWaitMs) / 1000);
 				}
 				return true;
 			}
 			s_guards.pzWaitExpired++;
-			g_logger().info("[EVENT] pz-wait expired bot='{}' guid={} ev={} sec={} fightLeftSec={} skull={} picks={} at=({},{},{}) total={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] pz-wait expired bot='{}' guid={} ev={} sec={} fightLeftSec={} skull={} picks={} at=({},{},{}) total={}", bot.name, bot.guid,
 			                botevent::eventName(run.ev), (now - run.pzWaitFirstMs) / 1000, fightLeft / 1000, static_cast<int>(p->getSkull()), run.pzRefugePicks,
 			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.pzWaitExpired);
 			run.pzWaitMs = -1; // once per run; the tries below run as before
 		} else if (run.pzWaitMs > 0) {
 			s_guards.pzWaitDone++;
-			g_logger().info("[EVENT] pz-wait done bot='{}' guid={} ev={} sec={} picks={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+			botlog::debug("[EVENT] pz-wait done bot='{}' guid={} ev={} sec={} picks={} at=({},{},{}) total={}", bot.name, bot.guid, botevent::eventName(run.ev),
 			                (now - run.pzWaitMs) / 1000, run.pzRefugePicks, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_guards.pzWaitDone);
 			run.pzWaitMs = 0;
 		}
@@ -3704,7 +3704,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		tries.town++;
 		startTravel(bot, site.townId);
 		const bool ok = bot.travelDestTownId == site.townId || bot.state == BotAIState::TRAVELING;
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town to={} ok={} try={} hib={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=town to={} ok={} try={} hib={}", bot.name, bot.guid,
 		                botevent::eventName(run.ev), site.townId, ok ? 1 : 0, tries.town, bot.hibernated ? 1 : 0);
 		if (ok) {
 			run.leg = Leg::TOWN;
@@ -3724,7 +3724,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		}
 		if (!script || script->travelToWaypoints.empty()) {
 			tries.script++;
-			g_logger().warn("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} -> missing", bot.name, bot.guid, botevent::eventName(run.ev), id);
+			botlog::warn("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} -> missing", bot.name, bot.guid, botevent::eventName(run.ev), id);
 			return false;
 		}
 		// Walk in first when no row of the leg is near: a bot landing by boat at the Edron harbour
@@ -3743,7 +3743,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				const Position first = script->travelToWaypoints.front().pos;
 				eventWalkTo(bot, run, first);
 				run.phase = Phase::APPROACH;
-				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-in to=({},{},{}) script={} near={} try={}", bot.name, bot.guid,
+				botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-in to=({},{},{}) script={} near={} try={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), first.x, first.y, first.z, id, nearD == INT32_MAX ? -1 : nearD, tries.walk);
 				return true;
 			}
@@ -3785,7 +3785,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		if (!leaving) {
 			run.phase = Phase::APPROACH;
 		}
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} '{}' startWp={}/{} try={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=script id={} '{}' startWp={}/{} try={}", bot.name, bot.guid,
 		                botevent::eventName(run.ev), script->id, script->name, bestIdx + 1, wps.size(), tries.script);
 		return true;
 	}
@@ -3813,7 +3813,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				goTo(bot, gate, 1);
 			}
 			run.nextWalkMs = now + 2000;
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=step-walk to=({},{},{}) dist={} try={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=step-walk to=({},{},{}) dist={} try={}", bot.name, bot.guid,
 			                botevent::eventName(run.ev), gate.x, gate.y, gate.z, d, tries.step);
 			return true;
 		}
@@ -3849,7 +3849,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 			s_ev.gateBounces++;
 		}
 		run.nextWalkMs = now + (moved ? 500 : uniform_random(2000, 3000));
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg={} gate=({},{},{}) -> {} landed=({},{},{}) from=({},{},{}) ret={} try={} lvl={} promoted={}", bot.name,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg={} gate=({},{},{}) -> {} landed=({},{},{}) from=({},{},{}) ret={} try={} lvl={} promoted={}", bot.name,
 		                bot.guid, botevent::eventName(run.ev), leaving ? "exit-step" : "step", gate.x, gate.y, gate.z, moved ? "ok" : "fail", landed.x,
 		                landed.y, landed.z, from.x, from.y, from.z, static_cast<int>(ret), tries.step, bot.cachedLevel, player->isPromoted() ? 1 : 0);
 		return moved;
@@ -3907,7 +3907,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 						run.walkFastFails = 0;
 						run.phase = Phase::APPROACH;
 						s_guards.viaRoutes++;
-						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via route='{}>magician.quarter' wps={} end=({},{},{}) at=({},{},{}) total={}", bot.name,
+						botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via route='{}>magician.quarter' wps={} end=({},{},{}) at=({},{},{}) total={}", bot.name,
 						                bot.guid, botevent::eventName(run.ev), s_lastRouteSource[bot.guid], bot.cityRouteWps.size(), end.x, end.y, end.z, here.x, here.y,
 						                here.z, s_guards.viaRoutes);
 						return true;
@@ -3936,7 +3936,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				run.viaIdx = static_cast<int8_t>(best);
 				run.phase = Phase::APPROACH;
 				s_guards.viaWalks++;
-				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via to=({},{},{}) via={} stand=({},{},{}) at=({},{},{}) dist={} total={}", bot.name, bot.guid,
+				botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via to=({},{},{}) via={} stand=({},{},{}) at=({},{},{}) dist={} total={}", bot.name, bot.guid,
 				                botevent::eventName(run.ev), via.x, via.y, via.z, best, goal.x, goal.y, goal.z, bot.currentPos.x, bot.currentPos.y,
 				                bot.currentPos.z, evCheb(via, bot.currentPos), s_guards.viaWalks);
 				return true;
@@ -3968,7 +3968,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				s_guards.crowdWaits++;
 				run.nextWalkMs = now + 4000;
 				if (run.crowdWaits == 1) {
-					g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-crowdwait stand=({},{},{}) r={} at=({},{},{}) total={}", bot.name,
+					botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-crowdwait stand=({},{},{}) r={} at=({},{},{}) total={}", bot.name,
 					                bot.guid, botevent::eventName(run.ev), goal.x, goal.y, goal.z, site.arriveRadius, bot.currentPos.x,
 					                bot.currentPos.y, bot.currentPos.z, s_guards.crowdWaits);
 				}
@@ -3991,7 +3991,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 				run.phase = Phase::APPROACH;
 			}
 			s_guards.nearSteps++;
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-near to=({},{},{}) dist={} try={} total={}", bot.name, bot.guid, botevent::eventName(run.ev),
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-near to=({},{},{}) dist={} try={} total={}", bot.name, bot.guid, botevent::eventName(run.ev),
 			                goal.x, goal.y, goal.z, evCheb(goal, bot.currentPos), tries.walk, s_guards.nearSteps);
 			return true;
 		}
@@ -3999,7 +3999,7 @@ bool BotEngine::eventStartLeg(BotState &bot, EventRun &run, Leg leg, const botev
 		if (!leaving) {
 			run.phase = Phase::APPROACH;
 		}
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk to=({},{},{}) dist={} try={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk to=({},{},{}) dist={} try={}", bot.name, bot.guid,
 		                botevent::eventName(run.ev), goal.x, goal.y, goal.z, evCheb(goal, bot.currentPos), tries.walk);
 		return true;
 	}
@@ -4017,7 +4017,7 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 			// the leg is over, clear the stale destination.
 			if (bot.travelDestTownId != 0 && bot.travelDestTownId == bot.townId
 			    && (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING)) {
-				g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=town stale_dest={} state={} -> done at=({},{},{})", bot.name, bot.guid,
+				botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=town stale_dest={} state={} -> done at=({},{},{})", bot.name, bot.guid,
 				                botevent::eventName(run.ev), bot.travelDestTownId, static_cast<int>(bot.state), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 				bot.travelDestTownId = 0;
 				bot.travelPhase.clear();
@@ -4065,7 +4065,7 @@ bool BotEngine::eventLegInFlight(BotState &bot, EventRun &run) {
 						}
 					} else {
 						s_guards.nomoveCuts++;
-						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-nomove phase={} to=({},{},{}) at=({},{},{}) stillSec={} legSec={} house={} total={}",
+						botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-nomove phase={} to=({},{},{}) at=({},{},{}) stillSec={} legSec={} house={} total={}",
 						                bot.name, bot.guid, botevent::eventName(run.ev), botevent::phaseName(run.phase), run.walkGoal.x, run.walkGoal.y,
 						                run.walkGoal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, (now - run.moveRefMs) / 1000,
 						                (now - run.legStartMs) / 1000, tile && tile->getHouse() ? 1 : 0, s_guards.nomoveCuts);
@@ -4094,7 +4094,7 @@ void BotEngine::eventWalkEnded(BotState &bot, EventRun &run, int64_t now) {
 		if (atGoal) {
 			s_guards.viaOk++;
 		}
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via {} via={} at=({},{},{}) sec={} total={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-via {} via={} at=({},{},{}) sec={} total={}", bot.name, bot.guid,
 		                botevent::eventName(run.ev), atGoal ? "ok" : "fail", run.viaIdx, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		                (now - run.legStartMs) / 1000, s_guards.viaOk);
 		run.viaIdx = -1;
@@ -4109,7 +4109,7 @@ void BotEngine::eventWalkEnded(BotState &bot, EventRun &run, int64_t now) {
 	s_guards.walkFastFails++;
 	const auto p = bot.getPlayer();
 	const auto tile = g_game().map.getTile(bot.currentPos);
-	g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-fastfail to=({},{},{}) at=({},{},{}) dist={} ms={} pz={} house={} pzTile={} pending={} total={}", bot.name,
+	botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-fastfail to=({},{},{}) at=({},{},{}) dist={} ms={} pz={} house={} pzTile={} pending={} total={}", bot.name,
 	                bot.guid, botevent::eventName(run.ev), run.walkGoal.x, run.walkGoal.y, run.walkGoal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 	                evCheb(run.walkGoal, bot.currentPos), now - run.legStartMs, p && p->isPzLocked() ? 1 : 0, tile && tile->getHouse() ? 1 : 0,
 	                tile && tile->hasFlag(TILESTATE_PROTECTIONZONE) ? 1 : 0, run.walkFastFails, s_guards.walkFastFails);
@@ -4151,7 +4151,7 @@ void BotEngine::eventArrive(BotState &bot, EventRun &run) {
 		s_ev.wlTripSec.push_back(static_cast<int32_t>((now - run.joinedMs) / 1000));
 	}
 	const auto* site = eventSite(run);
-	g_logger().info("[EVENT] arrive bot='{}' guid={} ev={} stage={} site='{}' at=({},{},{}) tripSec={} tries=town:{},script:{},walk:{} stay={}s virtual={}",
+	botlog::debug("[EVENT] arrive bot='{}' guid={} ev={} stage={} site='{}' at=({},{},{}) tripSec={} tries=town:{},script:{},walk:{} stay={}s virtual={}",
 	                bot.name, bot.guid, botevent::eventName(run.ev), run.stage, site ? site->name : "?", bot.currentPos.x, bot.currentPos.y,
 	                bot.currentPos.z, (now - run.joinedMs) / 1000, run.tries.town, run.tries.script, run.tries.walk,
 	                (run.performUntilMs - now) / 1000, run.virt ? 1 : 0);
@@ -4177,7 +4177,7 @@ bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<
 	if (run.targetId != target->getID()) {
 		run.targetId = target->getID();
 		run.engaged = true;
-		g_logger().info("[EVENT] attack bot='{}' guid={} ev={} target='{}' id={} dist={} targetHp={}%", bot.name, bot.guid,
+		botlog::debug("[EVENT] attack bot='{}' guid={} ev={} target='{}' id={} dist={} targetHp={}%", bot.name, bot.guid,
 		                botevent::eventName(run.ev), target->getName(), run.targetId, evCheb(target->getPosition(), bot.currentPos),
 		                target->getMaxHealth() > 0 ? static_cast<int64_t>(target->getHealth()) * 100 / target->getMaxHealth() : 0);
 	}
@@ -4243,13 +4243,13 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.kills++;
 			s_ev.kills++;
 			run.corpseUntilMs = now + 10000;
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev=cake target=golem kills={} at=({},{},{})", bot.name, bot.guid, run.kills,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev=cake target=golem kills={} at=({},{},{})", bot.name, bot.guid, run.kills,
 			                run.corpsePos.x, run.corpsePos.y, run.corpsePos.z);
 		} else if (run.targetId == s_ev.pumpkinId) {
 			// The pumpkin died under this bot's attack: say so now (the world scan notices 0-3 s later,
 			// and in between the strategy would read "not found" instead of "killed").
 			run.kills++;
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev=halloween target=pumpkin id={} at=({},{},{})", bot.name, bot.guid, run.targetId,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev=halloween target=pumpkin id={} at=({},{},{})", bot.name, bot.guid, run.targetId,
 			                s_ev.pumpkinPos.x, s_ev.pumpkinPos.y, s_ev.pumpkinPos.z);
 			s_ev.pumpkinKills++;
 			s_ev.pumpkinId = 0;
@@ -4257,7 +4257,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.kills++;
 			s_ev.wereKills++;
 			run.engaged = false; // between creatures: the event's end may send the bot home now
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev=full_moon target=were id={} kills={} at=({},{},{}) weresLive={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev=full_moon target=were id={} kills={} at=({},{},{}) weresLive={}", bot.name, bot.guid,
 			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.weresLive);
 		} else if (run.ev == EventId::GRYNCH) {
 			// #59: the goblin this bot fought is gone (killed by it or by someone else hitting it too).
@@ -4270,7 +4270,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			gc.botKills++;
 			gc.botKillsEp++;
 			run.engaged = false; // between goblins: a cleared city may send the bot home now
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev=grynch target=goblin id={} kills={} at=({},{},{}) city='{}' cityLive={} chaseSec={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev=grynch target=goblin id={} kills={} at=({},{},{}) city='{}' cityLive={} chaseSec={}", bot.name, bot.guid,
 			                run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].name, gc.live,
 			                run.gyTargetId == run.targetId && run.gyTargetMs ? (now - run.gyTargetMs) / 1000 : -1);
 			run.gyTargetId = 0;
@@ -4289,13 +4289,13 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				}
 			}
 			run.engaged = false; // between creatures: the event's end may send the bot home now
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev=winterlight target='{}' id={} kills={} shared={} at=({},{},{}) islandLive={}", bot.name, bot.guid, nm,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev=winterlight target='{}' id={} kills={} shared={} at=({},{},{}) islandLive={}", bot.name, bot.guid, nm,
 			                run.targetId, run.kills, shared ? 1 : 0, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z, s_ev.wlLive);
 		} else if (run.ev == EventId::STAMPEDE || run.ev == EventId::FURY_GATES) {
 			run.kills++;
 			(run.ev == EventId::STAMPEDE ? s_ev.elephantKills : s_ev.furyKills)++;
 			run.engaged = false; // between creatures: the change's end may send the bot home now
-			g_logger().info("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{}) live={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{}) live={}", bot.name, bot.guid,
 			                botevent::eventName(run.ev), s_ev.mwcTarget[bot.guid], run.targetId, run.kills, run.corpsePos.x, run.corpsePos.y, run.corpsePos.z,
 			                run.ev == EventId::STAMPEDE ? s_ev.elephantsLive : s_ev.furyLive);
 		}
@@ -4351,7 +4351,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			} else if (now - ch.second > CAKE_REACH_MS && !(run.cakePos.z == bot.currentPos.z && evCheb(run.cakePos, bot.currentPos) <= 1)) {
 				s_ev.cakeSkip[bot.guid].push_back(run.cakePos);
 				s_ev.cakeUnreach++;
-				g_logger().info("[EVENT] unreachable bot='{}' guid={} ev=cake tile=({},{},{}) at=({},{},{}) skipped={}", bot.name, bot.guid,
+				botlog::debug("[EVENT] unreachable bot='{}' guid={} ev=cake tile=({},{},{}) at=({},{},{}) skipped={}", bot.name, bot.guid,
 				                run.cakePos.x, run.cakePos.y, run.cakePos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 				                s_ev.cakeSkip[bot.guid].size());
 				s_ev.cakeChase.erase(bot.guid);
@@ -4472,7 +4472,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			L.role = role;
 			L.noCandSinceMs = L.killIdleSinceMs = 0;
 			(role == botevent::cake::Role::LURE ? s_cakeLure.rolesToLure : s_cakeLure.rolesToKill)++;
-			g_logger().info("[EVENT] role bot='{}' guid={} city='{}' role={} why={} share={}% lurers={} bots={} live={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] role bot='{}' guid={} city='{}' role={} why={} share={}% lurers={} bots={} live={}", bot.name, bot.guid,
 			                kRaid[ci].site.name, botevent::cake::roleName(role), why, share, lurersHere, botsHere, c.cityGolems);
 		};
 		if (!L.roleSet) {
@@ -4515,7 +4515,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 					claimed += s_cakeLure.claim.count(spec->getID()) ? 1 : 0;
 					skipped += std::find(L.skip.begin(), L.skip.end(), spec->getID()) != L.skip.end() ? 1 : 0;
 				}
-				g_logger().info("[EVENT] lure none bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemsNear={} unreachable={} claimed={} skipped={} cityLive={}",
+				botlog::debug("[EVENT] lure none bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemsNear={} unreachable={} claimed={} skipped={} cityLive={}",
 				                bot.name, bot.guid, kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 				                lureField(ci, now).at(toPt(bot.currentPos)), nNear, inf, claimed, skipped, c.cityGolems);
 				setRole(botevent::cake::Role::KILL, "no_lure_candidate");
@@ -4640,7 +4640,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.gySkip.push_back(run.targetId);
 			run.gyGiveups++;
 			s_xmas.giveups++;
-			g_logger().info("[EVENT] grynch giveup bot='{}' guid={} goblin={} chaseSec={} dist={} goblinAt=({},{},{}) at=({},{},{}) vocBit={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] grynch giveup bot='{}' guid={} goblin={} chaseSec={} dist={} goblinAt=({},{},{}) at=({},{},{}) vocBit={}", bot.name, bot.guid,
 			                run.targetId, (now - run.gyTargetMs) / 1000, evCheb(target->getPosition(), bot.currentPos), target->getPosition().x, target->getPosition().y,
 			                target->getPosition().z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, huntVocBit(getBaseVocation(bot.vocationId)));
 			eventStopAttack(bot, player);
@@ -4693,7 +4693,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
 		if (d.act != Act::WAIT) {
-			g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% bites={}/{} cd={}s held={} at=({},{},{})", bot.name, bot.guid,
+			botlog::debug("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% bites={}/{} cd={}s held={} at=({},{},{})", bot.name, bot.guid,
 			                botevent::eventName(run.ev), run.lastAct, d.why, c.hpPct, c.bitesThisWindow, c.maxBites, c.biteCooldownLeftSec,
 			                c.substancesHeld, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		}
@@ -4718,7 +4718,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 		run.delivered += gave;
 		s_ev.delivered += static_cast<uint64_t>(gave);
 		run.biteTries = gave > 0 ? 0 : run.biteTries + 1; // stage 1 reuses the counter for refused deliveries
-		g_logger().info("[EVENT] deliver bot='{}' guid={} gave={} held={} worldSubstances={} refused={}", bot.name, bot.guid, gave, held,
+		botlog::debug("[EVENT] deliver bot='{}' guid={} gave={} held={} worldSubstances={} refused={}", bot.name, bot.guid, gave, held,
 		                s_ev.substances, run.biteTries);
 		run.talkStep = 0;
 	};
@@ -4745,7 +4745,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 			run.lastAct = d.why;
 			run.leaveTries = {};
 			run.virtArriveMs = 0;
-			g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s bites={} kills={} looted={} delivered={} hp={}% shield={}", bot.name,
+			botlog::debug("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s bites={} kills={} looted={} delivered={} hp={}% shield={}", bot.name,
 			                bot.guid, botevent::eventName(run.ev), d.why, (now - run.arrivedMs) / 1000, run.bites, run.kills, run.looted,
 			                run.delivered, c.hpPct, shielded ? 1 : 0);
 			return true;
@@ -4765,7 +4765,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				run.bites++;
 				s_ev.bites++;
 				run.cakePos = {};
-				g_logger().info("[EVENT] bite bot='{}' guid={} n={} window={}/{} layer={} progress={}", bot.name, bot.guid, run.bites, after,
+				botlog::debug("[EVENT] bite bot='{}' guid={} n={} window={}/{} layer={} progress={}", bot.name, bot.guid, run.bites, after,
 				                MAX_BITES, s_ev.cakeLayer, s_ev.cakeProgress + 1);
 			} else {
 				s_ev.biteMiss++;
@@ -4828,7 +4828,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 					run.gySkip.push_back(gid);
 					s_xmas.unreachable++;
 					s_xmas.city[std::min<size_t>(run.site, GY_CITIES - 1)].stranded.insert(gid);
-					g_logger().info("[EVENT] grynch unreachable bot='{}' guid={} goblin={} goblinAt=({},{},{}) at=({},{},{}) walkSec={}", bot.name, bot.guid, gid, goal.x,
+					botlog::debug("[EVENT] grynch unreachable bot='{}' guid={} goblin={} goblinAt=({},{},{}) at=({},{},{}) walkSec={}", bot.name, bot.guid, gid, goal.x,
 					                goal.y, goal.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, (now - run.gyGoalMs) / 1000);
 					run.gyGoalId = 0;
 					return true;
@@ -4864,7 +4864,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				if (rv == RETURNVALUE_NOERROR) {
 					run.looted += static_cast<int32_t>(n);
 					s_ev.looted += n;
-					g_logger().info("[EVENT] loot bot='{}' guid={} substance={} held={}", bot.name, bot.guid, n,
+					botlog::debug("[EVENT] loot bot='{}' guid={} substance={} held={}", bot.name, bot.guid, n,
 					                player->getItemTypeCount(kSubstance));
 				} else {
 					run.corpseUntilMs = 0;
@@ -5009,7 +5009,7 @@ bool BotEngine::eventPerform(BotState &bot, EventRun &run, const std::shared_ptr
 				run.lastAct = "lurer_cap";
 				run.leaveTries = {};
 				run.virtArriveMs = 0;
-				g_logger().info("[EVENT] leave bot='{}' guid={} ev=cake reason=lurer_cap stayed={}s kills={} looted={} delivered={} hp={}% (no city to switch to)",
+				botlog::debug("[EVENT] leave bot='{}' guid={} ev=cake reason=lurer_cap stayed={}s kills={} looted={} delivered={} hp={}% (no city to switch to)",
 				                bot.name, bot.guid, (now - run.arrivedMs) / 1000, run.kills, run.looted, run.delivered, c.hpPct);
 			}
 			return true;
@@ -5082,9 +5082,9 @@ bool BotEngine::eventSwitchCity(BotState &bot, EventRun &run, const char* why) {
 	if (auto &L = s_cakeLure.runs[bot.guid]; !L.roleForced) {
 		L.roleSet = false; // the role is chosen again in the new city; a test-forced role (`event role`) is kept
 	} else {
-		g_logger().info("[EVENT] role bot='{}' guid={} city='{}' role={} why=forced_kept", bot.name, bot.guid, kRaid[to].site.name, botevent::cake::roleName(L.role));
+		botlog::debug("[EVENT] role bot='{}' guid={} city='{}' role={} why=forced_kept", bot.name, bot.guid, kRaid[to].site.name, botevent::cake::roleName(L.role));
 	}
-	g_logger().info("[EVENT] switch bot='{}' guid={} ev=cake from='{}' to='{}' why={} hop={} golems={},{},{},{},{} virt={}", bot.name, bot.guid,
+	botlog::debug("[EVENT] switch bot='{}' guid={} ev=cake from='{}' to='{}' why={} hop={} golems={},{},{},{},{} virt={}", bot.name, bot.guid,
 	                kRaid[std::min(from, 4)].site.name, kRaid[to].site.name, why, s_cakeLure.runs[bot.guid].cityHops, s_ev.golems[0], s_ev.golems[1],
 	                s_ev.golems[2], s_ev.golems[3], s_ev.golems[4], run.virt ? 1 : 0);
 	castLog(bot, fmt::format("EVENT: no golems left here, going to {}", kRaid[to].site.name));
@@ -5124,7 +5124,7 @@ void BotEngine::eventLureEnd(BotState &bot, EventRun &run, bool success, const c
 			L.skip.push_back(L.golemId);
 		}
 	}
-	g_logger().info("[EVENT] lure {} bot='{}' guid={} city='{}' reason={} sec={} phase={} golem={} golemAt=({},{},{}) golemField={} bot=({},{},{}) "
+	botlog::debug("[EVENT] lure {} bot='{}' guid={} city='{}' reason={} sec={} phase={} golem={} golemAt=({},{},{}) golemField={} bot=({},{},{}) "
 	                "stand=({},{},{}) via=({},{},{}) moves={} kv={}->{} lures={} fails={}",
 	                success ? "success" : "fail", bot.name, bot.guid, kRaid[ci].site.name, reason, L.startMs ? (now - L.startMs) / 1000 : 0,
 	                cakeLurePhaseName(L.phase), L.golemId, L.golemPos.x, L.golemPos.y, L.golemPos.z, field.at(toPt(L.golemPos)), bot.currentPos.x,
@@ -5192,7 +5192,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			mark("push");
 			if (!L.pushLogged) {
 				L.pushLogged = true;
-				g_logger().info("[EVENT] lure push bot='{}' guid={} city='{}' golem={} at=({},{},{}) cell=({},{},{}) why={}", bot.name, bot.guid,
+				botlog::debug("[EVENT] lure push bot='{}' guid={} city='{}' golem={} at=({},{},{}) cell=({},{},{}) why={}", bot.name, bot.guid,
 				                kRaid[ci].site.name, L.golemId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, cell.x, cell.y, cell.z, why);
 			}
 			return true;
@@ -5252,7 +5252,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			L.clearMs = now;
 			cl.clears++;
 			mark("clear");
-			g_logger().info("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' monster='{}' id={} at=({},{},{}) bot=({},{},{}) golem={} why={} result=attack", bot.name, bot.guid,
+			botlog::debug("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' monster='{}' id={} at=({},{},{}) bot=({},{},{}) golem={} why={} result=attack", bot.name, bot.guid,
 			                kRaid[ci].site.name, m->getName(), m->getID(), c.p.x, c.p.y, c.p.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, L.golemId, why);
 			return true;
 		}
@@ -5263,7 +5263,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		const auto cc = g_game().getCreatureByID(L.clearId);
 		const bool dead = !cc || cc->isRemoved() || cc->getHealth() <= 0;
 		if (dead || now - L.clearMs > 6000) {
-			g_logger().info("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' id={} result={} ms={}", bot.name, bot.guid, kRaid[ci].site.name, L.clearId,
+			botlog::debug("[EVENT] lure clear-blocker bot='{}' guid={} city='{}' id={} result={} ms={}", bot.name, bot.guid, kRaid[ci].site.name, L.clearId,
 			                dead ? "killed" : "timeout", now - L.clearMs);
 			if (const auto at = player->getAttackedCreature(); at && at->getID() == L.clearId) {
 				eventStopAttack(bot, player);
@@ -5400,7 +5400,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		s_cakeLure.claim[L.golemId] = bot.guid;
 		cl.starts++;
 		const auto t = best->getAttackedCreature();
-		g_logger().info("[EVENT] lure start bot='{}' guid={} city='{}' golem={} at=({},{},{}) dist={} golemField={} botField={} target={} score={} skippedCloser={} share={}% machine=({},{},{})",
+		botlog::debug("[EVENT] lure start bot='{}' guid={} city='{}' golem={} at=({},{},{}) dist={} golemField={} botField={} target={} score={} skippedCloser={} share={}% machine=({},{},{})",
 		                bot.name, bot.guid, kRaid[ci].site.name, L.golemId, L.golemPos.x, L.golemPos.y, L.golemPos.z, evCheb(L.golemPos, bot.currentPos),
 		                L.bestField, field.at(toPt(bot.currentPos)), !t ? "none" : (t == player ? "self" : "other"), bestScore, skippedCloser, s_cakeLure.sharePct,
 		                cl.machine.front().x, cl.machine.front().y, cl.machine.front().z);
@@ -5429,7 +5429,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		if (!lured && corpse) {
 			cl.killed++;
 		}
-		g_logger().info("[EVENT] lure gone bot='{}' guid={} city='{}' golem={} at=({},{},{}) nearMachine={} corpse={} lastHp={}% kv={}->{} verdict={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] lure gone bot='{}' guid={} city='{}' golem={} at=({},{},{}) nearMachine={} corpse={} lastHp={}% kv={}->{} verdict={}", bot.name, bot.guid,
 		                kRaid[ci].site.name, L.golemId, L.golemPos.x, L.golemPos.y, L.golemPos.z, nearMachine, corpse ? 1 : 0, L.lastHpPct, L.kvAtStart, kvNow,
 		                lured ? (nearMachine > 2 ? "extracted_far" : "extracted") : (corpse ? "killed" : "vanished"));
 		eventLureEnd(bot, run, lured, lured ? "extracted" : (L.phase == CakeLurePhase::AGGRO ? "gone_before_aggro" : (corpse ? "golem_killed" : "golem_gone")));
@@ -5448,7 +5448,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 	}
 	if (now >= L.nextLogMs) {
 		L.nextLogMs = now + 10000;
-		g_logger().info("[EVENT] lure progress bot='{}' guid={} city='{}' phase={} sec={} golem=({},{},{}) golemField={} botField={} dist={} onUs={} "
+		botlog::debug("[EVENT] lure progress bot='{}' guid={} city='{}' phase={} sec={} golem=({},{},{}) golemField={} botField={} dist={} onUs={} "
 		                "stand=({},{},{}) moves={}",
 		                bot.name, bot.guid, kRaid[ci].site.name, cakeLurePhaseName(L.phase), (now - L.startMs) / 1000, L.golemPos.x, L.golemPos.y,
 		                L.golemPos.z, gf, bf, dist, onUs ? 1 : 0, L.stand.x, L.stand.y, L.stand.z, L.planMoves);
@@ -5472,7 +5472,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			cause = fmt::format("lurer_{}", stale ? "stale_walk" : L.lastMove);
 		}
 		cl.lostWhy[cause]++;
-		g_logger().info("[EVENT] lure lostwhy bot='{}' guid={} city='{}' golem={} cause={} phase={} sec={} dist={} lastMove={} moveAgo={}ms gap={}ms untick={} "
+		botlog::debug("[EVENT] lure lostwhy bot='{}' guid={} city='{}' golem={} cause={} phase={} sec={} dist={} lastMove={} moveAgo={}ms gap={}ms untick={} "
 		                "handoffAgo={}ms closeAgo={}ms botMoved={} golemMoved={} walking={} onUs={} golemField={} botField={}",
 		                bot.name, bot.guid, kRaid[ci].site.name, L.golemId, cause, cakeLurePhaseName(L.phase), (now - L.startMs) / 1000, dist, L.lastMove,
 		                L.lastMoveMs ? now - L.lastMoveMs : -1, gap, L.untickWhy, L.handoffMs ? now - L.handoffMs : -1, L.closeMs ? now - L.closeMs : -1,
@@ -5493,7 +5493,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		}
 		walking = false;
 		cl.leashStops++;
-		g_logger().info("[EVENT] lure leash bot='{}' guid={} city='{}' golem={} phase={} dist={} startDist={} lastMove={} moveAgo={}ms", bot.name, bot.guid,
+		botlog::debug("[EVENT] lure leash bot='{}' guid={} city='{}' golem={} phase={} dist={} startDist={} lastMove={} moveAgo={}ms", bot.name, bot.guid,
 		                kRaid[ci].site.name, L.golemId, cakeLurePhaseName(L.phase), dist, L.walkStartDist, L.lastMove, now - L.lastMoveMs);
 		L.walkStartDist = dist; // a new walk from here is judged from here
 	}
@@ -5553,7 +5553,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		L.bestField = bestF;
 		lureTelemetryReset(L, "narrow", now, false, evCheb(L.golemPos, bot.currentPos));
 		cl.narrow++;
-		g_logger().info("[EVENT] lure narrow bot='{}' guid={} city='{}' why={} keep={} dropped=1 width={} old={} oldAt=({},{},{}) oldDist={} new={} newAt=({},{},{}) newField={}",
+		botlog::debug("[EVENT] lure narrow bot='{}' guid={} city='{}' why={} keep={} dropped=1 width={} old={} oldAt=({},{},{}) oldDist={} new={} newAt=({},{},{}) newField={}",
 		                bot.name, bot.guid, kRaid[ci].site.name, why, keep, width, oldId, oldPos.x, oldPos.y, oldPos.z, evCheb(oldPos, bot.currentPos), L.golemId,
 		                L.golemPos.x, L.golemPos.y, L.golemPos.z, bestF);
 		return true;
@@ -5566,7 +5566,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 			L.phase = CakeLurePhase::DRAG;
 			L.phaseMs = L.progressMs = now;
 			cl.aggro++;
-			g_logger().info("[EVENT] lure aggro bot='{}' guid={} city='{}' golem={} sec={} dist={} golemField={} how={}", bot.name, bot.guid, kRaid[ci].site.name,
+			botlog::debug("[EVENT] lure aggro bot='{}' guid={} city='{}' golem={} sec={} dist={} golemField={} how={}", bot.name, bot.guid, kRaid[ci].site.name,
 			                L.golemId, (now - L.startMs) / 1000, dist, gf, byBlock ? "block" : "near");
 			L.via = {};
 		} else {
@@ -5604,14 +5604,14 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				&& thief->getPosition().z == L.golemPos.z && evCheb(thief->getPosition(), L.golemPos) <= LURE_HANDOFF_DIST;
 			if (lurer && tl->second.phase == CakeLurePhase::NONE && trun->second.site == run.site && trun->second.phase == Phase::PERFORM && !tFree && firstLost) {
 				cl.handoffRefused++;
-				g_logger().info("[EVENT] lure handoffRefused bot='{}' guid={} to={} city='{}' golem={} thiefDist={} thiefState={}", bot.name, bot.guid, thiefGuid,
+				botlog::debug("[EVENT] lure handoffRefused bot='{}' guid={} to={} city='{}' golem={} thiefDist={} thiefState={}", bot.name, bot.guid, thiefGuid,
 				                kRaid[ci].site.name, L.golemId, evCheb(thief->getPosition(), L.golemPos), tb ? botStateName(tb->state) : "?");
 			}
 			if (lurer && tFree && tl->second.phase == CakeLurePhase::NONE && trun->second.site == run.site && trun->second.phase == Phase::PERFORM) {
 				auto &T = tl->second;
 				const uint32_t gid = L.golemId;
 				cl.handoffs++;
-				g_logger().info("[EVENT] lure handoff bot='{}' guid={} to={} city='{}' golem={} at=({},{},{}) golemField={} sec={}", bot.name, bot.guid, thiefGuid,
+				botlog::debug("[EVENT] lure handoff bot='{}' guid={} to={} city='{}' golem={} at=({},{},{}) golemField={} sec={}", bot.name, bot.guid, thiefGuid,
 				                kRaid[ci].site.name, gid, L.golemPos.x, L.golemPos.y, L.golemPos.z, gf, (now - L.startMs) / 1000);
 				cl.lostTo["handoff"]++;
 				eventLureEnd(bot, run, false, "handoff"); // erases our claim and resets L
@@ -5652,7 +5652,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		}
 		if (now - L.lostSinceMs > LURE_LOST_MS) {
 			cl.lostTo[L.lostKind]++;
-			g_logger().info("[EVENT] lure lost bot='{}' guid={} city='{}' golem={} to={} thiefDist={} now={} dist={} golemField={} botField={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] lure lost bot='{}' guid={} city='{}' golem={} to={} thiefDist={} now={} dist={} golemField={} botField={}", bot.name, bot.guid,
 			                kRaid[ci].site.name, L.golemId, L.lostKind, L.lostThiefDist, kind, dist, gf, bf);
 			eventLureEnd(bot, run, false, "lost_aggro");
 			return;
@@ -5690,7 +5690,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 		if (gf <= LURE_DANCE_FIELD || toMachine <= 4) {
 			L.phase = CakeLurePhase::DANCE;
 			L.phaseMs = now;
-			g_logger().info("[EVENT] lure dance bot='{}' guid={} city='{}' golem=({},{},{}) golemField={} sec={}", bot.name, bot.guid, kRaid[ci].site.name,
+			botlog::debug("[EVENT] lure dance bot='{}' guid={} city='{}' golem=({},{},{}) golemField={} sec={}", bot.name, bot.guid, kRaid[ci].site.name,
 			                L.golemPos.x, L.golemPos.y, L.golemPos.z, gf, (now - L.startMs) / 1000);
 		} else {
 			if (walking) {
@@ -5717,7 +5717,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 				    && botevent::cake::passTile(field, toPt(L.golemPos), toPt(bot.currentPos), stand, nx)) {
 					// The golem stands between us and the machine: walk round it.
 					cl.passes++;
-					g_logger().info("[EVENT] lure pass bot='{}' guid={} city='{}' golem=({},{},{}) golemField={} botField={} to=({},{},{}) toField={}", bot.name, bot.guid,
+					botlog::debug("[EVENT] lure pass bot='{}' guid={} city='{}' golem=({},{},{}) golemField={} botField={} to=({},{},{}) toField={}", bot.name, bot.guid,
 					                kRaid[ci].site.name, L.golemPos.x, L.golemPos.y, L.golemPos.z, gf, bf, nx.x, nx.y, nx.z, field.at(nx));
 					mark("pass");
 					if (!stepTo(toPos(nx))) {
@@ -5737,7 +5737,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 					// Boxed in by a pack: take the lowest free tile even uphill (camera arm: free=1 golems=6).
 					L.lastEscapeMs = now;
 					cl.escapes++;
-					g_logger().info("[EVENT] lure escape bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemField={} to=({},{},{}) toField={}", bot.name, bot.guid,
+					botlog::debug("[EVENT] lure escape bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemField={} to=({},{},{}) toField={}", bot.name, bot.guid,
 					                kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bf, gf, nx.x, nx.y, nx.z, field.at(nx));
 					mark("escape");
 					stepTo(toPos(nx));
@@ -5764,7 +5764,7 @@ void BotEngine::eventLure(BotState &bot, EventRun &run, const std::shared_ptr<Pl
 							}
 						}
 					}
-					g_logger().info("[EVENT] lure boxed bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemField={} free={} golems={} players={} walls={}", bot.name,
+					botlog::debug("[EVENT] lure boxed bot='{}' guid={} city='{}' at=({},{},{}) botField={} golemField={} free={} golems={} players={} walls={}", bot.name,
 					                bot.guid, kRaid[ci].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bf, gf, freeN, golems, players, walls);
 				}
 			}
@@ -5864,7 +5864,7 @@ bool BotEngine::eventMarkExitIsle(BotState &bot, EventRun &run) {
 		t.walk++;
 		eventWalkTo(bot, run, legStart);
 		run.phase = Phase::APPROACH;
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev=cake leg=walk-out to=({},{},{}) try={} why=mark to='{}'", bot.name, bot.guid, legStart.x, legStart.y,
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev=cake leg=walk-out to=({},{},{}) try={} why=mark to='{}'", bot.name, bot.guid, legStart.x, legStart.y,
 		                legStart.z, t.walk, markSiteName(run.site));
 		return true;
 	}
@@ -5895,7 +5895,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			s_ev.markIsle++;
 			run.markSteps++;
 			s_ev.markTripSec.push_back(tripSec);
-			g_logger().info("[EVENT] mark step bot='{}' guid={} kind=isle tile=({},{},{}) visited={} tripSec={} tries={}", bot.name, bot.guid, bot.currentPos.x,
+			botlog::debug("[EVENT] mark step bot='{}' guid={} kind=isle tile=({},{},{}) visited={} tripSec={} tries={}", bot.name, bot.guid, bot.currentPos.x,
 			                bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(e.visited), tripSec, run.markStepTries);
 			castLog(bot, "EVENT: stepped on the cake base (mark on)");
 			run.markStepTries = 0;
@@ -5911,7 +5911,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			s_ev.markCity[i]++;
 			run.markSteps++;
 			s_ev.markTripSec.push_back(tripSec);
-			g_logger().info("[EVENT] mark step bot='{}' guid={} kind=machine city={} tile=({},{},{}) visited={}->{} ({}) tripSec={} tries={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] mark step bot='{}' guid={} kind=machine city={} tile=({},{},{}) visited={}->{} ({}) tripSec={} tries={}", bot.name, bot.guid,
 			                kMarkCity[i], bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(run.markVisitedPrev),
 			                botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), tripSec, run.markStepTries);
 			castLog(bot, fmt::format("EVENT: {} machine fed ({}/5)", kMarkCity[i], botevent::cake::markVisitedCount(e.visited)));
@@ -5946,7 +5946,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
 		if (d.act != Act::WAIT) {
-			g_logger().info("[EVENT] act bot='{}' guid={} ev=cake act={} why={} goal={} city={} visited={} armed={} site='{}' at=({},{},{})", bot.name, bot.guid,
+			botlog::debug("[EVENT] act bot='{}' guid={} ev=cake act={} why={} goal={} city={} visited={} armed={} site='{}' at=({},{},{})", bot.name, bot.guid,
 			                run.lastAct, d.why, botevent::markGoalName(mn.goal), mn.city >= 0 ? kMarkCity[mn.city] : "-",
 			                botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0, markSiteName(run.site), bot.currentPos.x, bot.currentPos.y,
 			                bot.currentPos.z);
@@ -5955,7 +5955,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 
 	auto markFail = [&](const char* why) {
 		s_ev.markFails[why]++;
-		g_logger().info("[EVENT] mark fail bot='{}' guid={} goal={} site='{}' reason={} tries={} tile=({},{},{}) at=({},{},{}) visited={} armed={}", bot.name,
+		botlog::debug("[EVENT] mark fail bot='{}' guid={} goal={} site='{}' reason={} tries={} tile=({},{},{}) at=({},{},{}) visited={} armed={}", bot.name,
 		                bot.guid, botevent::markGoalName(mn.goal), markSiteName(run.site), why, run.markStepTries, run.markTile.x, run.markTile.y,
 		                run.markTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0);
 		castLog(bot, fmt::format("EVENT: errand step failed ({})", why));
@@ -5980,7 +5980,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 								run.markStepOff++;
 								goTo(bot, p, 0);
 								run.nextActMs = now + 900;
-								g_logger().info("[EVENT] mark stepoff bot='{}' guid={} from=({},{},{}) to=({},{},{}) why={}", bot.name, bot.guid, bot.currentPos.x,
+								botlog::debug("[EVENT] mark stepoff bot='{}' guid={} from=({},{},{}) to=({},{},{}) why={}", bot.name, bot.guid, bot.currentPos.x,
 								                bot.currentPos.y, bot.currentPos.z, p.x, p.y, p.z, d.why);
 								return true;
 							}
@@ -5993,7 +5993,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			run.leaveTries = {};
 			run.virtArriveMs = 0;
 			run.talkStep = 0;
-			g_logger().info("[EVENT] leave bot='{}' guid={} ev=cake stage=3 reason={} sec={} steps={} visited={} armed={} item={} cupcake={} hp={}%", bot.name,
+			botlog::debug("[EVENT] leave bot='{}' guid={} ev=cake stage=3 reason={} sec={} steps={} visited={} armed={} item={} cupcake={} hp={}%", bot.name,
 			                bot.guid, d.why, (now - run.joinedMs) / 1000, run.markSteps, botevent::cake::markVisitedCount(e.visited), e.armed ? 1 : 0,
 			                e.item ? 1 : 0, e.cupcake ? 1 : 0, hpPct);
 			return true;
@@ -6009,7 +6009,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			run.markTile = {};
 			run.markBusyMs = 0;
 			s_ev.markGos++;
-			g_logger().info("[EVENT] mark go bot='{}' guid={} from='{}' to='{}' goal={} visited={}({}) armed={} at=({},{},{}) leftSec={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] mark go bot='{}' guid={} from='{}' to='{}' goal={} visited={}({}) armed={} at=({},{},{}) leftSec={}", bot.name, bot.guid,
 			                markSiteName(from), markSiteName(goalSite), botevent::markGoalName(mn.goal), botevent::cake::markVisitedCount(e.visited),
 			                markVisitedStr(e.visited), e.armed ? 1 : 0, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, c.performLeftMs / 1000);
 			castLog(bot, fmt::format("EVENT: errand -> {}", markSiteName(goalSite)));
@@ -6035,7 +6035,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 				return true;
 			}
 			if (run.markTile.x != 0 && now - run.markStepMs > MARK_STEP_WALK_MS) {
-				g_logger().info("[EVENT] mark retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.markTile.x,
+				botlog::debug("[EVENT] mark retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.markTile.x,
 				                run.markTile.y, run.markTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.markStepTries + 1);
 				run.markTile = {};
 				if (++run.markStepTries > MARK_STEP_TRIES) {
@@ -6075,7 +6075,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 							who += fmt::format("{}({},{})={}{};", who.empty() ? "" : " ", p.x, p.y, cr ? cr->getName() : "-",
 							                   cr && cr->getPlayer() ? (isEventRunning(cr->getPlayer()->getGUID()) ? "[event]" : "[noevent]") : "");
 						}
-						g_logger().info("[EVENT] mark busy bot='{}' guid={} holders={}", bot.name, bot.guid, who);
+						botlog::debug("[EVENT] mark busy bot='{}' guid={} holders={}", bot.name, bot.guid, who);
 						markFail("tile_busy");
 					}
 					return true;
@@ -6131,7 +6131,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 				for (const auto &l : run.markLines) {
 					said += said.empty() ? l : "," + l;
 				}
-				g_logger().info("[EVENT] mark talk bot='{}' guid={} kind={} lines=hi,{} brutusDist={}", bot.name, bot.guid, run.markTalkReward ? "reward" : "help",
+				botlog::debug("[EVENT] mark talk bot='{}' guid={} kind={} lines=hi,{} brutusDist={}", bot.name, bot.guid, run.markTalkReward ? "reward" : "help",
 				                said, evCheb(bp, bot.currentPos));
 				return true;
 			}
@@ -6147,7 +6147,7 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			const auto after = errandRead(bot.guid, player, 0);
 			if (!run.markTalkReward) {
 				s_ev.markHelps++;
-				g_logger().info("[EVENT] mark help bot='{}' guid={} started={}", bot.name, bot.guid, after.started ? 1 : 0);
+				botlog::debug("[EVENT] mark help bot='{}' guid={} started={}", bot.name, bot.guid, after.started ? 1 : 0);
 				return true;
 			}
 			const bool gotItem = after.item && !(run.heldBeforeTalk & 1);
@@ -6158,11 +6158,11 @@ bool BotEngine::eventMarkPerform(BotState &bot, EventRun &run, const std::shared
 			for (const auto &l : run.markLines) {
 				said += said.empty() ? l : "," + l;
 			}
-			g_logger().info("[EVENT] mark reward bot='{}' guid={} said={} gotItem={} gotCupcake={} item={} cupcake={}", bot.name, bot.guid, said, gotItem ? 1 : 0,
+			botlog::debug("[EVENT] mark reward bot='{}' guid={} said={} gotItem={} gotCupcake={} item={} cupcake={}", bot.name, bot.guid, said, gotItem ? 1 : 0,
 			                gotCup ? 1 : 0, after.item ? 1 : 0, after.cupcake ? 1 : 0);
 			if (after.item && after.cupcake) {
 				s_ev.markDone++;
-				g_logger().info("[EVENT] mark done bot='{}' guid={} visited=5 runSec={} runSteps={}", bot.name, bot.guid, (now - run.joinedMs) / 1000, run.markSteps);
+				botlog::debug("[EVENT] mark done bot='{}' guid={} visited=5 runSec={} runSteps={}", bot.name, bot.guid, (now - run.joinedMs) / 1000, run.markSteps);
 				castLog(bot, "EVENT: Brutus' errand done, reward taken");
 			} else if (++run.markTalkTries >= 2) {
 				markFail("reward_refused");
@@ -6204,7 +6204,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 			s_ev.lbByBasin[static_cast<size_t>(i)]++;
 			s_ev.lbTripSec.push_back(tripSec);
 			run.lbLit++;
-			g_logger().info("[EVENT] lb lit bot='{}' guid={} basin={} at=({},{},{}) tripSec={} uses={} lit={}/10 ({}) worldMinLeft={}", bot.name, bot.guid, i + 1,
+			botlog::debug("[EVENT] lb lit bot='{}' guid={} basin={} at=({},{},{}) tripSec={} uses={} lit={}/10 ({}) worldMinLeft={}", bot.name, bot.guid, i + 1,
 			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, tripSec, run.lbTries, botevent::lightbearer::bits(p.s.litMask),
 			                lbMaskStr(p.s.litMask), lbMinutesLeft(i, nowTs));
 			castLog(bot, fmt::format("EVENT: basin {} lit ({}/10)", i + 1, botevent::lightbearer::bits(p.s.litMask)));
@@ -6216,7 +6216,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 		if (p.s.hasTorch && !run.lbTorchPrev) {
 			s_ev.lbTorches++;
 			s_ev.lbTripSec.push_back(tripSec);
-			g_logger().info("[EVENT] lb torch bot='{}' guid={} given={} tripSec={} talks={}", bot.name, bot.guid, p.s.torchGiven ? 1 : 0, tripSec, run.lbTalkTries);
+			botlog::debug("[EVENT] lb torch bot='{}' guid={} given={} tripSec={} talks={}", bot.name, bot.guid, p.s.torchGiven ? 1 : 0, tripSec, run.lbTalkTries);
 			castLog(bot, "EVENT: got a magical torch from Lucius");
 			run.lbLegMs = now;
 		}
@@ -6242,7 +6242,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
 		if (d.act != Act::WAIT) {
-			g_logger().info("[EVENT] act bot='{}' guid={} ev=lightbearer act={} why={} goal={} basin={} torch={} lit={} skip={} site='{}' at=({},{},{})", bot.name,
+			botlog::debug("[EVENT] act bot='{}' guid={} ev=lightbearer act={} why={} goal={} basin={} torch={} lit={} skip={} site='{}' at=({},{},{})", bot.name,
 			                bot.guid, run.lastAct, d.why, botevent::lbGoalName(n.goal), n.basin + 1, p.s.hasTorch ? 1 : 0, lbMaskStr(p.s.litMask),
 			                lbMaskStr(run.lbSkip), kLbSite[run.site].site.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		}
@@ -6252,7 +6252,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 	auto lbFail = [&](const char* why) {
 		s_ev.lbFails[why]++;
 		const int8_t core = kLbSite[run.site].core;
-		g_logger().info("[EVENT] lb fail bot='{}' guid={} site='{}' basin={} reason={} uses={} reachTries={} tile=({},{},{}) at=({},{},{}) lit={} torch={}", bot.name,
+		botlog::debug("[EVENT] lb fail bot='{}' guid={} site='{}' basin={} reason={} uses={} reachTries={} tile=({},{},{}) at=({},{},{}) lit={} torch={}", bot.name,
 		                bot.guid, kLbSite[run.site].site.name, core + 1, why, run.lbTries, run.lbReachTries, run.lbTile.x, run.lbTile.y, run.lbTile.z,
 		                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, lbMaskStr(p.s.litMask), p.s.hasTorch ? 1 : 0);
 		castLog(bot, fmt::format("EVENT: {} failed ({})", kLbSite[run.site].site.name, why));
@@ -6279,7 +6279,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 			run.leaveTries = {};
 			run.virtArriveMs = 0;
 			run.talkStep = 0;
-			g_logger().info("[EVENT] leave bot='{}' guid={} ev=lightbearer reason={} sec={} litRun={} lit={}/10 ({}) skip={} torch={} hp={}%", bot.name, bot.guid,
+			botlog::debug("[EVENT] leave bot='{}' guid={} ev=lightbearer reason={} sec={} litRun={} lit={}/10 ({}) skip={} torch={} hp={}%", bot.name, bot.guid,
 			                d.why, (now - run.joinedMs) / 1000, run.lbLit, botevent::lightbearer::bits(p.s.litMask), lbMaskStr(p.s.litMask),
 			                lbMaskStr(run.lbSkip), p.s.hasTorch ? 1 : 0, hpPct);
 			return true;
@@ -6297,7 +6297,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 			run.lbBusyMs = 0;
 			run.lbLegMs = now;
 			s_ev.lbGos++;
-			g_logger().info("[EVENT] lb go bot='{}' guid={} from='{}' to='{}' goal={} basin={} basinMinLeft={} torch={} lit={} at=({},{},{}) leftSec={}", bot.name,
+			botlog::debug("[EVENT] lb go bot='{}' guid={} from='{}' to='{}' goal={} basin={} basinMinLeft={} torch={} lit={} at=({},{},{}) leftSec={}", bot.name,
 			                bot.guid, kLbSite[from].site.name, kLbSite[goalSite].site.name, botevent::lbGoalName(n.goal), n.basin + 1,
 			                n.basin >= 0 ? lbMinutesLeft(n.basin, nowTs) : -1, p.s.hasTorch ? 1 : 0, lbMaskStr(p.s.litMask), bot.currentPos.x,
 			                bot.currentPos.y, bot.currentPos.z, c.performLeftMs / 1000);
@@ -6336,7 +6336,7 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 				run.lbTalkMs = now;
 				run.nextActMs = now + uniform_random(1800, 2600);
 				s_ev.lbTalks++;
-				g_logger().info("[EVENT] lb talk bot='{}' guid={} lines=hi,mission,yes luciusDist={} torchGiven={}", bot.name, bot.guid, evCheb(lp, bot.currentPos),
+				botlog::debug("[EVENT] lb talk bot='{}' guid={} lines=hi,mission,yes luciusDist={} torchGiven={}", bot.name, bot.guid, evCheb(lp, bot.currentPos),
 				                p.s.torchGiven ? 1 : 0);
 				return true;
 			}
@@ -6404,12 +6404,12 @@ bool BotEngine::eventLbPerform(BotState &bot, EventRun &run, const std::shared_p
 				run.lbDirty = true;
 				run.nextActMs = now + 700;
 				s_ev.lbUses++;
-				g_logger().info("[EVENT] lb use bot='{}' guid={} basin={} '{}' ok={} try={} stack={} at=({},{},{}) worldMinLeft={}", bot.name, bot.guid, ls.core + 1,
+				botlog::debug("[EVENT] lb use bot='{}' guid={} basin={} '{}' ok={} try={} stack={} at=({},{},{}) worldMinLeft={}", bot.name, bot.guid, ls.core + 1,
 				                ls.site.name, ok ? 1 : 0, run.lbTries, sp, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, lbMinutesLeft(ls.core, nowTs));
 				return true;
 			}
 			if (run.lbTile.x != 0 && now - run.lbTileMs > LB_REACH_MS) {
-				g_logger().info("[EVENT] lb retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.lbTile.x,
+				botlog::debug("[EVENT] lb retry bot='{}' guid={} why=unreachable tile=({},{},{}) at=({},{},{}) tries={}", bot.name, bot.guid, run.lbTile.x,
 				                run.lbTile.y, run.lbTile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.lbReachTries + 1);
 				run.lbTile = {};
 				if (++run.lbReachTries >= LB_TRIES) {
@@ -6480,7 +6480,7 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 		s_xmas.presents++;
 		s_xmas.presentsBy[si]++;
 		s_xmas.santaTripSec.push_back(tripSec);
-		g_logger().info("[EVENT] santa present bot='{}' guid={} santa='{}' tripSec={} talks={} bag={} occ={} at=({},{},{})", bot.name, bot.guid, sc.city, tripSec,
+		botlog::debug("[EVENT] santa present bot='{}' guid={} santa='{}' tripSec={} talks={} bag={} occ={} at=({},{},{})", bot.name, bot.guid, sc.city, tripSec,
 		                run.santaTalkTries, player->getItemTypeCount(6510), s_xmas.occ, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		castLog(bot, fmt::format("EVENT: Santa Claus in {} gave me a present", sc.city));
 	}
@@ -6517,7 +6517,7 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 	if (run.lastAct != botevent::actName(d.act)) {
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
-		g_logger().info("[EVENT] act bot='{}' guid={} ev=santa act={} why={} santa='{}' found={} dist={} claimed={} at=({},{},{})", bot.name, bot.guid, run.lastAct, d.why,
+		botlog::debug("[EVENT] act bot='{}' guid={} ev=santa act={} why={} santa='{}' found={} dist={} claimed={} at=({},{},{})", bot.name, bot.guid, run.lastAct, d.why,
 		                sc.city, santa ? 1 : 0, sp.z == bot.currentPos.z ? evCheb(sp, bot.currentPos) : -1, claimed ? 1 : 0, bot.currentPos.x, bot.currentPos.y,
 		                bot.currentPos.z);
 	}
@@ -6527,12 +6527,12 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 		run.leaveTries = {};
 		run.virtArriveMs = 0;
 		run.talkStep = 0;
-		g_logger().info("[EVENT] leave bot='{}' guid={} ev=santa reason={} santa='{}' sec={} claimed={} talks={} hp={}%", bot.name, bot.guid, why, sc.city,
+		botlog::debug("[EVENT] leave bot='{}' guid={} ev=santa reason={} santa='{}' sec={} claimed={} talks={} hp={}%", bot.name, bot.guid, why, sc.city,
 		                (now - run.joinedMs) / 1000, claimed ? 1 : 0, run.santaTalkTries, hpPct);
 	};
 	auto fail = [&](const char* why) {
 		s_xmas.santaFails[why]++;
-		g_logger().info("[EVENT] santa fail bot='{}' guid={} santa='{}' reason={} talks={} found={} at=({},{},{})", bot.name, bot.guid, sc.city, why, run.santaTalkTries,
+		botlog::debug("[EVENT] santa fail bot='{}' guid={} santa='{}' reason={} talks={} found={} at=({},{},{})", bot.name, bot.guid, sc.city, why, run.santaTalkTries,
 		                santa ? 1 : 0, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		castLog(bot, fmt::format("EVENT: no present from Santa in {} ({})", sc.city, why));
 		leave(why);
@@ -6575,7 +6575,7 @@ bool BotEngine::eventSantaPerform(BotState &bot, EventRun &run, const std::share
 				run.santaTalkTries++;
 				s_xmas.santaTalks++;
 				run.nextActMs = now + uniform_random(1800, 2600);
-				g_logger().info("[EVENT] santa talk bot='{}' guid={} santa='{}' lines=hi,present,bye dist={} try={}", bot.name, bot.guid, sc.city, evCheb(sp, bot.currentPos),
+				botlog::debug("[EVENT] santa talk bot='{}' guid={} santa='{}' lines=hi,present,bye dist={} try={}", bot.name, bot.guid, sc.city, evCheb(sp, bot.currentPos),
 				                run.santaTalkTries);
 				return true;
 			}
@@ -6710,7 +6710,7 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		applyBotAvoidTiles();
 	}
 	if (orWas != s_od.orKvActive || tentWas != s_od.tent || cauldronWas != s_od.cauldron || cauldronPosWas != s_od.cauldronPos) {
-		g_logger().info("[EVENT] orcsoberfest world kv={} active={} tent={} cauldron={} '{}' at=({},{},{}) islandLive={} orgersLive={} avoid={}", s_od.orKvFound ? 1 : 0,
+		botlog::debug("[EVENT] orcsoberfest world kv={} active={} tent={} cauldron={} '{}' at=({},{},{}) islandLive={} orgersLive={} avoid={}", s_od.orKvFound ? 1 : 0,
 		                s_od.orKvActive ? 1 : 0, s_od.tent ? 1 : 0, s_od.cauldron, s_od.cauldron >= 0 ? kOrTowns[s_od.cauldron].name : "-", s_od.cauldronPos.x,
 		                s_od.cauldronPos.y, s_od.cauldronPos.z, s_od.islandLive, s_od.orgersLive, s_odAvoid.size());
 	}
@@ -6744,7 +6744,7 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		const int32_t wakesWas = s_od.dvWakes;
 		s_od.dvWakes = static_cast<int32_t>(num("wakes"));
 		if (s_od.dvWakes != wakesWas) {
-			g_logger().info("[EVENT] devovorga wakes {} -> {} stage={}", wakesWas, s_od.dvWakes, num("stage"));
+			botlog::debug("[EVENT] devovorga wakes {} -> {} stage={}", wakesWas, s_od.dvWakes, num("stage"));
 		}
 		const auto it = m.find("sub");
 		s_od.dvSub = it != m.end() && it->second ? it->second->get<StringType>() : std::string();
@@ -6763,7 +6763,7 @@ void BotEngine::eventOdWorldTick(int64_t nowMs) {
 		}
 	}
 	if (dvWas != s_od.dvKvActive || openWas != odPortalsOpen() || rewardWas != odRewardOpen() || stageWas != s_od.dvStage) {
-		g_logger().info("[EVENT] devovorga world kv={} active={} world={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} rewardLeft={}s portals={} reward={}",
+		botlog::debug("[EVENT] devovorga world kv={} active={} world={} occ={} stage={} rumbled={} s2done={} sub='{}' result={} rewardLeft={}s portals={} reward={}",
 		                s_od.dvKvFound ? 1 : 0, s_od.dvKvActive ? 1 : 0, s_od.dvWorld ? 1 : 0, s_od.dvOcc, s_od.dvStage, s_od.dvRumbled ? 1 : 0,
 		                s_od.dvS2done ? 1 : 0, s_od.dvSub, s_od.dvResult, std::max<int64_t>(0, s_od.dvRewardUntil - static_cast<int64_t>(std::time(nullptr))),
 		                odPortalsOpen() ? 1 : 0, odRewardOpen() ? 1 : 0);
@@ -6835,7 +6835,7 @@ bool BotEngine::eventOdJoinGate(BotState &bot, EventId ev, const std::shared_ptr
 		} else if (odRealIn(kFtLobbyBox, &who) + odRealIn(kFtArena, &who) > 0) {
 			s_od.joinFeastReal++;
 			in.limitReached = true;
-			g_logger().info("[EVENT] lane skip bot='{}' guid={} ev=orcs_feast real='{}' where=lobby_or_arena", bot.name, bot.guid, who);
+			botlog::debug("[EVENT] lane skip bot='{}' guid={} ev=orcs_feast real='{}' where=lobby_or_arena", bot.name, bot.guid, who);
 		}
 	}
 	return true;
@@ -6852,7 +6852,7 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		run.site = static_cast<uint8_t>(s_od.cauldron);
 		s_od.schnJoin[run.site]++;
 		run.odPoints = odPoints(player);
-		g_logger().info("[EVENT] schnitzel start bot='{}' guid={} town='{}' cauldron=({},{},{}) points={} knownSec={} leg={} lvl={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] schnitzel start bot='{}' guid={} town='{}' cauldron=({},{},{}) points={} knownSec={} leg={} lvl={}", bot.name, bot.guid,
 		                kOrTowns[run.site].name, s_od.cauldronPos.x, s_od.cauldronPos.y, s_od.cauldronPos.z, run.odPoints, (OTSYS_TIME() - s_od.cauldronSinceMs) / 1000,
 		                kOrTowns[run.site].leg, level);
 		return true;
@@ -6882,7 +6882,7 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		}
 		run.site = static_cast<uint8_t>(pick);
 		s_od.incJoin[run.site]++;
-		g_logger().info("[EVENT] devo start bot='{}' guid={} lvl={} portal={} lair='{}' alive={} eta={}s crowd={}", bot.name, bot.guid, level,
+		botlog::debug("[EVENT] devo start bot='{}' guid={} lvl={} portal={} lair='{}' alive={} eta={}s crowd={}", bot.name, bot.guid, level,
 		                botevent::devo::INC[pick].key, kDevoInc[pick].site.name, in[pick].alive ? 1 : 0, in[pick].etaSec, in[pick].crowd);
 		return true;
 	}
@@ -6901,21 +6901,21 @@ bool BotEngine::eventOdStart(BotState &bot, EventRun &run, bool force) {
 		run.odEligible = odDevoEligible(player);
 		run.odClaimed = odStatueClaimed(player);
 		run.odChestMask = player ? odChestMask(player) : 0;
-		g_logger().info("[EVENT] devo reward start bot='{}' guid={} lvl={} via='{}' eligible={} claimed={} chestMask={} occ={}", bot.name, bot.guid, level,
+		botlog::debug("[EVENT] devo reward start bot='{}' guid={} lvl={} via='{}' eligible={} claimed={} chestMask={} occ={}", bot.name, bot.guid, level,
 		                botevent::devo::INC[kDevoRewardVia[best]].key, run.odEligible ? 1 : 0, run.odClaimed ? 1 : 0, run.odChestMask, s_od.dvOcc);
 		return true;
 	}
 	if (run.ev == EventId::ORCS_FEEDING) {
 		run.odPoints = odPoints(player);
-		g_logger().info("[EVENT] feeding start bot='{}' guid={} points={} accessLeft={}s", bot.name, bot.guid, run.odPoints, odFeedAccessLeft(player));
+		botlog::debug("[EVENT] feeding start bot='{}' guid={} points={} accessLeft={}s", bot.name, bot.guid, run.odPoints, odFeedAccessLeft(player));
 	}
 	if (run.ev == EventId::ORCS_GAMES || run.ev == EventId::ORCS_FEAST) {
 		run.odFestive0 = player ? odFestive(player) : 0;
-		g_logger().info("[EVENT] {} start bot='{}' guid={} lvl={} festive={} schnitzel={} feastCool={}s", botevent::eventName(run.ev), bot.name, bot.guid, level,
+		botlog::debug("[EVENT] {} start bot='{}' guid={} lvl={} festive={} schnitzel={} feastCool={}s", botevent::eventName(run.ev), bot.name, bot.guid, level,
 		                run.odFestive0, player ? odPoints(player) : -1, player ? odFeastCooldown(player) : -1);
 	}
 	if (run.ev == EventId::DEVO_GIRL || run.ev == EventId::DEVO_LAIR) {
-		g_logger().info("[EVENT] {} start bot='{}' guid={} lvl={} voc={} maxHp={} stage={} sub='{}' wakes={}", botevent::eventName(run.ev), bot.name, bot.guid, level,
+		botlog::debug("[EVENT] {} start bot='{}' guid={} lvl={} voc={} maxHp={} stage={} sub='{}' wakes={}", botevent::eventName(run.ev), bot.name, bot.guid, level,
 		                bot.vocationId, player ? player->getMaxHealth() : 0, s_od.dvStage, s_od.dvSub, s_od.dvWakes);
 	}
 	return true;
@@ -6956,7 +6956,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		} else if (ev == EventId::DEVO_LAIR) {
 			s_od.lairKills[std::min<size_t>(static_cast<size_t>(botevent::devo::lairFoe(lower(nm))), 4)]++;
 		}
-		g_logger().info("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{})", bot.name, bot.guid, evn, nm, run.targetId, run.kills,
+		botlog::debug("[EVENT] kill bot='{}' guid={} ev={} target='{}' id={} kills={} at=({},{},{})", bot.name, bot.guid, evn, nm, run.targetId, run.kills,
 		                run.corpsePos.x, run.corpsePos.y, run.corpsePos.z);
 		eventStopAttack(bot, player);
 		run.targetId = 0;
@@ -7007,7 +7007,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			s_od.stepFails++;
 			run.odStepFails++;
 		}
-		g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, what, tile.x, tile.y,
+		botlog::debug("[EVENT] od step bot='{}' guid={} ev={} what={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, what, tile.x, tile.y,
 		                tile.z, moved ? "ok" : "fail", landed.x, landed.y, landed.z, run.odStepFails);
 		return moved ? 1 : -1;
 	};
@@ -7059,7 +7059,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			s_od.floorFails++;
 			run.odStepFails++;
 		}
-		g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, why,
+		botlog::debug("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why={} tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid, evn, why,
 		                link.x, link.y, link.z, up ? "ok" : (ladder ? "fail" : "no_ladder"), landed.x, landed.y, landed.z, run.odStepFails);
 		return true;
 	};
@@ -7070,13 +7070,13 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 		run.lastAct = why;
 		run.leaveTries = {};
 		run.virtArriveMs = 0;
-		g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s kills={} grinds={} picks={} feeds={} enters={} hp={}%", bot.name, bot.guid, evn, why,
+		botlog::debug("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s kills={} grinds={} picks={} feeds={} enters={} hp={}%", bot.name, bot.guid, evn, why,
 		                (now - run.arrivedMs) / 1000, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, hpPct);
 		return true;
 	};
 	auto fail = [&](const char* why) {
 		s_od.fails[why]++;
-		g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason={} at=({},{},{})", bot.name, bot.guid, evn, why, here.x, here.y, here.z);
+		botlog::debug("[EVENT] od fail bot='{}' guid={} ev={} reason={} at=({},{},{})", bot.name, bot.guid, evn, why, here.x, here.y, here.z);
 		return leave(why);
 	};
 	// The nearest creature in view on the bot's floor that `prey` accepts; the one being fought keeps priority.
@@ -7142,7 +7142,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (now - run.odItemMs > 15000) {
 				s_od.pickFails++;
 				if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
-					g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_timeout item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn, p.x, p.y,
+					botlog::debug("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_timeout item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn, p.x, p.y,
 					                p.z, here.x, here.y, here.z, s_od.pickFails);
 				}
 				s_od.claims.erase(odTileKey(p));
@@ -7164,7 +7164,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (ev == EventId::ORCS_FEEDING && run.odFoodSinceMs == 0) {
 				run.odFoodSinceMs = now;
 			}
-			g_logger().info("[EVENT] od pickup bot='{}' guid={} ev={} what={} at=({},{},{}) picks={}", bot.name, bot.guid, evn, what, p.x, p.y, p.z, run.odPicks);
+			botlog::debug("[EVENT] od pickup bot='{}' guid={} ev={} what={} at=({},{},{}) picks={}", bot.name, bot.guid, evn, what, p.x, p.y, p.z, run.odPicks);
 		} else {
 			s_od.pickFails++;
 			if (rv == RETURNVALUE_NOTENOUGHROOM || rv == RETURNVALUE_NOTENOUGHCAPACITY) {
@@ -7173,7 +7173,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				s_od.pickNoRoom++;
 			}
 			if (s_od.pickFails <= 40 || s_od.pickFails % 200 == 0) {
-				g_logger().info("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_rv_{} item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn,
+				botlog::debug("[EVENT] od fail bot='{}' guid={} ev={} reason=pick_rv_{} item=({},{},{}) at=({},{},{}) total={}", bot.name, bot.guid, evn,
 				                static_cast<int>(rv), p.x, p.y, p.z, here.x, here.y, here.z, s_od.pickFails);
 			}
 		}
@@ -7299,7 +7299,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			if (run.lastAct != botevent::actName(a)) {
 				run.lastAct = botevent::actName(a);
 				castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, why));
-				g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% {} at=({},{},{})", bot.name, bot.guid, evn, run.lastAct, why, hpPct, extra, here.x,
+				botlog::debug("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% {} at=({},{},{})", bot.name, bot.guid, evn, run.lastAct, why, hpPct, extra, here.x,
 				                here.y, here.z);
 			}
 		};
@@ -7331,7 +7331,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					s_od.gWin[gi]++;
 					s_od.gamePoints += static_cast<uint64_t>(delta);
 				}
-				g_logger().info("[EVENT] game end bot='{}' guid={} game={} how={} points=+{} hits={} eats={} nails={} casts={} sec={}", bot.name, bot.guid, gn, how, delta,
+				botlog::debug("[EVENT] game end bot='{}' guid={} game={} how={} points=+{} hits={} eats={} nails={} casts={} sec={}", bot.name, bot.guid, gn, how, delta,
 				                run.odHits, run.odEats, run.odNails, run.odCasts, (now - run.odGameMs) / 1000);
 				release();
 				run.odGameTries[gi]++;
@@ -7345,7 +7345,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			auto gameFail = [&](const char* why) {
 				s_od.gFail[gi]++;
 				s_od.gameFails[fmt::format("{}_{}", gn, why)]++;
-				g_logger().info("[EVENT] game fail bot='{}' guid={} game={} reason={} step={} at=({},{},{})", bot.name, bot.guid, gn, why, run.odGameStep, here.x, here.y,
+				botlog::debug("[EVENT] game fail bot='{}' guid={} game={} reason={} step={} at=({},{},{})", bot.name, bot.guid, gn, why, run.odGameStep, here.x, here.y,
 				                here.z);
 				return gameDone(why);
 			};
@@ -7407,7 +7407,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					s_od.laneYields++;
 					run.odYields++;
 					const char* where = (onPlat || inRoom || inLobby) ? "queue_room" : (run.odLanePos.x != 0 ? "lane_item" : "heading");
-					g_logger().info("[EVENT] lane yield bot='{}' guid={} ev=orcs_games game={} real='{}' where={} step={} total={}", bot.name, bot.guid, gn, who, where,
+					botlog::debug("[EVENT] lane yield bot='{}' guid={} ev=orcs_games game={} real='{}' where={} step={} total={}", bot.name, bot.guid, gn, who, where,
 					                run.odGameStep, s_od.laneYields);
 					s_od.gSkipReal[gi]++;
 					release();
@@ -7447,7 +7447,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						if (in[i].realWants && in[i].cooldownSec <= 0 && in[i].tries < 1) {
 							s_od.gSkipReal[i]++; // a lane a real player has is never picked
 							if (s_od.gSkipReal[i] <= 200 || s_od.gSkipReal[i] % 100 == 0) {
-								g_logger().info("[EVENT] lane skip bot='{}' guid={} ev=orcs_games game={} real='{}' total={}", bot.name, bot.guid,
+								botlog::debug("[EVENT] lane skip bot='{}' guid={} ev=orcs_games game={} real='{}' total={}", bot.name, bot.guid,
 								                botevent::orcsgames::gameName(static_cast<Game>(i)), realWho, s_od.gSkipReal[i]);
 							}
 						}
@@ -7455,7 +7455,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					const Game pick = botevent::orcsgames::pickGame(in, static_cast<uint32_t>(uniform_random(0, INT32_MAX - 1)));
 					if (pick == Game::COUNT) {
 						run.odGamesDone = true;
-						g_logger().info("[EVENT] game none bot='{}' guid={} cool={},{},{},{} real={}{}{}{} games={}", bot.name, bot.guid, in[0].cooldownSec, in[1].cooldownSec,
+						botlog::debug("[EVENT] game none bot='{}' guid={} cool={},{},{},{} real={}{}{}{} games={}", bot.name, bot.guid, in[0].cooldownSec, in[1].cooldownSec,
 						                in[2].cooldownSec, in[3].cooldownSec, in[0].realWants ? 1 : 0, in[1].realWants ? 1 : 0, in[2].realWants ? 1 : 0,
 						                in[3].realWants ? 1 : 0, run.odGames);
 						return true;
@@ -7470,7 +7470,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					run.odHammerRound = -1;
 					run.talkStep = 0;
 					s_od.gPick[static_cast<size_t>(pick)]++;
-					g_logger().info("[EVENT] game pick bot='{}' guid={} game={} sausageWaiting={} running={}{}{} festive={}", bot.name, bot.guid,
+					botlog::debug("[EVENT] game pick bot='{}' guid={} game={} sausageWaiting={} running={}{}{} festive={}", bot.name, bot.guid,
 					                botevent::orcsgames::gameName(pick), sa.botsWaiting, wh.running ? 1 : 0, sa.running ? 1 : 0, rc.running ? 1 : 0, run.odGameFestive);
 					return true;
 				}
@@ -7518,7 +7518,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.odRoundMs = now;
 						s_od.gStart[gi]++;
 						s_od.laneTakes++;
-						g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=whack realNear=0 total={}", bot.name, bot.guid, s_od.laneTakes);
+						botlog::debug("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=whack realNear=0 total={}", bot.name, bot.guid, s_od.laneTakes);
 						return true;
 					}
 					return gameFail(odGameCooldown(player, g) > 0 ? "cooldown" : "lever_refused");
@@ -7619,7 +7619,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.nextActMs = now + uniform_random(700, 1200);
 						if (kSaBooths.contains(toPt(player->getPosition()))) {
 							s_od.laneTakes++;
-							g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=sausage team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
+							botlog::debug("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=sausage team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
 							                s_od.laneTakes);
 						} else {
 							return gameFail("lever_refused");
@@ -7712,7 +7712,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.nextActMs = now + uniform_random(700, 1200);
 						if (kRcTrack.contains(toPt(player->getPosition()))) {
 							s_od.laneTakes++;
-							g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=race team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
+							botlog::debug("[EVENT] lane take bot='{}' guid={} ev=orcs_games game=race team={} realNear=0 total={}", bot.name, bot.guid, team.size(),
 							                s_od.laneTakes);
 							return true;
 						}
@@ -7779,7 +7779,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (now - run.odWaitMs >= 8000) {
 						run.odWaitMs = now;
 						const Position wp = wagon ? wagon->getPosition() : Position();
-						g_logger().info("[EVENT] race tick bot='{}' guid={} at=({},{},{}) wagon=({},{},{}) name='{}' speed={}/{} fork={} walked={} sec={}", bot.name, bot.guid,
+						botlog::debug("[EVENT] race tick bot='{}' guid={} at=({},{},{}) wagon=({},{},{}) name='{}' speed={}/{} fork={} walked={} sec={}", bot.name, bot.guid,
 						                here.x, here.y, here.z, wp.x, wp.y, wp.z, wagon ? wagon->getName() : std::string("-"), wagon ? wagon->getSpeed() : 0,
 						                wagon ? wagon->getBaseSpeed() : 0, fork ? 1 : 0, walked ? 1 : 0, (now - run.odRoundMs) / 1000);
 					}
@@ -7909,7 +7909,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						botSayToNpc(player, "bye");
 						run.talkStep = 0;
 						s_od.wormsBought += static_cast<uint64_t>(std::max(0, got));
-						g_logger().info("[EVENT] game worms bot='{}' guid={} bought={} money={}", bot.name, bot.guid, got, player->getMoney());
+						botlog::debug("[EVENT] game worms bot='{}' guid={} bought={} money={}", bot.name, bot.guid, got, player->getMoney());
 						run.odNails++;
 						if (got == 0) {
 							return gameFail("no_worms");
@@ -7993,7 +7993,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				const int64_t delta = odFestive(player) - run.odGameFestive;
 				s_od.feastPoints += static_cast<uint64_t>(std::max<int64_t>(0, delta));
 				(delta >= 100 ? s_od.feastWon : s_od.feastOther)++;
-				g_logger().info("[EVENT] feast end bot='{}' guid={} result={} points=+{} lastStage={} sec={}", bot.name, bot.guid, delta >= 100 ? "won" : "other", delta,
+				botlog::debug("[EVENT] feast end bot='{}' guid={} result={} points=+{} lastStage={} sec={}", bot.name, bot.guid, delta >= 100 ? "won" : "other", delta,
 				                run.odHammerRound, (now - run.odRoundMs) / 1000);
 				run.odGameFestive = -1;
 			}
@@ -8020,7 +8020,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					return leave(d.why);
 				case Act::YIELD:
 					s_od.laneYields++;
-					g_logger().info("[EVENT] lane yield bot='{}' guid={} ev=orcs_feast real='{}' where={} feast={} total={}", bot.name, bot.guid, who, inArena ? "arena" : "lobby",
+					botlog::debug("[EVENT] lane yield bot='{}' guid={} ev=orcs_feast real='{}' where={} feast={} total={}", bot.name, bot.guid, who, inArena ? "arena" : "lobby",
 					                fv.on ? 1 : 0, s_od.laneYields);
 					return leave("lane_yield"); // the LEAVE phase walks out of the arena / the lever room
 				case Act::ENTER: {
@@ -8094,7 +8094,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				// the lever took the whole team: count the start once (the puller), each bot its own feast below
 				s_od.feastStarts++;
 				s_od.laneTakes++;
-				g_logger().info("[EVENT] lane take bot='{}' guid={} ev=orcs_feast team={} realNear=0 festive={} total={}", bot.name, bot.guid, team.size(), festive,
+				botlog::debug("[EVENT] lane take bot='{}' guid={} ev=orcs_feast team={} realNear=0 festive={} total={}", bot.name, bot.guid, team.size(), festive,
 				                s_od.laneTakes);
 				return true;
 			}
@@ -8176,7 +8176,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					for (const auto &t : threats) {
 						th += fmt::format(" {},{}", t.x - kFtArena.x0, t.y - kFtArena.y0);
 					}
-					g_logger().info("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} myMs={} th=[{}]", bot.name, here.x - kFtArena.x0,
+					botlog::debug("[EVENT] feast trace bot='{}' at={},{} next={},{} goal={},{} want={} reach={} walk={} myMs={} th=[{}]", bot.name, here.x - kFtArena.x0,
 					                here.y - kFtArena.y0, next.x - kFtArena.x0, next.y - kFtArena.y0, goal.x - kFtArena.x0, goal.y - kFtArena.y0, want,
 					                botevent::feast::reachOf(threats, pos3), player->listWalkDir.size(), player->getStepDuration(DIRECTION_NORTH), th);
 				}
@@ -8320,7 +8320,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 			auto kiteLog = [&](const char* mode, const std::vector<botevent::Pt> &threats, const Position &goal) {
 				if (now - run.odKiteLogMs >= 10000) {
 					run.odKiteLogMs = now;
-					g_logger().info("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) beer=({},{}) steps={} lures={} rank={}/{} at=({},{})",
+					botlog::debug("[EVENT] feast kite bot='{}' guid={} stage={} mode={} reach={} goal=({},{}) trap=({},{}) beer=({},{}) steps={} lures={} rank={}/{} at=({},{})",
 					                bot.name, bot.guid, fv.stage, mode, botevent::feast::reachOf(threats, pos3), goal.x, goal.y, run.odTrap.x, run.odTrap.y, run.odHerdBeer.x,
 					                run.odHerdBeer.y, run.odKiteSteps, run.odLures, rank, team.size(), here.x, here.y);
 				}
@@ -8371,7 +8371,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 						run.odHerdBad.push_back(here);
 						run.odHerdMs = now;
 						s_od.herdStuck++;
-						g_logger().info("[EVENT] feast herd stuck bot='{}' guid={} beer=({},{}) spot=({},{}) tried={}", bot.name, bot.guid, bp.x, bp.y, here.x, here.y,
+						botlog::debug("[EVENT] feast herd stuck bot='{}' guid={} beer=({},{}) spot=({},{}) tried={}", bot.name, bot.guid, bp.x, bp.y, here.x, here.y,
 						                run.odHerdBad.size());
 						if (run.odHerdBad.size() > 12) {
 							run.odHerdBad.clear(); // every spot tried: round again
@@ -8740,7 +8740,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					goTo(bot, away, 0);
 					s_od.lairDodges++;
 					if (s_od.lairDodges <= 100 || s_od.lairDodges % 50 == 0) {
-						g_logger().info("[EVENT] lair dodge bot='{}' guid={} bloom=({},{},{}) at=({},{},{}) to=({},{},{}) total={}", bot.name, bot.guid, b.x, b.y, b.z, here.x, here.y,
+						botlog::debug("[EVENT] lair dodge bot='{}' guid={} bloom=({},{},{}) at=({},{},{}) to=({},{},{}) total={}", bot.name, bot.guid, b.x, b.y, b.z, here.x, here.y,
 						                here.z, away.x, away.y, away.z, s_od.lairDodges);
 					}
 					break;
@@ -8825,7 +8825,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				const int32_t after = wakesNow();
 				const bool counted = run.odWakesSeen >= 0 && after > run.odWakesSeen;
 				s_od.girlCounted += counted ? 1 : 0;
-				g_logger().info("[EVENT] devo girl greet bot='{}' guid={} counted={} wakes={}->{} stage={} total={}/{}", bot.name, bot.guid, counted ? 1 : 0,
+				botlog::debug("[EVENT] devo girl greet bot='{}' guid={} counted={} wakes={}->{} stage={} total={}/{}", bot.name, bot.guid, counted ? 1 : 0,
 				                run.odWakesSeen, after, s_od.dvStage, s_od.girlCounted, s_od.girlGreets);
 				return true;
 			}
@@ -8844,7 +8844,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (run.targetId != foe->getID()) {
 						run.targetId = foe->getID();
 						run.engaged = true;
-						g_logger().info("[EVENT] attack bot='{}' guid={} ev={} target='{}' id={} dist={} standoff={}", bot.name, bot.guid, evn, foe->getName(), run.targetId, dd,
+						botlog::debug("[EVENT] attack bot='{}' guid={} ev={} target='{}' id={} dist={} standoff={}", bot.name, bot.guid, evn, foe->getName(), run.targetId, dd,
 						                foeRule.minDist);
 					}
 					bot.huntTargetId = run.targetId;
@@ -8957,7 +8957,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 	if (run.lastAct != botevent::actName(act)) {
 		run.lastAct = botevent::actName(act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, why));
-		g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% points={} grinder={} food={} cave={} at=({},{},{})", bot.name, bot.guid, evn,
+		botlog::debug("[EVENT] act bot='{}' guid={} ev={} act={} why={} hp={}% points={} grinder={} food={} cave={} at=({},{},{})", bot.name, bot.guid, evn,
 		                run.lastAct, why, hpPct, run.odPoints, c.grinderHeld ? 1 : 0, c.foodHeld, inCave ? 1 : 0, here.x, here.y, here.z);
 	}
 	if (act != Act::ATTACK && run.targetId != 0) {
@@ -9004,7 +9004,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					return fail("grind_refused");
 				}
 			}
-			g_logger().info("[EVENT] schnitzel grind bot='{}' guid={} town='{}' points={}->{} grinds={} bossHp={}%", bot.name, bot.guid,
+			botlog::debug("[EVENT] schnitzel grind bot='{}' guid={} town='{}' points={}->{} grinds={} bossHp={}%", bot.name, bot.guid,
 			                kOrTowns[std::min<size_t>(run.site, OR_TOWNS - 1)].name, before, after, run.odGrinds,
 			                boss->getMaxHealth() > 0 ? static_cast<int64_t>(boss->getHealth()) * 100 / boss->getMaxHealth() : 0);
 			run.nextActMs = now + uniform_random(1200, 2200);
@@ -9061,7 +9061,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					return fail("feed_refused");
 				}
 			}
-			g_logger().info("[EVENT] porker feed bot='{}' guid={} ok={} food={}->{} feeds={}", bot.name, bot.guid, after < before ? 1 : 0, before, after, run.odFeeds);
+			botlog::debug("[EVENT] porker feed bot='{}' guid={} ok={} food={}->{} feeds={}", bot.name, bot.guid, after < before ? 1 : 0, before, after, run.odFeeds);
 			run.nextActMs = now + uniform_random(900, 1600);
 			return true;
 		}
@@ -9100,7 +9100,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				run.odChestTry[ci] = CHEST_TRIES;
 				s_od.chestFails++;
 				s_od.chestFailBy[static_cast<size_t>(ci)]++;
-				g_logger().info("[EVENT] devo chest bot='{}' guid={} chest={} gaveUp={} at=({},{},{}) room={} lvl={}", bot.name, bot.guid, key, why, here.x, here.y, here.z,
+				botlog::debug("[EVENT] devo chest bot='{}' guid={} chest={} gaveUp={} at=({},{},{}) room={} lvl={}", bot.name, bot.guid, key, why, here.x, here.y, here.z,
 				                room, player->getLevel());
 				return true;
 			};
@@ -9162,7 +9162,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				}
 				bot.currentPos = landed;
 				bot.lastPos = landed;
-				g_logger().info("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest={} from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
+				botlog::debug("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest={} from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
 				                bot.name, bot.guid, what, k, key, from.x, from.y, from.z, to.x, to.y, to.z, ok ? "ok" : "fail", landed.x, landed.y, landed.z,
 				                devoRoomOf(landed), run.odCrossFails);
 				return true;
@@ -9207,7 +9207,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 				s_od.chestFails++;
 				s_od.chestFailBy[static_cast<size_t>(ci)]++;
 			}
-			g_logger().info("[EVENT] devo chest bot='{}' guid={} chest={} claimed={} try={} lvl={} occ={} mask={} room={}", bot.name, bot.guid, key, taken ? 1 : 0,
+			botlog::debug("[EVENT] devo chest bot='{}' guid={} chest={} claimed={} try={} lvl={} occ={} mask={} room={}", bot.name, bot.guid, key, taken ? 1 : 0,
 			                run.odChestTry[ci], player->getLevel(), s_od.dvOcc, run.odChestMask, room);
 			run.nextActMs = now + uniform_random(1200, 2000);
 			return true;
@@ -9313,7 +9313,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 					run.nextWalkMs = nowMs + 2500;
 					t.walk++;
 					goTo(bot, tile, 1);
-					g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out-local exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what,
+					botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out-local exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what,
 					                tile.x, tile.y, tile.z, t.walk);
 				}
 				return true;
@@ -9322,7 +9322,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 		if (!at && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, nearPos);
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what, nearPos.x,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit={} to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), what, nearPos.x,
 			                nearPos.y, nearPos.z, t.walk);
 			return true;
 		}
@@ -9378,7 +9378,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 			(ok ? s_od.crossOk : s_od.crossFails)++;
 			bot.currentPos = landed;
 			bot.lastPos = landed;
-			g_logger().info("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest=- from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
+			botlog::debug("[EVENT] devo cross bot='{}' guid={} step={} crossing={} chest=- from=({},{},{}) to=({},{},{}) -> {} landed=({},{},{}) room={} fails={}",
 			                bot.name, bot.guid, onCross >= 0 ? "off-out" : "on-out", onCross >= 0 ? onCross : 0, here.x, here.y, here.z, to.x, to.y, to.z,
 			                ok ? "ok" : "fail", landed.x, landed.y, landed.z, devoRoomOf(landed), run.odCrossFails);
 			return true;
@@ -9401,7 +9401,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 		if (t.walk < botevent::MAX_WALK_TRIES && t.script == 0) {
 			t.walk++;
 			eventWalkTo(bot, run, dock);
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) dock try={}", bot.name, bot.guid, botevent::eventName(run.ev), dock.x, dock.y,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) dock try={}", bot.name, bot.guid, botevent::eventName(run.ev), dock.x, dock.y,
 			                dock.z, t.walk);
 			return true;
 		}
@@ -9420,7 +9420,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 		if (nowMs - run.odWaitMs < 120000) {
 			return true;
 		}
-		g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=wait-round what={} -> stuck", bot.name, bot.guid, botevent::eventName(run.ev), what);
+		botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=wait-round what={} -> stuck", bot.name, bot.guid, botevent::eventName(run.ev), what);
 		s_od.exitStuck++;
 		endEventRun(bot, "exit_stuck", true);
 		return false;
@@ -9501,7 +9501,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 						} else {
 							eventWalkTo(bot, run, link);
 						}
-						g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=ladder to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev),
+						botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=ladder to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev),
 						                link.x, link.y, link.z, t.walk);
 						return true;
 					}
@@ -9522,7 +9522,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 					} else {
 						s_od.floorFails++;
 					}
-					g_logger().info("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why=leave tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid,
+					botlog::debug("[EVENT] od step bot='{}' guid={} ev={} what=ladder_up why=leave tile=({},{},{}) -> {} landed=({},{},{}) fails={}", bot.name, bot.guid,
 					                botevent::eventName(run.ev), link.x, link.y, link.z, up ? "ok" : "fail", landed.x, landed.y, landed.z, t.step);
 					return true;
 				}
@@ -9549,7 +9549,7 @@ bool BotEngine::eventOdLeave(BotState &bot, EventRun &run) {
 							run.nextWalkMs = nowMs + 4000;
 							t.walk++;
 							goTo(bot, kOrIslandMid, 2);
-							g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=island_mid to=({},{},{}) try={}", bot.name, bot.guid,
+							botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out exit=island_mid to=({},{},{}) try={}", bot.name, bot.guid,
 							                botevent::eventName(run.ev), kOrIslandMid.x, kOrIslandMid.y, kOrIslandMid.z, t.walk);
 						}
 						return true;
@@ -9613,7 +9613,7 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 	if (run.ev == EventId::DEVO_INCARNATION && player && odDevoEligible(player)) {
 		s_od.incEligible[std::min<size_t>(run.site, 4)]++;
 	}
-	g_logger().info("[EVENT] od end bot='{}' guid={} ev={} reason={} site={} kills={} grinds={} picks={} feeds={} enters={} chest={} chestMask={} points={}", bot.name,
+	botlog::debug("[EVENT] od end bot='{}' guid={} ev={} reason={} site={} kills={} grinds={} picks={} feeds={} enters={} chest={} chestMask={} points={}", bot.name,
 	                bot.guid, botevent::eventName(run.ev), why, run.site, run.kills, run.odGrinds, run.odPicks, run.odFeeds, run.odEnters, run.odClaimed ? 1 : 0,
 	                run.odChestMask, player && (run.ev == EventId::ORCS_SCHNITZEL || run.ev == EventId::ORCS_FEEDING) ? odPoints(player) : -1);
 	const auto bp = toPt(bot.currentPos);
@@ -9646,10 +9646,10 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 		run.odLanePos = {};
 	}
 	if (run.ev == EventId::ORCS_GAMES || run.ev == EventId::ORCS_FEAST) {
-		g_logger().info("[EVENT] od games-end bot='{}' guid={} ev={} reason={} games={} yields={} feasts={} festive=+{}", bot.name, bot.guid, botevent::eventName(run.ev),
+		botlog::debug("[EVENT] od games-end bot='{}' guid={} ev={} reason={} games={} yields={} feasts={} festive=+{}", bot.name, bot.guid, botevent::eventName(run.ev),
 		                why, run.odGames, run.odYields, run.odFeasts, player ? odFestive(player) - run.odFestive0 : -1);
 	} else if (run.ev == EventId::DEVO_GIRL || run.ev == EventId::DEVO_LAIR) {
-		g_logger().info("[EVENT] od devo-end bot='{}' guid={} ev={} reason={} greeted={} kills={} stage={} sub='{}'", bot.name, bot.guid, botevent::eventName(run.ev), why,
+		botlog::debug("[EVENT] od devo-end bot='{}' guid={} ev={} reason={} greeted={} kills={} stage={} sub='{}'", bot.name, bot.guid, botevent::eventName(run.ev), why,
 		                run.odGreeted ? 1 : 0, run.kills, s_od.dvStage, s_od.dvSub);
 	}
 	if (home.x == 0 || why == "death") {
@@ -9660,13 +9660,13 @@ void BotEngine::eventOdEnd(BotState &bot, EventRun &run, const std::string &why,
 		bot.currentPos = home;
 		bot.lastPos = home;
 		syncTownIdToPos(bot);
-		g_logger().info("[EVENT] od virtual-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
+		botlog::debug("[EVENT] od virtual-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
 		                from.x, from.y, from.z, home.x, home.y, home.z);
 		return;
 	}
 	const bool moved = botEngineTeleport("od_home", player, home, false) == RETURNVALUE_NOERROR;
 	s_od.strandHome++;
-	g_logger().warn("[EVENT] od strand-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid,
+	botlog::debug("[EVENT] od strand-home bot='{}' guid={} ev={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid,
 	                botevent::eventName(run.ev), why, from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_od.strandHome);
 	if (moved) {
 		g_game().addMagicEffect(home, CONST_ME_TELEPORT);
@@ -9749,7 +9749,7 @@ void BotEngine::eventLcsWorldTick(int64_t nowMs) {
 	}
 	if (kvWas != s_lcs.kvActive || worldWas != s_lcs.world || roundWas != s_lcs.roundOn || casperWas != s_lcs.casper || builtWas != s_lcs.built
 	    || nextWas != s_lcs.nextTs || winsWas != s_lcs.wins || heldWas != s_lcs.held) {
-		g_logger().info("[EVENT] lcs world kv={} active={} world={} casper={} built={} roundOn={} nextIn={}s wins={}/{} result={} window={} avoid={}",
+		botlog::debug("[EVENT] lcs world kv={} active={} world={} casper={} built={} roundOn={} nextIn={}s wins={}/{} result={} window={} avoid={}",
 		                s_lcs.kvFound ? 1 : 0, s_lcs.kvActive ? 1 : 0, s_lcs.world ? 1 : 0, s_lcs.casper ? 1 : 0, s_lcs.built ? 1 : 0, s_lcs.roundOn ? 1 : 0,
 		                s_lcs.nextTs ? s_lcs.nextTs - static_cast<int64_t>(std::time(nullptr)) : -1, s_lcs.wins, s_lcs.held, s_lcs.result, lcsWindowOpen() ? 1 : 0,
 		                s_lcsAvoid.size());
@@ -9772,7 +9772,7 @@ bool BotEngine::eventLcsJoinGate(BotState &bot, const std::shared_ptr<Player> &p
 	const int64_t etaS = botevent::virtualEtaMs(here ? tiles : std::min(tiles, 300), here ? 0 : 1) / 1000 * 2 + 60;
 	if (s_lcs.roundOn || !botevent::lcs::joinWindow(nowTs, s_lcs.nextTs, etaS)) {
 		s_lcs.joinLate++;
-		g_logger().info("[EVENT] lcs late bot='{}' guid={} town={} tiles={} etaS={} roundOn={} startsIn={}s total={}", bot.name, bot.guid, bot.townId, tiles, etaS,
+		botlog::debug("[EVENT] lcs late bot='{}' guid={} town={} tiles={} etaS={} roundOn={} startsIn={}s total={}", bot.name, bot.guid, bot.townId, tiles, etaS,
 		                s_lcs.roundOn ? 1 : 0, s_lcs.nextTs ? s_lcs.nextTs - nowTs : -1, s_lcs.joinLate);
 		return false;
 	}
@@ -9804,7 +9804,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 		const int64_t need = now + (run.lcsRoundTs + 30 - nowTs) * 1000;
 		if (need > run.performUntilMs) {
 			if (!run.lcsDeadlineSet) {
-				g_logger().info("[EVENT] lcs wait bot='{}' guid={} startsIn={}s runLeft={}s -> {}s realOnCarpet={}", bot.name, bot.guid, run.lcsRoundTs - nowTs,
+				botlog::debug("[EVENT] lcs wait bot='{}' guid={} startsIn={}s runLeft={}s -> {}s realOnCarpet={}", bot.name, bot.guid, run.lcsRoundTs - nowTs,
 				                (run.performUntilMs - now) / 1000, (need - now) / 1000, lcsRealOnCarpet());
 			}
 			run.lcsDeadlineSet = true;
@@ -9819,7 +9819,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 		run.talkStep = 0;
 		bot.hasWalkTarget = false;
 		clearPlannerWalk(bot.guid);
-		g_logger().info("[EVENT] lcs round bot='{}' guid={} on=stage at=({},{},{}) waitedSec={} total={}", bot.name, bot.guid, here.x, here.y, here.z,
+		botlog::debug("[EVENT] lcs round bot='{}' guid={} on=stage at=({},{},{}) waitedSec={} total={}", bot.name, bot.guid, here.x, here.y, here.z,
 		                (now - run.arrivedMs) / 1000, s_lcs.roundsJoined);
 		castLog(bot, "EVENT: Kurik's round: on the stage");
 	}
@@ -9828,7 +9828,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 		s_lcs.gatesOk++;
 		run.lcsStepMs = 0;
 		run.lcsWandMs = 0;
-		g_logger().info("[EVENT] lcs gate bot='{}' guid={} dir={} gates={} wands={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[room], run.lcsGates, run.lcsWands,
+		botlog::debug("[EVENT] lcs gate bot='{}' guid={} dir={} gates={} wands={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[room], run.lcsGates, run.lcsWands,
 		                s_lcs.gatesOk);
 	}
 	run.lcsRoomPrev = static_cast<int8_t>(room);
@@ -9838,7 +9838,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 	if (inReward && run.lcsRoundSeen && !run.lcsWon) {
 		run.lcsWon = true;
 		s_lcs.roundsWon++;
-		g_logger().info("[EVENT] lcs won bot='{}' guid={} gates={} wands={} gateFails={} total={}", bot.name, bot.guid, run.lcsGates, run.lcsWands, run.lcsGateFails,
+		botlog::debug("[EVENT] lcs won bot='{}' guid={} gates={} wands={} gateFails={} total={}", bot.name, bot.guid, run.lcsGates, run.lcsWands, run.lcsGateFails,
 		                s_lcs.roundsWon);
 		castLog(bot, "EVENT: Kurik's round won");
 	}
@@ -9863,13 +9863,13 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
 		if (d.act != Act::WAIT) {
-			g_logger().info("[EVENT] act bot='{}' guid={} ev=lcs_round act={} why={} form={} wand={} stage={} room={} at=({},{},{})", bot.name, bot.guid, run.lastAct,
+			botlog::debug("[EVENT] act bot='{}' guid={} ev=lcs_round act={} why={} form={} wand={} stage={} room={} at=({},{},{})", bot.name, bot.guid, run.lastAct,
 			                d.why, form >= 0 ? botevent::lcs::DIRS[form] : "-", c.lcsWand ? 1 : 0, onStage ? 1 : 0, room, here.x, here.y, here.z);
 		}
 	}
 	auto lcsFail = [&](const char* why) {
 		s_lcs.fails[why]++;
-		g_logger().info("[EVENT] lcs fail bot='{}' guid={} reason={} talks={} at=({},{},{})", bot.name, bot.guid, why, run.lcsTalkTries, here.x, here.y, here.z);
+		botlog::debug("[EVENT] lcs fail bot='{}' guid={} reason={} talks={} at=({},{},{})", bot.name, bot.guid, why, run.lcsTalkTries, here.x, here.y, here.z);
 		run.talkStep = 0;
 		run.phase = Phase::LEAVE;
 		run.lastAct = std::string("lcs_") + why;
@@ -9889,7 +9889,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 			run.lastAct = why;
 			run.leaveTries = {};
 			run.talkStep = 0;
-			g_logger().info("[EVENT] leave bot='{}' guid={} ev=lcs_round reason={} sec={} round={} won={} gates={} wands={} gateFails={} wins={}/{}", bot.name, bot.guid,
+			botlog::debug("[EVENT] leave bot='{}' guid={} ev=lcs_round reason={} sec={} round={} won={} gates={} wands={} gateFails={} wins={}/{}", bot.name, bot.guid,
 			                why, (now - run.joinedMs) / 1000, run.lcsRoundSeen ? 1 : 0, run.lcsWon ? 1 : 0, run.lcsGates, run.lcsWands, run.lcsGateFails, s_lcs.wins,
 			                s_lcs.held);
 			return true;
@@ -9919,7 +9919,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 				run.talkStep = 1;
 				run.nextActMs = now + uniform_random(1800, 2600);
 				s_lcs.talks++;
-				g_logger().info("[EVENT] lcs talk bot='{}' guid={} lines=hi,change,bye casperDist={} try={}", bot.name, bot.guid, evCheb(cp, here), run.lcsTalkTries + 1);
+				botlog::debug("[EVENT] lcs talk bot='{}' guid={} lines=hi,change,bye casperDist={} try={}", bot.name, bot.guid, evCheb(cp, here), run.lcsTalkTries + 1);
 				return true;
 			}
 			static const char* kLines[2] = { "change", "bye" };
@@ -9932,7 +9932,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 			run.talkStep = 0;
 			if (wand) {
 				s_lcs.wandsGot++;
-				g_logger().info("[EVENT] lcs wand bot='{}' guid={} talks={} total={}", bot.name, bot.guid, run.lcsTalkTries + 1, s_lcs.wandsGot);
+				botlog::debug("[EVENT] lcs wand bot='{}' guid={} talks={} total={}", bot.name, bot.guid, run.lcsTalkTries + 1, s_lcs.wandsGot);
 				castLog(bot, "EVENT: got Casper's shapechanger");
 			} else if (++run.lcsTalkTries >= 3) {
 				lcsFail("wand_refused"); // the core gives one per character (player KV last_creep_standing/wand): this one lost it
@@ -9975,7 +9975,7 @@ bool BotEngine::eventLcsPerform(BotState &bot, EventRun &run, const std::shared_
 				if (run.lcsStepMs != 0) {
 					run.lcsGateFails++;
 					s_lcs.gateFails++; // stepped on, and still in the chamber
-					g_logger().info("[EVENT] lcs gate-fail bot='{}' guid={} dir={} at=({},{},{}) look={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[form], here.x,
+					botlog::debug("[EVENT] lcs gate-fail bot='{}' guid={} dir={} at=({},{},{}) look={} total={}", bot.name, bot.guid, botevent::lcs::DIRS[form], here.x,
 					                here.y, here.z, player->getCurrentOutfit().lookType, s_lcs.gateFails);
 				}
 				player->stopWalk();
@@ -10044,7 +10044,7 @@ bool BotEngine::eventLcsLeave(BotState &bot, EventRun &run) {
 		if (t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, toPos(kLcsSite.home));
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev=lcs_round leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, kLcsSite.home.x, kLcsSite.home.y,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev=lcs_round leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, kLcsSite.home.x, kLcsSite.home.y,
 			                kLcsSite.home.z, t.walk);
 			return true;
 		}
@@ -10059,7 +10059,7 @@ bool BotEngine::eventLcsLeave(BotState &bot, EventRun &run) {
 // endEventRun: the run's line, and a bot whose run ends under Darashia on an abort (exit_stuck, a GM drop): to the
 // temple (awake: counted strandHome=, should stay 0).
 void BotEngine::eventLcsEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
-	g_logger().info("[EVENT] lcs end bot='{}' guid={} reason={} abort={} round={} won={} gates={} wands={} gateFails={} talkFails={} at=({},{},{})", bot.name, bot.guid, why,
+	botlog::debug("[EVENT] lcs end bot='{}' guid={} reason={} abort={} round={} won={} gates={} wands={} gateFails={} talkFails={} at=({},{},{})", bot.name, bot.guid, why,
 	                abort ? 1 : 0, run.lcsRoundSeen ? 1 : 0, run.lcsWon ? 1 : 0, run.lcsGates, run.lcsWands, run.lcsGateFails, run.lcsTalkTries, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	if (!abort || why == "death" || !kLcsSite.region.contains(toPt(bot.currentPos))) {
@@ -10076,7 +10076,7 @@ void BotEngine::eventLcsEnd(BotState &bot, EventRun &run, const std::string &why
 	}
 	const bool moved = botEngineTeleport("lcs_home", player, home, false) == RETURNVALUE_NOERROR;
 	s_lcs.strandHome++;
-	g_logger().warn("[EVENT] lcs strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why, from.x, from.y, from.z,
+	botlog::debug("[EVENT] lcs strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why, from.x, from.y, from.z,
 	                home.x, home.y, home.z, moved ? 1 : 0, s_lcs.strandHome);
 	if (moved) {
 		g_game().addMagicEffect(home, CONST_ME_TELEPORT);
@@ -10705,7 +10705,7 @@ void BotEngine::eventCalWorldTick(int64_t nowMs) {
 						}
 					}
 				}
-				g_logger().info("[EVENT] cal bewitched edge=({},{},{}) front=({},{},{})", s_cal.bwEdge.x, s_cal.bwEdge.y, s_cal.bwEdge.z, s_cal.bwEdgeFront.x,
+				botlog::debug("[EVENT] cal bewitched edge=({},{},{}) front=({},{},{})", s_cal.bwEdge.x, s_cal.bwEdge.y, s_cal.bwEdge.z, s_cal.bwEdgeFront.x,
 				                s_cal.bwEdgeFront.y, s_cal.bwEdgeFront.z);
 			}
 			s_cal.bwRaiders.clear();
@@ -10761,7 +10761,7 @@ void BotEngine::eventCalWorldTick(int64_t nowMs) {
 					}
 				}
 				s_cal.avStage.assign(s_cal.avTiles.size(), 5);
-				g_logger().info("[EVENT] cal vintage cellar vatTiles={} moulds={} sugarHeaps={} fountains={}", s_cal.avTiles.size(), s_cal.avMoulds.size(),
+				botlog::debug("[EVENT] cal vintage cellar vatTiles={} moulds={} sugarHeaps={} fountains={}", s_cal.avTiles.size(), s_cal.avMoulds.size(),
 				                s_cal.avHeaps.size(), s_cal.avFountains.size());
 			}
 			s_cal.avPests.clear();
@@ -10823,7 +10823,7 @@ void BotEngine::eventCalWorldTick(int64_t nowMs) {
 		}
 	}
 	if (!changes.empty()) {
-		g_logger().info("[EVENT] cal world{}", changes);
+		botlog::debug("[EVENT] cal world{}", changes);
 	}
 }
 
@@ -11090,7 +11090,7 @@ bool BotEngine::eventCalStart(BotState &bot, EventRun &run, bool force) {
 	}
 	calCnt(run.ev, "starts")++;
 	const auto* s = eventCalSite(run);
-	g_logger().info("[EVENT] cal start bot='{}' guid={} ev={} site='{}' town={} lvl={} budget={}s {}", bot.name, bot.guid, botevent::eventName(run.ev),
+	botlog::debug("[EVENT] cal start bot='{}' guid={} ev={} site='{}' town={} lvl={} budget={}s {}", bot.name, bot.guid, botevent::eventName(run.ev),
 	                s ? s->name : "?", bot.townId, bot.cachedLevel, (run.performUntilMs - now) / 1000, eventCalWorldStr(run.ev));
 	return true;
 }
@@ -11108,7 +11108,7 @@ void BotEngine::eventCalLeave(BotState &bot, EventRun &run, const char* why) {
 		eventStopAttack(bot, bot.getPlayer());
 		run.targetId = 0;
 	}
-	g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} sec={} jobs={} fails={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
+	botlog::debug("[EVENT] leave bot='{}' guid={} ev={} reason={} sec={} jobs={} fails={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), why,
 	                (OTSYS_TIME() - run.joinedMs) / 1000, run.calJobs, run.calFails, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 }
 
@@ -11279,7 +11279,7 @@ void BotEngine::eventCrowdEnd(BotState &bot, EventRun &run, const char* outcome)
 		s_crowd60sWaitMsMax = std::max<uint32_t>(s_crowd60sWaitMsMax, static_cast<uint32_t>(waited));
 	}
 	if (crowdLog() || timeout) {
-		g_logger().info("[CROWD] wait-end bot='{}' guid={} ev={} outcome={} ms={} jobWaitMs={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+		botlog::debug("[CROWD] wait-end bot='{}' guid={} ev={} outcome={} ms={} jobWaitMs={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 		                outcome, waited, run.crowdJobWaitMs, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	}
 	run.crowdSinceMs = 0;
@@ -11338,7 +11338,7 @@ void BotEngine::crowdPushNote(const BotState &bot, const EventRun &run, const ch
 		return;
 	}
 	const Position &f = run.crowdPushFrom, &t = run.crowdPushTo;
-	g_logger().info("[CROWD] push bot='{}' guid={} ev={} site={} target='{}' kind={} real={} ok={} why={} roll={} tries={} from=({},{},{}) to=({},{},{}) "
+	botlog::debug("[CROWD] push bot='{}' guid={} ev={} site={} target='{}' kind={} real={} ok={} why={} roll={} tries={} from=({},{},{}) to=({},{},{}) "
 	                "at=({},{},{})",
 	                bot.name, bot.guid, botevent::eventName(run.ev), site, target ? target->getName() : std::string("?"), crowdKind(target),
 	                run.crowdPushReal ? 1 : 0, ok ? 1 : 0, why, std::strcmp(why, "notpushable") == 0 ? "none" : (run.crowdPushHit ? "hit" : "miss"),
@@ -11481,7 +11481,7 @@ BotEngine::CrowdPush BotEngine::eventCrowdPush(BotState &bot, EventRun &run, con
 				run.crowdPushTalkNoted = true;
 				crowdPushNote(bot, run, site, target, false, "talking", false);
 				if (crowdLog()) {
-					g_logger().info("[CROWD] npc-talk bot='{}' guid={} npc='{}' talker='{}' talkerKind={} talkerAt=({},{},{})", bot.name, bot.guid, npc->getName(),
+					botlog::debug("[CROWD] npc-talk bot='{}' guid={} npc='{}' talker='{}' talkerKind={} talkerAt=({},{},{})", bot.name, bot.guid, npc->getName(),
 					                talker->getName(), talker->isBotPlayer() ? "bot" : "player", talker->getPosition().x, talker->getPosition().y,
 					                talker->getPosition().z);
 				}
@@ -11654,7 +11654,7 @@ BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, con
 			s_crowd60sRepick++;
 			s_crowdTotRepick++;
 			if (crowdLog()) {
-				g_logger().info("[CROWD] repick bot='{}' guid={} ev={} site={} blocker={} bpos=({},{},{}) goal=({},{},{})", bot.name, bot.guid,
+				botlog::debug("[CROWD] repick bot='{}' guid={} ev={} site={} blocker={} bpos=({},{},{}) goal=({},{},{})", bot.name, bot.guid,
 				                botevent::eventName(run.ev), site, pr.blockerIsBot ? "bot" : (pr.blockerIsHuman ? "player" : (pr.blockerIsMonster ? "monster" : "npc")),
 				                pr.blockerPos.x, pr.blockerPos.y, pr.blockerPos.z, goal.x, goal.y, goal.z);
 			}
@@ -11679,7 +11679,7 @@ BotEngine::CrowdStep BotEngine::eventCrowdStep(BotState &bot, EventRun &run, con
 		s_crowdTotWaits++;
 		if (crowdLog()) {
 			const auto c = g_game().getCreatureByID(pr.blockerId);
-			g_logger().info("[CROWD] wait bot='{}' guid={} ev={} site={} blocker='{}' kind={} bpos=({},{},{}) at=({},{},{}) waitAt=({},{},{}) open={} goal=({},{},{}) "
+			botlog::debug("[CROWD] wait bot='{}' guid={} ev={} site={} blocker='{}' kind={} bpos=({},{},{}) at=({},{},{}) waitAt=({},{},{}) open={} goal=({},{},{}) "
 			                "jobWaitMs={}",
 			                bot.name, bot.guid, botevent::eventName(run.ev), site, c ? c->getName() : "?",
 			                pr.blockerIsBot ? "bot" : (pr.blockerIsHuman ? "player" : (pr.blockerIsMonster ? "monster" : "npc")), pr.blockerPos.x, pr.blockerPos.y,
@@ -11747,7 +11747,7 @@ bool BotEngine::eventCalPerform(BotState &bot, EventRun &run, const std::shared_
 			run.calTalk.clear();
 			run.calTalkIdx = 0;
 			calCnt(run.ev, s == 1 ? "cellarIn" : "cellarOut")++;
-			g_logger().info("[EVENT] cal vintage {} bot='{}' guid={} at=({},{},{})", s == 1 ? "cellar-in" : "cellar-out", bot.name, bot.guid, here.x, here.y, here.z);
+			botlog::debug("[EVENT] cal vintage {} bot='{}' guid={} at=({},{},{})", s == 1 ? "cellar-in" : "cellar-out", bot.name, bot.guid, here.x, here.y, here.z);
 		}
 	}
 	const auto* site = eventCalSite(run);
@@ -11795,7 +11795,7 @@ botevent::Act BotEngine::eventCalDecide(BotState &bot, EventRun &run, const bote
 	if (run.lastAct != botevent::actName(d.act)) {
 		run.lastAct = botevent::actName(d.act);
 		castLog(bot, fmt::format("EVENT: {} ({})", run.lastAct, d.why));
-		g_logger().info("[EVENT] act bot='{}' guid={} ev={} act={} why={} {} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), run.lastAct, d.why,
+		botlog::debug("[EVENT] act bot='{}' guid={} ev={} act={} why={} {} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev), run.lastAct, d.why,
 		                detail ? detail : "", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	}
 	if (d.act == Act::LEAVE || d.act == Act::RETREAT) {
@@ -11808,7 +11808,7 @@ botevent::Act BotEngine::eventCalDecide(BotState &bot, EventRun &run, const bote
 void BotEngine::eventCalSkip(BotState &bot, EventRun &run, const char* why) {
 	run.calFails++;
 	calCnt(run.ev, why)++;
-	g_logger().info("[EVENT] cal skip bot='{}' guid={} ev={} job={} why={} sec={} at=({},{},{}) goal=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+	botlog::debug("[EVENT] cal skip bot='{}' guid={} ev={} job={} why={} sec={} at=({},{},{}) goal=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 	                run.calIdx, why, (OTSYS_TIME() - run.calSinceMs) / 1000, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, run.calPos.x, run.calPos.y,
 	                run.calPos.z);
 	if (run.calIdx >= 0) {
@@ -11833,7 +11833,7 @@ bool BotEngine::eventCalSpring(BotState &bot, EventRun &run, const std::shared_p
 	if (run.calIdx >= 0 && botevent::cal::nestFound(found, run.calIdx)) {
 		run.calJobs++;
 		calCnt(run.ev, "nests")++;
-		g_logger().info("[EVENT] cal nest bot='{}' guid={} nest={} where='{}' tries={} sec={} runNests={}", bot.name, bot.guid, run.calIdx,
+		botlog::debug("[EVENT] cal nest bot='{}' guid={} nest={} where='{}' tries={} sec={} runNests={}", bot.name, bot.guid, run.calIdx,
 		                kSpGroup[run.calIdx / 5].name, run.calTries, (now - run.calSinceMs) / 1000, run.calJobs);
 		castLog(bot, "EVENT: found a surprise nest");
 		run.calSkip.push_back(run.calIdx);
@@ -11907,7 +11907,7 @@ bool BotEngine::eventCalPinata(BotState &bot, EventRun &run, const std::shared_p
 		run.calJobs++;
 		run.kills++;
 		calCnt(run.ev, "kills")++;
-		g_logger().info("[EVENT] cal pinata-kill bot='{}' guid={} spot={} sec={} runKills={}", bot.name, bot.guid, run.calIdx, (now - run.calSinceMs) / 1000, run.calJobs);
+		botlog::debug("[EVENT] cal pinata-kill bot='{}' guid={} spot={} sec={} runKills={}", bot.name, bot.guid, run.calIdx, (now - run.calSinceMs) / 1000, run.calJobs);
 		eventStopAttack(bot, player);
 		run.targetId = 0;
 		run.calIdx = -1;
@@ -11974,7 +11974,7 @@ bool BotEngine::eventCalRags(BotState &bot, EventRun &run, const std::shared_ptr
 			const int32_t n = calGive(player, kRagId, botevent::cal::haul(1, 3, uniform_random(0, 99)));
 			calHaulMark(bot.guid, run.ev, now);
 			calCnt(run.ev, "hauled") += n;
-			g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=anni_rags item={} n={}", bot.name, bot.guid, kRagId, n);
+			botlog::debug("[EVENT] cal haul bot='{}' guid={} ev=anni_rags item={} n={}", bot.name, bot.guid, kRagId, n);
 		}
 	}
 	const int32_t rags = calCarried(player, kRagId);
@@ -11990,7 +11990,7 @@ bool BotEngine::eventCalRags(BotState &bot, EventRun &run, const std::shared_ptr
 		if (calCarried(player, kRagId) < before) {
 			run.calJobs++;
 			calCnt(run.ev, "rags")++;
-			g_logger().info("[EVENT] cal rag bot='{}' guid={} left={} world={}/30", bot.name, bot.guid, before - 1, s_cal.anRags + 1);
+			botlog::debug("[EVENT] cal rag bot='{}' guid={} left={} world={}/30", bot.name, bot.guid, before - 1, s_cal.anRags + 1);
 		} else if (++run.calTries >= 3) {
 			eventCalSkip(bot, run, "useFails");
 			eventCalLeave(bot, run, "use_failed");
@@ -12051,7 +12051,7 @@ bool BotEngine::eventCalBewitched(BotState &bot, EventRun &run, const std::share
 		calHaulMark(bot.guid, run.ev, now);
 		calCnt(run.ev, "hauled") += n;
 		run.calPrev = ing;
-		g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=bew_cauldron item={} n={} phase={} got={}/200", bot.name, bot.guid, ing, n, s_cal.bwPhase, s_cal.bwGot);
+		botlog::debug("[EVENT] cal haul bot='{}' guid={} ev=bew_cauldron item={} n={} phase={} got={}/200", bot.name, bot.guid, ing, n, s_cal.bwPhase, s_cal.bwGot);
 	}
 	const int32_t carried = ing ? calCarried(player, ing) : 0;
 	const bool deliver = carried > 0 && missing > 0 && s_cal.bwEdge.x != 0;
@@ -12076,7 +12076,7 @@ bool BotEngine::eventCalBewitched(BotState &bot, EventRun &run, const std::share
 				run.calJobs += carried - after;
 				calCnt(run.ev, "delivered") += carried - after;
 				calCnt(run.ev, "deliveries")++;
-				g_logger().info("[EVENT] cal cauldron bot='{}' guid={} item={} n={} phase={} got={}->{}", bot.name, bot.guid, ing, carried - after, s_cal.bwPhase, gotBefore,
+				botlog::debug("[EVENT] cal cauldron bot='{}' guid={} item={} n={} phase={} got={}->{}", bot.name, bot.guid, ing, carried - after, s_cal.bwPhase, gotBefore,
 				                gotBefore + carried - after);
 				castLog(bot, "EVENT: the ingredients went into the witches' cauldron");
 			} else if (++run.calTries >= 3) {
@@ -12153,7 +12153,7 @@ bool BotEngine::eventCalVintage(BotState &bot, EventRun &run, const std::shared_
 			calHaulMark(bot.guid, run.ev, now);
 			calCnt(run.ev, "hauled") += n;
 			bunches += n;
-			g_logger().info("[EVENT] cal haul bot='{}' guid={} ev=vintage_cellar item={} n={}", bot.name, bot.guid, kBunchId, n);
+			botlog::debug("[EVENT] cal haul bot='{}' guid={} ev=vintage_cellar item={} n={}", bot.name, bot.guid, kBunchId, n);
 		}
 	}
 	if (!inCellar) {
@@ -12505,7 +12505,7 @@ bool BotEngine::eventCalColours(BotState &bot, EventRun &run, const std::shared_
 		run.calJobs++;
 		calCnt(run.ev, "joins")++;
 		calCnt(run.ev, me.s("wizard") == "orange" ? "joinOrange" : (me.s("wizard") == "green" ? "joinGreen" : "joinViolet"))++;
-		g_logger().info("[EVENT] cal colours-joined bot='{}' guid={} wizard={} sec={}", bot.name, bot.guid, me.s("wizard"), (now - run.joinedMs) / 1000);
+		botlog::debug("[EVENT] cal colours-joined bot='{}' guid={} wizard={} sec={}", bot.name, bot.guid, me.s("wizard"), (now - run.joinedMs) / 1000);
 		castLog(bot, fmt::format("EVENT: joined the {} wizard", me.s("wizard")));
 	}
 	std::shared_ptr<Item> full, used;
@@ -12559,7 +12559,7 @@ bool BotEngine::eventCalColours(BotState &bot, EventRun &run, const std::shared_
 				calUseCarried(player, full); // marks the bot (+10 points)
 				calCnt(run.ev, "marks")++;
 				run.calDirty = true;
-				g_logger().info("[EVENT] cal colours-mark bot='{}' guid={} powder={}", bot.name, bot.guid, full->getID());
+				botlog::debug("[EVENT] cal colours-mark bot='{}' guid={} powder={}", bot.name, bot.guid, full->getID());
 			} else if (target) {
 				calUseWith(player, used, target->getPosition(), nullptr, target);
 				calCnt(run.ev, "tags")++;
@@ -12568,7 +12568,7 @@ bool BotEngine::eventCalColours(BotState &bot, EventRun &run, const std::shared_
 					run.calSkip.push_back(static_cast<int32_t>(target->getGUID())); // refused twice: someone else
 					run.calTries = 0;
 				}
-				g_logger().info("[EVENT] cal colours-tag bot='{}' guid={} mark={} target='{}' real={}", bot.name, bot.guid, botevent::cal::colourName(mark), target->getName(),
+				botlog::debug("[EVENT] cal colours-tag bot='{}' guid={} mark={} target='{}' real={}", bot.name, bot.guid, botevent::cal::colourName(mark), target->getName(),
 				                calRealPlayer(target) ? 1 : 0);
 			}
 			run.nextActMs = now + uniform_random(1200, 2200);
@@ -12699,7 +12699,7 @@ bool BotEngine::eventCalLullabyStart(BotState &bot, EventRun &run, const std::sh
 	if (heard) {
 		calCnt(run.ev, "wishesHeard")++;
 		calCnt(run.ev, botevent::cal::wishFar(w.plan) ? "wishFar" : "wishHere")++;
-		g_logger().info("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={} where=start", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan),
+		botlog::debug("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={} where=start", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan),
 		                cur ? static_cast<int32_t>(b.n("points")) : 0);
 	}
 	const char* siteName = kDlSite.name;
@@ -12713,7 +12713,7 @@ bool BotEngine::eventCalLullabyStart(BotState &bot, EventRun &run, const std::sh
 			const int32_t i = dlPickWishSite(bot, wish, static_cast<int32_t>(bot.cachedLevel));
 			if (i < 0) {
 				calCnt(run.ev, "wishBlocked")++;
-				g_logger().info("[EVENT] cal lullaby-blocked bot='{}' guid={} wish={} lvl={} (no site of its level left)", bot.name, bot.guid, w.key, bot.cachedLevel);
+				botlog::debug("[EVENT] cal lullaby-blocked bot='{}' guid={} wish={} lvl={} (no site of its level left)", bot.name, bot.guid, w.key, bot.cachedLevel);
 				return false;
 			}
 			run.site = static_cast<uint8_t>(i + 1);
@@ -12723,7 +12723,7 @@ bool BotEngine::eventCalLullabyStart(BotState &bot, EventRun &run, const std::sh
 	}
 	run.calStep = static_cast<uint8_t>(st);
 	run.calPrev = wish;
-	g_logger().info("[EVENT] cal lullaby-start bot='{}' guid={} infant={} wish={} plan={} site={} '{}'", bot.name, bot.guid, botevent::cal::infantName(st), w.key,
+	botlog::debug("[EVENT] cal lullaby-start bot='{}' guid={} infant={} wish={} plan={} site={} '{}'", bot.name, bot.guid, botevent::cal::infantName(st), w.key,
 	                botevent::cal::wishPlanName(w.plan), run.site, siteName);
 	return true;
 }
@@ -12762,7 +12762,7 @@ bool BotEngine::eventCalLullabyNext(BotState &bot, const std::shared_ptr<Player>
 		s_cal.dlChain.erase(bot.guid);
 		return false;
 	}
-	g_logger().info("[EVENT] cal lullaby-continue bot='{}' guid={} infant={} wish={} chain={} after={} inSec={}", bot.name, bot.guid, botevent::cal::infantName(st),
+	botlog::debug("[EVENT] cal lullaby-continue bot='{}' guid={} infant={} wish={} chain={} after={} inSec={}", bot.name, bot.guid, botevent::cal::infantName(st),
 	                botevent::cal::wishOf(wish).key, n, why, delayMs / 1000);
 	s_cal.dlContinue[bot.guid] = OTSYS_TIME() + delayMs;
 	return true;
@@ -12793,19 +12793,19 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 			calCnt(run.ev, "wishesDone")++;
 			calCnt(run.ev, fmt::format("done_{}", botevent::cal::wishOf(run.calPrev).key).c_str())++;
 			run.calJobs++;
-			g_logger().info("[EVENT] cal lullaby-wish-done bot='{}' guid={} wish={} points={} site={} sec={}", bot.name, bot.guid, botevent::cal::wishOf(run.calPrev).key, points,
+			botlog::debug("[EVENT] cal lullaby-wish-done bot='{}' guid={} wish={} points={} site={} sec={}", bot.name, bot.guid, botevent::cal::wishOf(run.calPrev).key, points,
 			                run.site, (now - run.joinedMs) / 1000);
 		}
 		if (st == botevent::cal::Infant::WISH) {
 			calCnt(run.ev, "wishesHeard")++;
 			calCnt(run.ev, botevent::cal::wishFar(w.plan) ? "wishFar" : "wishHere")++;
 			run.calPrev = wish;
-			g_logger().info("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={}", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan), points);
+			botlog::debug("[EVENT] cal lullaby-wish bot='{}' guid={} wish={} plan={} points={}", bot.name, bot.guid, w.key, botevent::cal::wishPlanName(w.plan), points);
 		}
 		if (st == botevent::cal::Infant::RETURNED && prev == botevent::cal::Infant::PLEASED) {
 			calCnt(run.ev, "returned")++;
 			run.calJobs++;
-			g_logger().info("[EVENT] cal lullaby-returned bot='{}' guid={} sec={}", bot.name, bot.guid, (now - run.joinedMs) / 1000);
+			botlog::debug("[EVENT] cal lullaby-returned bot='{}' guid={} sec={}", bot.name, bot.guid, (now - run.joinedMs) / 1000);
 		}
 		run.calStep = static_cast<uint8_t>(st);
 		run.calTries = 0;
@@ -12825,7 +12825,7 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 			}
 			if (!mine) {
 				calCnt(run.ev, "helperLost")++;
-				g_logger().warn("[EVENT] cal lullaby-helper-lost bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, run.calDropPos.x, run.calDropPos.y, run.calDropPos.z);
+				botlog::debug("[EVENT] cal lullaby-helper-lost bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, run.calDropPos.x, run.calDropPos.y, run.calDropPos.z);
 				run.calDropPos = {};
 				run.calDropItem.reset();
 				run.calHelpFor = 0;
@@ -12835,7 +12835,7 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 			} else {
 				const auto rv = g_game().internalMoveItem(tile, player, INDEX_WHEREEVER, mine, 1, nullptr, 0, player);
 				calCnt(run.ev, rv == RETURNVALUE_NOERROR ? "helperPickedUp" : "helperPickFail")++;
-				g_logger().info("[EVENT] cal lullaby-helper-pickup bot='{}' guid={} rv={} kissed={}", bot.name, bot.guid, static_cast<int>(rv), stillWanted ? 0 : 1);
+				botlog::debug("[EVENT] cal lullaby-helper-pickup bot='{}' guid={} rv={} kissed={}", bot.name, bot.guid, static_cast<int>(rv), stillWanted ? 0 : 1);
 				if (rv == RETURNVALUE_NOERROR) {
 					run.calDropPos = {};
 					run.calDropItem.reset();
@@ -12925,7 +12925,7 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 							continue;
 						}
 						const auto rv = g_game().internalMoveItem(infant->getParent(), tile, INDEX_WHEREEVER, infant, 1, nullptr, 0, player);
-						g_logger().info("[EVENT] cal lullaby-helper-drop bot='{}' guid={} for={} at=({},{},{}) rv={}", bot.name, bot.guid, kisser, p.x, p.y, p.z, static_cast<int>(rv));
+						botlog::debug("[EVENT] cal lullaby-helper-drop bot='{}' guid={} for={} at=({},{},{}) rv={}", bot.name, bot.guid, kisser, p.x, p.y, p.z, static_cast<int>(rv));
 						if (rv == RETURNVALUE_NOERROR) {
 							calCnt(run.ev, "helperDrops")++;
 							run.calDropPos = p;
@@ -13095,7 +13095,7 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 							}
 							if (run.calSearchMs == 0) {
 								run.calSearchMs = now;
-								g_logger().info("[EVENT] cal lullaby-kiss-wait bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, here.x, here.y, here.z);
+								botlog::debug("[EVENT] cal lullaby-kiss-wait bot='{}' guid={} at=({},{},{})", bot.name, bot.guid, here.x, here.y, here.z);
 							}
 						}
 						break;
@@ -13112,7 +13112,7 @@ bool BotEngine::eventCalLullaby(BotState &bot, EventRun &run, const std::shared_
 					if (ws) {
 						s_cal.dlBad[run.site - 1]++;
 						eventCalSkip(bot, run, "wishSiteNoTarget");
-						g_logger().info("[EVENT] cal lullaby-site-giveup bot='{}' guid={} wish={} site='{}' strikes={}", bot.name, bot.guid, w.key, ws->site.name, s_cal.dlBad[run.site - 1]);
+						botlog::debug("[EVENT] cal lullaby-site-giveup bot='{}' guid={} wish={} site='{}' strikes={}", bot.name, bot.guid, w.key, ws->site.name, s_cal.dlBad[run.site - 1]);
 					} else {
 						eventCalSkip(bot, run, w.plan == botevent::cal::WishPlan::KISS ? "kissNoHelper" : "wishNoTarget");
 					}
@@ -13241,7 +13241,7 @@ bool BotEngine::eventCalLeaveStep(BotState &bot, EventRun &run) {
 
 void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why, bool abort) {
 	calCnt(run.ev, abort ? "aborts" : "ends")++;
-	g_logger().info("[EVENT] cal end bot='{}' guid={} ev={} reason={} abort={} jobs={} fails={} kills={} sec={} at=({},{},{})", bot.name, bot.guid,
+	botlog::debug("[EVENT] cal end bot='{}' guid={} ev={} reason={} abort={} jobs={} fails={} kills={} sec={} at=({},{},{})", bot.name, bot.guid,
 	                botevent::eventName(run.ev), why, abort ? 1 : 0, run.calJobs, run.calFails, run.kills, (OTSYS_TIME() - run.joinedMs) / 1000, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	calPlayerRecDirty(bot.guid);
@@ -13250,7 +13250,7 @@ void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why
 		// a wish site the bot could not get to or out of: a strike for the site (3 = no bot is sent there again)
 		if (abort && run.site >= 1 && run.site <= kDlWish.size() && (why == "stuck" || why == "displaced" || why == "travel_fail" || why == "no_route")) {
 			s_cal.dlBad[run.site - 1]++;
-			g_logger().info("[EVENT] cal lullaby-site-strike bot='{}' guid={} site='{}' reason={} strikes={}", bot.name, bot.guid, kDlWish[run.site - 1].site.name, why,
+			botlog::debug("[EVENT] cal lullaby-site-strike bot='{}' guid={} site='{}' reason={} strikes={}", bot.name, bot.guid, kDlWish[run.site - 1].site.name, why,
 			                s_cal.dlBad[run.site - 1]);
 		}
 		// an infant a kiss helper still has on the ground: back into its bag (the run is over before it walked back)
@@ -13258,7 +13258,7 @@ void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why
 			if (const auto player = bot.getPlayer(); player && it->getTile()) {
 				const auto rv = g_game().internalMoveItem(it->getTile(), player, INDEX_WHEREEVER, it, 1, nullptr, 0, player);
 				calCnt(run.ev, "helperEndPickup")++;
-				g_logger().info("[EVENT] cal lullaby-helper-end-pickup bot='{}' guid={} rv={}", bot.name, bot.guid, static_cast<int>(rv));
+				botlog::debug("[EVENT] cal lullaby-helper-end-pickup bot='{}' guid={} rv={}", bot.name, bot.guid, static_cast<int>(rv));
 			}
 		}
 		run.calDropItem.reset();
@@ -13275,7 +13275,7 @@ void BotEngine::eventCalEnd(BotState &bot, EventRun &run, const std::string &why
 		}
 		const bool moved = botEngineTeleport("vintage_home", player, kThaisArrival, false) == RETURNVALUE_NOERROR;
 		calCnt(run.ev, "strandHome")++;
-		g_logger().warn("[EVENT] cal vintage strand-home bot='{}' guid={} reason={} ok={}", bot.name, bot.guid, why, moved ? 1 : 0);
+		botlog::debug("[EVENT] cal vintage strand-home bot='{}' guid={} reason={} ok={}", bot.name, bot.guid, why, moved ? 1 : 0);
 		if (moved) {
 			g_game().addMagicEffect(kThaisArrival, CONST_ME_TELEPORT);
 			bot.currentPos = player->getPosition();
@@ -13323,7 +13323,7 @@ bool BotEngine::eventFuryFloorStep(BotState &bot, EventRun &run, bool down) {
 			run.fcTries++;
 			run.fcWalkMs = now;
 			s_guards.furyFcFails++;
-			g_logger().info("[EVENT] fury-fc bot='{}' guid={} dir={} walk-timeout at=({},{},{}) dist={} try={}", bot.name, bot.guid, down ? "down" : "up",
+			botlog::debug("[EVENT] fury-fc bot='{}' guid={} dir={} walk-timeout at=({},{},{}) dist={} try={}", bot.name, bot.guid, down ? "down" : "up",
 			                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, d, run.fcTries);
 			if (!player->listWalkDir.empty()) {
 				player->listWalkDir.clear();
@@ -13363,7 +13363,7 @@ bool BotEngine::eventFuryFloorStep(BotState &bot, EventRun &run, bool down) {
 		s_guards.furyFcFails++;
 	}
 	run.nextWalkMs = now + (moved ? 500 : uniform_random(1500, 2500));
-	g_logger().info("[EVENT] fury-fc bot='{}' guid={} dir={} fc=({},{},{}) -> {} from=({},{},{}) landed=({},{},{}) ret={} try={} phase={}", bot.name, bot.guid,
+	botlog::debug("[EVENT] fury-fc bot='{}' guid={} dir={} fc=({},{},{}) -> {} from=({},{},{}) landed=({},{},{}) ret={} try={} phase={}", bot.name, bot.guid,
 	                down ? "down" : "up", fc.x, fc.y, fc.z, moved ? "ok" : "fail", from.x, from.y, from.z, landed.x, landed.y, landed.z, static_cast<int>(ret),
 	                run.fcTries, botevent::phaseName(run.phase));
 	return true;
@@ -13409,7 +13409,7 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 		if (!atArch && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, landing);
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), landing.x,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid, botevent::eventName(run.ev), landing.x,
 			                landing.y, landing.z, t.walk);
 			return true;
 		}
@@ -13425,7 +13425,7 @@ bool BotEngine::eventLeaveStep(BotState &bot, EventRun &run) {
 		if ((bot.currentPos.z != legStart.z || evCheb(bot.currentPos, legStart) > 6) && t.walk < botevent::MAX_WALK_TRIES) {
 			t.walk++;
 			eventWalkTo(bot, run, legStart);
-			g_logger().info("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] leg bot='{}' guid={} ev={} leg=walk-out to=({},{},{}) try={}", bot.name, bot.guid,
 			                botevent::eventName(run.ev), legStart.x, legStart.y, legStart.z, t.walk);
 			return true;
 		}
@@ -13474,7 +13474,7 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 	if (run.ev == EventId::WINTERLIGHT && bot.hibernated && kPerchtSite.region.contains(toPt(bot.currentPos))) {
 		// A hibernated bot whose run ends on the island (event off, a drop, an end of window) would stay on an
 		// island that is gone after the next boot with no boat back: the twin takes the boat (its position only).
-		g_logger().info("[EVENT] winterlight virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, bot.currentPos.x,
+		botlog::debug("[EVENT] winterlight virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, bot.currentPos.x,
 		                bot.currentPos.y, bot.currentPos.z, kPerchtSite.home.x, kPerchtSite.home.y, kPerchtSite.home.z);
 		bot.currentPos = toPos(kPerchtSite.home);
 		bot.lastPos = bot.currentPos;
@@ -13486,7 +13486,7 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 		const Position from = bot.currentPos;
 		const bool moved = botEngineTeleport("winterlight_home", player, home, false) == RETURNVALUE_NOERROR;
 		s_ev.wlStrandHome++;
-		g_logger().warn("[EVENT] winterlight strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={}", bot.name, bot.guid, why, from.x, from.y,
+		botlog::debug("[EVENT] winterlight strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={}", bot.name, bot.guid, why, from.x, from.y,
 		                from.z, home.x, home.y, home.z, moved ? 1 : 0);
 		if (moved) {
 			g_game().addMagicEffect(home, CONST_ME_TELEPORT);
@@ -13507,12 +13507,12 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 			bot.currentPos = home;
 			bot.lastPos = home;
 			syncTownIdToPos(bot);
-			g_logger().info("[EVENT] fury virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, from.x, from.y,
+			botlog::debug("[EVENT] fury virtual-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid, why, from.x, from.y,
 			                from.z, home.x, home.y, home.z);
 		} else {
 			const bool moved = botEngineTeleport("fury_home", player, home, false) == RETURNVALUE_NOERROR;
 			s_guards.furyStrandHome++;
-			g_logger().warn("[EVENT] fury strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why,
+			botlog::debug("[EVENT] fury strand-home bot='{}' guid={} reason={} from=({},{},{}) to=({},{},{}) ok={} total={}", bot.name, bot.guid, why,
 			                from.x, from.y, from.z, home.x, home.y, home.z, moved ? 1 : 0, s_guards.furyStrandHome);
 			if (moved) {
 				g_game().addMagicEffect(home, CONST_ME_TELEPORT);
@@ -13543,31 +13543,31 @@ void BotEngine::endEventRun(BotState &bot, const char* reason, bool abort) {
 		bans.push_back({ run.ev, run.site, now + STUCK_SITE_COOLDOWN_MS });
 		s_guards.stuckBans++;
 	}
-	g_logger().info("[EVENT] {} bot='{}' guid={} ev={} reason={} phase={} sec={} bites={} kills={} looted={} delivered={} virt={} at=({},{},{}) -> reroll",
+	botlog::debug("[EVENT] {} bot='{}' guid={} ev={} reason={} phase={} sec={} bites={} kills={} looted={} delivered={} virt={} at=({},{},{}) -> reroll",
 	                abort ? "abort" : "end", bot.name, bot.guid, botevent::eventName(run.ev), why, botevent::phaseName(run.phase),
 	                (now - run.joinedMs) / 1000, run.bites, run.kills, run.looted, run.delivered, run.virt ? 1 : 0, bot.currentPos.x,
 	                bot.currentPos.y, bot.currentPos.z);
 	castLog(bot, fmt::format("EVENT: {} {} ({})", abort ? "gave up on" : "done with", botevent::eventName(run.ev), why));
 	if (run.ev == EventId::CAKE && run.stage == 3) {
 		const auto e = errandRead(bot.guid, player, 0);
-		g_logger().info("[EVENT] mark end bot='{}' guid={} reason={} steps={} visited={}({}) armed={} item={} cupcake={} site='{}' sec={}", bot.name, bot.guid, why,
+		botlog::debug("[EVENT] mark end bot='{}' guid={} reason={} steps={} visited={}({}) armed={} item={} cupcake={} site='{}' sec={}", bot.name, bot.guid, why,
 		                run.markSteps, botevent::cake::markVisitedCount(e.visited), markVisitedStr(e.visited), e.armed ? 1 : 0, e.item ? 1 : 0,
 		                e.cupcake ? 1 : 0, markSiteName(run.site), (now - run.joinedMs) / 1000);
 	}
 	if (run.ev == EventId::GRYNCH) {
 		// #59: engaged% (live arrivals in a raided city whose run made a kill) is counted at the first kill.
-		g_logger().info("[EVENT] grynch end bot='{}' guid={} reason={} city='{}' kills={} giveups={} skipped={} arrivedLive={} sec={}", bot.name, bot.guid, why,
+		botlog::debug("[EVENT] grynch end bot='{}' guid={} reason={} city='{}' kills={} giveups={} skipped={} arrivedLive={} sec={}", bot.name, bot.guid, why,
 		                kGrynch[std::min<size_t>(run.site, GY_CITIES - 1)].name, run.kills, run.gyGiveups, run.gySkip.size(), run.gyArrivedLive ? 1 : 0,
 		                (now - run.joinedMs) / 1000);
 	}
 	if (run.ev == EventId::SANTA) {
-		g_logger().info("[EVENT] santa end bot='{}' guid={} reason={} santa='{}' claimed={} talks={} sec={}", bot.name, bot.guid, why,
+		botlog::debug("[EVENT] santa end bot='{}' guid={} reason={} santa='{}' claimed={} talks={} sec={}", bot.name, bot.guid, why,
 		                kSantaCity[std::min<size_t>(run.site, SANTA_N - 1)].city, santaClaimRead(bot.guid, player, 0) ? 1 : 0, run.santaTalkTries,
 		                (now - run.joinedMs) / 1000);
 	}
 	if (run.ev == EventId::LIGHTBEARER) {
 		const auto &lp = lbPlayerRead(bot.guid, player, 0);
-		g_logger().info("[EVENT] lb end bot='{}' guid={} reason={} litRun={} lit={}/10 ({}) skip={} torch={} site='{}' sec={}", bot.name, bot.guid, why, run.lbLit,
+		botlog::debug("[EVENT] lb end bot='{}' guid={} reason={} litRun={} lit={}/10 ({}) skip={} torch={} site='{}' sec={}", bot.name, bot.guid, why, run.lbLit,
 		                botevent::lightbearer::bits(lp.s.litMask), lbMaskStr(lp.s.litMask), lbMaskStr(run.lbSkip), lp.s.hasTorch ? 1 : 0,
 		                kLbSite[std::min<uint8_t>(run.site, LB_SITES - 1)].site.name, (now - run.joinedMs) / 1000);
 	}
@@ -13647,7 +13647,7 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 			const Position from = bot.currentPos;
 			const bool moved = botEngineTeleport("fury_stray", player, home, false) == RETURNVALUE_NOERROR;
 			s_guards.furyStray++;
-			g_logger().warn("[EVENT] fury stray-out bot='{}' guid={} state={} from=({},{},{}) to=({},{},{}) {} ok={} total={} repeats={}", bot.name, bot.guid,
+			botlog::debug("[EVENT] fury stray-out bot='{}' guid={} state={} from=({},{},{}) to=({},{},{}) {} ok={} total={} repeats={}", bot.name, bot.guid,
 			                static_cast<int>(bot.state), from.x, from.y, from.z, home.x, home.y, home.z, repeat ? "temple" : "gate_exit", moved ? 1 : 0,
 			                s_guards.furyStray, s_guards.furyStrayRepeat);
 			if (moved) {
@@ -13678,7 +13678,7 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 			run.leg = Leg::STUCK;
 		}
 		run.virtArriveMs = 0;
-		g_logger().info("[EVENT] wake bot='{}' guid={} ev={} phase={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+		botlog::debug("[EVENT] wake bot='{}' guid={} ev={} phase={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 		                botevent::phaseName(run.phase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	}
 	// A fight (doSelfDefense / idle defense) owns the bot until it is over; the run resumes after,
@@ -13739,7 +13739,7 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 			run.nextWalkMs = 0;
 			run.nextActMs = 0;
 			s_xmas.legCuts++;
-			g_logger().info("[EVENT] grynch legcut bot='{}' guid={} why={} walkSec={} at=({},{},{})", bot.name, bot.guid, why, (nowCut - run.legStartMs) / 1000, bot.currentPos.x,
+			botlog::debug("[EVENT] grynch legcut bot='{}' guid={} why={} walkSec={} at=({},{},{})", bot.name, bot.guid, why, (nowCut - run.legStartMs) / 1000, bot.currentPos.x,
 			                bot.currentPos.y, bot.currentPos.z);
 		}
 	}
@@ -13755,7 +13755,7 @@ bool BotEngine::tickEventRun(BotState &bot, const std::shared_ptr<Player> &playe
 				player->stopEventWalk();
 			}
 			s_cakeLure.city[std::min<uint8_t>(run.site, 4)].legCuts++;
-			g_logger().info("[EVENT] lure legcut bot='{}' guid={} golem={} phase={}", bot.name, bot.guid, lit->second.golemId, cakeLurePhaseName(lit->second.phase));
+			botlog::debug("[EVENT] lure legcut bot='{}' guid={} golem={} phase={}", bot.name, bot.guid, lit->second.golemId, cakeLurePhaseName(lit->second.phase));
 		}
 	}
 	// The TOWN leg's PZ walk-off (eventStartLeg): doIdle drives that walk while the lock lasts; once it is gone
@@ -13858,7 +13858,7 @@ void BotEngine::hibernateEventRun(BotState &bot) {
 	run.leg = bot.state == BotAIState::TRAVELING ? Leg::TOWN : Leg::STUCK;
 	run.virt = true;
 	run.virtArriveMs = 0;
-	g_logger().info("[EVENT] hibernate bot='{}' guid={} ev={} phase={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
+	botlog::debug("[EVENT] hibernate bot='{}' guid={} ev={} phase={} at=({},{},{})", bot.name, bot.guid, botevent::eventName(run.ev),
 	                botevent::phaseName(run.phase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 }
 
@@ -13939,7 +13939,7 @@ bool BotEngine::virtualTickEventRun(BotState &bot) {
 				run.phase = Phase::LEAVE;
 				run.lastAct = why;
 				run.virtArriveMs = 0;
-				g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s virtual=1", bot.name, bot.guid, botevent::eventName(run.ev),
+				botlog::debug("[EVENT] leave bot='{}' guid={} ev={} reason={} stayed={}s virtual=1", bot.name, bot.guid, botevent::eventName(run.ev),
 				                why, (now - run.arrivedMs) / 1000);
 			}
 			return true;
@@ -14118,7 +14118,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 						r.lastAct = "off";
 						r.leaveTries = {};
 						r.virtArriveMs = 0;
-						g_logger().info("[EVENT] leave bot='{}' guid={} ev=winterlight reason=off (walks to the island boat)", bots_[bi->second].name, g);
+						botlog::debug("[EVENT] leave bot='{}' guid={} ev=winterlight reason=off (walks to the island boat)", bots_[bi->second].name, g);
 					}
 					continue;
 				}
@@ -14126,7 +14126,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 				ended++;
 			}
 		}
-		g_logger().info("[EVENT] switch {} ended={}", sub, ended);
+		botlog::debug("[EVENT] switch {} ended={}", sub, ended);
 		return fmt::format("Event strategies {} (runtime, resets on engine load). Runs ended: {}.", sub, ended);
 	}
 	if (sub == "force") {
@@ -14137,7 +14137,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		const int32_t mins = a2.empty() ? 60 : std::clamp(std::atoi(a2.c_str()), 1, 600);
 		s_ev.forcedUntil[evIdx(ev)] = now + mins * 60000LL;
 		s_ev.nextRefreshMs = 0;
-		g_logger().info("[EVENT] force ev={} minutes={}", botevent::eventName(ev), mins);
+		botlog::debug("[EVENT] force ev={} minutes={}", botevent::eventName(ev), mins);
 		return fmt::format("Bots treat '{}' as active for {} min (the event itself is not started: use the core's own trigger).",
 		                   botevent::eventName(ev), mins);
 	}
@@ -14159,7 +14159,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		m->onSpawn(pos);
 		s_ev.nextRefreshMs = 0;
 		s_ev.nextPumpkinScanMs = 0;
-		g_logger().info("[EVENT] test-spawn pumpkin id={} pos=({},{},{})", m->getID(), pos.x, pos.y, pos.z);
+		botlog::debug("[EVENT] test-spawn pumpkin id={} pos=({},{},{})", m->getID(), pos.x, pos.y, pos.z);
 		return fmt::format("The Mutated Pumpkin spawned at ({},{},{}) id={}.", pos.x, pos.y, pos.z, m->getID());
 	}
 	if (sub == "spawn" && a1 == "grynch") {
@@ -14195,7 +14195,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		s_xmas.spawnHook++;
 		s_xmas.nextScanMs = 0;
-		g_logger().info("[EVENT] test-spawn grynch city='{}' placed={}/25", kGrynch[ci].name, placed);
+		botlog::debug("[EVENT] test-spawn grynch city='{}' placed={}/25", kGrynch[ci].name, placed);
 		return fmt::format("Grynch wave in {}: {}/25 goblins placed (test hook, christmas.lua's spawnWave call).", kGrynch[ci].name, placed);
 	}
 	if (sub == "lure" && a1 == "map") {
@@ -14263,7 +14263,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 		}
 		s_ev.nextBaseScanMs = 0;
 		s_ev.nextRefreshMs = 0;
-		g_logger().info("[EVENT] test-clear cake edible removed={}", removed);
+		botlog::debug("[EVENT] test-clear cake edible removed={}", removed);
 		return fmt::format("Removed {} edible cake items on the tower's ground floor (test hook).", removed);
 	}
 	if (sub == "sites") {
@@ -14351,7 +14351,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		r.lastAct = "command";
 		r.leaveTries = {};
 		r.virtArriveMs = 0;
-		g_logger().info("[EVENT] leave bot='{}' guid={} ev={} reason=command bites={} kills={} looted={} delivered={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] leave bot='{}' guid={} ev={} reason=command bites={} kills={} looted={} delivered={}", bot.name, bot.guid,
 		                botevent::eventName(r.ev), r.bites, r.kills, r.looted, r.delivered);
 		return fmt::format("Bot '{}' leaves its event (walks the way back).", bot.name);
 	}
@@ -14370,7 +14370,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		}
 		const auto b = cakeBiteRead(bot.guid, player);
 		const auto h = botevent::cake::hunger(b, s_ev.cakeWindow, s_ev.cakeWindowStart, static_cast<int64_t>(std::time(nullptr)), MAX_BITES, BITE_COOLDOWN_S);
-		g_logger().info("[EVENT] bites bot='{}' guid={} set={} bites={} botWindow={} window={} open={} lastBite={} hunger={}", bot.name, bot.guid,
+		botlog::debug("[EVENT] bites bot='{}' guid={} set={} bites={} botWindow={} window={} open={} lastBite={} hunger={}", bot.name, bot.guid,
 		                sub == "sated" ? 1 : 0, b.bites, b.winStart, s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0, b.lastBite, botevent::cake::hungerName(h));
 		return fmt::format("Bot '{}': bites={}/{} botWindow={} window={} open={} lastBite={} -> {}", bot.name, b.bites, MAX_BITES, b.winStart,
 		                   s_ev.cakeWindowStart, s_ev.cakeWindow ? 1 : 0, b.lastBite, botevent::cake::hungerName(h));
@@ -14445,7 +14445,7 @@ std::string BotEngine::eventBotCommand(BotState &bot, const std::string &argIn) 
 		} else {
 			return "Usage: event role lure|kill|auto|clear";
 		}
-		g_logger().info("[EVENT] role bot='{}' guid={} role={} why=command", bot.name, bot.guid, a1);
+		botlog::debug("[EVENT] role bot='{}' guid={} role={} why=command", bot.name, bot.guid, a1);
 		return fmt::format("Bot '{}': role {}.", bot.name, a1);
 	}
 	const auto &r = it->second;

@@ -527,7 +527,7 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 				continue;
 			} else if (nowMs - pi.lastHoldLogMs > 10000) {
 				pi.lastHoldLogMs = nowMs;
-				g_logger().info("[BotEngine] [PINVITE] hold: bot='{}' state={} remainMs={}",
+				botlog::debug("[BotEngine] [PINVITE] hold: bot='{}' state={} remainMs={}",
 					bot.name, botStateName(bot.state), pi.actAtMs - nowMs);
 			}
 			++it;
@@ -553,7 +553,7 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 			// joinParty is the likely refuser (its Lua onJoin hook, or an inviteList whose
 			// shared_ptr no longer matches this bot's current Player), and it erases the invite
 			// before some of its own failure paths, so re-discovery cannot always recover it.
-			g_logger().warn("[BotEngine] [PINVITE] accept-failed: bot='{}' inviter='{}' "
+			botlog::debug("[BotEngine] [PINVITE] accept-failed: bot='{}' inviter='{}' "
 				"hasParty={} isInviting={} botInParty={}",
 				bot.name, inviter->getName(), party != nullptr,
 				inviter->isInviting(bot.getPlayer()),
@@ -638,7 +638,7 @@ void BotEngine::onBotInvited(BotState& bot, const std::shared_ptr<Player>& invit
 	}
 	s_pendingInvites[bot.guid] = pi;
 
-	g_logger().info("[BotEngine] [PINVITE] detected: bot='{}' inviter='{}' state={} decision={} delayMs={}",
+	botlog::debug("[BotEngine] [PINVITE] detected: bot='{}' inviter='{}' state={} decision={} delayMs={}",
 		bot.name, inviter->getName(), botStateName(bot.state),
 		pi.phase == InvitePhase::HOLDING ? "hold" : "accept_wait", pi.actAtMs - nowMs);
 }
@@ -653,7 +653,7 @@ void BotEngine::declinePartyInvite(BotState& bot, const std::shared_ptr<Party>& 
 			party->removeInvite(botPlayer);
 		}
 	}
-	g_logger().info("[BotEngine] [PINVITE] declined: bot='{}' reason={}", bot.name, reason);
+	botlog::debug("[BotEngine] [PINVITE] declined: bot='{}' reason={}", bot.name, reason);
 }
 
 bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& inviter,
@@ -699,7 +699,7 @@ bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& 
 	s_prv.accepted++;
 	const int64_t latency = nowMs - (s_pendingInvites.count(bot.guid)
 		? s_pendingInvites[bot.guid].detectedMs : nowMs);
-	g_logger().info("[BotEngine] [PINVITE] accepted: bot='{}' leader='{}' latencyMs={} dist={} route={}",
+	botlog::debug("[BotEngine] [PINVITE] accepted: bot='{}' leader='{}' latencyMs={} dist={} route={}",
 		bot.name, inviter->getName(), latency, d, route);
 	return true;
 }
@@ -733,7 +733,7 @@ void BotEngine::dropAssemblyMember(uint32_t guid, const char* reason) {
 	if (aIt == s_partyAssembly.end()) return;
 	auto& members = aIt->second.members;
 	std::erase_if(members, [guid](const RvMember& m) { return m.guid == guid; });
-	g_logger().info("[BotEngine] [PARTYRV] assembly #{} member guid={} dropped reason={}",
+	botlog::debug("[BotEngine] [PARTYRV] assembly #{} member guid={} dropped reason={}",
 		assemblyId, guid, reason);
 	if (members.empty()) {
 		s_partyAssembly.erase(aIt);
@@ -825,7 +825,7 @@ Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anch
 				if (pathLen < longBestLen) { longBest = vetted; longBestLen = pathLen; longBestRing = r; }
 				continue;
 			}
-			g_logger().info("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=({},{},{}) ring={} "
+			botlog::debug("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=({},{},{}) ring={} "
 				"pathLen={} reachable=1 checks={} unreachable={}",
 				bot.name, site, anchor.x, anchor.y, anchor.z, vetted.x, vetted.y, vetted.z, r,
 				pathLen, pathChecks, unreachable);
@@ -835,7 +835,7 @@ Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anch
 	}
 	if (longBest.x != 0) {
 		// Nearest reachable off-screen tile, just over the length bound: still a guaranteed walk.
-		g_logger().info("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=({},{},{}) ring={} "
+		botlog::debug("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=({},{},{}) ring={} "
 			"pathLen={} reachable=1 checks={} unreachable={} fallback=nearest_reachable",
 			bot.name, site, anchor.x, anchor.y, anchor.z, longBest.x, longBest.y, longBest.z, longBestRing,
 			longBestLen, pathChecks, unreachable);
@@ -843,7 +843,7 @@ Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anch
 	}
 	// Nothing off-screen, safe, near AND reachable — the caller must NOT teleport. Logged because
 	// the alternative is a silent multi-minute journey that looks like the feature is broken.
-	g_logger().info("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=none pathLen=-1 reachable=0 "
+	botlog::debug("[PARTY_WALKIN] pick member='{}' site={} anchor=({},{},{}) start=none pathLen=-1 reachable=0 "
 		"checks={} unreachable={} noPos={} fallback=real_approach",
 		bot.name, site, anchor.x, anchor.y, anchor.z, pathChecks, unreachable, noPos);
 	return Position();
@@ -867,7 +867,7 @@ void BotEngine::partyMoveFollowTown(BotState& bot, const Position& from, const c
 	const auto town = g_game().map.towns.getTown(nearTown);
 	bot.townName = nameIt != travelTownNames_.end() ? nameIt->second : (town ? town->getName() : bot.townName);
 	s_partyTownTotal++;
-	g_logger().info("[PARTY_TOWN] bot='{}' site={} from=({},{},{}) town={} -> at=({},{},{}) town={} state={} total={}", bot.name,
+	botlog::debug("[PARTY_TOWN] bot='{}' site={} from=({},{},{}) town={} -> at=({},{},{}) town={} state={} total={}", bot.name,
 		site, from.x, from.y, from.z, oldTown, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townId,
 		botStateName(bot.state), s_partyTownTotal);
 }
@@ -888,14 +888,14 @@ void BotEngine::beginAssemblyApproach(BotState& bot, const PartyAssembly& asmb, 
 		// walks from where it stands; otherwise it is staged like a distant one.
 		const int32_t ownLen = assemblyPathLen(bot, bot.currentPos, asmb.anchor);
 		if (ownLen >= 0) {
-			g_logger().info("[PARTY_WALKIN] pick member='{}' site=party anchor=({},{},{}) start=({},{},{}) ring=own "
+			botlog::debug("[PARTY_WALKIN] pick member='{}' site=party anchor=({},{},{}) start=({},{},{}) ring=own "
 				"pathLen={} reachable=1 mode=walk_from_here",
 				bot.name, asmb.anchor.x, asmb.anchor.y, asmb.anchor.z,
 				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, ownLen);
 			m.phase = RvPhase::WALKING_IN;
 			return;
 		}
-		g_logger().info("[PARTY_WALKIN] own position of '{}' ({},{},{}) is {} tiles from the leader but has no "
+		botlog::debug("[PARTY_WALKIN] own position of '{}' ({},{},{}) is {} tiles from the leader but has no "
 			"path — staging instead", bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 			trailCheb(bot.currentPos, asmb.anchor));
 	}
@@ -920,7 +920,7 @@ void BotEngine::beginAssemblyApproach(BotState& bot, const PartyAssembly& asmb, 
 				bot.pendingNavDest.clear();
 				s_prv.asmStaged++;
 				m.phase = RvPhase::WALKING_IN;
-				g_logger().info("[BotEngine] [PARTYRV] staged '{}' off-screen at ({},{},{}) — {} tiles "
+				botlog::debug("[BotEngine] [PARTYRV] staged '{}' off-screen at ({},{},{}) — {} tiles "
 					"from the leader, walking in",
 					bot.name, staging.x, staging.y, staging.z, trailCheb(staging, asmb.anchor));
 				return;
@@ -949,7 +949,7 @@ void BotEngine::failAssemblyMemberToTeleport(BotState& bot, const Position& anch
 	if (placeAt.x == 0) {
 		// #277: no position near the leader. The caller still flips the member to PARTY, so the
 		// follow safety net (partyFollowMove / followPartyHuntLeader) retries from where it stands.
-		g_logger().info("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} no position -- stays at "
+		botlog::debug("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} no position -- stays at "
 			"({},{},{}), the follow net retries", bot.name, reason, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		return;
 	}
@@ -960,7 +960,7 @@ void BotEngine::failAssemblyMemberToTeleport(BotState& bot, const Position& anch
 	bot.currentPos = placeAt;
 	bot.lastPos = placeAt;
 	partyMoveFollowTown(bot, failFrom, reason); // #296
-	g_logger().info("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} at ({},{},{})",
+	botlog::debug("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} at ({},{},{})",
 		bot.name, reason, placeAt.x, placeAt.y, placeAt.z);
 }
 
@@ -1016,7 +1016,7 @@ uint32_t BotEngine::enrollHumanLedMember(BotState& bot, const std::shared_ptr<Pl
 		bot.activatedAt = 0;
 		bot.dwellUntil = 0;
 	}
-	g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=human leader='{}' member='{}' entry={}",
+	botlog::debug("[BotEngine] [PARTYRV] assembly #{} kind=human leader='{}' member='{}' entry={}",
 		assemblyId, leader->getName(), bot.name,
 		m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
 	return assemblyId;
@@ -1193,7 +1193,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 						s_prv.asmWalked++;
 						s_prv.assembleMsTotal += static_cast<uint64_t>(nowMs - asmb.startedMs);
 						s_prv.assembleCount++;
-						g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind={} member='{}' "
+						botlog::debug("[BotEngine] [PARTYRV] assembly #{} kind={} member='{}' "
 							"WALKING_IN->ARRIVED tookMs={}",
 							assemblyId, asmb.kind == RvKind::HUMAN_LED ? "human" : "bot",
 							bot.name, nowMs - asmb.startedMs);
@@ -1263,7 +1263,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 					} else {
 						beginHuntPhase(lb, HuntPhase::PREPARING);
 					}
-					g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot RESOLVED — leader '{}' "
+					botlog::debug("[BotEngine] [PARTYRV] assembly #{} kind=bot RESOLVED — leader '{}' "
 						"starts hunt with {} member(s) after {}ms",
 						assemblyId, lb.name, asmb.members.size(), nowMs - asmb.startedMs);
 				}
@@ -1521,7 +1521,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 		auto& last = s_partySkullLogMs[bot.guid];
 		if (OTSYS_TIME() - last >= 30000) {
 			last = OTSYS_TIME();
-			g_logger().warn("[PARTY_SKULL] bot='{}' skull={} leader='{}'", bot.name, static_cast<int>(player->getSkull()), leader->getName());
+			botlog::debug("[PARTY_SKULL] bot='{}' skull={} leader='{}'", bot.name, static_cast<int>(player->getSkull()), leader->getName());
 		}
 	}
 	if (const auto at = player->getAttackedCreature(); at && humanPartyPvpBlocked(bot, at, "party_target")) {
@@ -1949,7 +1949,7 @@ bool BotEngine::tryNaturesEmbrace(BotState& bot, const std::shared_ptr<Player>& 
 	const Position tp = target->getPosition();
 	auto skip = [&](const char* skipWhy) {
 		if (const uint32_t n = botSpellSkipDue(NE_WORDS, skipWhy)) {
-			g_logger().info("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=2 target='{}' hp={}% mana={}/{} site={} dist={} dz={} state={}",
+			botlog::debug("[SPELL_SKIP] spell='{}' why={} n={} bot='{}' lvl={} voc=2 target='{}' hp={}% mana={}/{} site={} dist={} dz={} state={}",
 				NE_WORDS, skipWhy, n, bot.name, player->getLevel(), target->getName(),
 				target->getMaxHealth() > 0 ? target->getHealth() * 100 / target->getMaxHealth() : 0,
 				player->getMana(), player->getMaxMana(), why,
@@ -2004,7 +2004,7 @@ bool BotEngine::tryCastUtamoVita(BotState& bot, const char* why) {
 		player->saySpell(TALKTYPE_SAY, "utamo vita", false);
 		castLog(bot, fmt::format("utamo vita (mana shield, {})", why));
 		// #232 acceptance: a mage that dies with mana left shows this line in the 10 s before it.
-		g_logger().info("[UTAMO_VITA] bot='{}' why={} hp={}/{} mana={}/{}", bot.name, why, player->getHealth(),
+		botlog::debug("[UTAMO_VITA] bot='{}' why={} hp={}/{} mana={}/{}", bot.name, why, player->getHealth(),
 			player->getMaxHealth(), player->getMana(), player->getMaxMana());
 		return true;
 	}
@@ -2173,7 +2173,7 @@ void BotEngine::partyTeamGateLog(const PartyTeamGate& g, const BotState& leader,
 	s_partyGate60s.gated++;
 	if (eligible == 0) s_partyGate60s.emptied++;
 	// One line per formation; scripts= lists every refused script as id:min_level/threshold.
-	g_logger().info("[PARTY_GATE] reject site={} leader='{}' lvl={} members={} weakest={} minMembers={} pct={} "
+	botlog::debug("[PARTY_GATE] reject site={} leader='{}' lvl={} members={} weakest={} minMembers={} pct={} "
 		"refused={} scripts={}{} eligibleLeft={} totalRejects={}",
 		site, leader.name, leaderLevel, g.members, g.weakest, livenessCfg_.partyTeamMinMembers,
 		livenessCfg_.partyTeamMinLevelPct, g.rejects, g.list, g.rejects > 12 ? ",..." : "", eligible,
@@ -2196,7 +2196,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 	if (player->getLevel() < PARTY_HUNT_MIN_LEVEL) return false;
 	const int32_t initLevel = static_cast<int32_t>(player->getLevel());
 	const std::string initName = player->getName();
-	g_logger().info("[BotEngine] PARTYHUNT-TRY: '{}' lv{} voc={} (active={}, hibernated=false, forced={})",
+	botlog::debug("[BotEngine] PARTYHUNT-TRY: '{}' lv{} voc={} (active={}, hibernated=false, forced={})",
 		initName, initLevel, getBaseVocation(bot.vocationId), bot.active, forceScriptId);
 
 	// 1. Recruit ONCE (initiator's level — the only level known before the election, and it keeps
@@ -2209,7 +2209,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 
 	// 3. Require at least one support besides the leader — a solo bot is not a party.
 	if (roster.supportCount(leaderGuid) == 0) {
-		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports (target={} best ed={}, ms={}, rp={}, mk={})",
+		botlog::debug("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports (target={} best ed={}, ms={}, rp={}, mk={})",
 			initName, initLevel, roster.target, bestEd, bestMs, bestRp, bestMk);
 		return false;
 	}
@@ -2282,7 +2282,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 					// #296: the same move as every other rendezvous placement (partyMoveFollowTown).
 					const uint32_t fromTown = cand.townId;
 					partyMoveFollowTown(cand, from, "elect");
-					g_logger().info("[PARTY_ELECT] leader='{}' guid={} initiator='{}' from=({},{},{}) town={} -> at=({},{},{}) town={}",
+					botlog::debug("[PARTY_ELECT] leader='{}' guid={} initiator='{}' from=({},{},{}) town={} -> at=({},{},{}) town={}",
 						cand.name, cand.guid, initName, from.x, from.y, from.z, fromTown, at.x, at.y, at.z, cand.townId);
 					leaderBot = &cand;
 					leaderPlayer = candPlayer;
@@ -2292,7 +2292,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 			}
 		}
 		if (!ok) {
-			g_logger().info("[BotEngine] PARTYHUNT: elected leader guid={} unavailable — demoting to initiator '{}'",
+			botlog::debug("[BotEngine] PARTYHUNT: elected leader guid={} unavailable — demoting to initiator '{}'",
 				leaderGuid, initName);
 			leaderBot = &bot;
 			leaderPlayer = player;
@@ -2347,7 +2347,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				auto holderIt = guidToIndex_.find(holderGuid);
 				if (holderIt != guidToIndex_.end()) {
 					auto& holderBot = bots_[holderIt->second];
-					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing script {} from '{}' (guid={})",
+					botlog::debug("[BotEngine] PARTYHUNT: Force-clearing script {} from '{}' (guid={})",
 						script.id, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
@@ -2372,7 +2372,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				auto holderIt = guidToIndex_.find(holderGuid);
 				if (holderIt != guidToIndex_.end()) {
 					auto& holderBot = bots_[holderIt->second];
-					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing spawnGroup '{}' from '{}' (guid={})",
+					botlog::debug("[BotEngine] PARTYHUNT: Force-clearing spawnGroup '{}' from '{}' (guid={})",
 						script.spawnGroup, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
@@ -2417,7 +2417,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 	if (forceScriptId <= 0) partyTeamGateLog(teamGate, leader, leaderLevel, "live", eligible.size());
 
 	if (eligible.empty()) {
-		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' no eligible scripts (forced={} found={} activeHunts={} activeSpawnGroups={} vocMask={} vocBits={})",
+		botlog::debug("[BotEngine] PARTYHUNT-FAIL: '{}' no eligible scripts (forced={} found={} activeHunts={} activeSpawnGroups={} vocMask={} vocBits={})",
 			leaderName, forceScriptId, foundForced, activeHunts_.size(), activeSpawnGroups_.size(), vocMaskRej, rosterVocBits);
 		return false;
 	}
@@ -2439,7 +2439,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			// #508 acceptance: a party placed on a script it reaches only through the tolerance.
 			s_partyGate60s.teamOk++;
 			s_partyGateTeamOkTotal++;
-			g_logger().info("[PARTY_GATE] team-ok site=live leader='{}' lvl={} script={} min={} members={} weakest={} threshold={}{}",
+			botlog::debug("[PARTY_GATE] team-ok site=live leader='{}' lvl={} script={} min={} members={} weakest={} threshold={}{}",
 				leader.name, leaderLevel, script->id, script->levelMin, teamGate.members, teamGate.weakest,
 				(static_cast<int32_t>(script->levelMin) * livenessCfg_.partyTeamMinLevelPct + 99) / 100,
 				forceScriptId > 0 ? " forced=1" : "");
@@ -2512,7 +2512,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				leader.partyHuntId = 0;
 				leader.partyRole = 0;
 				leader.isPartyHuntLeader = false;
-				g_logger().warn("[BotEngine] PARTYHUNT-FAIL: '{}' Party::create returned null", leaderName);
+				botlog::debug("[BotEngine] PARTYHUNT-FAIL: '{}' Party::create returned null", leaderName);
 				return false;
 			}
 		}
@@ -2578,12 +2578,12 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				// behaviour (false) materialises it beside the leader for the instant teleport.
 				s_proximityWake = botLedAssembly;
 				if (!wakeBot(guid)) {
-					g_logger().warn("[BotEngine] PARTYHUNT: failed to wake hibernated support guid={}", guid);
+					botlog::debug("[BotEngine] PARTYHUNT: failed to wake hibernated support guid={}", guid);
 					return;
 				}
 			} else if (wasInactive) {
 				if (!activateBot(guid)) {
-					g_logger().warn("[BotEngine] PARTYHUNT: failed to activate inactive support guid={}", guid);
+					botlog::debug("[BotEngine] PARTYHUNT: failed to activate inactive support guid={}", guid);
 					return;
 				}
 			} else {
@@ -2601,7 +2601,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 
 			auto supportPlayer = supportBot.getPlayer();
 			if (!supportPlayer) {
-				g_logger().warn("[BotEngine] PARTYHUNT: support guid={} has no Player after wake/activate", guid);
+				botlog::debug("[BotEngine] PARTYHUNT: support guid={} has no Player after wake/activate", guid);
 				return;
 			}
 
@@ -2705,7 +2705,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				beginAssemblyApproach(supportBot, s_partyAssembly[botLedAssemblyId], m);
 				s_partyAssembly[botLedAssemblyId].members.push_back(m);
 				s_rvMember[guid] = botLedAssemblyId;
-				g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' member='{}' entry={}",
+				botlog::debug("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' member='{}' entry={}",
 					botLedAssemblyId, leader.name, supportBot.name,
 					m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
 			} else {
@@ -2735,7 +2735,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			leader.state = BotAIState::IDLE;
 			leader.dwellUntil = 0;
 			leader.activatedAt = 0;
-			g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' HOLDING for {} member(s)",
+			botlog::debug("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' HOLDING for {} member(s)",
 				botLedAssemblyId, leader.name, s_partyAssembly[botLedAssemblyId].members.size());
 		} else {
 			// No assembly (disabled, or every member failed to enrol) — today's instant behaviour.
@@ -2774,7 +2774,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			}
 		}
 
-		g_logger().info("[BotEngine] PARTY_HUNT #{} formed: '{}' [{}] — {} members: {} (leader={} voc={} elected={}, initiator guid={}, target={} tol={}/{})",
+		botlog::debug("[BotEngine] PARTY_HUNT #{} formed: '{}' [{}] — {} members: {} (leader={} voc={} elected={}, initiator guid={}, target={} tol={}/{})",
 			partyHuntId, script->name, script->id, members.size(), memberNames,
 			leaderName, getBaseVocation(leader.vocationId),
 			leader.guid == initiatorGuid ? "INITIATOR" : vocShortName(getBaseVocation(leader.vocationId)),
@@ -2785,7 +2785,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 		return true;
 	}
 
-	g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
+	botlog::debug("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
 		leaderName, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
 	return false; // couldn't form party for any script
 }
@@ -2811,7 +2811,7 @@ void BotEngine::partyReturnBegin(BotState& leader, const char* via, bool isVirtu
 	it->second.startMs = OTSYS_TIME();
 	it->second.leaderGuid = leader.guid;
 	const size_t followers = mIt->second.empty() ? 0 : mIt->second.size() - 1;
-	g_logger().info("[PARTY_RETURN] start party=#{} leader='{}' followers={} via={} phase={} at=({},{},{}) virtual={}",
+	botlog::debug("[PARTY_RETURN] start party=#{} leader='{}' followers={} via={} phase={} at=({},{},{}) virtual={}",
 		leader.partyHuntId, leader.name, followers, via, static_cast<int>(leader.huntPhase),
 		leader.currentPos.x, leader.currentPos.y, leader.currentPos.z, isVirtual ? 1 : 0);
 	castLog(leader, fmt::format("PARTY_RETURN: hunt over, leading the team back to the depot ({})", via));
@@ -2837,7 +2837,7 @@ void BotEngine::partyReturnNoteArrivals(BotState& leader, bool isVirtual) {
 			    && trailCheb(m.currentPos, leader.currentPos) <= PARTY_RETURN_ARRIVE_DIST);
 		if (!here) continue;
 		rec.arrived.insert(guid);
-		g_logger().info("[PARTY_RETURN] member_arrived party=#{} member='{}' dist={} elapsedMs={} virtual={}",
+		botlog::debug("[PARTY_RETURN] member_arrived party=#{} member='{}' dist={} elapsedMs={} virtual={}",
 			leader.partyHuntId, m.name,
 			m.currentPos.z == leader.currentPos.z ? trailCheb(m.currentPos, leader.currentPos) : -1,
 			nowMs - rec.startMs, (isVirtual || m.hibernated) ? 1 : 0);
@@ -2888,7 +2888,7 @@ void BotEngine::partyReturnLogDisband(uint32_t partyHuntId, const std::string& r
 			stragglers += fmt::format("{}@{}", m.name, d);
 		}
 	}
-	g_logger().info("[PARTY_RETURN] disband party=#{} leader='{}' reason={} arrived={}/{} stragglers={} at=({},{},{}) elapsedMs={} virtual={}",
+	botlog::debug("[PARTY_RETURN] disband party=#{} leader='{}' reason={} arrived={}/{} stragglers={} at=({},{},{}) elapsedMs={} virtual={}",
 		partyHuntId, leader ? leader->name : std::string("?"), reason, rec.arrived.size(), total,
 		stragglers.empty() ? std::string("none") : stragglers,
 		leader ? leader->currentPos.x : 0, leader ? leader->currentPos.y : 0, leader ? leader->currentPos.z : 0,
@@ -2927,7 +2927,7 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 	{
 		const auto kIt = s_partyHuntKillCount.find(partyHuntId);
 		const auto dIt = s_partyHuntDeathCount.find(partyHuntId);
-		g_logger().info("[BotEngine] PARTY_HUNT #{} dissolving: {} (members={} kills={} deaths={})", partyHuntId, reason,
+		botlog::debug("[BotEngine] PARTY_HUNT #{} dissolving: {} (members={} kills={} deaths={})", partyHuntId, reason,
 			membersIt->second.size(), kIt != s_partyHuntKillCount.end() ? kIt->second : 0,
 			dIt != s_partyHuntDeathCount.end() ? dIt->second : 0);
 	}
@@ -3048,7 +3048,7 @@ void BotEngine::exitPartyHuntMode(BotState& bot, bool sendHome, const char* reas
 				}
 			}
 			s_partyExitByReason[reason]++;
-			g_logger().info("[PARTY_EXIT] party=#{} bot='{}' guid={} role={} reason={} leaderHib={} leaderState={} at=({},{},{})",
+			botlog::debug("[PARTY_EXIT] party=#{} bot='{}' guid={} role={} reason={} leaderHib={} leaderState={} at=({},{},{})",
 				partyHuntId, bot.name, bot.guid, static_cast<int>(bot.partyRole), reason, leaderHib, leaderState,
 				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		}
@@ -3101,7 +3101,7 @@ bool BotEngine::partyCoWakeHibernatedLeader(BotState& bot, BotState& leaderBot, 
 		const int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(supportPos.x) - static_cast<int32_t>(leaderVirtualPos.x)),
 			std::abs(static_cast<int32_t>(supportPos.y) - static_cast<int32_t>(leaderVirtualPos.y)));
-		g_logger().info("[PARTY_COWAKE] party=#{} support='{}' leader='{}' result={} try={} heldMs={} leaderAt=({},{},{}) dist={} dz={}",
+		botlog::debug("[PARTY_COWAKE] party=#{} support='{}' leader='{}' result={} try={} heldMs={} leaderAt=({},{},{}) dist={} dz={}",
 			partyHuntId, bot.name, leaderName, woke ? "ok" : "refused", tries, heldMs,
 			leaderVirtualPos.x, leaderVirtualPos.y, leaderVirtualPos.z, dist,
 			static_cast<int32_t>(supportPos.z) - static_cast<int32_t>(leaderVirtualPos.z));
@@ -3134,10 +3134,10 @@ void BotEngine::partyExitSummaryTick() {
 		total += n;
 	}
 	const auto hibIt = s_partyExitByReason.find("leader_hibernated");
-	g_logger().info("[PARTY_EXIT_SUM] 5min exits={} leader_hibernated={} cowake_ok={} cowake_refused={} virt_awake_skipped={} |{}",
+	botlog::debug("[PARTY_EXIT_SUM] 5min exits={} leader_hibernated={} cowake_ok={} cowake_refused={} virt_awake_skipped={} |{}",
 		total, hibIt != s_partyExitByReason.end() ? hibIt->second : 0, s_partyCowakeOk, s_partyCowakeRefused,
 		s_partyVirtAwakeSkipped, reasons);
-	g_logger().info("[HUNT_TOWN_TRAVEL_SUM] 5min virtual_solo local={} travel={} noboat={}",
+	botlog::debug("[HUNT_TOWN_TRAVEL_SUM] 5min virtual_solo local={} travel={} noboat={}",
 		s_vsoloStartLocal, s_vsoloStartTravel, s_vsoloStartNoBoat);
 	s_partyExitByReason.clear();
 	s_partyCowakeOk = s_partyCowakeRefused = s_partyVirtAwakeSkipped = 0;
@@ -3224,7 +3224,7 @@ void BotEngine::doPartyHunt(BotState& bot) {
 		(leaderBot->huntPhase == HuntPhase::LEAVING || leaderBot->huntPhase == HuntPhase::RESUPPLYING)) {
 		int64_t partyAge = OTSYS_TIME() - leaderBot->huntStartTime;
 		if (partyAge < 5000) {
-			g_logger().warn("[BotEngine] PARTYHUNT-STALE: party #{} fresh ({}ms) but leader phase={} — resetting to PREPARING instead of dissolving",
+			botlog::debug("[BotEngine] PARTYHUNT-STALE: party #{} fresh ({}ms) but leader phase={} — resetting to PREPARING instead of dissolving",
 				partyHuntId, partyAge, static_cast<int>(leaderBot->huntPhase));
 			leaderBot->huntPhase = HuntPhase::PREPARING;
 			// BOT_LURE_KITE: one of the 16 direct huntPhase assignments that bypass
@@ -3313,7 +3313,7 @@ void BotEngine::healerSeekSight(BotState& bot, const std::shared_ptr<Player>& pl
 		botStartAutoWalk(bot, player, dirs);
 		s_approachCooldown[bot.guid] = nowMs + static_cast<int64_t>(dirs.size()) * 300LL + 300LL;
 		s_healerTriage.sightWalk++;
-		g_logger().info("[HEALER_SIGHT] walk bot='{}' target='{}' hp={}% steps={} from=({},{},{}) targetAt=({},{},{})",
+		botlog::debug("[HEALER_SIGHT] walk bot='{}' target='{}' hp={}% steps={} from=({},{},{}) targetAt=({},{},{})",
 			bot.name, target->getName(), targetHpPct, dirs.size(), bot.currentPos.x, bot.currentPos.y,
 			bot.currentPos.z, tp.x, tp.y, tp.z);
 	} else {
@@ -4273,7 +4273,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 		if (auto bp = b.getPlayer(); bp && bp->getSkull() >= SKULL_WHITE) skulledBots++;
 	}
 
-	g_logger().info("[PTRAIL] parties={} legs={} zhopOk={} zhopFail={} jumpTele={} watchdogTele={} "
+	botlog::debug("[PTRAIL] parties={} legs={} zhopOk={} zhopFail={} jumpTele={} watchdogTele={} "
 		"partyTele={} formTele={} respawnTele={} zhopAband={} nodes={} cursors={} partyBound={}/{} capRefused={} "
 		"pvpAssist={} skulled={} staged={} (per 60s)",
 		s_partyHuntMembers.size(), s_ptrail.legs, s_ptrail.zhopOk, s_ptrail.zhopFail,
@@ -4289,7 +4289,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 	     | s_healerTriage.sioLeader | s_healerTriage.sioOther | s_healerTriage.masRes | s_healerTriage.missCd | s_jumpSideHits | s_followBlockedStats.shortJumps
 	     | s_followBlockedStats.departTp | s_followBlockedStats.departGuess | s_followBlockedStats.stepOn) != 0
 	    || !s_followBlockedSince.empty()) {
-		g_logger().info("[FOLLOW_BLOCKED] marked={} escalated={} trailGiveUp={} cleared={} blockedNow={} behindJumpTicks={} shortJumps={} "
+		botlog::debug("[FOLLOW_BLOCKED] marked={} escalated={} trailGiveUp={} cleared={} blockedNow={} behindJumpTicks={} shortJumps={} "
 			"behindNear={} departTp={} departGuess={} stepOn={} stepMoved={} replayTele={} | "
 			"[HEALER_TRIAGE] sightWalk={} sightNoPath={} massHeal={} manaCritSio={} "
 			"sioLeader={} sioOther={} masRes={} embrace={} missedEk={} (sight={} range={} mana={} self={} other={}) cd={} (per 60s)",
@@ -4641,7 +4641,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 	if (!straggler) {
 		if (holdIt != s_partyWaitStartMs.end()) {
 			if (holdIt->second != INT64_MIN) {
-				g_logger().info("[PARTYWAIT] party #{} leader '{}' resumes — stragglers caught up",
+				botlog::debug("[PARTYWAIT] party #{} leader '{}' resumes — stragglers caught up",
 					bot.partyHuntId, bot.name);
 			}
 			s_partyWaitStartMs.erase(holdIt); // re-arm for the next episode
@@ -4650,7 +4650,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 	}
 	if (holdIt == s_partyWaitStartMs.end()) {
 		s_partyWaitStartMs[bot.guid] = nowMs;
-		g_logger().info("[PARTYWAIT] party #{} leader '{}' holding for stragglers (>{} tiles or z-diff, max {}ms)",
+		botlog::debug("[PARTYWAIT] party #{} leader '{}' holding for stragglers (>{} tiles or z-diff, max {}ms)",
 			bot.partyHuntId, bot.name, trailCfg_.waitDist, trailCfg_.waitMaxMs);
 		return true;
 	}
@@ -4658,7 +4658,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 		return false; // this episode's budget already expired — advance until they catch up
 	}
 	if (nowMs - holdIt->second >= trailCfg_.waitMaxMs) {
-		g_logger().info("[PARTYWAIT] party #{} leader '{}' hold expired after {}ms — advancing anyway",
+		botlog::debug("[PARTYWAIT] party #{} leader '{}' hold expired after {}ms — advancing anyway",
 			bot.partyHuntId, bot.name, trailCfg_.waitMaxMs);
 		holdIt->second = INT64_MIN; // expired marker: don't instantly re-arm, don't re-log
 		return false;
@@ -4718,7 +4718,7 @@ bool BotEngine::partyLeaderEntryGate(BotState& bot, size_t wpIdx, size_t wpCount
 	auto it = s_partyEntryGateMs.find(bot.guid);
 	if (missing == 0) {
 		if (it != s_partyEntryGateMs.end() && it->second != INT64_MIN) {
-			g_logger().info("[PARTY_ENTRY] release party #{} leader '{}' script={} wp={}/{} waitedMs={}", bot.partyHuntId,
+			botlog::debug("[PARTY_ENTRY] release party #{} leader '{}' script={} wp={}/{} waitedMs={}", bot.partyHuntId,
 				bot.name, bot.huntScriptId, wpIdx + 1, wpCount, nowMs - it->second);
 			it->second = INT64_MIN; // gathered: walk in, don't re-hold this trip
 		}
@@ -4726,7 +4726,7 @@ bool BotEngine::partyLeaderEntryGate(BotState& bot, size_t wpIdx, size_t wpCount
 	}
 	if (it == s_partyEntryGateMs.end()) {
 		s_partyEntryGateMs[bot.guid] = nowMs;
-		g_logger().info("[PARTY_ENTRY] hold party #{} leader '{}' script={} wp={}/{} at=({},{},{}) missing={} first={}",
+		botlog::debug("[PARTY_ENTRY] hold party #{} leader '{}' script={} wp={}/{} at=({},{},{}) missing={} first={}",
 			bot.partyHuntId, bot.name, bot.huntScriptId, wpIdx + 1, wpCount, bot.currentPos.x, bot.currentPos.y,
 			bot.currentPos.z, missing, firstMissing);
 		return true;
@@ -4735,7 +4735,7 @@ bool BotEngine::partyLeaderEntryGate(BotState& bot, size_t wpIdx, size_t wpCount
 		return false;
 	}
 	if (nowMs - it->second >= ENTRY_GATE_MAX_MS) {
-		g_logger().info("[PARTY_ENTRY] expired party #{} leader '{}' script={} wp={}/{} missing={} first={} — entering anyway",
+		botlog::debug("[PARTY_ENTRY] expired party #{} leader '{}' script={} wp={}/{} missing={} first={} — entering anyway",
 			bot.partyHuntId, bot.name, bot.huntScriptId, wpIdx + 1, wpCount, missing, firstMissing);
 		it->second = INT64_MIN;
 		return false;
@@ -4783,7 +4783,7 @@ bool BotEngine::tickPartyRetreat(BotState& bot, const HuntScript* script) {
 	if (run.untilMs != 0) {
 		const int32_t dist = trailCheb(bot.currentPos, run.target);
 		if (dist <= 1 || nowMs >= run.untilMs || bot.currentPos.z != run.target.z) {
-			g_logger().info("[PARTY_RETREAT] end party #{} leader '{}' script={} why={} at=({},{},{}) dist={}", bot.partyHuntId,
+			botlog::debug("[PARTY_RETREAT] end party #{} leader '{}' script={} why={} at=({},{},{}) dist={}", bot.partyHuntId,
 				bot.name, bot.huntScriptId, dist <= 1 ? "arrived" : (nowMs >= run.untilMs ? "timeout" : "z"), bot.currentPos.x,
 				bot.currentPos.y, bot.currentPos.z, dist);
 			run.untilMs = 0;
@@ -4877,7 +4877,7 @@ bool BotEngine::tickPartyRetreat(BotState& bot, const HuntScript* script) {
 		}
 	}
 	if (best.x == 0 || !goTo(bot, best, 1)) {
-		g_logger().info("[PARTY_RETREAT] none party #{} leader '{}' script={} onTeam={} teamHp={} at=({},{},{})", bot.partyHuntId,
+		botlog::debug("[PARTY_RETREAT] none party #{} leader '{}' script={} onTeam={} teamHp={} at=({},{},{})", bot.partyHuntId,
 			bot.name, bot.huntScriptId, onTeam, teamHp, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		run.cooldownUntilMs = nowMs + RETREAT_COOLDOWN_MS / 2;
 		return false;
@@ -4889,7 +4889,7 @@ bool BotEngine::tickPartyRetreat(BotState& bot, const HuntScript* script) {
 	run.target = best;
 	run.repaths = 0;
 	run.startCount = onTeam;
-	g_logger().info("[PARTY_RETREAT] start party #{} leader '{}' script={} onTeam={} teamHp={} from=({},{},{}) to=({},{},{}) src={} pack=({},{})",
+	botlog::debug("[PARTY_RETREAT] start party #{} leader '{}' script={} onTeam={} teamHp={} from=({},{},{}) to=({},{},{}) src={} pack=({},{})",
 		bot.partyHuntId, bot.name, bot.huntScriptId, onTeam, teamHp, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 		best.x, best.y, best.z, source, pack.x, pack.y);
 	return true;
@@ -4985,7 +4985,7 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 			fresh.lastProgressMs = nowMs;
 			fresh.lastDist = INT32_MAX;
 			curIt = s_followerCursor.emplace(bot.guid, fresh).first;
-			g_logger().info("[FOLLOW_BLOCKED] jump-anchor bot='{}' seq={} at=({},{},{}) leaderAt=({},{},{})", bot.name, jumpSeq,
+			botlog::debug("[FOLLOW_BLOCKED] jump-anchor bot='{}' seq={} at=({},{},{}) leaderAt=({},{},{})", bot.name, jumpSeq,
 				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, leaderPos.x, leaderPos.y, leaderPos.z);
 		}
 	}
@@ -5162,7 +5162,7 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 				if (rv == RETURNVALUE_NOERROR) {
 					s_followBlockedStats.stepOn++;
 					const Position after = player->getPosition();
-					g_logger().info("[FOLLOW_BLOCKED] jump-step bot='{}' seq={} tile=({},{},{}) confirmed={} try={} after=({},{},{}) landing=({},{},{})",
+					botlog::debug("[FOLLOW_BLOCKED] jump-step bot='{}' seq={} tile=({},{},{}) confirmed={} try={} after=({},{},{}) landing=({},{},{})",
 						bot.name, node->seq, stepTo.x, stepTo.y, stepTo.z, node->departConfirmed ? 1 : 0, cursor.jumpStepTries,
 						after.x, after.y, after.z, node->postPos.x, node->postPos.y, node->postPos.z);
 					bot.currentPos = after;
@@ -5290,7 +5290,7 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		auto myTile = g_game().map.getTile(bot.currentPos);
 		if (myTile && myTile->hasFlag(TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) {
 			if (s_partyFollowOnFcLogged.insert(bot.guid).second) {
-				g_logger().warn("[BotEngine] PARTY_HUNT R7: support '{}' on FLOORCHANGE/TELEPORT "
+				botlog::debug("[BotEngine] PARTY_HUNT R7: support '{}' on FLOORCHANGE/TELEPORT "
 					"tile ({},{},{}) — may block EK descent; leader='{}' at ({},{},{}) dist={} sameParty={}",
 					player->getName(), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					leader->getName(), leaderPos.x, leaderPos.y, leaderPos.z, leaderDist,
@@ -5319,7 +5319,7 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		&& followBlockedFor(bot.guid, nowMs, FOLLOW_BLOCKED_MS);
 	if (sameZBlocked && s_followerSeparatedSince.find(bot.guid) == s_followerSeparatedSince.end()) {
 		s_followBlockedStats.escalated++;
-		g_logger().info("[FOLLOW_BLOCKED] escalate bot='{}' leader='{}' dist={} at=({},{},{}) leaderAt=({},{},{}) party={}",
+		botlog::debug("[FOLLOW_BLOCKED] escalate bot='{}' leader='{}' dist={} at=({},{},{}) leaderAt=({},{},{}) party={}",
 			bot.name, leader->getName(), leaderDist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 			leaderPos.x, leaderPos.y, leaderPos.z, bot.partyHuntId);
 	}
@@ -5399,7 +5399,7 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			const Position placeAt = choosePartyPlacement(bot, leaderPos, s_partyFollowReservedThisTick, "separation", true);
 			if (placeAt.x != 0) {
 				if (sameZBlocked) {
-					g_logger().info("[FOLLOW_BLOCKED] teleport bot='{}' leader='{}' to=({},{},{}) sepAge={}ms",
+					botlog::debug("[FOLLOW_BLOCKED] teleport bot='{}' leader='{}' to=({},{},{}) sepAge={}ms",
 						bot.name, leader->getName(), placeAt.x, placeAt.y, placeAt.z, sepElapsed);
 				}
 				followPathOk(bot.guid);
@@ -5824,7 +5824,7 @@ void BotEngine::dematerializeCanaryParty(uint32_t partyHuntId, const char* reaso
 		party->leaveParty(leaderPlayer, true);
 	}
 	s_partyLeak.dematerialized++;
-	g_logger().info("[BotEngine] PARTY_LEAK: dematerialized Canary party for #{} ({})",
+	botlog::debug("[BotEngine] PARTY_LEAK: dematerialized Canary party for #{} ({})",
 		partyHuntId, reason);
 }
 
@@ -5879,7 +5879,7 @@ bool BotEngine::reclaimStaleCanaryParty(uint32_t guid, const char* site) {
 		s_partyLeak.orphanCleared++;
 	}
 	s_partyLeak.reclaimed++;
-	g_logger().info("[BotEngine] PARTY_LEAK: reclaimed stale party from '{}' at {}",
+	botlog::debug("[BotEngine] PARTY_LEAK: reclaimed stale party from '{}' at {}",
 		player->getName(), site);
 	return true;
 }
@@ -5913,7 +5913,7 @@ void BotEngine::sweepStaleCanaryParties() {
 		if (reclaimStaleCanaryParty(bot.guid, "sweep")) cleared++;
 	}
 	if (cleared > 0) {
-		g_logger().info("[BotEngine] [PARTY_LEAK] sweep reclaimed {} stale party membership(s) "
+		botlog::debug("[BotEngine] [PARTY_LEAK] sweep reclaimed {} stale party membership(s) "
 			"(total: dematerialized={} reclaimed={} orphanCleared={})",
 			cleared, s_partyLeak.dematerialized, s_partyLeak.reclaimed, s_partyLeak.orphanCleared);
 	}
@@ -5959,7 +5959,7 @@ bool BotEngine::partyCapAllows(uint32_t prospectiveMembers, const char* path) {
 	auto& last = s_lastCapLog[path];
 	if (nowMs - last >= 60000) {
 		last = nowMs;
-		g_logger().info("[BotEngine] [PARTYCAP] refused: partyBound={} +{} > cap={} "
+		botlog::debug("[BotEngine] [PARTYCAP] refused: partyBound={} +{} > cap={} "
 			"(loggedIn={} botPartyMaxPct={}) path={} gate={}",
 			partyBound, prospectiveMembers, capBots, loggedIn, pct, path, gateMembers);
 	}

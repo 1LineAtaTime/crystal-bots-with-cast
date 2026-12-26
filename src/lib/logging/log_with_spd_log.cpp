@@ -48,6 +48,21 @@ Logger &LogWithSpdLog::getInstance() {
 	return inject<Logger>();
 }
 
+spdlog::logger* LogWithSpdLog::makeUnfilteredLogger(const std::string &name) {
+	// Also starts the log thread. The unit tests have another logger and no log thread.
+	if (!dynamic_cast<LogWithSpdLog*>(&getInstance())) {
+		return nullptr;
+	}
+	// Not registered: spdlog::set_level() changes every registered logger.
+	const auto &sinks = spdlog::default_logger()->sinks();
+	const auto* logger = new std::shared_ptr<spdlog::async_logger>(std::make_shared<spdlog::async_logger>(
+		name, sinks.begin(), sinks.end(), spdlog::thread_pool(), spdlog::async_overflow_policy::overrun_oldest
+	));
+	(*logger)->set_level(spdlog::level::trace);
+	(*logger)->flush_on(spdlog::level::warn);
+	return logger->get();
+}
+
 void LogWithSpdLog::setLevel(const std::string &name) const {
 	debug("Setting log level to: {}.", name);
 	const auto level = spdlog::level::from_str(name);

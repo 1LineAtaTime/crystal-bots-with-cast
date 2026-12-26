@@ -119,7 +119,7 @@ bool BotEngine::seasonHuntClosed(const HuntScript& s) {
 		for (const auto &[id, p] : s_sh.portalOf) {
 			list += fmt::format("{}{}:{}", list.empty() ? "" : " ", id, portalName(p));
 		}
-		g_logger().info("[MWC_HUNT] nightmare index scripts={} [{}] fcRefreshed={}", s_sh.portalOf.size(), list, fcRefreshed);
+		botlog::debug("[MWC_HUNT] nightmare index scripts={} [{}] fcRefreshed={}", s_sh.portalOf.size(), list, fcRefreshed);
 	}
 	const auto it = s_sh.portalOf.find(s.id);
 	const int32_t need = it == s_sh.portalOf.end() ? -1 : it->second;
@@ -153,7 +153,7 @@ void BotEngine::seasonHuntTick(int64_t nowMs) {
 			s_sh.loggedOpen = s_sh.open;
 			s_sh.loggedKv = s_sh.kvActive;
 			s_sh.loggedKvFound = s_sh.kvFound;
-			g_logger().info("[MWC_HUNT] nightmare world kv={} active={} portal={} name='{}'{}", s_sh.kvFound ? 1 : 0, s_sh.kvActive ? 1 : 0, s_sh.open,
+			botlog::debug("[MWC_HUNT] nightmare world kv={} active={} portal={} name='{}'{}", s_sh.kvFound ? 1 : 0, s_sh.kvActive ? 1 : 0, s_sh.open,
 			                portalName(s_sh.open),
 			                // The overlay only loads at boot: a calendar day with no portal is a GM start after the boot.
 			                s_sh.kvActive && s_sh.open < 0 ? " (calendar on, no portal this boot)" : "");
@@ -166,7 +166,7 @@ void BotEngine::seasonHuntTick(int64_t nowMs) {
 		const auto &w = s_sh.win;
 		// Quiet while nothing is gated and nothing happened (an ordinary day with the isles closed logs the rejects).
 		if (!s_sh.portalOf.empty() && (w.closedRejects || w.openPasses || w.enterPortal || w.enterBridge || w.exitPortal || w.exitBridge || w.townKeep)) {
-			g_logger().info("[MWC_HUNT] 60s nightmare portal={} name='{}' kv={} picks open={} closed={} | enter portal={} bridge={} | exit portal={} bridge={} | townKeep={}",
+			botlog::debug("[MWC_HUNT] 60s nightmare portal={} name='{}' kv={} picks open={} closed={} | enter portal={} bridge={} | exit portal={} bridge={} | townKeep={}",
 			                s_sh.open, portalName(s_sh.open), s_sh.kvActive ? 1 : 0, w.openPasses, w.closedRejects, w.enterPortal, w.enterBridge, w.exitPortal,
 			                w.exitBridge, w.townKeep);
 		}
@@ -197,7 +197,7 @@ void BotEngine::seasonHuntNoteTeleportRow(const BotState& bot, const Position& b
 		(portal ? w.exitPortal : w.exitBridge)++;
 		(portal ? t.exitPortal : t.exitBridge)++;
 	}
-	g_logger().info("[MWC_HUNT] {} bot='{}' hunt={} portal='{}' via={} from=({},{},{}) row=({},{},{}) open={}", enter ? "enter" : "exit", bot.name,
+	botlog::debug("[MWC_HUNT] {} bot='{}' hunt={} portal='{}' via={} from=({},{},{}) row=({},{},{}) open={}", enter ? "enter" : "exit", bot.name,
 	                bot.huntScriptId, portalName(p), portal ? "portal" : "bridge", before.x, before.y, before.z, row.x, row.y, row.z, s_sh.open);
 }
 
@@ -217,7 +217,7 @@ bool BotEngine::seasonHuntKeepsTown(const BotState& bot, uint32_t straight) {
 				const auto t = g_game().map.towns.getTown(id);
 				return t ? t->getName() : "?";
 			};
-			g_logger().info("[MWC_HUNT] town keep bot='{}' hunt={} portal='{}' town={}:{} straight={}:{} phase={} at=({},{},{}){}", bot.name,
+			botlog::debug("[MWC_HUNT] town keep bot='{}' hunt={} portal='{}' town={}:{} straight={}:{} phase={} at=({},{},{}){}", bot.name,
 			                bot.huntScriptId, portalName(it->second), bot.huntTownId, nameOf(bot.huntTownId), straight, nameOf(straight),
 			                static_cast<int>(bot.huntPhase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.hibernated ? " virtual=1" : "");
 		}

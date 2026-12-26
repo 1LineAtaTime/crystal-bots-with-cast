@@ -15,6 +15,18 @@ coreDirectory = "data"
 logLevel = "info"
 logPlayerIP = false
 
+-- What the playerbots print, on its own so it does not depend on logLevel or on the build.
+-- It can be trace, debug, info, warning, error, off (default: info).
+-- info: a few lines per start (bots loaded, restored, saved) and a summary every 5 minutes.
+-- debug: every step of every bot, thousands of lines a minute.
+-- A change applies with /reload config. In the server console: log bots debug
+playerbotsLogLevel = "info"
+
+-- Commands typed into the server's own console window: the GM commands that need no character in the game.
+-- Type help for the list. auto: only in a real terminal; on: also from a pipe or a file; off: never.
+-- Whoever can type there controls the server.
+consoleCommands = "auto"
+
 --- Toggles the server's maintenance mode.
 -- When enabled, it restricts user access and indicates maintenance operations.
 -- @field [parent=#global] #boolean toggleMaintainMode false by default, set to true to enable maintenance mode.

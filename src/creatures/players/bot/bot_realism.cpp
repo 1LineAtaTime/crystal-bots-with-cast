@@ -37,7 +37,7 @@
 bool BotEngine::startBedSleep(BotState& bot, const Position& bedPos, uint32_t houseId, const char* why) {
 	auto player = bot.getPlayer();
 	auto fail = [&](const char* reason) {
-		g_logger().info("[BED_SLEEP] fail bot='{}' house={} bed=({},{},{}) reason={} why={}",
+		botlog::debug("[BED_SLEEP] fail bot='{}' house={} bed=({},{},{}) reason={} why={}",
 			bot.name, houseId, bedPos.x, bedPos.y, bedPos.z, reason, why);
 		return false;
 	};
@@ -78,10 +78,10 @@ bool BotEngine::startBedSleep(BotState& bot, const Position& bedPos, uint32_t ho
 	bot.currentPOI = nullptr;
 	endHouseVisit(bot.guid, "bed_sleep");
 	const bool seen = wouldBeSeenByAnchor(bedPos, 0);
-	g_logger().info("[BED_SLEEP] start bot='{}' house={} bed=({},{},{}) sleepSec={} why={} seen={} viewers={}",
+	botlog::debug("[BED_SLEEP] start bot='{}' house={} bed=({},{},{}) sleepSec={} why={} seen={} viewers={}",
 		bot.name, houseId, bedPos.x, bedPos.y, bedPos.z, secs, why, seen ? 1 : 0, player->getRealCastViewerCount());
 	if (const auto bl = bedLogouts_.find(bot.guid); bl != bedLogouts_.end()) {
-		g_logger().info("[BOT_POP] bed-walk arrived bot='{}' guid={} house={} bed={},{},{} walkS={} seen={}", bot.name, bot.guid,
+		botlog::debug("[BOT_POP] bed-walk arrived bot='{}' guid={} house={} bed={},{},{} walkS={} seen={}", bot.name, bot.guid,
 			houseId, bedPos.x, bedPos.y, bedPos.z, (now - bl->second.sinceMs) / 1000, seen ? 1 : 0);
 	}
 	return true;
@@ -136,12 +136,12 @@ void BotEngine::finishBedWake(BotState& bot, const std::shared_ptr<Player>& play
 		bedLogoutStats_.bedWakes++;
 		const auto& t = g_game().map.getTile(bedAt);
 		const auto after = t ? t->getBedItem() : nullptr;
-		g_logger().info("[BOT_POP] bed-wake bot='{}' guid={} bed={},{},{} seen={} sleeperNow={} at=({},{},{})", bot.name, bot.guid,
+		botlog::debug("[BOT_POP] bed-wake bot='{}' guid={} bed={},{},{} seen={} sleeperNow={} at=({},{},{})", bot.name, bot.guid,
 			bedAt.x, bedAt.y, bedAt.z, wakeSeen ? 1 : 0, after ? after->getSleeper() : 0, player->getPosition().x,
 			player->getPosition().y, player->getPosition().z);
 	}
 	// #480: planned/lateS -- a timed wake should land within one 5 s retry of the roll (lateS <= 5).
-	g_logger().info("[BED_SLEEP] wake bot='{}' path={} slept={}s planned={}s lateS={} bedCleared={} at=({},{},{})",
+	botlog::debug("[BED_SLEEP] wake bot='{}' path={} slept={}s planned={}s lateS={} bedCleared={} at=({},{},{})",
 		bot.name, path, sleptSec, plannedSec, tracked ? std::max<int64_t>(0, sleptSec - plannedSec) : 0, bed ? 1 : 0,
 		player->getPosition().x, player->getPosition().y, player->getPosition().z);
 }
@@ -286,7 +286,7 @@ ReturnValue BotEngine::rescueTeleport(BotState& bot, const std::shared_ptr<Playe
 		const Position alt = chooseAssemblyStagingPos(bot, dest);
 		if (alt.x != 0) {
 			rescueStats_.offscreen++;
-			g_logger().info("[RESCUE_TP] offscreen bot='{}' site={} dest=({},{},{}) landing=({},{},{})",
+			botlog::debug("[RESCUE_TP] offscreen bot='{}' site={} dest=({},{},{}) landing=({},{},{})",
 				bot.name, site, dest.x, dest.y, dest.z, alt.x, alt.y, alt.z);
 			return jump(alt);
 		}
@@ -312,7 +312,7 @@ ReturnValue BotEngine::rescueTeleport(BotState& bot, const std::shared_ptr<Playe
 		player->stopEventWalk();
 	}
 	player->setFollowCreature(nullptr);
-	g_logger().info("[RESCUE_TP] deferred bot='{}' site={} from=({},{},{}) dest=({},{},{}) fromSeen={} destSeen={} cast={}",
+	botlog::debug("[RESCUE_TP] deferred bot='{}' site={} from=({},{},{}) dest=({},{},{}) fromSeen={} destSeen={} cast={}",
 		bot.name, site, from.x, from.y, from.z, dest.x, dest.y, dest.z, fromSeen ? 1 : 0, destSeen ? 1 : 0,
 		player->getCastViewerCount());
 	return RETURNVALUE_NOERROR;
@@ -343,7 +343,7 @@ void BotEngine::executePendingRescue(BotState& bot, const std::shared_ptr<Player
 	bot.currentPos = player->getPosition();
 	bot.lastPos = bot.currentPos;
 	if (fallback) rescueStats_.fallback++; else rescueStats_.hidden++;
-	g_logger().info("[RESCUE_TP] done bot='{}' site={} how={} waitedMs={} walks={} stageTries={} from=({},{},{}) "
+	botlog::debug("[RESCUE_TP] done bot='{}' site={} how={} waitedMs={} walks={} stageTries={} from=({},{},{}) "
 		"landing=({},{},{}) seenNow={}",
 		bot.name, pr.site, how, OTSYS_TIME() - pr.startMs, pr.walks, pr.stageTries, from.x, from.y, from.z,
 		landing.x, landing.y, landing.z, wouldBeSeenByAnchor(from, 0) ? 1 : 0);
@@ -435,7 +435,7 @@ bool BotEngine::tickPendingRescue(BotState& bot) {
 	}
 	if (now - s_lastRescueLogMs >= 5000) {
 		s_lastRescueLogMs = now;
-		g_logger().info("[RESCUE_TP] waiting bot='{}' site={} waitedMs={} walks={} stageTries={} at=({},{},{})",
+		botlog::debug("[RESCUE_TP] waiting bot='{}' site={} waitedMs={} walks={} stageTries={} at=({},{},{})",
 			bot.name, pr.site, now - pr.startMs, pr.walks, pr.stageTries, bot.currentPos.x, bot.currentPos.y,
 			bot.currentPos.z);
 	}
@@ -469,7 +469,7 @@ void BotEngine::applyPendingRescueOffWorld(BotState& bot, const char* why) {
 	bot.lastPos = pr.dest;
 	rescueStats_.hidden++;
 	s_inView60s.rescueOffWorld++;
-	g_logger().info("[RESCUE_TP] done bot='{}' site={} how=offworld({}) waitedMs={} walks={} stageTries={} from=({},{},{}) "
+	botlog::debug("[RESCUE_TP] done bot='{}' site={} how=offworld({}) waitedMs={} walks={} stageTries={} from=({},{},{}) "
 		"landing=({},{},{}) seenNow={}",
 		bot.name, pr.site, why, OTSYS_TIME() - pr.startMs, pr.walks, pr.stageTries, from.x, from.y, from.z,
 		pr.dest.x, pr.dest.y, pr.dest.z, wouldBeSeenByAnchor(pr.dest, 0) ? 1 : 0);
@@ -478,7 +478,7 @@ void BotEngine::applyPendingRescueOffWorld(BotState& bot, const char* why) {
 void BotEngine::dropPendingRescue(uint32_t guid, const char* why) {
 	auto it = pendingRescues_.find(guid);
 	if (it == pendingRescues_.end()) return;
-	g_logger().info("[RESCUE_TP] dropped guid={} site={} reason={} waitedMs={}", guid, it->second.site, why,
+	botlog::debug("[RESCUE_TP] dropped guid={} site={} reason={} waitedMs={}", guid, it->second.site, why,
 		OTSYS_TIME() - it->second.startMs);
 	rescueStats_.dropped++;
 	pendingRescues_.erase(it);
@@ -525,18 +525,18 @@ void BotEngine::tickRealismTimers() {
 		s_hibernatePath = "bed"; // #275: lying down in a bed is a logout everyone may watch
 		if (!hibernateBot(guid)) {
 			// Refused (cast viewer joined, party, dying): get up again rather than lie there awake.
-			g_logger().info("[BED_SLEEP] abort bot='{}' reason=hibernate_refused", bot.name);
+			botlog::debug("[BED_SLEEP] abort bot='{}' reason=hibernate_refused", bot.name);
 			if (auto bit = bedSleepers_.find(guid); bit != bedSleepers_.end()) bit->second.untilMs = now;
 			finishBedWake(bot, player, "hib_refused");
 			continue;
 		}
-		g_logger().info("[BED_SLEEP] asleep bot='{}' at=({},{},{}) onBed={}", bot.name, at.x, at.y, at.z,
+		botlog::debug("[BED_SLEEP] asleep bot='{}' at=({},{},{}) onBed={}", bot.name, at.x, at.y, at.z,
 			(bedSleepers_.count(guid) && at == bedSleepers_[guid].bedPos) ? 1 : 0);
 		if (realViewers > 0) {
 			// hibernateBot disconnected them (path `bed` passes its viewer guard): the cast
 			// ended when the body left, like a streamer logging out in bed.
 			bedLogoutStats_.castSeen++;
-			g_logger().info("[BED_SLEEP] cast-ended bot='{}' viewers={}", bot.name, realViewers);
+			botlog::debug("[BED_SLEEP] cast-ended bot='{}' viewers={}", bot.name, realViewers);
 		}
 		// A bed logout ends here: the body is off the map on the bed, now log it out.
 		if (bedLogouts_.count(guid) > 0) {
@@ -552,7 +552,7 @@ void BotEngine::tickRealismTimers() {
 		const bool ok = wakeBot(guid);
 		bedWakeForce_ = false;
 		if (!ok) {
-			g_logger().info("[BED_SLEEP] wake-deferred guid={} (wake refused, retry in 5s)", guid);
+			botlog::debug("[BED_SLEEP] wake-deferred guid={} (wake refused, retry in 5s)", guid);
 		}
 	}
 }
@@ -617,7 +617,7 @@ void BotEngine::completeLiveBedLogout(BotState& bot, const char* why) {
 	const int64_t walkS = (OTSYS_TIME() - e.sinceMs) / 1000;
 	if (!bot.hibernated || sit == bedSleepers_.end()) {
 		bedLogoutStats_.refused++;
-		g_logger().info("[BOT_POP] bed-logout refused bot='{}' guid={} how=live why=not_asleep", bot.name, bot.guid);
+		botlog::debug("[BOT_POP] bed-logout refused bot='{}' guid={} how=live why=not_asleep", bot.name, bot.guid);
 		return;
 	}
 	// hibernateBot does not stamp currentPos; deactivateBot persists it for a hibernated bot.
@@ -627,13 +627,13 @@ void BotEngine::completeLiveBedLogout(BotState& bot, const char* why) {
 	if (!canDeactivateNow(bot) || !deactivateBot(bot.guid)) {
 		// Stays an ordinary an earlier change napper: its nap timer wakes it on the bed.
 		bedLogoutStats_.refused++;
-		g_logger().info("[BOT_POP] bed-logout refused bot='{}' guid={} how=live why=deactivate state={} -> napper", bot.name,
+		botlog::debug("[BOT_POP] bed-logout refused bot='{}' guid={} how=live why=deactivate state={} -> napper", bot.name,
 			bot.guid, static_cast<int>(bot.state));
 		return;
 	}
 	bedLogoutStats_.live++;
 	if (seen) bedLogoutStats_.liveSeen++;
-	g_logger().info("[BOT_POP] bed-logout bot='{}' guid={} house={} bed={},{},{} dist={} how=live seen={} walkS={} why={}{}", bot.name,
+	botlog::debug("[BOT_POP] bed-logout bot='{}' guid={} house={} bed={},{},{} dist={} how=live seen={} walkS={} why={}{}", bot.name,
 		bot.guid, e.houseId, bedPos.x, bedPos.y, bedPos.z, e.dist, seen ? 1 : 0, walkS, why, e.forced ? " forced=1" : "");
 }
 
@@ -647,7 +647,7 @@ void BotEngine::completeLiveBedLogout(BotState& bot, const char* why) {
 bool BotEngine::virtualBedLogout(BotState& bot, const BedLogoutSpot& spot, const char* why) {
 	auto refuse = [&](const char* r) {
 		bedLogoutStats_.refused++;
-		g_logger().info("[BOT_POP] bed-logout refused bot='{}' guid={} how=virtual why={} bed={},{},{} via={}", bot.name, bot.guid, r,
+		botlog::debug("[BOT_POP] bed-logout refused bot='{}' guid={} how=virtual why={} bed={},{},{} via={}", bot.name, bot.guid, r,
 			spot.bed.x, spot.bed.y, spot.bed.z, why);
 		return false;
 	};
@@ -710,15 +710,15 @@ bool BotEngine::virtualBedLogout(BotState& bot, const BedLogoutSpot& spot, const
 	const bool spriteOk = bed && pillowTo != 0 && bed->getID() == pillowTo;
 	const bool ok = pillowSleeper == guid && footSleeper == guid && spriteOk && g_game().getBedBySleeper(guid) == bed;
 	if (ok) {
-		g_logger().info("[BOT_POP] bed-state bot='{}' bed={},{},{} pillow={} foot={} sprite=ok", name, spot.bed.x, spot.bed.y,
+		botlog::debug("[BOT_POP] bed-state bot='{}' bed={},{},{} pillow={} foot={} sprite=ok", name, spot.bed.x, spot.bed.y,
 			spot.bed.z, pillowSleeper, footSleeper);
 	} else {
 		bedLogoutStats_.stateBad++;
-		g_logger().warn("[BOT_POP] bed-state bot='{}' bed={},{},{} pillow={} foot={} sprite={} map={} BAD", name, spot.bed.x, spot.bed.y,
+		botlog::debug("[BOT_POP] bed-state bot='{}' bed={},{},{} pillow={} foot={} sprite={} map={} BAD", name, spot.bed.x, spot.bed.y,
 			spot.bed.z, pillowSleeper, footSleeper, spriteOk ? "ok" : "BAD", g_game().getBedBySleeper(guid) == bed ? "pillow" : "other");
 	}
 	bedLogoutStats_.virt++;
-	g_logger().info("[BOT_POP] bed-logout bot='{}' guid={} house={} bed={},{},{} dist={} how=virtual seen=0 walkS=0 why={}", name, guid,
+	botlog::debug("[BOT_POP] bed-logout bot='{}' guid={} house={} bed={},{},{} dist={} how=virtual seen=0 walkS=0 why={}", name, guid,
 		spot.houseId, spot.bed.x, spot.bed.y, spot.bed.z, spot.dist, why);
 	return true;
 }
@@ -733,7 +733,7 @@ void BotEngine::abortBedLogout(uint32_t guid, const char* reason, bool fallback)
 	bedLogoutStats_.walkAborts++;
 	const auto idx = guidToIndex_.find(guid);
 	if (idx == guidToIndex_.end()) {
-		g_logger().info("[BOT_POP] bed-walk abort guid={} reason={} fallback=none", guid, reason);
+		botlog::debug("[BOT_POP] bed-walk abort guid={} reason={} fallback=none", guid, reason);
 		return;
 	}
 	BotState& bot = bots_[idx->second];
@@ -753,7 +753,7 @@ void BotEngine::abortBedLogout(uint32_t guid, const char* reason, bool fallback)
 			&& wouldBeSeenByAnchor(bot.currentPos, WAKE_VISIBLE_MARGIN);
 		if (need > 0 && !seen && deactivateBot(guid)) fb = "logout";
 	}
-	g_logger().info("[BOT_POP] bed-walk abort bot='{}' guid={} reason={} walkS={} fallback={}", bot.name, guid, reason,
+	botlog::debug("[BOT_POP] bed-walk abort bot='{}' guid={} reason={} walkS={} fallback={}", bot.name, guid, reason,
 		(OTSYS_TIME() - e.sinceMs) / 1000, fb);
 }
 
@@ -794,7 +794,7 @@ void BotEngine::tickBedLogouts(int64_t now) {
 		const auto idx = guidToIndex_.find(g);
 		if (idx == guidToIndex_.end() || !bots_[idx->second].active) {
 			bedLogouts_.erase(it);
-			g_logger().info("[BOT_POP] bed-walk abort guid={} reason=gone fallback=none", g);
+			botlog::debug("[BOT_POP] bed-walk abort guid={} reason=gone fallback=none", g);
 			continue;
 		}
 		BotState& bot = bots_[idx->second];
@@ -820,7 +820,7 @@ void BotEngine::tickBedLogouts(int64_t now) {
 			// Lying down; tickRealismTimers takes the body off and completes. Curve off: it stays a nap.
 			if (!curveOn && !e.forced) {
 				bedLogouts_.erase(it);
-				g_logger().info("[BOT_POP] bed-walk abort bot='{}' guid={} reason=curve_off fallback=nap", bot.name, g);
+				botlog::debug("[BOT_POP] bed-walk abort bot='{}' guid={} reason=curve_off fallback=nap", bot.name, g);
 			}
 			continue;
 		}

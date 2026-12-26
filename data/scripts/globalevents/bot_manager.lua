@@ -35,10 +35,11 @@ function botStartup.onStartup()
 	db.query("DELETE FROM `cast_broadcasters` WHERE 1 = 1" .. BotWorldGuidSql("`player_id`"))
 
 	if BOT_CONFIG.MASTER_DISABLE then
-		logger.warn("[BotManager] MASTER_DISABLE=true — bot startup skipped (lag-investigation Test 1)")
+		BotLog.warn("[BotManager] MASTER_DISABLE=true — bot startup skipped (lag-investigation Test 1)")
 		return true
 	end
-	logger.info("[BotManager] Starting bot system...")
+	BotLog.setBotsLoaded(false)
+	BotLog.info("[BotManager] Starting bot system...")
 
 	-- The bot characters in the DB follow botPoolSize / botMinLevel / botMaxLevel (bot_pool.lua).
 	-- First, so the reroll below and the load see the reconciled pool. Unchanged config = no write.
@@ -55,7 +56,7 @@ function botStartup.onStartup()
 	-- path (it goes through createBotEngine + bot re-registration without touching
 	-- this onStartup), which matches the user's "reroll every daily restart" intent.
 	if configManager.getBoolean(configKeys.BOT_PERSONALITY_REROLL_ON_RESTART) then
-		logger.info("[BotManager] Rerolling visual identity (looktype + addons + colors + mount) for all bots...")
+		BotLog.info("[BotManager] Rerolling visual identity (looktype + addons + colors + mount) for all bots...")
 		-- Crystal Server keeps outfit / mount ownership in `player_outfits` / `player_mounts` and the
 		-- selected mount in `players.currentmount` (the 29_crystal_outfits_mounts part of database/bots/crystal_bots.sql converts
 		-- the Canary storage rows); Canary keeps them in reserved player_storage ranges.
@@ -125,7 +126,7 @@ function botStartup.onStartup()
 				 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. BotWorldSql("p.`world_id`") .. [[
 				   AND ps.`key` = 10002011]])
 		end
-		logger.info("[BotManager] Visual identity reroll complete.")
+		BotLog.info("[BotManager] Visual identity reroll complete.")
 	end
 
 	-- Ensure staging tile exists for brand-new bots that have no prior loginPosition
@@ -143,7 +144,7 @@ function botStartup.onStartup()
 	local resultId = db.storeQuery(query)
 
 	if not resultId then
-		logger.warn("[BotManager] No bot players found in database (account_id=" ..
+		BotLog.warn("[BotManager] No bot players found in database (account_id=" ..
 			BOT_CONFIG.BOT_ACCOUNT_ID .. ")")
 		return true
 	end
@@ -174,7 +175,7 @@ function botStartup.onStartup()
 			end
 		end
 		if not found then
-			logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
+			BotLog.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
 				"' not in DB; falling back to stratified pick")
 		end
 	end
@@ -205,17 +206,17 @@ function botStartup.onStartup()
 				end
 				if existsInDB then
 					botNames[#botNames] = BOT_CONFIG.SINGLE_BOT_NAME
-					logger.info("[BotManager] Forced inclusion of '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
+					BotLog.debug("[BotManager] Forced inclusion of '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
 						"' replacing last stratified pick")
 				else
-					logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
+					BotLog.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
 						"' not in DB; using stratified pick as-is")
 				end
 			end
 		end
 	end
 
-	logger.info("[BotManager] Found " .. total .. " bots in database, loading "
+	BotLog.info("[BotManager] Found " .. total .. " bots in database, loading "
 		.. #botNames .. " (stratified across level/vocation) as INACTIVE...")
 
 	-- Adaptive startup pacing (adapted from dandpb's PR #3). Exactly one load event is pending
@@ -259,20 +260,22 @@ function botStartup.onStartup()
 					table.insert(valueRows, "(" .. g .. BotWorldVal() .. ")")
 				end
 				db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(valueRows, ","))
-				logger.info("[BotManager] Synced " .. #botGuids .. " bot rows to players_online (async)")
+				BotLog.debug("[BotManager] Synced " .. #botGuids .. " bot rows to players_online (async)")
 			end
 		end
 
 		addEvent(function()
 			-- Quest/access storages are set per bot right after its load (#57).
-			logger.info("[BOT_STORAGES] applied to bots={} rowsSet={} rowsGated={} (wagons, shrines, quests; level-gated)", questAccessCount, questAccessApplied, questAccessGated)
+			BotLog.debug("[BOT_STORAGES] applied to bots={} rowsSet={} rowsGated={} (wagons, shrines, quests; level-gated)", questAccessCount, questAccessApplied, questAccessGated)
 			if questAccessFailures > 0 then
-				logger.error("[BotManager] initializeBotQuestAccess FAILED on {} bot(s) (first 3 errors logged above)", questAccessFailures)
+				BotLog.error("[BotManager] initializeBotQuestAccess FAILED on {} bot(s) (first 3 errors logged above)", questAccessFailures)
 			end
 			-- Report what actually loaded, not what was planned.
-			logger.info("[BotManager] All {} of {} bots loaded as INACTIVE ({} failed) in {}s.",
+			BotLog.info("[BotManager] All {} of {} bots loaded as INACTIVE ({} failed) in {}s.",
 				loadedCount, planned, failedCount, string.format("%.1f", (Game.monotonicMs() - loadStartedAt) / 1000))
-			logger.info("[BotManager] Use '/cavebot <name> active' to activate a bot at your position.")
+			-- From here on a slow tick or query is a warning (BotLog.slow).
+			BotLog.setBotsLoaded(true)
+			BotLog.debug("[BotManager] Use '/cavebot <name> active' to activate a bot at your position.")
 
 			-- Check for persisted state restore (500ms after last bot is registered)
 			addEvent(function()
@@ -283,17 +286,17 @@ function botStartup.onStartup()
 					local val = Result.getString(cfgResult, "config_value")
 					Result.free(cfgResult)
 					if val == "1" then
-						logger.info("[BotManager] Restore flag set — restoring persisted bot states...")
+						BotLog.info("[BotManager] Restore flag set — restoring persisted bot states...")
 						Game.botRestoreStates()
 						-- Restored rows are consumed; tasks for unloaded bots remain persisted.
 						-- Clear the flag so a crash before next graceful shutdown doesn't re-restore stale data.
 						db.botAsyncQuery("UPDATE `bot_startup_config` SET `config_value`='0' WHERE `config_key`='should_restore_states'" .. BotWorldSql())
-						logger.info("[BotManager] Bot state restore complete. Restore flag cleared.")
+						BotLog.info("[BotManager] Bot state restore complete. Restore flag cleared.")
 					else
-						logger.info("[BotManager] No restore flag — bots activating fresh.")
+						BotLog.info("[BotManager] No restore flag — bots activating fresh.")
 					end
 				else
-					logger.warn("[BotManager] bot_startup_config not found — bots activate fresh.")
+					BotLog.warn("[BotManager] bot_startup_config not found — bots activate fresh.")
 				end
 			end, 500)
 		end, 2000)
@@ -314,20 +317,20 @@ function botStartup.onStartup()
 			if not qaOk then
 				questAccessFailures = questAccessFailures + 1
 				if questAccessFailures <= 3 then
-					logger.error("[BotManager] initializeBotQuestAccess failed for '{}': {}", name, tostring(qaErr))
+					BotLog.error("[BotManager] initializeBotQuestAccess failed for '{}': {}", name, tostring(qaErr))
 				end
 			end
 
 			-- Log every 10th bot
 			if i % 10 == 0 or i == planned then
-				logger.info("[BotManager] Loaded bot " .. i .. "/" .. planned .. ": " .. name)
+				BotLog.debug("[BotManager] Loaded bot " .. i .. "/" .. planned .. ": " .. name)
 			end
 		else
 			failedCount = failedCount + 1
-			logger.warn("[BotManager] Failed to load bot: " .. name)
+			BotLog.warn("[BotManager] Failed to load bot: " .. name)
 		end
 		if i % STARTUP_BATCH_LOG == 0 or i == planned then
-			logger.info("[BOT_BATCH] completed {}/{}; loaded={} failed={} elapsed={}ms delay={}ms maxLate={}ms maxLoad={}ms",
+			BotLog.debug("[BOT_BATCH] completed {}/{}; loaded={} failed={} elapsed={}ms delay={}ms maxLate={}ms maxLoad={}ms",
 				i, planned, loadedCount, failedCount, Game.monotonicMs() - loadStartedAt, nextDelayMs, maxLatenessMs, maxLoadMs)
 			maxLatenessMs, maxLoadMs = 0, 0
 		end
@@ -351,7 +354,7 @@ function botStartup.onStartup()
 				if costMs > slowestMs then slowestMs = costMs end
 				if costMs > maxLoadMs then maxLoadMs = costMs end
 				if not ok then
-					logger.error("[BotManager] Error loading bot '{}': {}", name, tostring(player))
+					BotLog.error("[BotManager] Error loading bot '{}': {}", name, tostring(player))
 					player = nil
 				end
 				if not player and attempt < 3 then
@@ -406,7 +409,7 @@ local botCmdSeen = {}
 
 local function runQueuedBotCommand(cmdId, botName, cmd)
 	if botCmdSeen[cmdId] then
-		logger.warn("[BOTCMD_DUP] id={} cmd='{}' bot='{}' returned again -- not re-run", cmdId, cmd, botName)
+		BotLog.warn("[BOTCMD_DUP] id={} cmd='{}' bot='{}' returned again -- not re-run", cmdId, cmd, botName)
 		return
 	end
 	botCmdSeen[cmdId] = true
@@ -441,7 +444,7 @@ local function runQueuedBotCommand(cmdId, botName, cmd)
 		-- stock signals.cpp shuts the thread pool down right after queueing the SIGBREAK task, so a
 		-- busy dispatcher loses the race and the process ends without saving.
 		resultText = "server shutdown requested"
-		logger.info("[BotManager] servershutdown requested through bot_commands")
+		BotLog.info("[BotManager] servershutdown requested through bot_commands")
 		addEvent(function()
 			Game.setGameState(GAME_STATE_SHUTDOWN)
 		end, 500)
@@ -449,7 +452,7 @@ local function runQueuedBotCommand(cmdId, botName, cmd)
 		-- 3rd arg labels the BOT_TEST_HARNESS `cmd` audit record only.
 		resultText = Game.botCommand(botName, cmd, "queue") or ""
 		-- Reply text is data, not a format string: JSON replies carry braces.
-		logger.info("[BotManager] Command '{}' for '{}': {}", cmd, botName, resultText)
+		BotLog.info("[BotManager] Command '{}' for '{}': {}", cmd, botName, resultText)
 	end
 
 	-- Persist result + timestamp
@@ -493,14 +496,15 @@ botManager:register()
 local botShutdown = GlobalEvent("BotShutdown")
 
 function botShutdown.onShutdown()
-	logger.info("[BotManager] Server shutting down — saving bot states...")
+	BotLog.setBotsLoaded(false) -- the last save takes a second: no slow warnings about it
+	BotLog.info("[BotManager] Server shutting down — saving bot states...")
 	Game.botSaveStates()
 	db.query(
 		"INSERT INTO `bot_startup_config` (`config_key`, `config_value`" .. BotWorldCol() .. ") "
 		.. "VALUES ('should_restore_states', '1'" .. BotWorldVal() .. ") "
 		.. "ON DUPLICATE KEY UPDATE `config_value` = '1'"
 	)
-	logger.info("[BotManager] Bot states saved. Restore flag set for next boot.")
+	BotLog.info("[BotManager] Bot states saved. Restore flag set for next boot.")
 
 	-- Nobody is online on a server that is down.
 	db.query(string.format(

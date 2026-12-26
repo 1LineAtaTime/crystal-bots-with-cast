@@ -17,7 +17,7 @@ local LOG_SECS = 10 * 60
 local GM_MAX = 100000 -- the most minutes or votes of one GM command
 
 local function log(text)
-	logger.info("[BOT_VOTES] {}", text)
+	BotLog.debug("[BOT_VOTES] {}", text)
 end
 
 -- -----------------------------------------------------------------------------------------
@@ -179,7 +179,7 @@ end
 
 -- key: BOT_VOTES_ORAMOND_CHANCE is botVotesOramondChance in config.lua
 local function warn(key, text, why)
-	logger.warn("[BOT_VOTES] config.lua {}: '{}' {}", key:lower():gsub("_(%l)", string.upper), text, why)
+	BotLog.warn("[BOT_VOTES] config.lua {}: '{}' {}", key:lower():gsub("_(%l)", string.upper), text, why)
 end
 
 local function chanceOf(poll)
@@ -348,7 +348,7 @@ end
 local function rollSafely(poll)
 	local ok, err = pcall(roll, poll)
 	if not ok then
-		logger.error("[BOT_VOTES] {}: {}", poll.id, tostring(err))
+		BotLog.error("[BOT_VOTES] {}: {}", poll.id, tostring(err))
 	end
 end
 
@@ -464,7 +464,7 @@ end
 local startup = GlobalEvent("BotVotesStartup")
 function startup.onStartup()
 	if not enabled() then
-		log("off (botVotesEnable)")
+		BotLog.info("[BOT_VOTES] off (botVotesEnable)")
 		return true
 	end
 	local chances = {}
@@ -472,7 +472,7 @@ function startup.onStartup()
 		optionsOf(poll) -- reports mistakes in config.lua at the start
 		chances[#chances + 1] = string.format("%s=%s%%", poll.id, tostring(chanceOf(poll)))
 	end
-	log("on, chance per minute: " .. table.concat(chances, " "))
+	BotLog.info("[BOT_VOTES] on, chance per minute: {}", table.concat(chances, " "))
 	return true
 end
 startup:register()

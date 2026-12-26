@@ -465,7 +465,7 @@ out of the tick loop) and **wake** on demand.
   25-asks-per-tick cap. Constants at the top of `bot_hibernation.lua` (`REFUSE_*`,
   `MAX_ASKS_PER_TICK`; `REFUSE_BACKOFF_ENABLED = false` = measure-only). Journal, every 60 s:
   `[HIB_REFUSE] window= backoff=on|off asks= refused= hibernated= skipped= capped= streaks= waiting=
-  refusedPerMin= threshold=300 top=<bot>:<n>,...`; above 300 refused/min it is a WARN with
+  refusedPerMin= threshold=300 top=<bot>:<n>,...`; above 300 refused/min it ends with
   `ALERT=refusals_over_threshold`. Measured 2026-12-10, nobody online: 0 after boot; the boot burst
   is 7-227 refused in its first minutes (party supports held until their leader's cascade, NPC talk).
   **Landing re-check:** the rule is also applied to the wake's LANDING when `chooseWakePosition`
@@ -2865,11 +2865,24 @@ woken, moved or changed, and no `Player` object is used. Bots that are awake at 
 - **Config:** `botVotes*` (§13). A text that cannot be read gives one warning at the start and is ignored.
 - **Command:** `/botvotes status [poll] | roll <poll> <minutes> | cast <poll> <n> | add <poll> <option> <n>`, without a
   client `bot_commands` `('_global', 'votes status')`. `/oramond botstatus | botvote <n> | botroll <minutes>` do the same.
-- **Log:** `[BOT_VOTES] poll= minutes= hits= options=a:n,b:n tally= next=` at the first roll after a start, then at most
+- **Log (debug):** `[BOT_VOTES] poll= minutes= hits= options=a:n,b:n tally= next=` at the first roll after a start, then at most
   every 10 minutes and only when there was a vote. `next` = when the tally is counted.
 - **Test:** `luajit tests/lua/test_vote_sim.lua` (real scripts, simulated clock, KV, schedule and config).
 
 ## 12. Command reference
+
+### The server console (`consoleCommands`)
+
+Every GM command can be typed into the server's own terminal, with or without the slash: `save`, `/ban Name,3,reason`,
+`cavebot status`. The answer appears there. `help` lists the commands. Besides them: `online`, `shutdown [minutes|cancel]`
+(warns the players, saves, stops) and `log bots [level]`.
+
+- The sender is a stand-in admin without a character, so commands about "me" or "here" (`/i`, `/m`, `/goto`, `/pos`, ...)
+  answer `needs a character in the game`. `data/scripts/lib/console_commands.lua` holds that list; **a new command has to
+  be added there**, or the console refuses it.
+- `consoleCommands`: `"auto"` (default) reads only a real terminal, `"on"` also a pipe or a file, `"off"` nothing. It opens
+  no network port. Every command and its answer is in the log (`[Console]`).
+- Code: `src/server/server_console.cpp`. A thread reads the lines, the dispatcher runs them every 200 ms.
 
 ### Global — `/cavebot <subcommand>` (no bot name)
 
@@ -3519,6 +3532,17 @@ See `config.lua.dist` for inline comments and defaults on every key.
 
 ## 14. Debug & telemetry
 
+- **Log level (`playerbotsLogLevel`):** the bots have a level of their own: `trace`, `debug`, `info` (default), `warning`,
+  `error`, `off`. It works in every build and does not touch `logLevel`, whose `debug` only exists in debug builds.
+  - `info`: a few lines per start (loaded, restored, saved, reloaded) and one `States:` line every 5 minutes.
+  - `debug`: everything a single bot does, all counters and all timing. **Nearly every `[TAG]` this document names is a
+    debug line.** Set it for development, or when looking into a problem.
+  - Change it while the server runs: `/reload config` after editing `config.lua`, `log bots debug` in the server console,
+    `/cavebot _global loglevel debug` in the game or through `bot_commands`. Without a value it tells the level.
+  - Slow ticks and queries (`[DISP_SLOW]`, `[CYCLE_SLOW]`, `[DB_SYNC_SLOW]`, ...) are debug lines below 250 ms. From 250 ms
+    on they are warnings, but only between "All N bots loaded" and the shutdown.
+  - In code: `botlog::debug|info|warn|error|slow` (`src/lib/logging/bot_log.hpp`), `BotLog.*` in Lua. One bot or one tick is
+    `debug`; the whole bot system, a few times per start, is `info`; something the server owner can fix is `warn`.
 - **Debug mode:** `/cavebot reload debug,<Bot Name>` isolates that ONE bot (everything else stays
   hibernated with no tasks) and streams verbose `[BOT:DBG]`/`[BOT:EVT]` telemetry plus a live ASCII
   heartbeat grid to the server log (`journalctl -u canary` on Linux). `debug,N` takes N arbitrary

@@ -9,5 +9,6 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     network/protocol/protocolstatus.cpp
     network/webhook/webhook.cpp
     server.cpp
+    server_console.cpp
     signals.cpp
 )

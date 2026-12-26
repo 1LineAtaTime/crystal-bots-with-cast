@@ -58,7 +58,7 @@ end
 
 local function ensureLoaded()
 	if not BotMarket then
-		logger.warn("[BotMarket] BotMarket library not loaded; skipping pass")
+		BotLog.warn("[BotMarket] BotMarket library not loaded; skipping pass")
 		return false
 	end
 	if not BotMarket.loaded then
@@ -161,7 +161,7 @@ local function runSellerPass()
 		end
 	end
 
-	logger.info(string.format(
+	BotLog.debug(string.format(
 		"[MARKET_PASS] pass=seller picks=%d offersAttempted=%d covFirst=%d rerolls=%d capBlocked=%d failed=%d wall=%dms",
 		#picks, offersAttempted, covFirst, rerolls, capBlocked, failed, marketNowMs() - passT0))
 end
@@ -176,7 +176,7 @@ function sellerPass.onThink(interval)
 	-- Wrap in pcall so a single error doesn't kill the GlobalEvent
 	local ok, err = pcall(runSellerPass)
 	if not ok then
-		logger.warn("[BotMarketSeller] pass error: " .. tostring(err))
+		BotLog.warn("[BotMarketSeller] pass error: " .. tostring(err))
 	end
 	return true
 end
@@ -269,7 +269,7 @@ scheduleDrain = function(queue, idx, gen, stats)
 		local entry = queue[idx]
 		if not entry then
 			acceptInFlight = false
-			logger.info(string.format(
+			BotLog.debug(string.format(
 				"[MARKET_ACCEPT] drained queue=%d accepted=%d units=%d rejected=%d noBot=%d errors=%d",
 				#queue, stats.accepted, stats.qty, stats.failed, stats.noBot, stats.errors))
 			return
@@ -306,7 +306,7 @@ scheduleDrain = function(queue, idx, gen, stats)
 		end)
 		if not ok then
 			stats.errors = stats.errors + 1
-			logger.warn("[MARKET_ACCEPT] drain step error: " .. tostring(err))
+			BotLog.warn("[MARKET_ACCEPT] drain step error: " .. tostring(err))
 		end
 
 		-- Unconditional reschedule, success or failure.
@@ -325,12 +325,12 @@ local function runAcceptPass()
 	-- never-latch-forever escape.
 	if acceptInFlight then
 		if os.time() - acceptLastProgressAt <= ACCEPT_STALL_SECS then
-			logger.info(string.format(
+			BotLog.debug(string.format(
 				"[MARKET_ACCEPT] previous sweep still draining (%ds in) — skipping this fire",
 				os.time() - acceptStartedAt))
 			return
 		end
-		logger.warn(string.format(
+		BotLog.warn(string.format(
 			"[MARKET_ACCEPT] previous sweep stalled (no drain step for %ds) — clearing latch and re-running",
 			os.time() - acceptLastProgressAt))
 	end
@@ -357,7 +357,7 @@ local function runAcceptPass()
 		-- for both. Either way there is nothing to roll.
 		if not resultId then
 			acceptInFlight = false
-			logger.info(string.format("[MARKET_ACCEPT] qlat=%dms rows=0 (no real offers)", cbT0 - qT0))
+			BotLog.debug(string.format("[MARKET_ACCEPT] qlat=%dms rows=0 (no real offers)", cbT0 - qT0))
 			return
 		end
 
@@ -436,7 +436,7 @@ local function runAcceptPass()
 			parts[#parts + 1] = string.format("%s=%d", reason, n)
 		end
 		table.sort(parts)
-		logger.info(string.format(
+		BotLog.debug(string.format(
 			"[MARKET_ACCEPT] qlat=%dms rows=%d%s rolled=%d queued=%d units=%d/%d norefGold=%d cb=%dms | %s",
 			cbT0 - qT0, rows,
 			(rows >= BotMarket.ACCEPT_ROW_LIMIT) and " ROWS_CAPPED" or "",
@@ -465,7 +465,7 @@ function acceptPass.onThink(interval)
 	if not ok then
 		-- Never leave the latch stuck: it would block every future sweep.
 		acceptInFlight = false
-		logger.warn("[BotMarketAccept] sweep error: " .. tostring(err))
+		BotLog.warn("[BotMarketAccept] sweep error: " .. tostring(err))
 	end
 	return true
 end
@@ -548,9 +548,9 @@ if not BOT_MARKET_DATES_RENEWED and PASSES_ENABLED and not (BOT_CONFIG and BOT_C
 	local ok = resultId and (n == 0 or db.query(string.format("UPDATE `market_offers` SET `created` = %d - FLOOR(RAND() * %d) WHERE %s", now, math.floor(maxAge * DATES_KEEP_SHARE), old)))
 	local ms = (Game.monotonicMs and Game.monotonicMs() or 0) - t0
 	if ok then
-		logger.info(string.format("[MARKET_DATES] renewed=%d ms=%d", n, ms))
+		BotLog.info(string.format("[MARKET_DATES] renewed=%d ms=%d", n, ms))
 	else
-		logger.warn(string.format("[MARKET_DATES] FAILED old=%d ms=%d: the core gives expired bot offers back one by one", n, ms))
+		BotLog.warn(string.format("[MARKET_DATES] FAILED old=%d ms=%d: the core gives expired bot offers back one by one", n, ms))
 	end
 end
 
@@ -579,7 +579,7 @@ function depthPass.onThink(interval)
 	if not ok then
 		-- Never leave the in-flight latch stuck: it would block every future refresh.
 		BotMarket.refreshInFlight = false
-		logger.warn("[BotMarketDepth] refresh error: " .. tostring(err))
+		BotLog.warn("[BotMarketDepth] refresh error: " .. tostring(err))
 	end
 	return true
 end
@@ -647,7 +647,7 @@ function trimPass.onThink(interval)
 		")",
 		BotMarket.BOT_ACCOUNT_ID, BotWorldSql("`mo`.`world_id`"), BotMarket.MAX_OFFERS_PER_ITEM_SIDE, TRIM_BATCH
 	))
-	logger.info(string.format("[MARKET_TRIM] batch<=%d cap=%d", TRIM_BATCH, BotMarket.MAX_OFFERS_PER_ITEM_SIDE))
+	BotLog.debug(string.format("[MARKET_TRIM] batch<=%d cap=%d", TRIM_BATCH, BotMarket.MAX_OFFERS_PER_ITEM_SIDE))
 	return true
 end
 
@@ -688,7 +688,7 @@ function monitor.onThink(interval)
 			distinctB = distinctB + 1
 			if n > maxDepth then maxDepth = n end
 		end
-		logger.info(string.format(
+		BotLog.debug(string.format(
 			"[BotMarketMonitor] active offers: bot=%d (S=%d B=%d), real=%d (S=%d B=%d), ramp=%.0f%%, qlat=%dms, distinctS=%d distinctB=%d maxDepth=%d uncoveredS=%d uncoveredB=%d",
 			bs + bb, bs, bb, rs + rb, rs, rb, rampScale() * 100, marketNowMs() - qT0,
 			distinctS, distinctB, maxDepth,
@@ -755,7 +755,7 @@ end
 
 local function fillFinish(reason)
 	local broken = reason == "db_error" or reason == "no_answer"
-	local log = broken and logger.warn or logger.info
+	local log = broken and BotLog.warn or BotLog.info
 	log(string.format(
 		"[MARKET_FILL] done reason=%s made=%d failed=%d capBlocked=%d live~=%d target=%d secs=%d tickMaxMs=%d batches=%d waitMsMax=%d",
 		reason, fill.made, fill.failed, fill.capBlocked, fill.live + fill.made, fill.target,
@@ -795,7 +795,7 @@ local function fillCount()
 			-- The 0 row is always there, so no result means the query failed. Without this a full
 			-- market would look empty and be filled again.
 			if not resultId then
-				logger.warn("[MARKET_FILL] count failed -- retrying at the next check")
+				BotLog.warn("[MARKET_FILL] count failed -- retrying at the next check")
 				fill.state = "idle"
 				fill.nextCheckAt = os.time() + FILL_BOT_LIMITED_RECHECK_SECS
 				return
@@ -813,7 +813,7 @@ local function fillCount()
 			local target = fillTarget()
 			local trigger = math.floor(target * BotMarket.FILL_TRIGGER_PCT / 100)
 			if target <= 0 or live >= trigger then
-				logger.info(string.format("[MARKET_FILL] check live=%d trigger=%d target=%d bots=%d botLimited=%s -> skip",
+				BotLog.debug(string.format("[MARKET_FILL] check live=%d trigger=%d target=%d bots=%d botLimited=%s -> skip",
 					live, trigger, target, #BotMarket.botGuids, tostring(fill.botLimited)))
 				fill.state = "idle"
 				fill.nextCheckAt = os.time() + fillNextCheckIn()
@@ -844,7 +844,7 @@ local function fillCount()
 			fill.lastTickMs = marketNowMs()
 			fill.batchSize, fill.batches, fill.waitMsMax, fill.sentAt = BotMarket.FILL_BATCH_FIRST, 0, 0, nil
 			fill.state = "filling"
-			logger.info(string.format("[MARKET_FILL] start live=%d trigger=%d target=%d bots=%d cap=%d/bot perSec=%d",
+			BotLog.info(string.format("[MARKET_FILL] start live=%d trigger=%d target=%d bots=%d cap=%d/bot perSec=%d",
 				live, trigger, target, #bots, BotMarket.MAX_OFFERS_PER_BOT, BotMarket.FILL_PER_SEC))
 		end)
 end
@@ -944,7 +944,7 @@ local function fillTick()
 	end
 	if os.time() - fill.lastLogAt >= 30 then
 		fill.lastLogAt = os.time()
-		logger.info(string.format(
+		BotLog.debug(string.format(
 			"[MARKET_FILL] progress made=%d live~=%d target=%d failed=%d capBlocked=%d tickMaxMs=%d batches=%d batchSize=%d waitMsMax=%d",
 			fill.made, fill.live + fill.made, fill.target, fill.failed, fill.capBlocked, fill.tickMaxMs,
 			fill.batches, fill.batchSize, fill.waitMsMax))
@@ -960,7 +960,7 @@ function fillPass.onThink(interval)
 	if fill.state == "filling" then
 		local ok, err = pcall(fillTick)
 		if not ok then
-			logger.warn("[MARKET_FILL] tick error: " .. tostring(err))
+			BotLog.warn("[MARKET_FILL] tick error: " .. tostring(err))
 			fill.state = "idle"
 			fill.nextCheckAt = os.time() + BotMarket.FILL_RECHECK_SECS
 		end
@@ -969,7 +969,7 @@ function fillPass.onThink(interval)
 	if fill.state == "counting" then
 		-- Never latch forever on a lost callback (same rule as refreshDepth's in-flight latch).
 		if os.time() - (fill.countStartedAt or 0) > 300 then
-			logger.warn("[MARKET_FILL] count never completed -- retrying at the next check")
+			BotLog.warn("[MARKET_FILL] count never completed -- retrying at the next check")
 			fill.state = "idle"
 			fill.nextCheckAt = os.time() + 60
 		end
@@ -982,7 +982,7 @@ function fillPass.onThink(interval)
 	end
 	local ok, err = pcall(fillCount)
 	if not ok then
-		logger.warn("[MARKET_FILL] count error: " .. tostring(err))
+		BotLog.warn("[MARKET_FILL] count error: " .. tostring(err))
 		fill.state = "idle"
 		fill.nextCheckAt = os.time() + BotMarket.FILL_RECHECK_SECS
 	end

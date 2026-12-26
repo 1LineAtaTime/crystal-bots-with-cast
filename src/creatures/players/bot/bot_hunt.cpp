@@ -175,14 +175,14 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 	if (selected->townId != bot.townId) {
 		bot.pendingHuntAfterTravel = true;
 		startTravel(bot, selected->townId);
-		g_logger().info("[BotEngine] {} starting hunt '{}' — traveling to town {}",
+		botlog::debug("[BotEngine] {} starting hunt '{}' — traveling to town {}",
 			player->getName(), selected->name, selected->townId);
 		return true;
 	}
 
 	// Same town — begin preparing phase
 	beginHuntPhase(bot, HuntPhase::PREPARING);
-	g_logger().info("[BotEngine] {} starting hunt '{}' — same town {} (level={})",
+	botlog::debug("[BotEngine] {} starting hunt '{}' — same town {} (level={})",
 		player->getName(), selected->name, bot.townId, level);
 	return true;
 }
@@ -287,7 +287,7 @@ void BotEngine::resumeTravelToAtNearest(BotState& bot, const HuntScript& script)
 	if (bestIdx == 0) {
 		return;
 	}
-	g_logger().info("[HUNT_TRAVEL_RESUME] bot='{}' script={} at=({},{},{}) wp 1 -> {}/{} ({},{},{}) steps={} wp1_steps={} wp1_cheb={}",
+	botlog::debug("[HUNT_TRAVEL_RESUME] bot='{}' script={} at=({},{},{}) wp 1 -> {}/{} ({},{},{}) steps={} wp1_steps={} wp1_cheb={}",
 		bot.name, script.id, at.x, at.y, at.z, bestIdx + 1, wps.size(), wps[bestIdx].pos.x, wps[bestIdx].pos.y,
 		wps[bestIdx].pos.z, best, steps0, cheb0);
 	bot.huntWaypointIdx = bestIdx;
@@ -317,7 +317,7 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 	// #413: a kite run lives only inside PATROLLING (tryKiteBacktrack's own gate). One still active when the
 	// phase moves on is closed here, so its patrol cursor can never land in the LEAVING / TRAVEL_TO index.
 	if (phase != HuntPhase::PATROLLING && botIsKiting(bot.guid)) {
-		g_logger().info("[KITE_STALE] bot='{}' script={} closed on phase change -> {}",
+		botlog::debug("[KITE_STALE] bot='{}' script={} closed on phase change -> {}",
 			bot.name, bot.huntScriptId, static_cast<int>(phase));
 		clearKiteRun(bot.guid); // keeps the give-up cooldown
 	}
@@ -606,7 +606,7 @@ bool BotEngine::redirectHuntToScriptTown(BotState& bot, const char* site) {
 	const uint32_t fromTown = bot.townId;
 	bot.pendingHuntAfterTravel = true;
 	startTravel(bot, script->townId);
-	g_logger().info("[HUNT_TOWN_TRAVEL] site={} bot='{}' party=#{} leader={} script={} from_town={} to_town={} legDist={} state={}",
+	botlog::debug("[HUNT_TOWN_TRAVEL] site={} bot='{}' party=#{} leader={} script={} from_town={} to_town={} legDist={} state={}",
 		site, bot.name, bot.partyHuntId, bot.isPartyHuntLeader ? 1 : 0, script->id, fromTown, script->townId,
 		nearest, botStateName(bot.state));
 	castLog(bot, fmt::format("PREPARE: hunt '{}' is in town {}, {} tiles away -- travelling there first",
@@ -1044,7 +1044,7 @@ void BotEngine::doHuntTravel(BotState& bot) {
 	if (travelIt != s_huntTravelStart.end() && OTSYS_TIME() - travelIt->second > travelMaxMs) {
 		if (eventLeg) {
 			// Closed loop: an event leg that outlived the 20-min budget. Threshold: 0 per measured arm.
-			g_logger().info("[EVENT_LEG_TIMEOUT] bot='{}' script={} at=({},{},{}) wp={} ms={}", bot.name, bot.huntScriptId, bot.currentPos.x,
+			botlog::debug("[EVENT_LEG_TIMEOUT] bot='{}' script={} at=({},{},{}) wp={} ms={}", bot.name, bot.huntScriptId, bot.currentPos.x,
 			                bot.currentPos.y, bot.currentPos.z, bot.huntWaypointIdx, OTSYS_TIME() - travelIt->second);
 		}
 		// Fix #6: traveling-category scripts (City Walks) — end as IDLE instead of
@@ -1255,13 +1255,13 @@ void BotEngine::doHuntTravel(BotState& bot) {
 				if (planned && hops.size() <= HUNT_ENTRY_PLAN_MAX_HOPS && est <= HUNT_PATROL_ENTRY_BRIDGE_DIST) {
 					plannedWalk = true;
 					entryIdx = 0;
-					g_logger().info("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> walk wp 1/{} ({},{},{}) est={} hops={}",
+					botlog::debug("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> walk wp 1/{} ({},{},{}) est={} hops={}",
 						bot.name, bot.huntScriptId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 						script->patrolWaypoints.size(), head.x, head.y, head.z, est, hops.size());
 					castLog(bot, fmt::format("TRAVEL_TO: Walking into patrol at wp 1/{} ({},{},{}) — ~{} tiles over {} floor change(s), no teleport",
 						script->patrolWaypoints.size(), head.x, head.y, head.z, est, hops.size()));
 				} else {
-					g_logger().info("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> teleport wp {}/{} ({},{},{}) dist={} why={} est={} hops={}{}",
+					botlog::debug("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> teleport wp {}/{} ({},{},{}) dist={} why={} est={} hops={}{}",
 						bot.name, bot.huntScriptId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 						entryIdx + 1, script->patrolWaypoints.size(), entryWp.x, entryWp.y, entryWp.z, dist,
 						waiting ? "plan-wait" : (!planned ? "no-plan" : (hops.size() > HUNT_ENTRY_PLAN_MAX_HOPS ? "hops" : "far")),
@@ -1283,7 +1283,7 @@ void BotEngine::doHuntTravel(BotState& bot) {
 			} else {
 				// #331: steps = walk steps to the chosen node, best = to the nearest walkable one (acceptance:
 				// steps <= ~1.5x best), cands = eligible/walkable/near. steps=-1 = no step field (Chebyshev).
-				g_logger().info("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> walk-near wp {}/{} ({},{},{}) dist={} steps={} best={} cands={}/{}/{}",
+				botlog::debug("[HUNT_ENTRY] bot='{}' script={} at=({},{},{}) -> walk-near wp {}/{} ({},{},{}) dist={} steps={} best={} cands={}/{}/{}",
 					bot.name, bot.huntScriptId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 					entryIdx + 1, script->patrolWaypoints.size(), entryWp.x, entryWp.y, entryWp.z, dist,
 					walk.steps, walk.best, walk.eligible, walk.walkable, walk.nearby);
@@ -1339,7 +1339,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 			const int64_t credited = c != s_leavingCombat.end() ? c->second.creditedMs : 0;
 			castLogError(bot, fmt::format("LEAVING: Phase timeout ({}s, +{}s combat credit), teleporting to temple",
 				leavingMaxMs / 1000, credited / 1000));
-			g_logger().info("[LEAVING_COMBAT] bot='{}' script={} timeout wp={} credited_total={}s cap={}s",
+			botlog::debug("[LEAVING_COMBAT] bot='{}' script={} timeout wp={} credited_total={}s cap={}s",
 				bot.name, bot.huntScriptId, bot.huntWaypointIdx + 1, credited / 1000, leavingMaxMs / 1000);
 			s_leavingCombat.erase(bot.guid);
 		}
@@ -1394,7 +1394,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 		auto& cc = c->second;
 		++cc.episodes;
 		const auto phStart = s_leavingPhaseStart.find(bot.guid);
-		g_logger().info("[LEAVING_COMBAT] bot='{}' script={} wp={}/{} fight={}s credited_total={}s cap={}s episodes={} phase_age={}s",
+		botlog::debug("[LEAVING_COMBAT] bot='{}' script={} wp={}/{} fight={}s credited_total={}s cap={}s episodes={} phase_age={}s",
 			bot.name, bot.huntScriptId, bot.huntWaypointIdx + 1, returnWps->size(), (now - cc.episodeStartMs) / 1000,
 			cc.creditedMs / 1000, leavingMaxMs / 1000, cc.episodes,
 			phStart != s_leavingPhaseStart.end() ? (now - phStart->second) / 1000 : -1);
@@ -1516,7 +1516,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 					teleportToTemple(bot);
 					beginHuntPhase(bot, HuntPhase::RESUPPLYING);
 				}
-				g_logger().info("[LEAVING_ARRIVAL] bot='{}' script={} false at=({},{},{}) end=({},{},{}) distEnd={} distTemple={} "
+				botlog::debug("[LEAVING_ARRIVAL] bot='{}' script={} false at=({},{},{}) end=({},{},{}) distEnd={} distTemple={} "
 					"recovery={} -> {} (script {})",
 					bot.name, oldScript, at.x, at.y, at.z, end.x, end.y, end.z, distEnd, distTemple,
 					wasRecovery ? 1 : 0, how, bot.huntScriptId);
@@ -1720,7 +1720,7 @@ void BotEngine::forceLureEngage(BotState& bot, uint8_t trigger, const char* reas
 	auto player = bot.getPlayer();
 	// Unconditional info line, not castLog: castLog is verboseLog-gated, so it is not a
 	// usable acceptance baseline from journalctl.
-	g_logger().info("[BotEngine] LURE ENGAGE {} script={} pack={} peak={} elapsed={}s trigger={} ({})",
+	botlog::debug("[BotEngine] LURE ENGAGE {} script={} pack={} peak={} elapsed={}s trigger={} ({})",
 		player ? player->getName() : std::to_string(bot.guid), bot.huntScriptId,
 		run.count, run.peak,
 		run.startMs > 0 ? (OTSYS_TIME() - run.startMs) / 1000 : 0, trigger, reason);
@@ -1961,7 +1961,7 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	}
 
 	if (endNow) {
-		g_logger().info("[BotEngine] {} hunt ended (kills={}, elapsed={}s, reason={}, pos={},{},{})",
+		botlog::debug("[BotEngine] {} hunt ended (kills={}, elapsed={}s, reason={}, pos={},{},{})",
 			player->getName(), bot.huntKillCount, (OTSYS_TIME() - bot.huntStartTime) / 1000,
 			killLimitReached ? "kill_limit" : "time",
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
@@ -2491,7 +2491,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 				}
 			}
 			if (allAvoided) {
-				g_logger().info("[FRUITLESS] leave guid={} name='{}' how=abort_hunt hunt={}", bot.guid, bot.name, bot.huntScriptId);
+				botlog::debug("[FRUITLESS] leave guid={} name='{}' how=abort_hunt hunt={}", bot.guid, bot.name, bot.huntScriptId);
 				abortHunt(bot, "fruitless");
 				return;
 			}
@@ -2512,12 +2512,12 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 				for (size_t k = 0; k < cand.size() && k < 4; k++) {
 					if (goToWithDoors(bot, sc->patrolWaypoints[cand[k]].pos)) {
 						bot.huntWaypointIdx = cand[k];
-						g_logger().info("[FRUITLESS] leave guid={} name='{}' how=waypoint wp={} dist={}", bot.guid,
+						botlog::debug("[FRUITLESS] leave guid={} name='{}' how=waypoint wp={} dist={}", bot.guid,
 							bot.name, cand[k], cheb(sc->patrolWaypoints[cand[k]].pos, me));
 						return;
 					}
 				}
-				g_logger().info("[FRUITLESS] leave guid={} name='{}' how=none candidates={}", bot.guid, bot.name, cand.size());
+				botlog::debug("[FRUITLESS] leave guid={} name='{}' how=none candidates={}", bot.guid, bot.name, cand.size());
 			}
 			return;
 		}
@@ -2944,7 +2944,7 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 	castLogError(bot, fmt::format("HUNT ABORT: script={} reason='{}' kills={}",
 		bot.huntScriptId, reason, bot.huntKillCount));
 	// Journal line for soak metrics: every abort with its reason (before, only the cast chat and `why` saw it).
-	g_logger().info("[HUNT_ABORT] bot={} script={} name='{}' reason='{}' kills={}",
+	botlog::debug("[HUNT_ABORT] bot={} script={} name='{}' reason='{}' kills={}",
 		player ? player->getName() : std::to_string(bot.guid), bot.huntScriptId,
 		getHuntScriptName(bot, huntScripts_), reason, bot.huntKillCount);
 	trackNavEvent("hunt_abort", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
@@ -2998,7 +2998,7 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 				&& std::max(std::abs(static_cast<int32_t>(at.x) - static_cast<int32_t>(tp.x)),
 				            std::abs(static_cast<int32_t>(at.y) - static_cast<int32_t>(tp.y))) <= HUNT_ABORT_IN_TOWN_DIST;
 			if (inTown) {
-				g_logger().info("[HUNT_ABORT_INTOWN] bot='{}' reason='{}' at=({},{},{}) temple=({},{},{}) -> idle, no recovery route",
+				botlog::debug("[HUNT_ABORT_INTOWN] bot='{}' reason='{}' at=({},{},{}) temple=({},{},{}) -> idle, no recovery route",
 					bot.name, reason, at.x, at.y, at.z, tp.x, tp.y, tp.z);
 			}
 		}
@@ -3068,7 +3068,7 @@ bool BotEngine::noteHuntAbortLoop(BotState& bot, const Position& pos, const std:
 	if (rec.count < HUNT_ABORT_LOOP_LIMIT) {
 		return false;
 	}
-	g_logger().warn("[ABORTLOOP] guid={} name='{}' count={} tile=({},{},{}) reason='{}' virtual={} town={} -> town reset",
+	botlog::debug("[ABORTLOOP] guid={} name='{}' count={} tile=({},{},{}) reason='{}' virtual={} town={} -> town reset",
 		bot.guid, bot.name, rec.count, pos.x, pos.y, pos.z, reason, isVirtual ? 1 : 0, bot.townId);
 	s_huntAbortLoop.erase(bot.guid);
 	return true;
@@ -3187,7 +3187,7 @@ bool BotEngine::pinnedKeepHuntAfterResupply(BotState& bot, const char* site) {
 		if (s.id == bot.huntScriptId) { script = &s; break; }
 	}
 	if (!script || script->patrolWaypoints.empty()) {
-		g_logger().info("[PIN] resupply bot='{}' script={} site={} -> script gone, hunt ends", bot.name,
+		botlog::debug("[PIN] resupply bot='{}' script={} site={} -> script gone, hunt ends", bot.name,
 			bot.huntScriptId, site);
 		return false;
 	}
@@ -3215,7 +3215,7 @@ bool BotEngine::pinnedKeepHuntAfterResupply(BotState& bot, const char* site) {
 	bot.followingCityRoute = false;
 	bot.cityRouteWps.clear();
 	bot.cityRouteIdx = 0;
-	g_logger().info("[PIN] resupply kept hunt bot='{}' guid={} script={} site={} town={} scriptTown={}", bot.name,
+	botlog::debug("[PIN] resupply kept hunt bot='{}' guid={} script={} site={} town={} scriptTown={}", bot.name,
 		bot.guid, script->id, site, bot.townId, script->townId);
 	if (bot.getPlayer() && script->townId != bot.townId) {
 		bot.pendingHuntAfterTravel = true;
@@ -3355,7 +3355,7 @@ void BotEngine::resumeHuntAfterDeath(BotState& bot) {
 	const uint32_t huntId = bot.huntScriptId;
 	const char* before = huntPhaseName(bot.huntPhase);
 	auto note = [&](const char* choice, const char* why) {
-		g_logger().info("[DEATH_RESUME] bot='{}' guid={} hunt={} phase={} -> {} why={} town={} died_at=({},{},{})", bot.name,
+		botlog::debug("[DEATH_RESUME] bot='{}' guid={} hunt={} phase={} -> {} why={} town={} died_at=({},{},{})", bot.name,
 			bot.guid, huntId, before, choice, why, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		castLog(bot, fmt::format("DEATH: hunt {} {} -> {} ({})", huntId, before, choice, why));
 	};
@@ -3368,7 +3368,7 @@ void BotEngine::resumeHuntAfterDeath(BotState& bot) {
 	}
 	if (deathLoop) {
 		note("abort", "death_loop");
-		g_logger().info("[DEATHLOOP] abort guid={} name='{}' hunt={}", bot.guid, bot.name, huntId);
+		botlog::debug("[DEATHLOOP] abort guid={} name='{}' hunt={}", bot.guid, bot.name, huntId);
 		abortHunt(bot, "death_loop");
 		return;
 	}

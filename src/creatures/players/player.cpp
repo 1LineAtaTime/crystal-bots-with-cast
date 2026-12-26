@@ -80,6 +80,7 @@
 #include "lua/creature/events.hpp"
 #include "lua/creature/movement.hpp"
 #include "map/spectators.hpp"
+#include "server/server_console.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 #include "creatures/players/wheel/wheel_definitions.hpp"
 #include "creatures/players/proficiencies/proficiencies.hpp"
@@ -2235,6 +2236,10 @@ std::vector<std::shared_ptr<Item>> Player::getRewardsFromContainer(const std::sh
 }
 
 void Player::sendCancelMessage(const std::string &msg) const {
+	if (serverConsole) {
+		ServerConsole::print(msg);
+		return;
+	}
 	if (client) {
 		client->sendTextMessage(TextMessage(MESSAGE_FAILURE, msg));
 	}
@@ -2549,6 +2554,10 @@ void Player::sendSkills() const {
 }
 
 void Player::sendTextMessage(MessageClasses mclass, const std::string &message) const {
+	if (serverConsole) {
+		ServerConsole::print(message);
+		return;
+	}
 	if (client) {
 		client->sendTextMessage(TextMessage(mclass, message));
 	}
@@ -2556,6 +2565,10 @@ void Player::sendTextMessage(MessageClasses mclass, const std::string &message) 
 }
 
 void Player::sendTextMessage(const TextMessage &message) const {
+	if (serverConsole) {
+		ServerConsole::print(message.text);
+		return;
+	}
 	if (client) {
 		client->sendTextMessage(message);
 	}
@@ -2569,6 +2582,10 @@ void Player::sendReLoginWindow(uint8_t unfairFightReduction) const {
 }
 
 void Player::sendTextWindow(const std::shared_ptr<Item> &item, uint16_t maxlen, bool canWrite) const {
+	if (serverConsole) {
+		ServerConsole::print(item ? item->getAttribute<std::string>(ItemAttribute_t::TEXT) : std::string());
+		return;
+	}
 	if (client) {
 		client->sendTextWindow(windowTextId, item, maxlen, canWrite);
 	}
@@ -9569,6 +9586,10 @@ void Player::sendUpdateTile(const std::shared_ptr<Tile> &updateTile, const Posit
 }
 
 void Player::sendChannelMessage(const std::string &author, const std::string &text, SpeakClasses type, uint16_t channel) const {
+	if (serverConsole) {
+		ServerConsole::print(text);
+		return;
+	}
 	if (client) {
 		client->sendChannelMessage(author, text, type, channel);
 	}
@@ -12875,6 +12896,10 @@ bool Player::canAutoWalk(const Position &toPosition, const std::function<void()>
 }
 
 void Player::sendMessageDialog(const std::string &message) const {
+	if (serverConsole) {
+		ServerConsole::print(message);
+		return;
+	}
 	if (client) {
 		client->sendMessageDialog(message);
 	}
@@ -13225,6 +13250,10 @@ void Player::setRandomMount(bool randomizeMount) {
 }
 
 void Player::sendFYIBox(const std::string &message) const {
+	if (serverConsole) {
+		ServerConsole::print(message);
+		return;
+	}
 	if (client) {
 		client->sendFYIBox(message);
 	}

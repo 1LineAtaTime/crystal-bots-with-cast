@@ -284,7 +284,7 @@ function BotMarket.loadAll()
 	local ms = (os.clock() - startTime) * 1000
 	local total = 0
 	for _, list in pairs(BotMarket.itemsByBin) do total = total + #list end
-	logger.info(string.format(
+	BotLog.debug(string.format(
 		"[BotMarket] Loaded %d items in %.0fms (equipment=%d reagents=%d potions=%d runes=%d creature_products=%d other=%d), %d bots, cap=%d/bot",
 		total, ms,
 		#BotMarket.itemsByBin.equipment, #BotMarket.itemsByBin.reagents,
@@ -301,7 +301,7 @@ function BotMarket.loadAll()
 		"WHERE `marketable` = 1 AND `market_max` IS NOT NULL AND `market_max` > 0 " ..
 		"AND (`category` IS NULL OR `category` = '')"
 	)
-	logger.info(string.format(
+	BotLog.debug(string.format(
 		"[BotMarket] excluded %d un-listable (NULL/empty category, wareId=0 -> offers always rejected)",
 		excluded
 	))
@@ -312,7 +312,7 @@ function BotMarket.loadAll()
 		parts[#parts + 1] = string.format("%s=%.1f%%", binName, 100 * w / math.max(1, BotMarket.BIN_WEIGHT_TOTAL))
 	end
 	table.sort(parts)
-	logger.info("[BotMarket] bin pick weights (sqrt-derived): " .. table.concat(parts, " "))
+	BotLog.debug("[BotMarket] bin pick weights (sqrt-derived): " .. table.concat(parts, " "))
 
 	-- Seed the depth ledger immediately rather than waiting for the first BotMarketDepth fire, so
 	-- coverage-first picking is armed for the earliest seller passes.
@@ -406,7 +406,7 @@ function BotMarket._loadAcceptConfig()
 	-- thing the drain exists to prevent.
 	if BotMarket.ACCEPT_DRAIN_MS < 50 then BotMarket.ACCEPT_DRAIN_MS = 50 end
 
-	logger.info(string.format(
+	BotLog.debug(string.format(
 		"[BotMarket] accept cfg: every %d-%ds, %d%%/offer, sellCeil=%d%% buyFloor=%d%% drain=%dms, " ..
 		"noref maxUnit=%d minUnit=%d fireBudget=%d",
 		BotMarket.ACCEPT_INTERVAL_MIN, BotMarket.ACCEPT_INTERVAL_MAX, BotMarket.ACCEPT_CHANCE_PCT,
@@ -439,7 +439,7 @@ function BotMarket._loadRefPrices()
 		"WHERE COALESCE(`market_max`,0) > 0 OR COALESCE(`npc_sell`,0) > 0 OR COALESCE(`npc_buy`,0) > 0"
 	)
 	if not resultId then
-		logger.warn("[BotMarket] refPrice load returned no rows — every real offer will take the no-ref path")
+		BotLog.warn("[BotMarket] refPrice load returned no rows — every real offer will take the no-ref path")
 		return
 	end
 	local n = 0
@@ -455,7 +455,7 @@ function BotMarket._loadRefPrices()
 		end
 	until not Result.next(resultId)
 	Result.free(resultId)
-	logger.info(string.format("[BotMarket] refPrice: %d items with a reference value (absent = no-ref guards apply)", n))
+	BotLog.debug(string.format("[BotMarket] refPrice: %d items with a reference value (absent = no-ref guards apply)", n))
 end
 
 -- Derive pick weights from bin size (see the BIN_WEIGHTS comment for why sqrt).
@@ -569,7 +569,7 @@ function BotMarket.noteOfferFailed(itemId)
 		end
 	end
 	BotMarket._computeBinWeights() -- bin shrank; keep weights consistent with contents
-	logger.warn(string.format("[MARKET_UNLISTABLE] item=%d strikes=%d -> blacklisted", itemId, BotMarket.FAIL_STRIKES_MAX))
+	BotLog.warn(string.format("[MARKET_UNLISTABLE] item=%d strikes=%d -> blacklisted", itemId, BotMarket.FAIL_STRIKES_MAX))
 	return true
 end
 
@@ -594,7 +594,7 @@ function BotMarket.refreshDepth()
 		if os.time() - (BotMarket.refreshStartedAt or 0) < BotMarket.DEPTH_REFRESH_SECS * 3 then
 			return
 		end
-		logger.warn("[MARKET_DEPTH] previous refresh never completed — clearing in-flight latch and retrying")
+		BotLog.warn("[MARKET_DEPTH] previous refresh never completed — clearing in-flight latch and retrying")
 	end
 	BotMarket.refreshInFlight = true
 	BotMarket.refreshStartedAt = os.time()
@@ -612,7 +612,7 @@ function BotMarket.refreshDepth()
 			if not resultId then
 				BotMarket.refreshInFlight = false
 				BotMarket.pendingDelta = {}
-				logger.warn("[MARKET_DEPTH] refresh returned no result (error or empty) — keeping previous ledger")
+				BotLog.warn("[MARKET_DEPTH] refresh returned no result (error or empty) — keeping previous ledger")
 				return
 			end
 
@@ -650,7 +650,7 @@ function BotMarket.refreshDepth()
 			BotMarket.refreshInFlight = false
 
 			local now = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
-			logger.info(string.format(
+			BotLog.debug(string.format(
 				"[MARKET_DEPTH] groups=%d replayed=%d qlat=%dms cb=%dms uncoveredS=%d uncoveredB=%d",
 				groups, replayed, cbT0 - t0, now - cbT0,
 				#BotMarket.uncovered[MARKETACTION_SELL], #BotMarket.uncovered[MARKETACTION_BUY]

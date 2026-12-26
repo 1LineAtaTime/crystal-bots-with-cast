@@ -240,7 +240,7 @@ std::vector<HouseShrineStand> houseShrineScan(uint32_t houseId, uint8_t z) {
 	}
 
 	if (const int64_t dt = botMonoMs() - t0; dt > 20) {
-		g_logger().warn("[SHRINE_HOUSESCAN_SLOW] house={} z={} hits={} {}ms",
+		botlog::slow(dt, "[SHRINE_HOUSESCAN_SLOW] house={} z={} hits={} {}ms",
 		                houseId, z, out.size(), dt);
 	}
 	return out;
@@ -358,13 +358,13 @@ void BotEngine::buildBotHouseIndex() {
 		botHousesByTown_[house->getTownId()].push_back(houseId);
 		++owned;
 	}
-	g_logger().info("[HOUSE_INDEX] {} bot-owned houses across {} towns", owned, botHousesByTown_.size());
+	botlog::debug("[HOUSE_INDEX] {} bot-owned houses across {} towns", owned, botHousesByTown_.size());
 
 	// Loud, once, if the stock account-ownership shortcut is on: it would already hand every bot
 	// HOUSE_OWNER on every bot-owned house (they share one account), ahead of this feature's own
 	// check and bypassing botHouseAccessEnable entirely.
 	if (g_configManager().getBoolean(HOUSE_OWNED_BY_ACCOUNT)) {
-		g_logger().warn("[HOUSE_INDEX] houseOwnedByAccount is TRUE — every bot already has OWNER "
+		botlog::warn("[HOUSE_INDEX] houseOwnedByAccount is TRUE — every bot already has OWNER "
 		                "rights on every bot-owned house, regardless of botHouseAccessEnable");
 	}
 }
@@ -616,7 +616,7 @@ bool BotEngine::startLiveBedLogout(BotState& bot, const BedLogoutSpot& spot, boo
 	const bool seen = wouldBeSeenByAnchor(player->getPosition(), 0);
 	bedLogouts_[bot.guid] = BedLogout { spot.bed, spot.stand, spot.houseId, OTSYS_TIME(), spot.dist, seen, forced };
 	bedLogoutStats_.walkStarts++;
-	g_logger().info("[BOT_POP] bed-walk start bot='{}' guid={} house={} bed={},{},{} dist={} seen={}{}", bot.name, bot.guid,
+	botlog::debug("[BOT_POP] bed-walk start bot='{}' guid={} house={} bed={},{},{} dist={} seen={}{}", bot.name, bot.guid,
 		spot.houseId, spot.bed.x, spot.bed.y, spot.bed.z, spot.dist, seen ? 1 : 0, forced ? " why=forced" : "");
 	return true;
 }
@@ -1054,7 +1054,7 @@ void BotEngine::startHouseVisit(BotState& bot) {
 		case HouseMode::DUMMY: {
 			modeName = "dummy";
 			houseStartTraining(bot, player, run);
-			g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode=dummy idle={}s train={}",
+			botlog::debug("[HOUSE_VISIT_ARRIVE] guid={} house={} mode=dummy idle={}s train={}",
 			                bot.guid, run.houseId, secs, run.trainingActive ? "OK" : "FAILED");
 			bot.state = BotAIState::DWELLING;
 			return;
@@ -1086,7 +1086,7 @@ void BotEngine::startHouseVisit(BotState& bot) {
 		case HouseMode::IDLE:   modeName = "idle"; break;
 	}
 
-	g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s",
+	botlog::debug("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s",
 	                bot.guid, run.houseId, modeName, secs);
 	bot.state = BotAIState::DWELLING;
 }
@@ -1201,7 +1201,7 @@ bool BotEngine::hibernateHouseVisit(BotState& bot) {
 		bot.currentPOI = nullptr;
 		visitStats_.houseArrived++;
 		visitStats_.houseArrivedVirtual++;
-		g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s virtual=1",
+		botlog::debug("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s virtual=1",
 		                bot.guid, run.houseId, houseModeName(run.mode), secs);
 	}
 	bot.state = BotAIState::DWELLING;
@@ -1210,7 +1210,7 @@ bool BotEngine::hibernateHouseVisit(BotState& bot) {
 	// virtual dwell ends so no other bot is offered this tile meanwhile.
 	holdHouseClaims(bot.guid, run.houseId, run.until + 60000);
 	visitStats_.houseCarried++;
-	g_logger().info("[HOUSE_VISIT_VIRTUAL] guid={} house={} from={} remaining={}s",
+	botlog::debug("[HOUSE_VISIT_VIRTUAL] guid={} house={} from={} remaining={}s",
 	                bot.guid, run.houseId, approach ? "approach" : "idle",
 	                std::max<int64_t>(0, run.until - now) / 1000);
 	return true;
@@ -1281,7 +1281,7 @@ bool BotEngine::virtualHouseArrive(BotState& bot, const char* why, int32_t remai
 		if (const auto& house = tile->getHouse()) townId = house->getTownId();
 	}
 	vhouse5m_.towns.insert(townId != 0 ? townId : bot.townId);
-	g_logger().info("[VHOUSE] start bot='{}' guid={} house={} town={} mode={} secs={} tile=({},{},{}) why={}",
+	botlog::debug("[VHOUSE] start bot='{}' guid={} house={} town={} mode={} secs={} tile=({},{},{}) why={}",
 		bot.name, bot.guid, run.houseId, townId != 0 ? townId : bot.townId, houseModeName(run.mode), ms / 1000,
 		run.tile.x, run.tile.y, run.tile.z, why);
 	return true;
@@ -1340,7 +1340,7 @@ const char* BotEngine::applyHouseBodyActivity(BotState& bot, const std::shared_p
 		}
 	}
 	const Position at = player->getPosition();
-	g_logger().info("[VHOUSE] {} bot='{}' guid={} house={} mode={} action={}{}{} why={} at=({},{},{})",
+	botlog::debug("[VHOUSE] {} bot='{}' guid={} house={} mode={} action={}{}{} why={} at=({},{},{})",
 		std::strcmp(why, "boot") == 0 ? "body" : "wake", bot.name, bot.guid, houseId, houseModeName(mode), action,
 		note[0] ? " note=" : "", note, why, at.x, at.y, at.z);
 	return action;
@@ -1400,7 +1400,7 @@ void BotEngine::endHouseVisit(uint32_t guid, const char* reason) {
 	const uint32_t houseId = it->second.houseId;
 	if (it->second.virtualBorn) {
 		vhouse5m_.ends++;
-		g_logger().info("[VHOUSE] end guid={} house={} mode={} reason={}", guid, houseId,
+		botlog::debug("[VHOUSE] end guid={} house={} mode={} reason={}", guid, houseId,
 			houseModeName(it->second.mode), reason);
 	}
 	const bool arrived = it->second.phase == HousePhase::IDLE;
@@ -1429,7 +1429,7 @@ void BotEngine::endHouseVisit(uint32_t guid, const char* reason) {
 		}
 	}
 
-	g_logger().info("[HOUSE_VISIT_END] guid={} house={} reason={} arrived={}", guid, houseId, reason, arrived ? 1 : 0);
+	botlog::debug("[HOUSE_VISIT_END] guid={} house={} reason={} arrived={}", guid, houseId, reason, arrived ? 1 : 0);
 }
 
 // crystal #75: a bot that cannot walk out of a house (the scale wave 2026-12-15: house 3222, Port Hope, where a
@@ -1464,7 +1464,7 @@ bool BotEngine::escapeHouseBySpell(BotState& bot, const char* why) {
 		bot.currentPos = to;
 		bot.lastPos = to;
 	}
-	g_logger().info("[HOUSE_ESCAPE] bot='{}' guid={} why={} house={} from=({},{},{}) to=({},{},{}) ok={} ret={}", bot.name, bot.guid, why,
+	botlog::debug("[HOUSE_ESCAPE] bot='{}' guid={} why={} house={} from=({},{},{}) to=({},{},{}) ok={} ret={}", bot.name, bot.guid, why,
 		house->getId(), from.x, from.y, from.z, to.x, to.y, to.z, moved ? 1 : 0, static_cast<int>(res));
 	castLog(bot, fmt::format("HOUSE: boxed in, '{}' -> {}", said, moved ? "out at the door" : "refused"));
 	return moved;
@@ -1525,7 +1525,7 @@ void BotEngine::noteHouseExit(const BotState& bot, uint32_t houseId, uint8_t ver
 		if (now < next) return;
 		next = now + 60000;
 	}
-	g_logger().info("[HOUSE_EXIT] bot='{}' guid={} house={} reason={} how={} why={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid,
+	botlog::debug("[HOUSE_EXIT] bot='{}' guid={} house={} reason={} how={} why={} from=({},{},{}) to=({},{},{})", bot.name, bot.guid,
 		houseId, houseExitReasonName(verdict), how, why, from.x, from.y, from.z, to.x, to.y, to.z);
 }
 
@@ -1970,7 +1970,7 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 		: run.mode == HouseMode::SHRINE ? "shrine"
 		: run.mode == HouseMode::BED ? "bed" : "idle";
 	visitStats_.houseStarted++;
-	g_logger().info("[HOUSE_VISIT_START] guid={} house={} mode={} tile=({},{},{}) from=({},{},{}) forced",
+	botlog::debug("[HOUSE_VISIT_START] guid={} house={} mode={} tile=({},{},{}) from=({},{},{}) forced",
 	                bot.guid, run.houseId, modeName, run.tile.x, run.tile.y, run.tile.z,
 	                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	return fmt::format("House visit: house={} mode={} -> ({},{},{}), dist={}{}",

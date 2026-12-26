@@ -138,7 +138,7 @@ uint32_t BotEngine::autoClaimEvictGroup(const std::string& group, const std::str
 			abortHunt(b, "spawn auto-claimed");
 		}
 		evicted++;
-		g_logger().info("[SPAWN_CLAIM] auto evict bot='{}' guid={} group={} phase={} live={} owner='{}'",
+		botlog::debug("[SPAWN_CLAIM] auto evict bot='{}' guid={} group={} phase={} live={} owner='{}'",
 			b.name, b.guid, group, phaseName(was), live ? 1 : 0, owner);
 	}
 	return evicted;
@@ -159,7 +159,7 @@ void BotEngine::autoClaimRelease(uint32_t guid, AutoClaimTrack& t, const char* r
 		if (owner.empty()) {
 			owner = t.playerName;
 		}
-		g_logger().info("[SPAWN_CLAIM] auto release player='{}' guid={} group={} reason={} held={}s",
+		botlog::debug("[SPAWN_CLAIM] auto release player='{}' guid={} group={} reason={} held={}s",
 			owner, guid, t.group, reason, (OTSYS_TIME() - t.enteredAt) / 1000);
 	}
 	t.claimed = false;
@@ -316,7 +316,7 @@ void BotEngine::tickSpawnAutoClaim(int64_t nowMs) {
 				break;
 			}
 		}
-		g_logger().info("[SPAWN_CLAIM] auto claim player='{}' guid={} group={} script={} '{}' dwell={}s fight={}s evicted={}",
+		botlog::debug("[SPAWN_CLAIM] auto claim player='{}' guid={} group={} script={} '{}' dwell={}s fight={}s evicted={}",
 			claim.ownerName, guid, group, scriptId, scriptName, dwell / 1000, t.fightMs / 1000, evicted);
 	}
 
@@ -357,7 +357,7 @@ void BotEngine::loadDangerZones() {
 	}
 	g_botDatabaseTasks().execute("DELETE FROM `bot_hunt_danger` WHERE `expires_at` <= UNIX_TIMESTAMP()" + botcompat::worldFilter());
 	rebuildDangerSummary();
-	g_logger().info("[DANGER] load zones={} scripts={} (bot_hunt_danger)", dangerZones_.size(), dangerSummary_.size());
+	botlog::debug("[DANGER] load zones={} scripts={} (bot_hunt_danger)", dangerZones_.size(), dangerSummary_.size());
 }
 
 void BotEngine::rebuildDangerSummary() {
@@ -465,7 +465,7 @@ void BotEngine::recordDanger(const BotState& bot, uint32_t scriptId, const Posit
 			break;
 		}
 	}
-	g_logger().info("[DANGER] record kind={} why={} script={} '{}' bot='{}' party={} pos=({},{},{}) center=({},{},{}) radius={} score={} deaths={} near={} minParty={} established={}",
+	botlog::debug("[DANGER] record kind={} why={} script={} '{}' bot='{}' party={} pos=({},{},{}) center=({},{},{}) radius={} score={} deaths={} near={} minParty={} established={}",
 		death ? "death" : "near_death", why, scriptId, scriptName, bot.name, party, pos.x, pos.y, pos.z,
 		snap.center.x, snap.center.y, snap.center.z, snap.radius, snap.score, snap.deaths, snap.nearDeaths,
 		snap.minParty, dangerWantsParty(scriptId) ? 1 : 0);
@@ -544,7 +544,7 @@ size_t BotEngine::dangerSkipPatrolIdx(const BotState& bot, const HuntScript& s, 
 		auto& last = s_lastWpLog[bot.guid];
 		if (OTSYS_TIME() - last > 30000) {
 			last = OTSYS_TIME();
-			g_logger().info("[DANGER] avoid kind=wp bot='{}' script={} virtual={} skip={}..{} of {}",
+			botlog::debug("[DANGER] avoid kind=wp bot='{}' script={} virtual={} skip={}..{} of {}",
 				bot.name, s.id, isVirtual ? 1 : 0, idx + 1, j, n);
 		}
 	}
@@ -563,7 +563,7 @@ void BotEngine::dangerPreferForParty(std::vector<const HuntScript*>& eligible, c
 		return;
 	}
 	dangerConvert_++;
-	g_logger().info("[DANGER] convert path={} first={} '{}' dangerous={} eligible={}",
+	botlog::debug("[DANGER] convert path={} first={} '{}' dangerous={} eligible={}",
 		path, eligible.front()->id, eligible.front()->name, dangerous, eligible.size());
 }
 
@@ -575,7 +575,7 @@ void BotEngine::dangerReport(int64_t nowMs) {
 	if (dangerAvoidTarget_ + dangerAvoidWp_ + dangerAvoidPick_ + dangerConvert_ == 0) {
 		return;
 	}
-	g_logger().info("[DANGER] summary zones={} scripts={} avoid target={} wp={} pick={} convert={}",
+	botlog::debug("[DANGER] summary zones={} scripts={} avoid target={} wp={} pick={} convert={}",
 		dangerZones_.size(), dangerSummary_.size(), dangerAvoidTarget_, dangerAvoidWp_, dangerAvoidPick_, dangerConvert_);
 	dangerAvoidTarget_ = dangerAvoidWp_ = dangerAvoidPick_ = dangerConvert_ = 0;
 }
@@ -735,7 +735,7 @@ std::string BotEngine::learningBotCommand(BotState& bot, const std::shared_ptr<P
 	// #377 item 1: an Adventurer's Stone trip owns the tick (processBot returns after doAdventurerStone),
 	// so the patrol below never ran for a bot woken on the island. The test driver ends the trip first.
 	if (bot.advStoneActive) {
-		g_logger().info("[ADVSTONE] exit reason=operator bot={} virtual=0 town={} pos=({},{},{}) via=huntpatrol", bot.name,
+		botlog::debug("[ADVSTONE] exit reason=operator bot={} virtual=0 town={} pos=({},{},{}) via=huntpatrol", bot.name,
 			bot.advStoneStartTownId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		endAdventurerStoneTrip(bot);
 	}

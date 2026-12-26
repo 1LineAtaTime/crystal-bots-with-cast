@@ -91,7 +91,7 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 		run++;
 		if (!ok) {
 			failed++;
-			g_logger().warn("[PVPMATRIX] fail {}", what);
+			botlog::warn("[PVPMATRIX] fail {}", what);
 		}
 	};
 
@@ -161,7 +161,7 @@ std::string BotEngine::pvpMatrixCommand(const std::string& args) {
 		p->clearAttacked();
 		botcompat::resetHand(p);
 	}
-	g_logger().info("[PVPMATRIX] done checks={} failed={} attacker='{}' target='{}' ally='{}'", run, failed, me->getName(), target->getName(), ally->getName());
+	botlog::debug("[PVPMATRIX] done checks={} failed={} attacker='{}' target='{}' ally='{}'", run, failed, me->getName(), target->getName(), ally->getName());
 	return fmt::format("pvpmatrix {}: {} checks, {} failed", failed ? "FAIL" : "PASS", run, failed);
 }
 

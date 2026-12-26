@@ -195,7 +195,7 @@ bool BotEngine::avoidOutsideCityDwell(BotState& bot, const char* reason) {
 	cityDwellRedirect5m_++;
 	cityDwellRedirectTotal_++;
 	const auto* area = g_worldAreas().find(at);
-	g_logger().info("[PLACE_GUARD] city dwell_redirect bot='{}' reason={} pos=({},{},{}) area={} poi='{}' hib={}", bot.name, reason, at.x,
+	botlog::debug("[PLACE_GUARD] city dwell_redirect bot='{}' reason={} pos=({},{},{}) area={} poi='{}' hib={}", bot.name, reason, at.x,
 		at.y, at.z, area ? area->name : std::string("-"), poi->name, bot.hibernated ? 1 : 0);
 	castLog(bot, fmt::format("CITY: not dwelling outside a city -- walking to {}", poi->name));
 	return true;
@@ -227,7 +227,7 @@ void BotEngine::rebuildBossZoneIndex() {
 		used++;
 		for (const auto& p : z->getPositions()) bossZoneTiles_.insert(botTileKey(p));
 	}
-	g_logger().info("[PLACE_GUARD] boss zone index zones={} guarded={} tiles={}", zones.size(), used, bossZoneTiles_.size());
+	botlog::debug("[PLACE_GUARD] boss zone index zones={} guarded={} tiles={}", zones.size(), used, bossZoneTiles_.size());
 }
 
 void BotEngine::tickPlaceGuard(int64_t nowMs) {
@@ -288,7 +288,7 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 			}
 			placeGuardCount(PlacePath::SWEEP, PlaceWhy::DAWNPORT);
 			dawnportEvicted5m_++;
-			g_logger().info("[PLACE_GUARD] dawnport evict bot='{}' lvl={} from=({},{},{}) to=({},{},{}) town={} hib={}", bot.name,
+			botlog::debug("[PLACE_GUARD] dawnport evict bot='{}' lvl={} from=({},{},{}) to=({},{},{}) town={} hib={}", bot.name,
 				bot.cachedLevel, pos.x, pos.y, pos.z, temple.x, temple.y, temple.z, home, live ? 0 : 1);
 		}
 	}
@@ -306,7 +306,7 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 					placeGuard5m_[pa][w]);
 			}
 		}
-		g_logger().info("[PLACE_GUARD] 5m refused={}{} | anchors_now: boss={} nologout={} dense={} | dense_scans={} us={} | "
+		botlog::debug("[PLACE_GUARD] 5m refused={}{} | anchors_now: boss={} nologout={} dense={} | dense_scans={} us={} | "
 			"dawnport_evicted={} | index: bossTiles={} tpRoomTiles={}{} dawnportTiles={}",
 			total, cells.empty() ? std::string(" -") : cells, anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3],
 			denseComputes5m_, denseUs5m_, dawnportEvicted5m_, bossZoneTiles_.size(), tpRoomTiles_.size(),
@@ -315,7 +315,7 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 		// (0 with botAmbientCitiesOnly on), the city refusals per path, and the anchor gauge.
 		auto pa = [&](PlacePath x) { return cityAudit5m_[static_cast<size_t>(x)]; };
 		auto rc = [&](PlacePath x) { return placeGuard5m_[static_cast<size_t>(x)][static_cast<size_t>(PlaceWhy::CITY)]; };
-		g_logger().info("[PLACE_GUARD] 5m city on={} | placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
+		botlog::debug("[PLACE_GUARD] 5m city on={} | placed/outside: roam_stage={}/{} roam_leg={}/{} wake={}/{} | "
 			"refused city: anchor={} stage={} leg={} wake={} inview={} idle_spot={} | dwell_redirect={} no_poi={} | anchors_now eligible={} outside_city={} | index={}",
 			citiesOnly_ ? 1 : 0, pa(PlacePath::ROAM_STAGE).placed, pa(PlacePath::ROAM_STAGE).outside, pa(PlacePath::ROAM_LEG).placed,
 			pa(PlacePath::ROAM_LEG).outside, pa(PlacePath::WAKE).placed, pa(PlacePath::WAKE).outside, rc(PlacePath::ROAM_ANCHOR),
@@ -365,7 +365,7 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 		}
 		const std::string head = fmt::format("[PLACE_GUARD] dawnport bots_above8={} bots_le8={} regionTiles={}", above, atOrBelow,
 			dawnportTiles_);
-		g_logger().info("{}", head);
+		botlog::debug("{}", head);
 		return head + list;
 	}
 	if (args.rfind("at ", 0) == 0) {
@@ -463,7 +463,7 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 			citiesOnly_ ? 1 : 0, t(PlacePath::ROAM_STAGE).placed, t(PlacePath::ROAM_STAGE).outside, t(PlacePath::ROAM_LEG).placed,
 			t(PlacePath::ROAM_LEG).outside, t(PlacePath::WAKE).placed, t(PlacePath::WAKE).outside, cityPoiRefusedTotal_, cityDwellRedirectTotal_, cityDwellNoPoiTotal_,
 			roamAnchorsNow_, roamAnchorsOutsideCityNow_, awake, outsideNow);
-		g_logger().info("{}", head);
+		botlog::debug("{}", head);
 		return head + list;
 	}
 	if (args == "rebuild") {

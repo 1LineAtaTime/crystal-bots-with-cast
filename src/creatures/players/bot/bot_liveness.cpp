@@ -81,7 +81,7 @@ void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& p
 		++s_poolAvoid60s;
 		const int64_t nowMs = OTSYS_TIME();
 		if (nowMs - s_poolAvoidEmitMs >= 60000) {
-			g_logger().info("[POOL_AVOID] bot='{}' cut={}->{} (walks cut short of a damaging pool, {} in 60s)",
+			botlog::debug("[POOL_AVOID] bot='{}' cut={}->{} (walks cut short of a damaging pool, {} in 60s)",
 				bot.name, dirs.size(), cut.size(), s_poolAvoid60s);
 			s_poolAvoidEmitMs = nowMs;
 			s_poolAvoid60s = 0;
@@ -437,7 +437,7 @@ namespace {
 			return;
 		}
 		s_moveBlocker5mLogged++;
-		g_logger().info("[MOVE_BLOCKER] bot='{}' item={} '{}' at=({},{},{}) state={} hunt={} -> {}{}", bot.name,
+		botlog::debug("[MOVE_BLOCKER] bot='{}' item={} '{}' at=({},{},{}) state={} hunt={} -> {}{}", bot.name,
 			item ? item->getID() : 0, item ? Item::items[item->getID()].name : std::string(), at.x, at.y, at.z,
 			botStateName(bot.state), bot.huntScriptId, outcome, detail);
 	}
@@ -587,7 +587,7 @@ namespace {
 			return;
 		}
 		s_creaturePush5mLogged++;
-		g_logger().info("[CREATURE_PUSH] bot='{}' guid={} monster='{}' id={} from=({},{},{}) to=({},{},{}) result={} why={} state={}{}", bot.name,
+		botlog::debug("[CREATURE_PUSH] bot='{}' guid={} monster='{}' id={} from=({},{},{}) to=({},{},{}) result={} why={} state={}{}", bot.name,
 		                bot.guid, c ? c->getName() : std::string("?"), c ? c->getID() : 0, from.x, from.y, from.z, to.x, to.y, to.z, result, why,
 		                botStateName(bot.state), detail);
 	}
@@ -818,7 +818,7 @@ void BotEngine::checkWalkDesync(BotState& bot, const std::shared_ptr<Player>& pl
 		walkDesync60sRetried_++;
 		if (walkDesync60sLogged_ < WALK_DESYNC_LOG_CAP) {
 			walkDesync60sLogged_++;
-			g_logger().info("[WALK_DESYNC] {} at=({},{},{}) expected=({},{},{}) consumed={} left={} state={} ret={} blocker=\"{}\" -> retry as issued ({}/{}){}",
+			botlog::debug("[WALK_DESYNC] {} at=({},{},{}) expected=({},{},{}) consumed={} left={} state={} ret={} blocker=\"{}\" -> retry as issued ({}/{}){}",
 				player->getName(), cur.x, cur.y, cur.z, expect.x, expect.y, expect.z, consumed, qn,
 				botStateName(bot.state), refusal.ret, refusal.what, retries, WALK_DESYNC_RETRIES, gateTag);
 		}
@@ -839,7 +839,7 @@ void BotEngine::checkWalkDesync(BotState& bot, const std::shared_ptr<Player>& pl
 	const bool overBudget = lim.dropsInWindow >= WALK_DESYNC_BURST;
 	if (walkDesync60sLogged_ < WALK_DESYNC_LOG_CAP) {
 		walkDesync60sLogged_++;
-		g_logger().info("[WALK_DESYNC] {} at=({},{},{}) expected=({},{},{}) consumed={} left={} state={} ret={} blocker=\"{}\" -> {}{}{}",
+		botlog::debug("[WALK_DESYNC] {} at=({},{},{}) expected=({},{},{}) consumed={} left={} state={} ret={} blocker=\"{}\" -> {}{}{}",
 			player->getName(), cur.x, cur.y, cur.z, expect.x, expect.y, expect.z, consumed, qn,
 			botStateName(bot.state), refusal.ret, refusal.what,
 			overBudget ? "over budget (left to stock)" : "queue dropped, re-plan", fastReplan ? " fast=1" : "", gateTag);
@@ -939,7 +939,7 @@ void BotEngine::abandonGateTarget(BotState& bot, const std::shared_ptr<Player>& 
 	walkDesyncAwaitReplan_.erase(bot.guid);
 	gateAbandon60s_++;
 	gateAbandonTotal_++;
-	g_logger().warn("[GATE_BOUNCE] abandon bot='{}' guid={} lvl={} cell=({},{},{}) gateLevel={} bounces={} secs={} state={} hunt={} "
+	botlog::debug("[GATE_BOUNCE] abandon bot='{}' guid={} lvl={} cell=({},{},{}) gateLevel={} bounces={} secs={} state={} hunt={} "
 		"phase={} target=({},{},{}) party={} -> {} (now {}) total={}",
 		bot.name, bot.guid, level, cell.x, cell.y, cell.z, gateLevel > 0 ? std::to_string(gateLevel) : std::string("?"),
 		run.n, (OTSYS_TIME() - run.firstMs) / 1000, stateBefore, script, phase, target.x, target.y, target.z,
@@ -1472,7 +1472,7 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 		}
 	}
 	if (chestDummyBusy >= chestDummyCap) {
-		g_logger().info("[ADVSTONE] chest/dummy cap reached ({}/{}) guid={} -> waypoint mode",
+		botlog::debug("[ADVSTONE] chest/dummy cap reached ({}/{}) guid={} -> waypoint mode",
 			chestDummyBusy, chestDummyCap, bot.guid);
 		return; // advStoneDwellMode already reset to 0 at function entry
 	}
@@ -1620,7 +1620,7 @@ void BotEngine::endAdventurerStoneTripAtHome(BotState& bot, const std::shared_pt
 		bot.currentPos = home;
 		syncTownIdToPos(bot);
 	}
-	g_logger().info("[ADVSTONE] exit reason={} bot={} virtual=0 town={}", reason, bot.name, startTown);
+	botlog::debug("[ADVSTONE] exit reason={} bot={} virtual=0 town={}", reason, bot.name, startTown);
 	endAdventurerStoneTrip(bot);
 }
 
@@ -1663,7 +1663,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 			uint32_t homeTown = findAdventurerStoneTownAt(pos);
 			if (homeTown != 0) {
 				castLog(bot, fmt::format("ADVSTONE: trip complete, returned to town {}", homeTown));
-				g_logger().info("[ADVSTONE] exit reason=done bot={} virtual=0 town={}", bot.name, homeTown);
+				botlog::debug("[ADVSTONE] exit reason=done bot={} virtual=0 town={}", bot.name, homeTown);
 				endAdventurerStoneTrip(bot);
 				return;
 			}
@@ -1877,7 +1877,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 		uint32_t arrivedTown = findAdventurerStoneTownAt(pos);
 		if (arrivedTown != 0) {
 			castLog(bot, fmt::format("ADVSTONE: trip complete, returned to town {}", arrivedTown));
-			g_logger().info("[ADVSTONE] exit reason=done bot={} virtual=0 town={}", bot.name, arrivedTown);
+			botlog::debug("[ADVSTONE] exit reason=done bot={} virtual=0 town={}", bot.name, arrivedTown);
 			endAdventurerStoneTrip(bot);
 			return;
 		}

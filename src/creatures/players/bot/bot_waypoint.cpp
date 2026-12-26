@@ -366,7 +366,7 @@ bool BotEngine::recoverUnreachableWp(BotState& bot, const std::shared_ptr<Player
 		: bestIdx == fromIdx + 1               ? fmt::format("{}", fromIdx + 1)
 		                                       : fmt::format("{}-{}", fromIdx + 1, bestIdx);
 	s_wpNav60sSkippedWps += static_cast<uint32_t>(bestIdx - fromIdx);
-	g_logger().info("[WP_RECOVER] bot='{}' route={} wp {}->{}/{} steps={} walk={} cheb={} at=({},{},{}) to=({},{},{}) skipped={} nearest={} kept={}",
+	botlog::debug("[WP_RECOVER] bot='{}' route={} wp {}->{}/{} steps={} walk={} cheb={} at=({},{},{}) to=({},{},{}) skipped={} nearest={} kept={}",
 		bot.name, config.logPrefix, fromIdx + 1, bestIdx + 1, n, best, walkLen, curCheb, at.x, at.y, at.z,
 		waypoints[bestIdx].pos.x, waypoints[bestIdx].pos.y, waypoints[bestIdx].pos.z, skipped, nearestIdx + 1,
 		nearestIdx - bestIdx);
@@ -434,7 +434,7 @@ namespace {
 		auto& st = it->second;
 		const Position& at = bot.currentPos;
 		const bool moved = at.z != st.hopFromZ;
-		g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) hop {} z={}->{} at=({},{},{})",
+		botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) hop {} z={}->{} at=({},{},{})",
 			bot.name, prefix, idx + 1, n, st.wp.x, st.wp.y, st.wp.z, moved ? "ok" : "FAILED",
 			st.hopFromZ, at.z, at.x, at.y, at.z);
 		if (moved) {
@@ -517,7 +517,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 			return false;
 		}
 		const Position to = waypoints[bestIdx].pos;
-		g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) resume{} -> wp {} ({},{},{}) steps={}",
+		botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) resume{} -> wp {} ({},{},{}) steps={}",
 			bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, how,
 			bestIdx + 1, to.x, to.y, to.z, best);
 		wpRankFollow(bot, config.logPrefix, waypoints, waypointIdx, WpRankEv::OFFFLOOR); // #6
@@ -553,7 +553,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 		if (st.hops >= budget && !st.budgetOut) {
 			st.budgetOut = true;
 			s_wpOff60sBudgetOut++;
-			g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) out of hops ({}/{})",
+			botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) out of hops ({}/{})",
 				bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, st.hops, budget);
 		}
 		if (tryWideResume()) {
@@ -640,7 +640,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 				               && zSameFloorVerdict(at, waypoints[to].pos) == 2))) {
 					++to;
 				}
-				g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) noplan x{} why={} waitedMs={} -> skip run to wp {}/{} "
+				botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) noplan x{} why={} waitedMs={} -> skip run to wp {}/{} "
 					"aborts={} slowPlans={} planMs={:.1f}",
 					bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, run.count,
 					why, now - st.sinceMs, std::min(to + 1, n), n, st.aborts, st.slowPlans, st.planUs / 1000.0);
@@ -657,7 +657,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 				waypointIdx = to;
 				return OffFloorWp::SKIPRUN;
 			}
-			g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) noplan why={} waitedMs={} -> skip ({} in a row) "
+			botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) noplan why={} waitedMs={} -> skip ({} in a row) "
 				"aborts={} slowPlans={} planMs={:.1f}",
 				bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, why, now - st.sinceMs,
 				run.count, st.aborts, st.slowPlans, st.planUs / 1000.0);
@@ -676,7 +676,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 		st.approachSinceMs = now;
 		s_wpNoPlanRun.erase(bot.guid);
 		s_wpOff60sHop++;
-		g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop {} {} at ({},{},{}) lands ({},{},{}) plan={} budget={} "
+		botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop {} {} at ({},{},{}) lands ({},{},{}) plan={} budget={} "
 			"aborts={} slowPlans={} planMs={:.1f}",
 			bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z,
 			botnav::zPortalKindName(hop.portal.kind), hop.portal.goesDown ? "DOWN" : "UP",
@@ -712,7 +712,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 	if (fcFails >= WP_FC_FAIL_GUARD) {
 		auto& rearm = s_wpHopRearm[bot.guid];
 		if (rearm.list == waypoints.data() && rearm.portal == portal) {
-			g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop refused fcFails={} portal=({},{},{}) already re-armed",
+			botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop refused fcFails={} portal=({},{},{}) already re-armed",
 				bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, static_cast<int>(fcFails),
 				portal.x, portal.y, portal.z);
 			st.havePlan = false;
@@ -720,7 +720,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 			s_wpOff60sHopRefused++;
 			return OffFloorWp::NONE;
 		}
-		g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop rearm fcFails={} portal=({},{},{})",
+		botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop rearm fcFails={} portal=({},{},{})",
 			bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z, static_cast<int>(fcFails),
 			portal.x, portal.y, portal.z);
 		rearm = { waypoints.data(), portal };
@@ -733,7 +733,7 @@ BotEngine::OffFloorWp BotEngine::recoverOffFloorWp(BotState& bot, const std::sha
 	st.havePlan = false;
 	if (bot.fcState == FloorChangeState::NONE) {
 		// The FC machine refused (a level-door gate, or the guard above held): the old skip takes over.
-		g_logger().info("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop refused fcFails={} portal=({},{},{}) fc-start",
+		botlog::debug("[WP_OFFFLOOR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) hop refused fcFails={} portal=({},{},{}) fc-start",
 			bot.name, config.logPrefix, waypointIdx + 1, n, wp.x, wp.y, wp.z, at.x, at.y, at.z,
 			static_cast<int>(s_fcConsecutiveFailures[bot.guid]), portal.x, portal.y, portal.z);
 		s_plannedFc.erase(bot.guid);
@@ -912,7 +912,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 	};
 	auto noteLateFcArrival = [&](const ZChangeLatch& l, const Position& wpPos, bool inGrace) {
 		s_graceFcLateArrivals++;
-		g_logger().info("[GRACE_FC] late-arrival bot='{}' route={} wp {}/{} ({},{},{}) left=({},{},{}) landed=({},{},{}) "
+		botlog::debug("[GRACE_FC] late-arrival bot='{}' route={} wp {}/{} ({},{},{}) left=({},{},{}) landed=({},{},{}) "
 			"now=({},{},{}) age={}ms in_grace={} total={}",
 			bot.name, config.logPrefix, waypointIdx + 1, waypoints.size(), wpPos.x, wpPos.y, wpPos.z,
 			l.from.x, l.from.y, l.from.z, l.to.x, l.to.y, l.to.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
@@ -1081,7 +1081,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				// #318: always on (rare). A route loaded for the wrong town -- bot.townId behind the bot's
 				// position -- ends here on its first tick; Aysa Laswell's three boat routes in 0.4 s were this,
 				// after the party election teleported her across the map without updating her town.
-				g_logger().info("[ROUTE_TOOFAR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) dist={} town={} state={}",
+				botlog::debug("[ROUTE_TOOFAR] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) dist={} town={} state={}",
 					bot.name, config.logPrefix, waypointIdx + 1, waypoints.size(), sanityWp.x, sanityWp.y, sanityWp.z,
 					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, sanityDist, bot.townId, botStateName(bot.state));
 				if (audFor(AUD_PATHOUT, bot.guid)) [[unlikely]] {
@@ -1259,7 +1259,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			if (useTile && useTile->hasFlag(TILESTATE_TELEPORT) && !useTile->hasFlag(TILESTATE_FLOORCHANGE)) {
 				walkOnFc = false;
 				if (dist <= 1 && bot.currentPos.z == wp.z) {
-					g_logger().info("[USE_TELEPORT_TILE] bot='{}' route={} wp {}/{} ({},{},{}) used from ({},{},{})", bot.name,
+					botlog::debug("[USE_TELEPORT_TILE] bot='{}' route={} wp {}/{} ({},{},{}) used from ({},{},{})", bot.name,
 						config.logPrefix, waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, bot.currentPos.x,
 						bot.currentPos.y, bot.currentPos.z);
 				}
@@ -1586,7 +1586,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 						castLog(bot, fmt::format("{}: [JITTER] changed destination mid-route at wp {}/{}",
 							config.logPrefix, waypointIdx, routeLen));
 						// #233 acceptance: never state=TRAVELING.
-						g_logger().info("[JITTER_REROLL] bot='{}' state={} route={} wp {}/{}", bot.name,
+						botlog::debug("[JITTER_REROLL] bot='{}' state={} route={} wp {}/{}", bot.name,
 							botStateName(bot.state), config.logPrefix, waypointIdx, routeLen);
 						if (audFor(AUD_PATHOUT, bot.guid)) [[unlikely]] {
 							botAudPathout(bot, "abandoned", config.logPrefix, waypointIdx, routeLen, "jitter-reroll");
@@ -1973,7 +1973,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				s_wpNav60sOracleUsMax = std::max(s_wpNav60sOracleUsMax, botMonoUs() - t0);
 				s_wpNav60sOracleRun++;
 				s_wpNav60sOracleRunWps += static_cast<uint32_t>(to - waypointIdx);
-				g_logger().info("[WP_ORACLE] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) another component -> skip {} to wp {}/{}",
+				botlog::debug("[WP_ORACLE] bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) another component -> skip {} to wp {}/{}",
 					bot.name, config.logPrefix, waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, at.x, at.y, at.z,
 					to - waypointIdx, std::min(to + 1, waypoints.size()), waypoints.size());
 				if (audFor(AUD_PATHOUT, bot.guid)) [[unlikely]] {
@@ -2066,7 +2066,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 						reached = false;
 						why = ret != RETURNVALUE_NOERROR ? "refused" : (landed == from ? "returned" : "bounced");
 					}
-					g_logger().info("[WP_TELEPORT_STEP] bot='{}' hunt={} wp={}/{} at=({},{},{}) -> {} why={} landed=({},{},{}) "
+					botlog::debug("[WP_TELEPORT_STEP] bot='{}' hunt={} wp={}/{} at=({},{},{}) -> {} why={} landed=({},{},{}) "
 						"route={} type={} from=({},{},{}) ret={}",
 						bot.name, bot.huntScriptId, waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z,
 						reached ? "ok" : "fail", why, landed.x, landed.y, landed.z, config.logPrefix,
@@ -2246,7 +2246,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				if (centreTile && !centreTile->hasFlag(TILESTATE_BLOCKPATH)) {
 					GoToDirectFirstScope directFirst;
 					navOk = goTo(bot, wp, maxDist);
-					g_logger().info("[WP_NODE_DIRECT] bot='{}' route={} wp {}/{} at=({},{},{}) to=({},{},{}) cheb={} ok={}",
+					botlog::debug("[WP_NODE_DIRECT] bot='{}' route={} wp {}/{} at=({},{},{}) to=({},{},{}) cheb={} ok={}",
 						bot.name, config.logPrefix, waypointIdx + 1, waypoints.size(), bot.currentPos.x, bot.currentPos.y,
 						bot.currentPos.z, wp.x, wp.y, wp.z, dist, navOk ? 1 : 0);
 				}
@@ -2378,7 +2378,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 					chain.at = bot.currentPos;
 					if (chain.count == WP_SKIP_CHAIN_WARN) {
 						s_wpNav60sChains++;
-						g_logger().warn("[WP_SKIP_CHAIN] bot='{}' route={} skips={} at=({},{},{}) last wp {}/{} ({},{},{}) dist={}",
+						botlog::debug("[WP_SKIP_CHAIN] bot='{}' route={} skips={} at=({},{},{}) last wp {}/{} ({},{},{}) dist={}",
 							bot.name, config.logPrefix, chain.count, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 							waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, pathDist);
 					}
@@ -2402,7 +2402,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				// #248: the verdict said "another component" and the walker found a way: the map changed
 				// under the static flood (or the flood is wrong). The walk simply proceeds.
 				s_wpNav60sOracleFalse++;
-				g_logger().warn("[WP_ORACLE] audit FALSE bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) type={}",
+				botlog::debug("[WP_ORACLE] audit FALSE bot='{}' route={} wp {}/{} ({},{},{}) at=({},{},{}) type={}",
 					bot.name, config.logPrefix, waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z,
 					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, waypointTypeName(waypoint.type));
 			}
@@ -2508,7 +2508,7 @@ bool BotEngine::tryAttackBlockingMonster(BotState& bot) {
 					if (s.id != bot.huntScriptId) continue;
 					if (botQuestFightsBlockersOnly(&s)) {
 						player->setFollowCreature(nullptr);
-						g_logger().info("[QUEST_FIGHT] bot={} monster={} reason=blocking script={} phase={} pos={},{},{}",
+						botlog::debug("[QUEST_FIGHT] bot={} monster={} reason=blocking script={} phase={} pos={},{},{}",
 							bot.name, monster->getName(), s.id, static_cast<int>(bot.huntPhase),
 							pos.x, pos.y, pos.z);
 					}
@@ -2622,7 +2622,7 @@ bool BotEngine::tryStepPastBlockingNpc(BotState& bot, const Position& target) {
 			// Unconditional low-rate telemetry — NPCSTEP is rare by design (only fires at a
 			// genuine NPC chokepoint after A* failed). Lets us confirm organic firing without
 			// per-bot verbose mode.
-			g_logger().info("[NPCSTEP] {} squeezed past NPC at ({},{},{}) toward ({},{},{})",
+			botlog::debug("[NPCSTEP] {} squeezed past NPC at ({},{},{}) toward ({},{},{})",
 				player->getName(), npcPos.x, npcPos.y, npcPos.z, target.x, target.y, target.z);
 			return true;
 		}
@@ -2944,7 +2944,7 @@ Position BotEngine::chooseWakePosition(BotState& bot, const Position& virtualPos
 			if (nearby.x > 0 && guard.refuses(&bot, nearby, guardRules)) nearby = Position();
 		}
 		if (nearby.x > 0) {
-			g_logger().info("[WAKE_NEAR_UNSAFE] bot='{}' state={} from=({},{},{}) to=({},{},{})",
+			botlog::debug("[WAKE_NEAR_UNSAFE] bot='{}' state={} from=({},{},{}) to=({},{},{})",
 				bot.name, botStateName(bot.state), virtualPos.x, virtualPos.y, virtualPos.z,
 				nearby.x, nearby.y, nearby.z);
 			return reserveAndReturn(nearby);
@@ -2963,7 +2963,7 @@ Position BotEngine::chooseWakePosition(BotState& bot, const Position& virtualPos
 	if (town) {
 		Position templePos = town->getTemplePosition();
 		if (templePos.x > 0) {
-			g_logger().info("[WAKE_TEMPLE_FALLBACK] bot='{}' state={} from=({},{},{}) to=({},{},{}) town={}",
+			botlog::debug("[WAKE_TEMPLE_FALLBACK] bot='{}' state={} from=({},{},{}) to=({},{},{}) town={}",
 				bot.name, botStateName(bot.state), virtualPos.x, virtualPos.y, virtualPos.z,
 				templePos.x, templePos.y, templePos.z, town->getID());
 			if (isOccupiedOrReserved(templePos)) {
@@ -3147,7 +3147,7 @@ Position BotEngine::choosePartyPlacement(BotState& bot, const Position& leaderPo
 					const auto cs = tile ? tile->getCreatures() : nullptr;
 					if (!cs || cs->empty() || isUnsafeWakeTile(bot, p)) continue;
 					if (!std::all_of(cs->begin(), cs->end(), mate)) continue;
-					g_logger().info("[PARTY_POS] stacked bot='{}' site={} leader=({},{},{}) at=({},{},{})",
+					botlog::debug("[PARTY_POS] stacked bot='{}' site={} leader=({},{},{}) at=({},{},{})",
 						bot.name, site, leaderPos.x, leaderPos.y, leaderPos.z, p.x, p.y, p.z);
 					return done(p);
 				}
@@ -3166,7 +3166,7 @@ Position BotEngine::choosePartyPlacement(BotState& bot, const Position& leaderPo
 						if (const auto cs = tile->getCreatures(); cs && !cs->empty()) continue;
 						checks++;
 						if (assemblyPathLen(bot, p, leaderPos) < 0) continue;
-						g_logger().info("[PARTY_POS] wide bot='{}' site={} leader=({},{},{}) at=({},{},{})",
+						botlog::debug("[PARTY_POS] wide bot='{}' site={} leader=({},{},{}) at=({},{},{})",
 							bot.name, site, leaderPos.x, leaderPos.y, leaderPos.z, p.x, p.y, p.z);
 						return done(p);
 					}
@@ -3184,7 +3184,7 @@ Position BotEngine::choosePartyPlacement(BotState& bot, const Position& leaderPo
 	w.site = site;
 	if (now >= w.nextLogMs) {
 		w.nextLogMs = now + 5000;
-		g_logger().info("[PARTY_POS] wait bot='{}' guid={} site={} at=({},{},{}) leader=({},{},{}) waitedMs={} tries={} forced={}",
+		botlog::debug("[PARTY_POS] wait bot='{}' guid={} site={} at=({},{},{}) leader=({},{},{}) waitedMs={} tries={} forced={}",
 			bot.name, bot.guid, site, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, leaderPos.x, leaderPos.y,
 			leaderPos.z, now - w.sinceMs, w.tries, forced ? 1 : 0);
 	}
@@ -3197,7 +3197,7 @@ void BotEngine::partyPosDone(uint32_t guid, const char* how) {
 	const int64_t now = OTSYS_TIME();
 	// A long gap since the last search = the member was not waiting any more (walked back, left, slept).
 	const bool gap = now - it->second.lastMs > PARTY_POS_EPISODE_GAP_MS;
-	g_logger().info("[PARTY_POS] resolved guid={} how={} site={} waitedMs={} tries={}", guid, gap ? "walked" : how,
+	botlog::debug("[PARTY_POS] resolved guid={} how={} site={} waitedMs={} tries={}", guid, gap ? "walked" : how,
 		it->second.site, (gap ? it->second.lastMs : now) - it->second.sinceMs, it->second.tries);
 	s_partyPosWait.erase(it);
 }
@@ -3289,7 +3289,7 @@ Position BotEngine::safePlacementTail(BotState& bot, const Position& center,
 			const uint32_t folded = th.suppressed;
 			th.suppressed = 0;
 			th.nextMs = nowMs + TPSAFE_WARN_EVERY_MS;
-			g_logger().warn("[TPSAFE] {} could not place bot '{}' safely near ({},{},{}) — caller falls back "
+			botlog::debug("[TPSAFE] {} could not place bot '{}' safely near ({},{},{}) — caller falls back "
 				"(+{} more for this bot in the last {}s, rate-limited)",
 				site, bot.name, center.x, center.y, center.z, folded, TPSAFE_WARN_EVERY_MS / 1000);
 		}
@@ -3843,7 +3843,7 @@ void BotEngine::finishNpcRide(BotState& bot, const std::shared_ptr<Player>& play
 	const std::string outcome = why == nullptr
 		? std::string("ok")
 		: fmt::format("fail why={} then={}", why, boarded ? "board" : (board && parsed ? "board_failed" : "none"));
-	g_logger().info("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} wp={}/{} npc='{}' dest='{}' -> {} secs={} at=({},{},{}) "
+	botlog::debug("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} wp={}/{} npc='{}' dest='{}' -> {} secs={} at=({},{},{}) "
 		"npc_seen={} gold={} pz={} total ok={} fail={}",
 		bot.name, bot.huntScriptId, logPrefix, idx + 1, n, parsed ? spec.npc : std::string("?"), parsed ? spec.say : std::string("?"),
 		outcome, (now - startMs) / 1000, at.x, at.y, at.z, npcSeen ? 1 : 0, gold, player->isPzLocked() ? 1 : 0, npcRideOk_, npcRideFail_);
@@ -3875,12 +3875,12 @@ void BotEngine::resumeAfterNpcRide(BotState& bot, const std::vector<Waypoint>& w
 		}
 		waypointIdx = i;
 		s_routeWpTimer.erase(bot.guid);
-		g_logger().info("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} resume wp {}/{} -> {}/{} ({},{},{}): landed on z{}, wp {} is on z{}",
+		botlog::debug("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} resume wp {}/{} -> {}/{} ({},{},{}): landed on z{}, wp {} is on z{}",
 			bot.name, bot.huntScriptId, logPrefix, from + 1, waypoints.size(), i + 1, waypoints.size(), w.pos.x, w.pos.y, w.pos.z,
 			at.z, from + 1, waypoints[from].pos.z);
 		return;
 	}
-	g_logger().info("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} resume none: landed at ({},{},{}), wp {}/{} is on z{} and no row "
+	botlog::debug("[HUNT_NPC_TRAVEL] bot='{}' hunt={} leg={} resume none: landed at ({},{},{}), wp {}/{} is on z{} and no row "
 		"on this floor within {} is walkable (the off-floor follower takes it)",
 		bot.name, bot.huntScriptId, logPrefix, at.x, at.y, at.z, from + 1, waypoints.size(), waypoints[from].pos.z, NPC_RIDE_RESUME_ROWS);
 }

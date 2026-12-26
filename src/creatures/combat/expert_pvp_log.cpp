@@ -3,6 +3,7 @@
 #include "creatures/creature.hpp"
 #include "creatures/players/player.hpp"
 #include "game/game.hpp"
+#include "lib/logging/bot_log.hpp"
 #include "utils/tools.hpp"
 
 #include <unordered_map>
@@ -57,7 +58,7 @@ namespace expertpvp {
 		    || !expertPvpPairDue('r', attackerPlayer->getGUID(), targetPlayer->getGUID())) {
 			return result;
 		}
-		g_logger().info("[EXPERTPVP] refuse attacker={} target={} mode={} secure={} via={} reason=\"{}\"", attackerPlayer->getName(),
+		botlog::debug("[EXPERTPVP] refuse attacker={} target={} mode={} secure={} via={} reason=\"{}\"", attackerPlayer->getName(),
 		                targetPlayer->getName(), modeName(attackerPlayer->getEffectivePvpMode()), attackerPlayer->hasSecureMode() ? 1 : 0, via,
 		                getReturnMessage(result));
 		return result;
@@ -67,7 +68,7 @@ namespace expertpvp {
 		if (!bot || !target || !g_game().isExpertPvp() || !expertPvpPairDue('b', bot->getGUID(), target->getGUID())) {
 			return;
 		}
-		g_logger().info("[EXPERTPVP] refuse attacker={} target={} mode={} secure={} via=bot reason=\"{}\"", bot->getName(), target->getName(),
+		botlog::debug("[EXPERTPVP] refuse attacker={} target={} mode={} secure={} via=bot reason=\"{}\"", bot->getName(), target->getName(),
 		                modeName(bot->getEffectivePvpMode()), bot->hasSecureMode() ? 1 : 0, reason);
 	}
 
@@ -75,12 +76,12 @@ namespace expertpvp {
 		if (!aggressor || !other || !expertPvpPairDue('c', aggressor->getGUID(), other->getGUID())) {
 			return;
 		}
-		g_logger().info("[EXPERTPVP] contact aggressor={} other={} kind={} mode={} secure={}", aggressor->getName(), other->getName(), kind,
+		botlog::debug("[EXPERTPVP] contact aggressor={} other={} kind={} mode={} secure={}", aggressor->getName(), other->getName(), kind,
 		                modeName(aggressor->getEffectivePvpMode()), aggressor->hasSecureMode() ? 1 : 0);
 	}
 
 	void noteSituation(const Player &a, const Player &b) {
-		g_logger().info("[EXPERTPVP] situation a={} b={} cause={} a_mode={} b_mode={}", a.getName(), b.getName(),
+		botlog::debug("[EXPERTPVP] situation a={} b={} cause={} a_mode={} b_mode={}", a.getName(), b.getName(),
 		                expertPvpCause ? expertPvpCause : "attack", modeName(a.getEffectivePvpMode()), modeName(b.getEffectivePvpMode()));
 	}
 
