@@ -1087,6 +1087,8 @@ void ProtocolGame::connect(const std::string &playerName, OperatingSystem_t oper
 	player->resyncSpellCooldowns();
 
 	sendAddCreature(player, player->getPosition(), 0, true);
+	// The login path sends this when the player enters the tile, a reattached client has to be told.
+	sendSpecialContainersAvailable();
 	player->lastIP = player->getIP();
 	player->lastLoad = OTSYS_TIME();
 	player->lastLoginSaved = std::max<time_t>(time(nullptr), player->lastLoginSaved + 1);
