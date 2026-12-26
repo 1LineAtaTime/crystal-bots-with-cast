@@ -12078,7 +12078,7 @@ void Player::forgeResourceConversion(ForgeAction_t actionType) {
 		history.cost = upgradeCost;
 		history.gained = dustLevel;
 		removeForgeDusts(upgradeCost);
-		addForgeDustLevel(20);
+		addForgeDustLevel(std::min<uint64_t>(20, g_configManager().getNumber(FORGE_MAX_DUST) - dustLevel));
 	}
 
 	history.createdAt = getTimeNow();
