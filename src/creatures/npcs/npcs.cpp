@@ -123,19 +123,33 @@ bool Npcs::load(bool loadLibs /* = true*/, bool loadNpcs /* = true*/, bool reloa
 }
 
 bool Npcs::reload() {
-	// Load the "npclib" folder
-	if (load(true, false, true)) {
-		// Load the npcs scripts folder
-		if (!load(false, true, true)) {
-			return false;
-		}
+	// Close the shop windows first, their lists are rebuilt below.
+	g_game().resetNpcs();
 
-		npcs.clear();
-		scriptInterface.reset();
-		g_game().resetNpcs();
-		return true;
+	// The scripts write into the types that are already there, which the living npcs share. Only what
+	// they append to, or may leave out, is reset.
+	for (const auto &[name, npcType] : npcs) {
+		auto &info = npcType->info;
+		info.voiceVector.clear();
+		info.soundVector.clear();
+		info.dialogOptions.clear();
+		info.shopItemVector.clear();
+		info.scripts.clear();
+		info.speechBubble = SPEECHBUBBLE_NORMAL;
+		info.currencyId = ITEM_GOLD_COIN;
+		info.creatureAppearEvent = -1;
+		info.creatureDisappearEvent = -1;
+		info.creatureMoveEvent = -1;
+		info.creatureSayEvent = -1;
+		info.thinkEvent = -1;
+		info.playerCloseChannel = -1;
+		info.playerBuyEvent = -1;
+		info.playerSellEvent = -1;
+		info.playerLookEvent = -1;
 	}
-	return false;
+
+	// First the "npclib" folder, then the npc scripts
+	return load(true, false, true) && load(false, true, true);
 }
 
 Npcs &Npcs::getInstance() {

@@ -25,6 +25,7 @@
 #include "creatures/players/imbuements/imbuements.hpp"
 #include "game/game.hpp"
 #include "game/zones/zone.hpp"
+#include "io/io_wheel.hpp"
 #include "lib/di/container.hpp"
 #include "lua/creature/events.hpp"
 #include "lua/modules/modules.hpp"
@@ -72,7 +73,8 @@ bool GameReload::init(Reload_t reloadTypes) {
 		case Reload_t::RELOAD_TYPE_SCRIPTS:
 			return reloadScripts();
 		case Reload_t::RELOAD_TYPE_ITEMS:
-			return reloadItems();
+			// Loading the items drops all move events and weapons, so the scripts have to follow.
+			return reloadScripts();
 		case Reload_t::RELOAD_TYPE_MONSTERS:
 			return reloadMonsters();
 		case Reload_t::RELOAD_TYPE_NPCS:
@@ -110,7 +112,8 @@ bool GameReload::reloadAll() {
 	for (auto value : magic_enum::enum_values<Reload_t>()) {
 		const auto name = magic_enum::enum_name(value);
 		g_logger().info("Reloading: {}", name);
-		if (value != Reload_t::RELOAD_TYPE_ALL) {
+		// The scripts reload includes the items.
+		if (value != Reload_t::RELOAD_TYPE_ALL && value != Reload_t::RELOAD_TYPE_ITEMS) {
 			reloadResults.push_back(init(value));
 		}
 	}
@@ -197,6 +200,8 @@ bool GameReload::reloadGroups() {
 bool GameReload::reloadScripts() {
 	g_scripts().clearAllScripts();
 	Zone::clearZones();
+	// Before the scripts, which register move events and weapons and write into the item types.
+	reloadItems();
 
 	const auto &datapackFolder = g_configManager().getString(DATA_DIRECTORY);
 	const auto &coreFolder = g_configManager().getString(CORE_DIRECTORY);
@@ -205,10 +210,12 @@ bool GameReload::reloadScripts() {
 	g_scripts().loadScripts(datapackFolder + "/scripts", false, true);
 	g_scripts().loadScripts(coreFolder + "/scripts", false, true);
 
+	// The wheel augments live on the spell objects that were just replaced.
+	g_game().getIOWheel()->initializeGlobalData(true);
+
 	// It should come last, after everything else has been cleaned up.
 	reloadMonsters();
 	reloadNpcs();
-	reloadItems();
 	bool result = true;
 #ifdef FEATURE_EXTENSIONS
 	// After the registries above are rebuilt, as at startup, so what an extension script registers is kept.
