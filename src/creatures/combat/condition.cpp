@@ -888,6 +888,10 @@ void ConditionAttributes::endCondition(std::shared_ptr<Creature> creature) {
 	for (uint8_t i = 0; i < COMBAT_COUNT; i++) {
 		auto value = getAbsorbByIndex(i);
 		if (value) {
+			// Still attached means it is only being renewed, then the icon stays.
+			if (!creature->getCondition(conditionType, id, subId)) {
+				needUpdateIcons = true;
+			}
 			creature->setAbsorbPercent(indexToCombatType(i), -value);
 		}
 		auto increaseValue = getIncreaseByIndex(i);

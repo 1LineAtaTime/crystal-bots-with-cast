@@ -12190,7 +12190,7 @@ void Player::addForgeDusts(uint64_t amount) {
 }
 
 void Player::removeForgeDusts(uint64_t amount) {
-	forgeDusts = std::max<uint64_t>(0, forgeDusts - amount);
+	forgeDusts = amount > forgeDusts ? 0 : forgeDusts - amount;
 	if (client) {
 		client->sendResourcesBalance(getMoney(), getBankBalance(), getPreyCards(), getTaskHuntingPoints(), getSoulsealsPoints(), getForgeDusts());
 	}
@@ -12208,7 +12208,7 @@ void Player::addForgeDustLevel(uint64_t amount) {
 }
 
 void Player::removeForgeDustLevel(uint64_t amount) {
-	forgeDustLevel = std::max<uint64_t>(0, forgeDustLevel - amount);
+	forgeDustLevel = amount > forgeDustLevel ? 0 : forgeDustLevel - amount;
 	if (client) {
 		client->sendResourcesBalance(getMoney(), getBankBalance(), getPreyCards(), getTaskHuntingPoints(), getSoulsealsPoints(), getForgeDusts());
 	}
