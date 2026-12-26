@@ -323,7 +323,7 @@ void IOWheel::initializeKnightSpells() {
 
 	m_wheelBonusData.spells.knight[3].name = "Intense Wound Cleansing";
 	m_wheelBonusData.spells.knight[3].grade[1].increase.heal = 125;
-	m_wheelBonusData.spells.knight[3].grade[2].decrease.cooldown = 300;
+	m_wheelBonusData.spells.knight[3].grade[2].decrease.cooldown = 60;
 
 	m_wheelBonusData.spells.knight[4].name = "Fierce Berserk";
 	m_wheelBonusData.spells.knight[4].grade[1].decrease.manaCost = 30;
@@ -345,12 +345,12 @@ void IOWheel::initializePaladinSpells() {
 	m_wheelBonusData.spells.paladin[2].grade[2].decrease.cooldown = 8; // II -8s cd (was -4s)
 
 	m_wheelBonusData.spells.paladin[3].name = "Divine Barrage"; // Vocation Adjustment: replaces Swift Foot
-	m_wheelBonusData.spells.paladin[3].grade[1].increase.damage = 10; // I +10% base damage
-	m_wheelBonusData.spells.paladin[3].grade[2].increase.damage = 15; // II +15% base damage
+	m_wheelBonusData.spells.paladin[3].grade[1].increase.damage = 8; // I +8% base damage
+	m_wheelBonusData.spells.paladin[3].grade[2].increase.damage = 12; // II +12% base damage
 
 	m_wheelBonusData.spells.paladin[4].name = "Divine Caldera";
 	m_wheelBonusData.spells.paladin[4].grade[1].decrease.manaCost = 20;
-	m_wheelBonusData.spells.paladin[4].grade[2].increase.damage = 8.5;
+	m_wheelBonusData.spells.paladin[4].grade[2].increase.damage = 10;
 }
 
 void IOWheel::initializeSorcererSpells() {
@@ -361,7 +361,7 @@ void IOWheel::initializeSorcererSpells() {
 
 	m_wheelBonusData.spells.sorcerer[1].name = "Death Echo"; // Vocation Adjustment: replaces Sap Strength
 	m_wheelBonusData.spells.sorcerer[1].grade[1].decrease.cooldown = 2; // I -2s cd
-	m_wheelBonusData.spells.sorcerer[1].grade[2].increase.damage = 8; // II +8% base damage
+	m_wheelBonusData.spells.sorcerer[1].grade[2].increase.damage = 12; // II +12% base damage
 
 	m_wheelBonusData.spells.sorcerer[2].name = "Energy Wave";
 	m_wheelBonusData.spells.sorcerer[2].grade[1].increase.area = true; // Vocation Adjustment: I area enlarged (swapped)
@@ -389,7 +389,7 @@ void IOWheel::initializeMonkSpells() {
 
 	m_wheelBonusData.spells.monk[2].name = "Chained Penance";
 	m_wheelBonusData.spells.monk[2].grade[1].increase.aditionalTarget = 1;
-	m_wheelBonusData.spells.monk[2].grade[2].increase.aditionalTarget = 1;
+	m_wheelBonusData.spells.monk[2].grade[2].increase.damage = 18; // Vocation Adjustment: II +18% base damage (was a second extra target)
 
 	m_wheelBonusData.spells.monk[3].name = "Flurry of Blows";
 	m_wheelBonusData.spells.monk[3].grade[1].increase.area = true; // Vocation Adjustment: I enlarges area (was +5% life leech)
