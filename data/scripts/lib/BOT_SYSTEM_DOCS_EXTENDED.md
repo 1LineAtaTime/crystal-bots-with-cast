@@ -1574,8 +1574,7 @@ Without compensation, every "who is online" surface in the MyAAC website underco
 hibernated bots vanish even though they're conceptually still in the world.
 
 The `botPlayersShowAsOnline` config flag (default `true`) inflates all three displays
-to include active hibernated bots. Set it `false` to revert to pre-hibernation behavior
-(real players + awake bots only).
+to include active hibernated bots. Set it `false` to show real players only.
 
 ### Config flag
 
@@ -1594,7 +1593,7 @@ reloadable section.
 
 | Pipeline | Updated by | Read by | Cadence |
 |---|---|---|---|
-| `players_online` DB table | players: `IOLoginData::updateOnlineStatus`; bots: `bot_manager.lua` (with the flag off, awake bots like players) | MyAAC `/online` page, `login.php` "is player online" | players: login and logout; bots: once after loading, removed when the server stops |
+| `players_online` DB table | players: `IOLoginData::updateOnlineStatus`; bots: `bot_manager.lua` (none with the flag off) | MyAAC `/online` page, `login.php` "is player online" | players: login and logout; bots: before they are loaded, once more after it, removed when the server stops |
 | TCP status protocol — binary 0x20 | `ProtocolStatus::sendInfo` ([protocolstatus.cpp:189](../../../src/server/network/protocol/protocolstatus.cpp#L189)) | MyAAC `OTS_ServerInfo::info()`, third-party status pollers | on probe (cached ~6s by MyAAC) |
 | TCP status protocol — XML | `ProtocolStatus::sendStatusString` ([protocolstatus.cpp:109](../../../src/server/network/protocol/protocolstatus.cpp#L109)) | MyAAC `OTS_ServerInfo::status()` → page header sidebar widget (every page on the site) | on probe (cached ~6s by MyAAC) |
 
@@ -1603,6 +1602,7 @@ All three use the same effective formula when `botPlayersShowAsOnline = true`:
 count = g_game().getPlayersOnline()                  // real players + awake bots
       + g_botEngine().getHibernatedBotCount()         // active && hibernated
 ```
+With `false` the two status answers count real players only (`countPlayersOnline()` in protocolstatus.cpp).
 
 The DB pipeline builds the actual ID list via
 `g_botEngine().getActiveBotGuids()` (which returns awake + hibernated together);
@@ -1623,10 +1623,11 @@ ABI-stable types across the interface boundary.
 ### `/online` page: when the bot rows appear
 
 The sidebar widget pulls from the live TCP status probe (responds within ~6s of any
-visit). The `/online` page reads `players_online`. `bot_manager.lua` writes the rows of all
-bots once, when the last one is loaded (`[BotManager] Synced N bot rows`), and deletes them
-when the server stops. With `botPlayersShowAsOnline = true` the core leaves bot rows alone:
-before, a bot lost its row when it went to sleep, so the page showed only awake bots.
+visit). The `/online` page and the client's login screen read `players_online`. `bot_manager.lua` writes
+the rows of all chosen bots before the first one is loaded (a player who logged in at once saw
+"0 players online"), again when the last one is loaded (`[BotManager] Synced N bot rows`), and deletes them
+when the server stops. The core leaves bot rows alone: before, a bot lost its row when it went to sleep, so
+the page showed only awake bots.
 
 ### What was intentionally left untouched
 

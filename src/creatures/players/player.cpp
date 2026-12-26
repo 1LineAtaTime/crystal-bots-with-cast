@@ -12579,8 +12579,8 @@ void Player::onCreatureAppear(const std::shared_ptr<Creature> &creature, bool is
 
 		g_game().changePlayerSpeed(static_self_cast<Player>(), 0);
 		g_game().checkSpecialTiles(static_self_cast<Player>());
-		// With botPlayersShowAsOnline, bot_manager.lua keeps the rows of all bots, awake or asleep.
-		if (!isBotPlayer() || !g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE)) {
+		// bot_manager.lua keeps the rows of the bots, awake or asleep (botPlayersShowAsOnline).
+		if (!isBotPlayer()) {
 			IOLoginData::updateOnlineStatus(guid, true);
 		}
 	}
@@ -12617,7 +12617,7 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature> &creature, bool is
 		}
 
 		closeShopWindow();
-		if (!isBotPlayer() || !g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE)) {
+		if (!isBotPlayer()) {
 			IOLoginData::updateOnlineStatus(guid, false);
 		}
 		// PERF FIX (2026-05-26): skip savePlayer for bot players during hibernate.

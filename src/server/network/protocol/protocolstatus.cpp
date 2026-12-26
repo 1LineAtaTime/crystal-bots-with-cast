@@ -28,6 +28,16 @@
 std::map<uint32_t, int64_t> ProtocolStatus::ipConnectMap;
 const uint64_t ProtocolStatus::start = OTSYS_TIME(true);
 
+namespace {
+	// botPlayersShowAsOnline: true counts every bot, asleep or awake, false none.
+	size_t countPlayersOnline() {
+		if (g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE)) {
+			return g_game().getPlayersOnline() + (isBotEngineReady() ? g_botEngine().getHibernatedBotCount() : 0);
+		}
+		return std::ranges::count_if(g_game().getPlayers(), [](const auto &entry) { return !entry.second->isBotPlayer(); });
+	}
+}
+
 void ProtocolStatus::onRecvFirstMessage(NetworkMessage &msg) {
 	const uint32_t ip = getIP();
 	if (ip != 0x0100007F) {
@@ -135,10 +145,7 @@ void ProtocolStatus::sendStatusString() {
 	// binary probe report the same count, bots included (awake bots have IP 0, so the IP-dedup
 	// filter above dropped them). PORT(crystal): Crystal's loop still supplies `unique`.
 	(void)real;
-	size_t playerCount = g_game().getPlayersOnline();
-	if (g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE) && isBotEngineReady()) {
-		playerCount += g_botEngine().getHibernatedBotCount();
-	}
+	const size_t playerCount = countPlayersOnline();
 	players.append_attribute("online") = std::to_string(playerCount).c_str();
 	players.append_attribute("unique") = std::to_string(ips).c_str();
 	players.append_attribute("max") = std::to_string(g_configManager().getNumber(MAX_PLAYERS)).c_str();
@@ -207,11 +214,7 @@ void ProtocolStatus::sendInfo(uint16_t requestedInfo, const std::string &charact
 
 	if (requestedInfo & REQUEST_PLAYERS_INFO) {
 		output->addByte(0x20);
-		size_t playerCount = g_game().getPlayersOnline();
-		if (g_configManager().getBoolean(BOT_PLAYERS_SHOW_AS_ONLINE) && isBotEngineReady()) {
-			playerCount += g_botEngine().getHibernatedBotCount();
-		}
-		output->add<uint32_t>(static_cast<uint32_t>(playerCount));
+		output->add<uint32_t>(static_cast<uint32_t>(countPlayersOnline()));
 		output->add<uint32_t>(g_configManager().getNumber(MAX_PLAYERS));
 		output->add<uint32_t>(g_game().getPlayersRecord());
 	}

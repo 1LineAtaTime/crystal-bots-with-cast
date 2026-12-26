@@ -149,9 +149,11 @@ function botStartup.onStartup()
 		return true
 	end
 
-	local allBotNames = {}
+	local allBotNames, botIds = {}, {}
 	repeat
-		table.insert(allBotNames, Result.getString(resultId, "name"))
+		local name = Result.getString(resultId, "name")
+		table.insert(allBotNames, name)
+		botIds[name] = Result.getNumber(resultId, "id")
 	until not Result.next(resultId)
 	Result.free(resultId)
 
@@ -236,33 +238,41 @@ function botStartup.onStartup()
 	local loadStartedAt = Game.monotonicMs()
 	local maxLatenessMs, maxLoadMs = 0, 0
 
-	local function finishLoading()
-		-- PERF_INVESTIGATION_2026-05-28: sync bot rows into players_online
-		-- exactly once after loading completes. Previously Game::updatePlayersOnline
-		-- enumerated every active bot guid into a sync INSERT/DELETE pair on the
-		-- dispatcher every 10 minutes; at bots=500 that was ~500ms of dispatcher
-		-- blockage. The C++ sweep no longer touches bot rows (account_id=65000
-		-- filter in DELETE); we replace the whole bot row set here via async
-		-- queries so the dispatcher is never blocked, and re-sync on /cavebot
-		-- reload too (this same loading path runs on reload).
-		if configManager.getBoolean(configKeys.BOT_PLAYERS_SHOW_AS_ONLINE) then
-			local botGuids = {}
-			for guid, _ in pairs(BotPlayers) do
-				table.insert(botGuids, tostring(guid))
-			end
-			if #botGuids > 0 then
-				local guidList = table.concat(botGuids, ",")
-				db.botAsyncQuery(string.format(
-					"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s) AND `player_id` NOT IN (%s)",
-					BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), guidList))
-				local valueRows = {}
-				for _, g in ipairs(botGuids) do
-					table.insert(valueRows, "(" .. g .. BotWorldVal() .. ")")
-				end
-				db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(valueRows, ","))
-				BotLog.debug("[BotManager] Synced " .. #botGuids .. " bot rows to players_online (async)")
-			end
+	-- The rows of all bots in players_online, asleep or awake: the website and the client's login screen
+	-- count that table. The core leaves bot rows alone (Player::onCreatureAppear), so with
+	-- botPlayersShowAsOnline = false there are none. Async: the dispatcher never waits for it.
+	local function writeOnlineRows(guids)
+		if #guids == 0 or not configManager.getBoolean(configKeys.BOT_PLAYERS_SHOW_AS_ONLINE) then
+			return
 		end
+		db.botAsyncQuery(string.format(
+			"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s) AND `player_id` NOT IN (%s)",
+			BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), table.concat(guids, ",")))
+		local rows = {}
+		for _, guid in ipairs(guids) do
+			table.insert(rows, "(" .. guid .. BotWorldVal() .. ")")
+		end
+		db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(rows, ","))
+		BotLog.debug("[BotManager] Synced " .. #guids .. " bot rows to players_online (async)")
+	end
+
+	-- Before the bots load: the client asks for the number once, when it starts. In an event, so that it
+	-- runs after server_initialization.lua has emptied the table.
+	addEvent(function()
+		local guids = {}
+		for _, name in ipairs(botNames) do
+			table.insert(guids, tostring(botIds[name]))
+		end
+		writeOnlineRows(guids)
+	end, 100)
+
+	local function finishLoading()
+		-- Again with the bots that really loaded.
+		local guids = {}
+		for guid, _ in pairs(BotPlayers) do
+			table.insert(guids, tostring(guid))
+		end
+		writeOnlineRows(guids)
 
 		addEvent(function()
 			-- Quest/access storages are set per bot right after its load (#57).

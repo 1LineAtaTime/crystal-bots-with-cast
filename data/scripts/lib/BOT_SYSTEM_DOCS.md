@@ -150,8 +150,9 @@ This is a concise operator/user reference. For day-to-day setup see the repo
     `activateBot` clears a stray flag (`activate-cleared-hibernated`), and `deactivateBot` removes a
     flagged bot's body that is still in the world (`ghost-body removed`). Acceptance: the last two
     stay at 0.
-- **`botPlayersShowAsOnline`** — whether bots (awake or hibernated) count toward
-  the displayed online list / player count.
+- **`botPlayersShowAsOnline`** — `true` (default): all bots, awake or hibernated, count toward the
+  displayed online list / player count, from the first seconds of a start (the rows are written before the
+  bots are loaded). `false`: none of them.
 - Loading is **stratified** (evenly sampled), not "first N", so any
   `botPlayersOnline` value yields a representative level/vocation/town mix.
 - **Startup pacing is adaptive** (from dandpb's PR #3). One load event is pending at

@@ -61,15 +61,18 @@ local function startup(options)
 	}
 	Result = {
 		getString = function() return names[cursor] end,
+		getNumber = function() return cursor end,
 		next = function() cursor = cursor + 1; return cursor <= #names end,
 		free = function() end,
 	}
 	logger = {}
-	for _, level in ipairs({ "info", "warn", "error" }) do
+	for _, level in ipairs({ "debug", "info", "warn", "error" }) do
 		logger[level] = function(message, ...)
 			state.logs[#state.logs + 1] = { level = level, message = message, args = { ... } }
 		end
 	end
+	BotLog = logger
+	BotLog.setBotsLoaded = function() end
 	local function pending()
 		local n = 0
 		for _, e in ipairs(state.events) do
@@ -81,6 +84,9 @@ local function startup(options)
 	addEvent = function(callback, delay)
 		check(delay >= 100, "startup must respect the server's 100 ms addEvent floor")
 		local kind = inFinalizer and "final" or (delay == 2000 and "final" or "load")
+		if #state.events == 0 and #state.calls == 0 and not inFinalizer and delay == 100 then
+			kind = "rows" -- the online rows, written before the first bot loads
+		end
 		state.events[#state.events + 1] = { callback = callback, delay = delay, due = state.now + delay, kind = kind, seq = #state.events }
 		state.maxPending = math.max(state.maxPending, pending())
 	end
@@ -283,13 +289,13 @@ test("hidden bots never touch players_online", function()
 	end
 end)
 
-test("visible bots are synced to players_online once, after loading", function()
+test("visible bots are written to players_online before and after loading", function()
 	local s = startup({ target = 51 })
 	local inserts = 0
 	for _, query in ipairs(s.queries) do
 		if query:find("INSERT IGNORE INTO `players_online`", 1, true) then inserts = inserts + 1 end
 	end
-	check(inserts == 1, "players_online sync must run exactly once")
+	check(inserts == 2, "players_online sync must run exactly twice")
 end)
 
 test("zero target and empty pool schedule no loads", function()
