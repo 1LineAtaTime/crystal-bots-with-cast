@@ -10163,7 +10163,7 @@ void ProtocolGame::parseStartOfflineTraining(NetworkMessage &msg) {
 			break;
 		default:
 			g_logger().error("[ProtocolGame::parseStartOfflineTraining] - Unknown skill type: {}", skillType);
-			break;
+			return;
 	}
 
 	g_game().playerStartOfflineTraining(player->getID(), skill);
