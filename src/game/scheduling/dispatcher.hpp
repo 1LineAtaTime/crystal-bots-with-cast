@@ -196,7 +196,7 @@ private:
 		// on the objects Game::shutdown is destroying. Crystal had none; this is the same rule:
 		// scheduled/cycle tasks are dropped and the loop stops after the current pass.
 		shuttingDown.store(true, std::memory_order_release);
-		signalSchedule.notify_all();
+		wake();
 	}
 
 	inline void mergeAsyncEvents();
@@ -212,7 +212,6 @@ private:
 	inline std::chrono::milliseconds timeUntilNextScheduledTask() const;
 
 	inline void checkPendingTasks() {
-		hasPendingTasks = false;
 		for (uint_fast8_t i = 0; i < static_cast<uint8_t>(TaskGroup::Last); ++i) {
 			if (!m_tasks[i].empty()) {
 				hasPendingTasks = true;
@@ -222,10 +221,15 @@ private:
 	}
 
 	void notify() {
-		if (!hasPendingTasks) {
-			hasPendingTasks = true;
-			signalSchedule.notify_one();
+		if (!hasPendingTasks && !hasPendingTasks.exchange(true)) {
+			wake();
 		}
+	}
+
+	// FORK(bot): with the lock, the signal cannot fall between the dispatcher's last check and its wait.
+	void wake() {
+		{ std::scoped_lock lock(signalMutex); }
+		signalSchedule.notify_one();
 	}
 
 	std::vector<std::pair<uint64_t, uint64_t>> generatePartition(size_t size) const {
@@ -251,7 +255,7 @@ private:
 	std::condition_variable signalSchedule;
 	std::atomic_bool hasPendingTasks = false;
 	std::atomic_bool shuttingDown = false; // FORK(bot) PORT(crystal), see shutdown()
-	std::mutex dummyMutex; // This is only used for signaling the condition variable and not as an actual lock.
+	std::mutex signalMutex; // FORK(bot): held by the dispatcher from its last check for pending tasks until it waits.
 
 	// Thread Events
 	struct ThreadTask {

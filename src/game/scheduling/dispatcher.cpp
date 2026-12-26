@@ -97,8 +97,6 @@ Dispatcher &Dispatcher::getInstance() {
 
 void Dispatcher::init() {
 	threadPool.detach_task([this] {
-		std::unique_lock asyncLock(dummyMutex);
-
 		// FORK(bot) O5t: captured for isOnDispatcherThread().
 		s_dispatcherThreadId.store(std::this_thread::get_id(), std::memory_order_relaxed);
 
@@ -164,10 +162,14 @@ void Dispatcher::init() {
 					betweenPasses, lastIntendedWaitMs, s_lastDispTaskCtx);
 			}
 
-			if (!hasPendingTasks) {
+			// FORK(bot): the check and the wait under one lock. Without it a task that another thread added in
+			// between did not wake the dispatcher, and with nothing scheduled the wait never ended: the server
+			// hung while starting.
+			std::unique_lock lock(signalMutex);
+			if (!hasPendingTasks && !shuttingDown.load(std::memory_order_acquire)) {
 				const auto intended = timeUntilNextScheduledTask();
 				lastIntendedWaitMs = intended.count() > 60000 ? 60000 : intended.count();
-				signalSchedule.wait_for(asyncLock, intended);
+				signalSchedule.wait_for(lock, intended);
 			} else {
 				lastIntendedWaitMs = 0;
 			}
@@ -347,6 +349,8 @@ void Dispatcher::executeScheduledEvents() {
 }
 
 void Dispatcher::__mergeEvents() {
+	// FORK(bot): before the merge, so that a task added during it sets this again.
+	hasPendingTasks = false;
 	for (const auto &thread : threads) {
 		std::scoped_lock lock(thread->mutex);
 		for (uint8_t group = 0; group < static_cast<uint8_t>(TaskGroup::Last); ++group) {
