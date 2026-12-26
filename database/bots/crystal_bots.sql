@@ -457812,6 +457812,33 @@ WHERE p.`account_id` = 65000;
 --         SELECT COUNT(*) FROM kv_store WHERE key_name LIKE 'player.%.hireling-%';
 
 -- ----------------------------------------------------------------------------
+-- part 33_first_start.sql
+-- ----------------------------------------------------------------------------
+-- A new server has nothing to convert. The game migrations (data-global/scripts/game_migrations) and the
+-- quest key renames (data-global/startup/tables/storage_keys_update.lua) turn data of OLD Crystal servers
+-- into today's form. On a fresh database they ran over all 998 characters at the first start, one by one
+-- and seven times: that took a minute and a half or more, and it damaged the bots. The achievement
+-- migration reads the storages 30001 and up as old achievements, but 30009 and 30060 are the wagon ticket
+-- and the shrine entrance today, so 512 characters lost their ticket and got "Lord Protector" instead.
+--
+-- This marks what exists today as done. A migration that is added later is not in the list and runs as
+-- usual. The time is fixed, so that every import gives the same database.
+
+INSERT IGNORE INTO `kv_store` (`key_name`, `timestamp`, `value`) VALUES -- 0x3001 = true
+  ('migrations.20231128213158_move_hireling_data_to_kv', 1798156800000, 0x3001),
+  ('migrations.20241708000535_move_achievement_to_kv', 1798156800000, 0x3001),
+  ('migrations.20241708362079_move_vip_system_to_kv', 1798156800000, 0x3001),
+  ('migrations.20241708485868_move_some_storages_to_kv', 1798156800000, 0x3001),
+  ('migrations.20241715984279_move_wheel_scrolls_from_storagename_to_kv', 1798156800000, 0x3001),
+  ('migrations.20241715984294_quests_storages_to_kv', 1798156800000, 0x3001),
+  ('migrations.20251737599334_reset_charms', 1798156800000, 0x3001);
+
+-- GlobalStorage.KeysUpdate = QuestKeysUpdate[0].latest
+INSERT IGNORE INTO `global_storage` (`key`, `value`) VALUES ('40000', '4');
+
+-- Verify: SELECT COUNT(*) FROM kv_store WHERE key_name LIKE 'migrations.%';  -- 7
+
+-- ----------------------------------------------------------------------------
 -- part id-range bump (import.sh)
 -- ----------------------------------------------------------------------------
 ALTER TABLE `accounts` AUTO_INCREMENT = 65001;

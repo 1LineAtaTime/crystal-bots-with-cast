@@ -79,6 +79,7 @@ that names a numbered file means that part.
 | `30_bot_account_premium` | moves the bot account's premium end to now + `premdays` (else the bots are not premium and premium spells fail) |
 | `31_bot_hirelings` | the 34 house hirelings of the bot-owned houses + every hireling skill/outfit unlocked for every bot (KV) |
 | `32_canary_prod_state` | **the bots continue from the final state of the Canary server they ran on**: updates the 997 bot players in place (level, experience, skills, balance, position, town, looks, ...) and replaces their items, depot inbox, storage, KV, prey/taskhunt/charms/bosstiary/wheel/rewards/hirelings, the 993 houses (owner/paid/bids/state) + their furniture, bot market offers, hunt danger/stats, market prices, and the bot-claimed house record (`bot_house_origin*`). Then `29` and `31` run again (the production storage carries the Canary outfit/mount ranges; the KV replacement drops the hireling unlocks) |
+| `33_first_start` | marks the game migrations and quest key renames of today as done: a new server has no old data, and running them over every character took a minute and a half or more at the first start and cost 512 characters their wagon ticket. Later migrations still run |
 | id-range bump | `ALTER TABLE accounts AUTO_INCREMENT = 65001; ALTER TABLE players AUTO_INCREMENT = 66100;` |
 
 Not in it: guilds (rebuilt from `data/bot/authored/bot_guilds.csv` at boot), `bot_startup_config`
@@ -96,6 +97,7 @@ run by themselves at the next server start.
 | upgrade-only file | since | what it does |
 |---|---|---|
 | `92_bot_pool_expert_pvp.sql` | v2026.12.18 | `bot_pool_retired` (the server also creates it at startup), `player_kills.weight` (Expert PvP, = migration 71) and `db_version` 71 |
+| `93_first_start.sql` | v2026.12.18 | the same marks as part `33_first_start`. A server that was started before has them already, then it changes nothing |
 
 ## Schema and `db_version`
 
