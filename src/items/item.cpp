@@ -35,6 +35,7 @@
 #include "items/decay/decay.hpp"
 #include "items/trashholder.hpp"
 #include "lua/creature/actions.hpp"
+#include "lua/scripts/lua_environment.hpp"
 #include "map/house/house.hpp"
 #include "map/spectators.hpp"
 #include "creatures/players/grouping/party.hpp"
@@ -3439,6 +3440,10 @@ void Item::startDecaying() {
 }
 
 void Item::stopDecaying() {
+	// Closing the Lua state at the end of the shutdown frees the last items; the decay list is gone by then.
+	if (LuaEnvironment::isShuttingDown()) {
+		return;
+	}
 	g_game().stopDecay(static_self_cast<Item>());
 }
 
