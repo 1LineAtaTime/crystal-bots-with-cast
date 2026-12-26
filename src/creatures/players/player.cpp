@@ -11425,6 +11425,13 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		return;
 	}
 
+	// The result comes back inside an exaltation chest; the chest itself is the only additional weight.
+	if (getFreeCapacity() < Item::items[ITEM_EXALTATION_CHEST].weight) {
+		sendCancelMessage(RETURNVALUE_NOTENOUGHCAPACITY);
+		sendForgeError(RETURNVALUE_NOTENOUGHCAPACITY);
+		return;
+	}
+
 	uint32_t maxContainer = static_cast<uint32_t>(g_configManager().getNumber(MAX_CONTAINER));
 	auto backpack = getInventoryItem(CONST_SLOT_BACKPACK);
 	auto mainBackpack = backpack ? backpack->getContainer() : nullptr;
@@ -11543,7 +11550,8 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		return;
 	}
 
-	const auto &firstForgedItem = Item::CreateItem(firstItemId, 1);
+	// A copy of the removed item, not a new one: it keeps the attributes.
+	const auto &firstForgedItem = firstForgingItem->clone();
 	if (!firstForgedItem) {
 		g_logger().error("[Log 3] Player with name {} failed to fuse item with id {}", getName(), firstItemId);
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
@@ -11585,7 +11593,7 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		history.cost = cost;
 	} else {
 		firstForgedItem->setTier(tier);
-		const auto &secondForgedItem = Item::CreateItem(secondItemId, 1);
+		const auto &secondForgedItem = secondForgingItem->clone();
 		if (!secondForgedItem) {
 			g_logger().error("[Log 4] Player with name {} failed to fuse item with id {}", getName(), secondItemId);
 			sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
@@ -11716,10 +11724,19 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 
 	returnValue = g_game().internalAddItem(static_self_cast<Player>(), exaltationContainer, INDEX_WHEREEVER);
 	if (returnValue != RETURNVALUE_NOERROR) {
-		g_logger().error("Failed to add exaltation chest to player with name {}", getName());
-		sendCancelMessage(getReturnMessage(returnValue));
-		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
-		return;
+		// The chest holds the only copies of the forged items
+		const auto &playerTile = getTile();
+		const ReturnValue dropValue = playerTile ? g_game().internalAddItem(playerTile, exaltationContainer, INDEX_WHEREEVER, FLAG_NOLIMIT) : RETURNVALUE_NOTPOSSIBLE;
+		if (dropValue != RETURNVALUE_NOERROR) {
+			g_logger().error("Failed to add exaltation chest to player with name {}", getName());
+			sendCancelMessage(getReturnMessage(returnValue));
+			sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
+			return;
+		}
+
+		g_logger().warn("[forgeFuseItems] Exaltation chest not handed to player {} ({}) - chest weight {}, free cap {}, free bp slots {}, items held {}; dropped on the ground instead", getName(), getReturnMessage(returnValue), exaltationContainer->getWeight(), getFreeCapacity(), getFreeBackpackSlots(), mainBackpack ? mainBackpack->getItemHoldingCount() : 0);
+		sendTextMessage(MESSAGE_EVENT_ADVANCE, "You did not have enough room or capacity - your exaltation chest was dropped at your feet.");
+		returnValue = RETURNVALUE_NOERROR;
 	}
 
 	history.firstItemName = firstForgingItem->getName();
@@ -11735,6 +11752,13 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemId, uint8_t tier, uint16_t receiveItemId, bool convergence) {
 	if (getFreeBackpackSlots() == 0) {
 		sendCancelMessage(RETURNVALUE_NOTENOUGHROOM);
+		return;
+	}
+
+	// As in forgeFuseItems
+	if (getFreeCapacity() < Item::items[ITEM_EXALTATION_CHEST].weight) {
+		sendCancelMessage(RETURNVALUE_NOTENOUGHCAPACITY);
+		sendForgeError(RETURNVALUE_NOTENOUGHCAPACITY);
 		return;
 	}
 
@@ -11859,7 +11883,8 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 		return;
 	}
 
-	const auto &newReceiveItem = Item::CreateItem(receiveItemId, 1);
+	// A copy of the removed item, not a new one: it keeps the attributes.
+	const auto &newReceiveItem = receiveItem->clone();
 	if (!newReceiveItem) {
 		g_logger().error("[Log 6] Player with name {} failed to fuse item with id {}", getName(), receiveItemId);
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
@@ -11897,10 +11922,19 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 
 	returnValue = g_game().internalAddItem(static_self_cast<Player>(), exaltationContainer, INDEX_WHEREEVER);
 	if (returnValue != RETURNVALUE_NOERROR) {
-		g_logger().error("[Log 10] Failed to add forge item {} from player with name {}", fmt::underlying(ITEM_EXALTATION_CHEST), getName());
-		sendCancelMessage(getReturnMessage(returnValue));
-		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
-		return;
+		// The chest holds the only copy of the tiered item
+		const auto &playerTile = getTile();
+		const ReturnValue dropValue = playerTile ? g_game().internalAddItem(playerTile, exaltationContainer, INDEX_WHEREEVER, FLAG_NOLIMIT) : RETURNVALUE_NOTPOSSIBLE;
+		if (dropValue != RETURNVALUE_NOERROR) {
+			g_logger().error("[Log 10] Failed to add forge item {} from player with name {}", fmt::underlying(ITEM_EXALTATION_CHEST), getName());
+			sendCancelMessage(getReturnMessage(returnValue));
+			sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
+			return;
+		}
+
+		g_logger().warn("[forgeTransferItemTier] Exaltation chest not handed to player {} ({}) - chest weight {}, free cap {}, free bp slots {}; dropped on the ground instead", getName(), getReturnMessage(returnValue), exaltationContainer->getWeight(), getFreeCapacity(), getFreeBackpackSlots());
+		sendTextMessage(MESSAGE_EVENT_ADVANCE, "You did not have enough room or capacity - your exaltation chest was dropped at your feet.");
+		returnValue = RETURNVALUE_NOERROR;
 	}
 
 	history.firstItemName = Item::items[donorItemId].name;
