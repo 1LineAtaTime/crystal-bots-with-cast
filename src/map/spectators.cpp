@@ -69,8 +69,11 @@ bool Spectators::checkCache(const SpectatorsCache::FloorData &specData, bool onl
 		for (const auto &creature : *list) {
 			const auto &specPos = creature->getPosition();
 
-			// Check distance first (most likely to fail)
-			if (centerPos.x - specPos.x < minRangeX || centerPos.x - specPos.x > maxRangeX || centerPos.y - specPos.y < minRangeY || centerPos.y - specPos.y > maxRangeY) {
+			// Check distance first (most likely to fail), the same window as getSpectators
+			const int32_t offsetZ = Position::getOffsetZ(centerPos, specPos);
+			const int32_t offsetX = specPos.x - offsetZ - centerPos.x;
+			const int32_t offsetY = specPos.y - offsetZ - centerPos.y;
+			if (offsetX < minRangeX || offsetX > maxRangeX || offsetY < minRangeY || offsetY > maxRangeY) {
 				continue;
 			}
 
