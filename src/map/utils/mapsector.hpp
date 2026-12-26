@@ -56,10 +56,16 @@ struct Floor {
 		return z;
 	}
 
+	// Held while MapCache builds a tile of this floor. Recursive: the build may ask for another tile.
+	std::recursive_mutex &getCreateMutex() const {
+		return createMutex;
+	}
+
 private:
 	std::pair<std::shared_ptr<Tile>, std::shared_ptr<BasicTile>> tiles[SECTOR_SIZE][SECTOR_SIZE] = {};
 
 	mutable std::shared_mutex mutex;
+	mutable std::recursive_mutex createMutex;
 
 	uint8_t z { 0 };
 };

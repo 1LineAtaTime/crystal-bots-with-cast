@@ -167,6 +167,14 @@ std::shared_ptr<Item> MapCache::createItem(const std::shared_ptr<BasicItem> &Bas
 }
 
 std::shared_ptr<Tile> MapCache::getOrCreateTileFromCache(const std::shared_ptr<Floor> &floor, uint16_t x, uint16_t y) {
+	// Almost every call ends here, without the lock: the tile is published before its cache is cleared (see below).
+	if (!floor->getTileCache(x, y)) {
+		return floor->getTile(x, y);
+	}
+
+	// Path threads create tiles too, only one of them may build this one.
+	std::scoped_lock lock(floor->getCreateMutex());
+
 	const auto &cachedTile = floor->getTileCache(x, y);
 	const auto oldTile = floor->getTile(x, y);
 	if (!cachedTile) {
