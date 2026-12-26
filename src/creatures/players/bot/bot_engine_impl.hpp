@@ -4291,6 +4291,43 @@ inline bool botQuestFightsBlockersOnly(const HuntScript* script) {
 	return botScriptIsQuest(script);
 }
 
+// Once the hunt time is up the bot finishes its lap and goes home. In a dense spawn the lap never
+// closed: every fight, lured pack and kite leg held the bot at the same few waypoints, up to the 90 min
+// ceiling. So: no new lure or kite when the time is up, and after HUNT_OVERTIME_FIGHT_MS a bot in good
+// health fights only what blocks the way (like a quest). The hunt is aborted when no waypoint was reached
+// for HUNT_OVERTIME_STUCK_MS (a lap can be 2600 tiles long, so a fixed time does not do), at the latest
+// after HUNT_OVERTIME_MAX_MS.
+inline constexpr int64_t HUNT_OVERTIME_FIGHT_MS = 180000;
+inline constexpr int32_t HUNT_OVERTIME_DEFEND_HP_PCT = 70;
+inline constexpr int64_t HUNT_OVERTIME_STUCK_MS = 240000;
+inline constexpr int64_t HUNT_OVERTIME_MAX_MS = 1500000;
+struct HuntOvertimeStep {
+	size_t waypoint = 0;
+	int64_t since = 0;
+};
+inline std::unordered_map<uint32_t, HuntOvertimeStep> s_huntOvertimeStep; // guid -> last waypoint reached past the time
+
+// How long this bot patrols past its hunt time, in ms. 0 = not (quests have an absolute deadline).
+inline int64_t huntOvertimeMs(const BotState& bot, const HuntScript* script) {
+	if (bot.state != BotAIState::HUNTING || bot.huntPhase != HuntPhase::PATROLLING || bot.huntEndTime <= 0 || botScriptIsQuest(script)) {
+		return 0;
+	}
+	return std::max<int64_t>(0, OTSYS_TIME() - bot.huntEndTime);
+}
+
+// The gate for every target choice and the corpse walk.
+inline bool botFightsBlockersOnly(const BotState& bot, const HuntScript* script) {
+	if (botQuestFightsBlockersOnly(script)) {
+		return true;
+	}
+	if (huntOvertimeMs(bot, script) <= HUNT_OVERTIME_FIGHT_MS) {
+		return false;
+	}
+	// A pack that follows and hurts it has to be fought, or it dies on the way out.
+	const auto player = bot.getPlayer();
+	return !player || static_cast<int64_t>(player->getHealth()) * 100 >= static_cast<int64_t>(player->getMaxHealth()) * HUNT_OVERTIME_DEFEND_HP_PCT;
+}
+
 // Pack (x,y,z) into uint64_t for tile-set dedup. x uint16 bits 47-32, y uint16 bits 31-16,
 // z bits 7-0 — collision-free for valid map coords. Shared by the party-follow reservation
 // set (mirrors chooseWakePosition's local packPos so both sets key tiles identically).
@@ -5186,8 +5223,11 @@ struct CorpseLootStats {
 	// path no counter could see while walkFail=40 suggested the pass was barely used.
 	// Rule going forward: every endLootRun exit needs a reason.
 	uint64_t runsStarted = 0, walkDropped = 0, adjArmed = 0, adjCancelled = 0;
+	uint64_t adjSweeps = 0, adjSweepMax = 0; // Corpses opened together, and the most in one go
 };
 inline CorpseLootStats s_lootStats;
+// "Loot nearby corpses" of the official quick loot opens at most this many at once.
+inline constexpr size_t LOOT_NEARBY_MAX = 30;
 
 // ============================================================================
 // BOT_LURE_KITE — two hunt-combat behaviours, one config table, one state block.
@@ -9768,6 +9808,9 @@ private:
 	const BotBlockProbe& probeBotBlocker(BotState& bot, const Position& target, int32_t maxDist, bool botsOnly = false);
 	void noteBotBlocked(BotState& bot, const char* site, const Position& target, const BotBlockProbe& pr);
 	void noteWalkthroughStep(BotState& bot, const std::shared_ptr<Player>& player); // [WALKTHROUGH]
+	// A tile that holds one player at a time (in front of a depot locker) and is taken by somebody else.
+	static bool isTakenSingleTile(const Position& pos, const std::shared_ptr<Player>& self);
+	std::string sharedDepotTiles60s(); // [DEPOT_SHARE], shared= must stay 0
 	static const char* walkthroughWhy(const std::shared_ptr<Player>& self, const std::shared_ptr<Creature>& other); //
 	void tickGangLeave(BotState& bot);           // [GANG_LEAVE] clock for ex-raid members
 	void noteGangStall(BotState& bot, const std::shared_ptr<Creature>& victim); // [GANG_STALL]
@@ -10619,13 +10662,17 @@ private:
 	// exeta res only when an adjacent monster targets someone else, within attackManaOk.
 	void tryCastChallenge(BotState& bot, const char* logTag = "PARTY_HUNT");
 	bool tryNaturesEmbrace(BotState& bot, const std::shared_ptr<Player>& target, const char* why); // #358 ED
-	bool tryCastUtamoVita(BotState& bot, const char* why = "party");  // mana shield (party EDs; #232 any mage)
+	// Mana shield in a fight (party EDs; any mage), only when it saves the bot: see
+	// mageShieldHelps. Outside a fight trySupportSpell casts it like any other support spell.
+	bool tryCastUtamoVita(BotState& bot, const char* why = "party");
+	static bool isInFight(const BotState& bot, const std::shared_ptr<Player>& player);
+	static bool mageShieldHelps(const std::shared_ptr<Player>& player);
 	// #515: healer walks to a tile with sight of (and <= 4 tiles from) the member it must heal
 	void healerSeekSight(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& target, int32_t targetHpPct);
-	// #232: a sorcerer/druid at or below this HP%, with at least MAGE_SHIELD_MIN_MANA_PCT mana, raises
-	// utamo vita before healing. A full mana bar is the mage's real health bar.
-	static constexpr int32_t MAGE_SHIELD_HP_PCT = 60;
-	static constexpr int32_t MAGE_SHIELD_MIN_MANA_PCT = 30;
+	// The shield is there to survive strong hits, so a sorcerer/druid raises it in a fight at
+	// or below this HP% and only with more than this mana. With little mana it would break at once.
+	static constexpr int32_t MAGE_SHIELD_HP_PCT = 50;
+	static constexpr int32_t MAGE_SHIELD_MIN_MANA_PCT = 40;
 	int32_t getPartyHuntKeepDistance(const BotState& bot, BotState* leaderBot) const;
 
 	// BOT_PARTY_TRAIL_FOLLOW (implementation_plans/BOT_PARTY_TRAIL_FOLLOW.md)
@@ -11399,6 +11446,8 @@ private:
 		const Position& at, const char* mode);
 	void tickCorpseCensus(BotState& bot);
 	bool tickCorpseOpenAdjacent(BotState& bot);
+	void openNearbyCorpses(BotState& bot, const std::shared_ptr<Player>& player,
+		const std::shared_ptr<Container>& first, const Position& firstPos);
 	bool tickCorpseWalk(BotState& bot);
 	bool lootStepTo(BotState& bot, const std::shared_ptr<Player>& player, const Position& target);
 	// cancelWalk stops the queued route too. Ending the RUN is not enough: the bot keeps

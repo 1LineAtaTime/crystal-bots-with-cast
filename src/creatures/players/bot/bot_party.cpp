@@ -1977,10 +1977,20 @@ bool BotEngine::tryNaturesEmbrace(BotState& bot, const std::shared_ptr<Player>& 
 	return true;
 }
 
-// Try to cast utamo vita (mana shield) for ED self-protection
+bool BotEngine::isInFight(const BotState& bot, const std::shared_ptr<Player>& player) {
+	return bot.attackerId != 0 || bot.huntTargetId != 0 || bot.state == BotAIState::COMBAT
+		|| bot.state == BotAIState::PK_ATTACK || bot.state == BotAIState::FLEEING
+		|| player->getAttackedCreature() || player->hasCondition(CONDITION_INFIGHT);
+}
+
+bool BotEngine::mageShieldHelps(const std::shared_ptr<Player>& player) {
+	return static_cast<int64_t>(player->getHealth()) * 100 <= static_cast<int64_t>(player->getMaxHealth()) * MAGE_SHIELD_HP_PCT
+		&& static_cast<int64_t>(player->getMana()) * 100 > static_cast<int64_t>(player->getMaxMana()) * MAGE_SHIELD_MIN_MANA_PCT;
+}
+
 bool BotEngine::tryCastUtamoVita(BotState& bot, const char* why) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player || !mageShieldHelps(player)) return false;
 
 	// Only if not already shielded
 	if (player->hasCondition(CONDITION_MANASHIELD)) return false;
@@ -1990,22 +2000,18 @@ bool BotEngine::tryCastUtamoVita(BotState& bot, const char* why) {
 	if (player->getLevel() < static_cast<int32_t>(utamoSpell->getLevel())) return false;
 	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, utamoSpell->getSpellId())) return false;
 	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, utamoSpell->getGroup())) return false;
+	if (player->getMana() < utamoSpell->getManaCost(player)) return false;
 
-	// Ensure mana
-	if (player->getMana() < 50) {
-		if (!legacyManaRefill()) return false; // #187: no instant refill
-		player->mana = player->getMaxMana();
-		g_game().addPlayerMana(player);
-	}
-
+	const auto health = player->getHealth();
+	const auto mana = player->getMana();
 	std::string words = "utamo vita";
 	auto result = botSaySpell(player, words);
 	if (result == TALKACTION_BREAK) {
 		player->saySpell(TALKTYPE_SAY, "utamo vita", false);
 		castLog(bot, fmt::format("utamo vita (mana shield, {})", why));
 		// #232 acceptance: a mage that dies with mana left shows this line in the 10 s before it.
-		botlog::debug("[UTAMO_VITA] bot='{}' why={} hp={}/{} mana={}/{}", bot.name, why, player->getHealth(),
-			player->getMaxHealth(), player->getMana(), player->getMaxMana());
+		botlog::debug("[UTAMO_VITA] bot='{}' why={} fight={} hp={}/{} mana={}/{}", bot.name, why, isInFight(bot, player) ? 1 : 0, health,
+			player->getMaxHealth(), mana, player->getMaxMana());
 		return true;
 	}
 	return false;
@@ -3374,11 +3380,6 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				s_healerTriage.manaCrit++;
 			}
 			if (ekHpPct < ekHealLine) {
-				// EK is critically low — activate mana shield for self-protection
-				if (ekHpPct < 40) {
-					tryCastUtamoVita(bot);
-				}
-
 				// #515: every heal-friend needs sight and <= 7 tiles. Soul War 2095: the ED stood 6
 				// tiles from its dying EK with a wall between and skipped exura gran sio 27 times
 				// for "sight" without ever moving. Walk to a tile with sight first (the cast below

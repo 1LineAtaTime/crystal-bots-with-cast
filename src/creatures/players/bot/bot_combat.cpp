@@ -111,7 +111,7 @@ bool BotEngine::findThreatCentroid(BotState& bot, int32_t keepDist, Position& ou
 	if (!script) return false;
 	// Quest = blockers only (botQuestFightsBlockersOnly): nothing is a keep-distance threat, or a
 	// mage would back away from every wolf that merely chases it instead of walking the route.
-	if (botQuestFightsBlockersOnly(script)) return false;
+	if (botFightsBlockersOnly(bot, script)) return false;
 
 	// Uses cached spectators (target selection cadence, 600ms TTL).
 	refreshSpectatorCacheIfStale(bot);
@@ -1204,7 +1204,8 @@ bool BotEngine::tryKiteBacktrack(BotState& bot, const Position& threatPos, int32
 	for (const auto& s : huntScripts_) {
 		if (s.id == bot.huntScriptId) { script = &s; break; }
 	}
-	if (!script || script->patrolWaypoints.empty()) {
+	// A kite leads back along the lap, so it stops when the hunt time is up.
+	if (!script || script->patrolWaypoints.empty() || huntOvertimeMs(bot, script) > 0) {
 		clearKiteRun(bot.guid);
 		return false;
 	}
@@ -5269,8 +5270,7 @@ void BotEngine::doHealing(BotState& bot) {
 	// sorcerer, boxed in by a goanna pack, traded exura vita / exura gran for GFBs from 47 % down to
 	// 12 % HP and died with 90 % mana -- the only shield cast in the engine sat in the party-hunt
 	// support path. Before the heal (its own spell group; the server enforces both cooldowns).
-	if ((baseVoc == 1 || baseVoc == 2) && hpPct <= MAGE_SHIELD_HP_PCT && player->getMaxMana() > 0
-	    && player->getMana() * 100 >= player->getMaxMana() * MAGE_SHIELD_MIN_MANA_PCT) {
+	if (baseVoc == 1 || baseVoc == 2) {
 		tryCastUtamoVita(bot, "low_hp");
 	}
 	if (!needHeal && !paralyzed) return;

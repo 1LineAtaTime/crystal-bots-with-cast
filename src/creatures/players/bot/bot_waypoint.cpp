@@ -2506,7 +2506,7 @@ bool BotEngine::tryAttackBlockingMonster(BotState& bot) {
 			if (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0) {
 				for (const auto& s : huntScripts_) {
 					if (s.id != bot.huntScriptId) continue;
-					if (botQuestFightsBlockersOnly(&s)) {
+					if (botFightsBlockersOnly(bot, &s)) {
 						player->setFollowCreature(nullptr);
 						botlog::debug("[QUEST_FIGHT] bot={} monster={} reason=blocking script={} phase={} pos={},{},{}",
 							bot.name, monster->getName(), s.id, static_cast<int>(bot.huntPhase),
@@ -3305,7 +3305,7 @@ Position BotEngine::safePlacementTail(BotState& bot, const Position& center,
 //  4. nothing worked -> return `desired` and warn, so the bot is never left unplaced
 Position BotEngine::safeTeleportLanding(BotState& bot, const Position& desired,
 	const std::vector<Waypoint>* route, size_t* idx, const char* site) {
-	if (!isUnsafeWakeTile(bot, desired)) {
+	if (!isUnsafeWakeTile(bot, desired) && !isTakenSingleTile(desired, bot.getPlayer())) {
 		return desired;
 	}
 

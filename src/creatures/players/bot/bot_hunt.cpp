@@ -825,13 +825,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 						bot.pathFailCount, dist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
 						bot.prepareTarget.x, bot.prepareTarget.y, bot.prepareTarget.z));
 				}
-				if (bot.pathFailCount >= 5) {
-					// Can't reach locker — just wait here
-					castLog(bot, "PREPARE: Can't reach locker, waiting here");
-					bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(30, 90) * 1000LL;
-					bot.prepareHasTarget = false;
-					bot.pathFailCount = 0;
-				}
+				// The retry counter above chooses another locker (this one may be taken).
 			} else {
 				bot.pathFailCount = 0;
 			}
@@ -1612,6 +1606,7 @@ bool BotEngine::lureEligible(const BotState& bot, const HuntScript* script,
 	if (script->isQuest || script->scriptCategory == "quest"
 	    || script->scriptCategory == "traveling") return false;
 	if (script->patrolWaypoints.empty()) return false;
+	if (huntOvertimeMs(bot, script) > 0) return false; // No new pack when the hunt time is up
 	if (effectiveMinMonsters(bot, script) == 0) return false;
 
 	// Party path skips the level gate entirely: the party IS the qualification.
@@ -1960,9 +1955,23 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 		}
 	}
 
+	// Past its time the bot gets no further on the lap. travel_from starts at the end of the lap, so
+	// from here only the abort's way home is safe.
+	if (const int64_t over = endNow ? 0 : huntOvertimeMs(bot, script); over > 0) {
+		const int64_t now = OTSYS_TIME();
+		auto& step = s_huntOvertimeStep[bot.guid];
+		if (step.since < bot.huntEndTime || step.waypoint != bot.huntWaypointIdx) {
+			step = { bot.huntWaypointIdx, now };
+		}
+		if (now - step.since > HUNT_OVERTIME_STUCK_MS || over > HUNT_OVERTIME_MAX_MS) {
+			abortHunt(bot, "overtime");
+			return;
+		}
+	}
+
 	if (endNow) {
-		botlog::debug("[BotEngine] {} hunt ended (kills={}, elapsed={}s, reason={}, pos={},{},{})",
-			player->getName(), bot.huntKillCount, (OTSYS_TIME() - bot.huntStartTime) / 1000,
+		botlog::debug("[BotEngine] {} hunt ended (kills={}, elapsed={}s, over={}s, reason={}, pos={},{},{})",
+			player->getName(), bot.huntKillCount, (OTSYS_TIME() - bot.huntStartTime) / 1000, huntOvertimeMs(bot, script) / 1000,
 			killLimitReached ? "kill_limit" : "time",
 			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		// Track successful hunt in DB (only if bot actually killed something).
@@ -2660,7 +2669,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 	if (!script) return;
 	// Quest = blockers only: never pick a target, on any leg. The only quest fight is
 	// tryAttackBlockingMonster, which attacks in place without setting huntTargetId.
-	if (botQuestFightsBlockersOnly(script)) return;
+	if (botFightsBlockersOnly(bot, script)) return;
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	int32_t attackRange = getAttackRange(baseVoc);
@@ -2790,7 +2799,7 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 	}
 	if (!script) return false;
 	// Same rule as scanAndAttackMonster: a quest never has anything worth staying for.
-	if (botQuestFightsBlockersOnly(script)) return false;
+	if (botFightsBlockersOnly(bot, script)) return false;
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	int32_t attackRange = getAttackRange(baseVoc);
@@ -2955,9 +2964,9 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 	// the team home and disbands at the depot. Everything else (admin, spawn claim/eviction,
 	// partyhunt force-clear: their callers set the bot IDLE right after this returns) still
 	// dissolves on the spot, exactly as before.
-	static constexpr std::array<std::string_view, 8> kTeamReturnReasons = {
+	static constexpr std::array<std::string_view, 9> kTeamReturnReasons = {
 		"safety timeout", "travel route aborted", "3 cycles with 0 kills", "stuck at waypoint",
-		"fruitless", "no patrol waypoints", "pk_threat", "immune boxed"
+		"fruitless", "no patrol waypoints", "pk_threat", "immune boxed", "overtime"
 	};
 	const bool teamReturn = bot.isPartyHuntLeader && bot.partyHuntId > 0
 		&& s_partyHuntMembers.count(bot.partyHuntId) > 0
@@ -3446,7 +3455,7 @@ bool BotEngine::lootGatePasses(BotState& bot, const std::shared_ptr<Player>& pla
 	// left by a blocker it had to kill (botQuestFightsBlockersOnly).
 	for (const auto& s : huntScripts_) {
 		if (s.id == bot.huntScriptId) {
-			if (botQuestFightsBlockersOnly(&s)) return false;
+			if (botFightsBlockersOnly(bot, &s)) return false;
 			break;
 		}
 	}
@@ -3655,6 +3664,36 @@ void BotEngine::tickCorpseCensus(BotState& bot) {
 	}
 }
 
+// One action opens every corpse the bot may open on its own tile and the 8 around it, like the
+// quick loot of the official client and Game::playerLootAllCorpses. `first` is the one it waited for.
+void BotEngine::openNearbyCorpses(BotState& bot, const std::shared_ptr<Player>& player,
+	const std::shared_ptr<Container>& first, const Position& firstPos) {
+	std::vector<std::pair<std::shared_ptr<Container>, Position>> corpses { { first, firstPos } };
+	const Position& me = bot.currentPos;
+	for (int32_t dx = -1; dx <= 1; dx++) {
+		for (int32_t dy = -1; dy <= 1; dy++) {
+			const Position pos(static_cast<uint16_t>(me.x + dx), static_cast<uint16_t>(me.y + dy), me.z);
+			const auto& tile = g_game().map.getTile(pos);
+			const auto* items = tile ? tile->getItemList() : nullptr;
+			if (!items) continue;
+			for (const auto& item : *items) {
+				const auto& corpse = item ? item->getContainer() : nullptr;
+				if (corpse && corpse != first && corpses.size() < LOOT_NEARBY_MAX && botMayOpenCorpse(bot, player, corpse)) {
+					corpses.emplace_back(corpse, pos);
+				}
+			}
+		}
+	}
+	for (const auto& [corpse, pos] : corpses) {
+		openCorpse(bot, corpse, pos, "adj");
+	}
+	s_lootStats.adjSweeps++;
+	s_lootStats.adjSweepMax = std::max<uint64_t>(s_lootStats.adjSweepMax, corpses.size());
+	if (corpses.size() > 1) {
+		botlog::debug("[LOOT_NEARBY] bot='{}' corpses={} at ({},{},{})", bot.name, corpses.size(), me.x, me.y, me.z);
+	}
+}
+
 bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
 	const auto& player = bot.getPlayer();
 	if (!lootGatePasses(bot, player)) return false;
@@ -3671,7 +3710,7 @@ bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
 			// Still waiting: HOLD the tick. Returning false here is what let the patrol
 			// walk the bot away mid-pause.
 			if (now < run.adjOpenAtMs) return true;
-			openCorpse(bot, pending, run.adjPendingPos, "adj");
+			openNearbyCorpses(bot, player, pending, run.adjPendingPos);
 			run.adjPending.reset();
 			return true;
 		}

@@ -97,6 +97,15 @@ static std::string journeyPausedNote(const BotState& bot) {
 		at != s_travelArriveTarget.end() ? at->second : std::string("LOST"));
 }
 
+// "45s", "7m 05s", "1h 12m"
+static std::string statusTime(int64_t ms) {
+	const int64_t s = std::max<int64_t>(0, ms) / 1000;
+	if (s < 60) {
+		return fmt::format("{}s", s);
+	}
+	return s < 3600 ? fmt::format("{}m {:02}s", s / 60, s % 60) : fmt::format("{}h {:02}m", s / 3600, s % 3600 / 60);
+}
+
 std::string BotEngine::buildStatusDetail(BotState& bot) {
 	auto now = OTSYS_TIME();
 
@@ -202,7 +211,7 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 			int32_t idleElapsed = static_cast<int32_t>((now - s_idleStartTime[bot.guid]) / 1000);
 			if (bot.nextRerollTime > 0 && now < bot.nextRerollTime) {
 				int32_t rerollIn = static_cast<int32_t>((bot.nextRerollTime - now) / 1000);
-				return fmt::format("IDLE in {} -- {}s idle, reroll in {}s{}", town, idleElapsed, rerollIn, pauseAnnotation);
+				return fmt::format("IDLE in {} -- {}s idle, next activity in {}{}", town, idleElapsed, statusTime(rerollIn * 1000LL), pauseAnnotation);
 			}
 			return fmt::format("IDLE in {} -- {}s idle{}", town, idleElapsed, pauseAnnotation);
 		}
@@ -214,13 +223,16 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 			// nothing. Name the activity that is actually running; the POI type stays the answer
 			// when there is one.
 			std::string poiStr;
+			int64_t until = bot.dwellUntil; // When this activity ends, from whoever owns its clock
 			if (bot.currentPOI) {
 				poiStr = poiTypeName(bot.currentPOI->type);
 			} else if (auto fit = s_fishing.find(bot.guid); fit != s_fishing.end()) {
 				poiStr = fit->second.phase == FishPhase::FISHING ? "fishing"
 					: (fit->second.phase == FishPhase::RETURNING ? "fishing (heading home)" : "fishing (on the way)");
-			} else if (isIceFishing(bot.guid)) {
+				until = fit->second.phase == FishPhase::FISHING ? fit->second.until : 0;
+			} else if (const auto iit = iceFishing_.find(bot.guid); iit != iceFishing_.end()) {
 				poiStr = "ice fishing";
+				until = iit->second.untilClosed ? 0 : iit->second.endsAtMs;
 			} else if (auto hit = s_houseRuns.find(bot.guid); hit != s_houseRuns.end()) {
 				switch (hit->second.mode) {
 					case HouseMode::HIRELING:
@@ -231,14 +243,22 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 					case HouseMode::LOCKER: poiStr = "house (locker)"; break;
 					default:                poiStr = "house (idle)"; break;
 				}
+				until = hit->second.until;
 			} else if (bot.hasDepotTarget) {
 				poiStr = "depot locker";
 			} else {
 				poiStr = "unknown";
 			}
-			if (bot.dwellUntil > 0 && now < bot.dwellUntil) {
-				int32_t remaining = static_cast<int32_t>((bot.dwellUntil - now) / 1000);
-				return fmt::format("DWELLING at {} -- {}s remaining{}", poiStr, remaining, pauseAnnotation);
+			if (until <= now) {
+				if (const auto lk = s_depotLockerRerollTime.find(bot.guid); lk != s_depotLockerRerollTime.end()) {
+					until = lk->second;
+				}
+			}
+			if (until <= now) {
+				until = bot.nextRerollTime;
+			}
+			if (until > now) {
+				return fmt::format("DWELLING at {} -- {} left{}", poiStr, statusTime(until - now), pauseAnnotation);
 			}
 			return fmt::format("DWELLING at {}{}", poiStr, pauseAnnotation);
 		}
@@ -261,15 +281,16 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 					default: break;
 				}
 			}
-			// Time tracking: elapsed / max hunt duration
+			// How long until the bot goes home and chooses its next activity.
 			std::string timeStr;
 			if (bot.huntStartTime > 0) {
-				int32_t elapsed = static_cast<int32_t>((now - bot.huntStartTime) / 1000);
-				if (bot.huntEndTime > bot.huntStartTime) {
-					int32_t maxDur = static_cast<int32_t>((bot.huntEndTime - bot.huntStartTime) / 1000);
-					timeStr = fmt::format(" ({}s / {}s)", elapsed, maxDur);
-				} else {
-					timeStr = fmt::format(" ({}s elapsed)", elapsed);
+				timeStr = fmt::format(", hunting for {}", statusTime(now - bot.huntStartTime));
+				if (bot.huntPhase == HuntPhase::LEAVING || bot.huntPhase == HuntPhase::RESUPPLYING) {
+					timeStr += bot.huntPhase == HuntPhase::LEAVING ? ", going home" : ", restocking before the next activity";
+				} else if (bot.huntEndTime > now) {
+					timeStr += fmt::format(", {} left", statusTime(bot.huntEndTime - now));
+				} else if (bot.huntEndTime > 0) {
+					timeStr += fmt::format(", time is up since {}: finishing the round, then home", statusTime(now - bot.huntEndTime));
 				}
 			}
 			// BOT_LURE_KITE: the heartbeat grid is the primary debug surface for these two,
@@ -343,10 +364,17 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 			}
 			auto bp = bot.getPlayer();
 			auto target = bp ? bp->getAttackedCreature() : nullptr;
-			if (target) {
-				return fmt::format("PARTY — following {}, target={} ({}s elapsed)", leaderName, target->getName(), partyElapsed);
+			// The leader's clock ends a party hunt.
+			std::string leftStr;
+			if (const auto lit = s_partyHuntLeaderGuid.find(bot.partyHuntId); bot.partyHuntId > 0 && lit != s_partyHuntLeaderGuid.end()) {
+				const auto idx = guidToIndex_.find(lit->second);
+				const auto* leader = idx != guidToIndex_.end() ? &bots_[idx->second] : nullptr;
+				const int64_t end = leader ? leader->huntEndTime : 0;
+				const bool goingHome = leader && (leader->huntPhase == HuntPhase::LEAVING || leader->huntPhase == HuntPhase::RESUPPLYING);
+				leftStr = goingHome ? ", going home" : end > now ? fmt::format(", {} left", statusTime(end - now)) : (end > 0 ? ", time is up: finishing the round, then home" : "");
 			}
-			return fmt::format("PARTY — following {} ({}s elapsed)", leaderName, partyElapsed);
+			return fmt::format("PARTY — following {}{} (for {}{})", leaderName, target ? ", target=" + target->getName() : "",
+				statusTime(partyElapsed * 1000LL), leftStr);
 		}
 		default:
 			return std::string(botStateName(bot.state));

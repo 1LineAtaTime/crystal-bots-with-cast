@@ -600,7 +600,10 @@ std::shared_ptr<Tile> Map::canWalkTo(const std::shared_ptr<Creature> &creature, 
 			if (!tile || !tile->getHouse() || !tile->hasFlag(TILESTATE_BLOCKSOLID)) {
 				flags |= FLAG_IGNOREBLOCKITEM;
 			}
-			if (tile && tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+			// Not for a taken tile without walk stack (in front of a depot locker). The step onto it is
+			// refused in a PZ too, so the bot has to choose another one.
+			const auto &ground = tile ? tile->getGround() : nullptr;
+			if (tile && tile->hasFlag(TILESTATE_PROTECTIONZONE) && (!ground || ground->hasWalkStack())) {
 				flags |= FLAG_IGNOREBLOCKCREATURE;
 			} else if (const CreatureVector* creatures = tile ? tile->getCreatures() : nullptr; creatures && !creatures->empty()) {
 				// A creature blocks the plan exactly when the server would refuse the step for good

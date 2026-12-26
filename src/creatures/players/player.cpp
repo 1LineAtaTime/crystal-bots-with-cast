@@ -1496,15 +1496,17 @@ WalkthroughRule Player::walkthroughRule(const std::shared_ptr<Creature> &creatur
 	}
 
 	if (player) {
-		// Bot players in the same party can always walk through each other
+		const auto &playerTile = player->getTile();
+		// Bot players in the same party can always walk through each other, but a tile without walk stack
+		// (in front of a depot locker) holds one player, whoever it is.
 		if (isBotPlayer() && player->isBotPlayer()) {
 			auto myParty = getParty();
 			if (myParty && myParty == player->getParty()) {
-				return WalkthroughRule::YES;
+				const auto &partyTileGround = playerTile ? playerTile->getGround() : nullptr;
+				return !partyTileGround || partyTileGround->hasWalkStack() ? WalkthroughRule::YES : WalkthroughRule::NO;
 			}
 		}
 
-		const auto &playerTile = player->getTile();
 		// TinRulera: active PvP opponents block each other.
 		if (g_game().isExpertPvp()) {
 			// A bot goes around a tank instead of into him: contact would open a fight

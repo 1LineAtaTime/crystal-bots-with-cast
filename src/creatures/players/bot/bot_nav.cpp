@@ -2302,6 +2302,33 @@ const char* BotEngine::walkthroughWhy(const std::shared_ptr<Player>& self, const
 	return "optional";
 }
 
+bool BotEngine::isTakenSingleTile(const Position& pos, const std::shared_ptr<Player>& self) {
+	const auto tile = g_game().map.getTile(pos);
+	const auto& ground = tile ? tile->getGround() : nullptr;
+	const CreatureVector* cs = ground && !ground->hasWalkStack() ? tile->getCreatures() : nullptr;
+	return cs && std::ranges::any_of(*cs, [&self](const auto& c) { return c && c != self && !c->isInGhostMode(); });
+}
+
+std::string BotEngine::sharedDepotTiles60s() {
+	uint32_t bots = 0, shared = 0;
+	std::string who;
+	for (const auto& bot : bots_) {
+		const auto player = bot.active && !bot.hibernated ? bot.getPlayer() : nullptr;
+		const auto tile = player && !player->isRemoved() ? player->getTile() : nullptr;
+		const auto& ground = tile ? tile->getGround() : nullptr;
+		if (!ground || ground->hasWalkStack()) {
+			continue;
+		}
+		bots++;
+		if (isTakenSingleTile(tile->getPosition(), player)) {
+			shared++;
+			const auto& pos = tile->getPosition();
+			who += fmt::format(" '{}'@{},{},{}", bot.name, pos.x, pos.y, pos.z);
+		}
+	}
+	return fmt::format("[DEPOT_SHARE] 60s bots={} shared={}{}", bots, shared, who);
+}
+
 // [WALKTHROUGH]: a bot that just stepped onto a tile somebody else stands on went through him (the server let it:
 // Tile::queryAdd -> canWalkthrough). Counted per rule; at most 20 event lines a minute.
 void BotEngine::noteWalkthroughStep(BotState& bot, const std::shared_ptr<Player>& player) {

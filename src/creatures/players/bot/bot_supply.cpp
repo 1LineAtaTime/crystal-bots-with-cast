@@ -1389,10 +1389,15 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 	// may re-cast a buff it already has (addCondition refreshes in place, it does not stack) or
 	// cure a condition it does not have (a dispel with nothing to dispel is a no-op).
 	const int32_t level = player->getLevel();
+	const bool inFight = isInFight(bot, player);
 	std::vector<const SupportSpell*> eligible;
 	eligible.reserve(pool.size());
 	for (const auto& ss : pool) {
 		if (level < static_cast<int32_t>(ss.level)) {
+			continue;
+		}
+		// In a fight the shield is kept for when it saves the bot.
+		if (inFight && ss.words == "utamo vita" && !mageShieldHelps(player)) {
 			continue;
 		}
 		const auto& spell = g_spells().getInstantSpell(ss.words);
@@ -1424,6 +1429,10 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 	}
 	player->saySpell(TALKTYPE_SAY, words, false);
 	castLog(bot, "SUPPORT: " + words);
+	if (words == "utamo vita") {
+		botlog::debug("[UTAMO_VITA] bot='{}' why=ambient fight={} hp={}/{} mana={}/{}", bot.name, inFight ? 1 : 0, player->getHealth(),
+			player->getMaxHealth(), player->getMana(), player->getMaxMana());
+	}
 	// state is logged on purpose: acceptance is "lines appear for TRAVELING/IDLE/DWELLING and
 	// NEVER for HUNTING/PARTY", which has to be checkable from journalctl alone.
 	botlog::debug("[BotSupport] guid={} name='{}' cast '{}' state={} eligible={}/{} forced={}",

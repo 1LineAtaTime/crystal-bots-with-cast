@@ -792,6 +792,17 @@ hibernated bot is credited the mana it would have regenerated unseen (full after
 `botWakeManaFullSec`, 180 s). Journal: `[BOT_POTION]`, `[BOT_FLASK_DROP]` (cast-watched or
 verbose bots, all with `botPotionLogAll`). `botManaPotionEnable=false` restores the old refills.
 
+**Energy shield** (`utamo vita`, sorcerers and druids) -- in a fight, hunting or PvP, a bot casts it only at
+**50 % health or less and more than 40 % mana**: the shield pays every hit with mana, so with little mana left it
+would only cost the bot its last healing spells. Outside a fight it is one of the ambient self-casts, like haste or
+light. Journal (debug): `[UTAMO_VITA] bot= why= fight=0|1 hp= mana=`; a `fight=1` line outside those two limits is a
+bug.
+
+**Loot nearby** -- one loot action opens the corpse the bot waited for and every other corpse it may open on
+the 9 tiles around it, at most 30 (`LOOT_NEARBY_MAX`): the "loot nearby corpses" of the official client, which players
+here have through `Game::playerLootAllCorpses`. Journal (debug): `[LOOT_NEARBY] bot= corpses=`; `/cavebot lootstats`
+shows `sweeps=` and `mostAtOnce=`.
+
 **Exiva chase** (every PK, not only raids) — once the target is off screen the bot
 stops reading its position: it casts the real `exiva "name"`, turns the bearing into a direction
 and walks 4–10 steps (a couple more legs on the same bearing while the 12 s per-bot cooldown
@@ -1028,6 +1039,12 @@ Off = exactly.
 `[EVENT] cal skip ... why=blocked` is a give-up after the bounded wait. Test lane:
 the test harness (a red-fist GM in the cauldron passage, then a normal player);
 `bewitched_push.steps` (two red-fist players on both tiles next to the cauldron edge, back on them every 30 s).
+
+**Depot tiles hold one person**. A tile in front of a locker lets nobody in while a player or a bot stands on it,
+also where people walk through each other: tile.cpp refuses a player there, and `Player::walkthroughRule` /
+`Map::canWalkTo` give a bot the same answer, so it plans to another locker (up to 5) or waits. Teleports, wakes and log-ins look
+for a free tile (`isTakenSingleTile`). Acceptance, every minute: `[DEPOT_SHARE] 60s bots= shared=0`; any other number
+names the bots.
 
 ### 5x. Spell coverage
 
@@ -1577,6 +1594,15 @@ usually expires mid-lure. Ending the hunt there would send the bot down its
 authored return leg dragging a pack it will never target (the attack-all rule is
 patrol-only). So the clock is held until the pack is down, bounded by
 `botLureMaxMs`, skipped near the absolute safety ceiling.
+
+**Overtime.** Outside a lure the hunt ends when the clock is up *and* the lap is closed. In a dense
+spawn the lap never closed: fights, lures and kites held the bot at the same waypoints for up to 90 minutes.
+So once the time is up there is no new lure or kite, and after 3 minutes (`HUNT_OVERTIME_FIGHT_MS`) a bot with 70 %
+health or more fights only what blocks its way, like a quest; below that it defends itself. The hunt is aborted
+(`reason=overtime`) when no waypoint was reached for 4 minutes (`HUNT_OVERTIME_STUCK_MS`; the longest lap has 2600
+tiles, so a fixed time does not do), at the latest after 25 (`HUNT_OVERTIME_MAX_MS`). `hunt ended (... over=Ns ...)`
+says how long it was over; acceptance: a few aborts at most, all of them on one script = its data. The status text says what is left: `hunting for 25m 10s, 4m 05s left`, or `time is up since 40s:
+finishing the round, then home`.
 
 Inspect with `/cavebot <bot> lure`; force it on one bot with
 `/cavebot <bot> lure <n>` (`off` to clear). The heartbeat line shows

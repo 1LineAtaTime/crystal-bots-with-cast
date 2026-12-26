@@ -5703,6 +5703,7 @@ void BotEngine::tick() {
 					by += fmt::format(" {}={}", k, v);
 				}
 				botlog::debug("{}", houseExitSummary60s()); // always logged (zeros included)
+				botlog::debug("{}", sharedDepotTiles60s());
 				botlog::debug("[WALKTHROUGH] 60s steps={} bots={} probeSkips={} total={} expertPvp={}{}", s_wt60sSteps, s_wt60sBots.size(),
 					s_wt60sProbeSkips, s_wtTotalSteps, g_game().isExpertPvp() ? 1 : 0, by);
 				botlog::debug("[CROWD] 60s waits={} clear={} timeout={} yield={} repick={} giveupUnreachable={} giveupBlocked={} waitMsAvg={} waitMsMax={} "
@@ -7737,7 +7738,7 @@ void BotEngine::doIdle(BotState& bot) {
 		} else {
 			GoToDirectFirstScope directFirst; // #119: depot walk -- opt in
 			if (!goTo(bot, bot.idleDepotTarget, 1)) {
-				bot.hasDepotTarget = false; // Can't reach — give up
+				s_depotWalkRetries[bot.guid] += 2; // taken or out of reach: soon another locker
 			}
 		}
 		return;
@@ -8417,7 +8418,7 @@ void BotEngine::doDwelling(BotState& bot) {
 			// Walk to tile adjacent to locker (maxDist=1 means stop adjacent)
 			GoToDirectFirstScope directFirst; // #119: depot walk -- opt in
 			if (!goTo(bot, bot.idleDepotTarget, 1)) {
-				bot.hasDepotTarget = false; // Can't reach — give up
+				s_depotWalkRetries[bot.guid] += 2; // taken or out of reach: soon another locker
 			}
 		}
 		return;

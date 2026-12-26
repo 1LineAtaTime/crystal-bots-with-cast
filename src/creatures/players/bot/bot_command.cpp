@@ -1948,7 +1948,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			"[LOOT] opened={} (adj={} walk={} public={})\n"
 			"[LOOT] census={} claimed={} walkArrived={} walkFail={} blacklisted={}\n"
 			"[LOOT] guardSuppressed={} runsStarted={} walkDropped={}\n"
-			"[LOOT] adjArmed={} adjCancelled={}\n"
+			"[LOOT] adjArmed={} adjCancelled={} sweeps={} mostAtOnce={}\n"
 			"[LOOT] live: runs={} states={} claimed={} blocked={}",
 			lootCfg_.enable ? "true" : "false", lootCfg_.walk ? "true" : "false",
 			lootCfg_.publicCleanup ? "true" : "false", lootCfg_.radius,
@@ -1957,7 +1957,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			s_lootStats.censusPasses, s_lootStats.claimed, s_lootStats.walkArrived,
 			s_lootStats.walkFail, s_lootStats.blacklisted,
 			s_lootStats.guardSuppressed, s_lootStats.runsStarted, s_lootStats.walkDropped,
-			s_lootStats.adjArmed, s_lootStats.adjCancelled,
+			s_lootStats.adjArmed, s_lootStats.adjCancelled, s_lootStats.adjSweeps, s_lootStats.adjSweepMax,
 			liveRuns, s_lootRun.size(), claimedNow, blockedNow);
 	}
 
