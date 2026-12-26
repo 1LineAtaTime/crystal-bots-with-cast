@@ -5940,7 +5940,7 @@ void ProtocolGame::sendCyclopediaCharacterOffenceStats() {
 			msg.addByte(0x00);
 			msg.addByte(0x00);
 		} else if (it.weaponType == WEAPON_DISTANCE || it.weaponType == WEAPON_AMMO || it.weaponType == WEAPON_MISSILE) {
-			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack());
+			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack()) + player->getEquippedWeaponProficiency().attack;
 			int32_t elementalAttack = 0;
 			if (it.abilities && it.abilities->elementType != COMBAT_NONE) {
 				elementalAttack = std::max<int32_t>(0, it.abilities->elementDamage);
@@ -5986,7 +5986,7 @@ void ProtocolGame::sendCyclopediaCharacterOffenceStats() {
 				msg.addDouble(distanceAccuracy[i] / 100.);
 			}
 		} else {
-			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack());
+			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack()) + player->getEquippedWeaponProficiency().attack;
 			int32_t elementalAttack = 0;
 			if (it.abilities && it.abilities->elementType != COMBAT_NONE) {
 				elementalAttack = std::max<int32_t>(0, it.abilities->elementDamage);
@@ -10404,7 +10404,7 @@ void ProtocolGame::AddPlayerSkills(NetworkMessage &msg) {
 			msg.addDouble(0.0);
 			msg.addByte(0x00);
 		} else if (it.weaponType == WEAPON_DISTANCE || it.weaponType == WEAPON_AMMO || it.weaponType == WEAPON_MISSILE) {
-			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack());
+			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack()) + player->getEquippedWeaponProficiency().attack;
 			int32_t elementalAttack = 0;
 			if (it.abilities && it.abilities->elementType != COMBAT_NONE) {
 				elementalAttack = std::max<int32_t>(0, it.abilities->elementDamage);
@@ -10435,7 +10435,7 @@ void ProtocolGame::AddPlayerSkills(NetworkMessage &msg) {
 				handleImbuementDamage(msg, player);
 			}
 		} else {
-			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack());
+			int32_t physicalAttack = std::max<int32_t>(0, weapon->getAttack()) + player->getEquippedWeaponProficiency().attack;
 			int32_t elementalAttack = 0;
 			if (it.abilities && it.abilities->elementType != COMBAT_NONE) {
 				elementalAttack = std::max<int32_t>(0, it.abilities->elementDamage);
