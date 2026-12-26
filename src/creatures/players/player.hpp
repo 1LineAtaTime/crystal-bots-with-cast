@@ -1451,6 +1451,7 @@ public:
 	void updateImpactTracker(CombatType_t type, int32_t amount) const;
 
 	void updateInputAnalyzer(CombatType_t type, int32_t amount, const std::string &target) const;
+	void flushAnalyzerBuffers() const;
 
 	void markManagedItemActivity();
 	bool isManagedItemBatchActive() const;
@@ -2037,6 +2038,8 @@ private:
 	int64_t m_lastManagedItemActivity = 0;
 	bool m_batchInventoryUpdateScheduled = false;
 	mutable bool m_skillsDirty = false;
+	mutable std::map<CombatType_t, int32_t> m_impactTrackerBuffer;
+	mutable std::map<std::pair<CombatType_t, std::string>, int32_t> m_inputAnalyzerBuffer;
 	int64_t lastWalking = 0;
 	uint64_t asyncOngoingTasks = 0;
 

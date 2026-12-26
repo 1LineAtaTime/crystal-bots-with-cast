@@ -1876,18 +1876,35 @@ void Player::updateSupplyTracker(const std::shared_ptr<Item> &item) {
 	}
 }
 
+// The analyzers show totals, so hits are added up and sent once per think. Nothing is kept for a bot nobody watches.
 void Player::updateImpactTracker(CombatType_t type, int32_t amount) const {
-	if (client) {
-		client->sendUpdateImpactTracker(type, amount);
+	if (client || !castViewers.empty()) {
+		m_impactTrackerBuffer[type] += amount;
 	}
-	forwardToCastViewers([type, amount](ProtocolGame* v) { v->sendUpdateImpactTracker(type, amount); });
 }
 
 void Player::updateInputAnalyzer(CombatType_t type, int32_t amount, const std::string &target) const {
-	if (client) {
-		client->sendUpdateInputAnalyzer(type, amount, target);
+	if (client || !castViewers.empty()) {
+		m_inputAnalyzerBuffer[{ type, target }] += amount;
 	}
-	forwardToCastViewers([type, amount, target](ProtocolGame* v) { v->sendUpdateInputAnalyzer(type, amount, target); });
+}
+
+void Player::flushAnalyzerBuffers() const {
+	for (const auto &[type, amount] : m_impactTrackerBuffer) {
+		if (client) {
+			client->sendUpdateImpactTracker(type, amount);
+		}
+		forwardToCastViewers([type, amount](ProtocolGame* v) { v->sendUpdateImpactTracker(type, amount); });
+	}
+	m_impactTrackerBuffer.clear();
+
+	for (const auto &[key, amount] : m_inputAnalyzerBuffer) {
+		if (client) {
+			client->sendUpdateInputAnalyzer(key.first, amount, key.second);
+		}
+		forwardToCastViewers([&key, amount](ProtocolGame* v) { v->sendUpdateInputAnalyzer(key.first, amount, key.second); });
+	}
+	m_inputAnalyzerBuffer.clear();
 }
 
 void Player::markManagedItemActivity() {
@@ -9349,6 +9366,7 @@ void Player::onThink(uint32_t interval) {
 		if (m_skillsDirty) {
 			sendSkillsNow();
 		}
+		flushAnalyzerBuffers();
 		return;
 	}
 
@@ -9369,6 +9387,7 @@ void Player::onThink(uint32_t interval) {
 	if (m_skillsDirty) {
 		sendSkillsNow();
 	}
+	flushAnalyzerBuffers();
 
 	MessageBufferTicks += interval;
 	if (MessageBufferTicks >= 1500) {
