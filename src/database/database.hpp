@@ -309,15 +309,17 @@ public:
 	DBTransaction &operator=(const DBTransaction &&) = delete;
 
 	// For saves: everything the callback writes is kept, or nothing. The callback runs again from the start
-	// when the server undid the transaction (deadlock, lost connection), so it must be repeatable.
+	// when the server undid the transaction (deadlock, lost connection) or a row stayed locked, so it must be
+	// repeatable. A locked row costs 50 seconds each time: no new try after a minute.
 	template <typename Func>
 	static bool executeWithinTransaction(const Func &toBeExecuted) {
 		constexpr int maxTries = 10;
+		const auto lastStart = std::chrono::steady_clock::now() + std::chrono::minutes(1);
 		for (int tries = 1;; ++tries) {
 			if (executeWithinTransactionRollbackOnFailure(toBeExecuted)) {
 				return true;
 			}
-			if (!Database::tls_transactionLost || tries == maxTries) {
+			if (!Database::tls_transactionLost || tries == maxTries || std::chrono::steady_clock::now() > lastStart) {
 				return false;
 			}
 			g_logger().warn("[{}] The database undid the transaction, running it again ({}/{})", __FUNCTION__, tries + 1, maxTries);

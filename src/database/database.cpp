@@ -375,7 +375,7 @@ bool Database::failTransaction(DBConnection* conn) {
 	}
 
 	const unsigned int error = mysql_errno(conn->handle);
-	if (error == 1213 /*ER_LOCK_DEADLOCK*/ || isRecoverableError(error)) {
+	if (error == 1213 /*ER_LOCK_DEADLOCK*/ || error == 1205 /*ER_LOCK_WAIT_TIMEOUT*/ || isRecoverableError(error)) {
 		conn->transactionLost = true;
 		tls_transactionLost = true;
 	}
