@@ -313,8 +313,21 @@ void Player::addConditionSuppressions(const std::array<ConditionType_t, Conditio
 	}
 }
 
-void Player::removeConditionSuppressions() {
+void Player::removeConditionSuppressions(const std::shared_ptr<Item> &removedItem) {
 	m_conditionSuppressions.reset();
+
+	// Other worn items can suppress conditions too; the removed one can still be in its slot here.
+	for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
+		const auto &item = inventory[slot];
+		if (!item || item == removedItem || !isItemAbilityEnabled(static_cast<Slots_t>(slot))) {
+			continue;
+		}
+
+		const ItemType &itemType = Item::items[item->getID()];
+		if (itemType.abilities) {
+			addConditionSuppressions(itemType.abilities->conditionSuppressions);
+		}
+	}
 }
 
 std::shared_ptr<Item> Player::getWeapon(Slots_t slot, bool ignoreAmmo) const {

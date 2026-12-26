@@ -785,7 +785,7 @@ uint32_t MoveEvent::DeEquipItem(const std::shared_ptr<MoveEvent> &, const std::s
 		g_game().changePlayerSpeed(player, -item->getSpeed());
 	}
 
-	player->removeConditionSuppressions();
+	player->removeConditionSuppressions(item);
 	player->sendIcons();
 
 	if (it.transformDeEquipTo != 0) {
