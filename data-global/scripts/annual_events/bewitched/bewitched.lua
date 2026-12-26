@@ -339,6 +339,8 @@ local function phaseAt(now)
 	if not win or not win.startTs or win.startTs == 0 then
 		return 1
 	end
+	-- the event is still on in its very last second: that belongs to the last phase
+	now = math.min(now, win.endTs - 1)
 	return math.max(1, math.floor((now - win.startTs) / PHASE_SECS) + 1)
 end
 
