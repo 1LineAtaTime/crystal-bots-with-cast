@@ -515,6 +515,46 @@ purgePass:interval(60000) -- 60s poll; actual firing gated by purgeNextFireAt
 purgePass:register()
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- NEW DATES AT THE START: a server that was off for days or months
+-- ─────────────────────────────────────────────────────────────────────────────
+-- The bots list and renew their offers only while the server runs. After a long pause (or with the
+-- offers of the database seed) the whole book is past the purge age, and past 30 days the core's
+-- own expiry (IOMarket::checkExpiredOffers) gives every offer back at the start: it loads the bot,
+-- creates the items, saves the bot, 20,000 times on the game thread. So before that check runs, the
+-- old offers get dates spread over the last 6 days, as if the bots had renewed them in
+-- the meantime. This file is loaded before the check; one UPDATE, once per server start (the global
+-- keeps a script reload from doing it again while players have the market open).
+--
+-- Telemetry: [MARKET_DATES] renewed= ms=.
+local DATES_KEEP_SHARE = 6 / 7 -- new dates stay below the age limit, so nothing is purged right after
+
+if not BOT_MARKET_DATES_RENEWED and PASSES_ENABLED and not (BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE) then
+	BOT_MARKET_DATES_RENEWED = true
+	local t0, now = Game.monotonicMs and Game.monotonicMs() or 0, os.time()
+	-- An owner can make offers expire sooner than the purge does (marketOfferDuration).
+	local maxAge = PURGE_MAX_AGE_SECS
+	local duration = configKeys.MARKET_OFFER_DURATION and configManager.getNumber(configKeys.MARKET_OFFER_DURATION) or 0
+	if duration > 0 and duration < maxAge then
+		maxAge = duration
+	end
+	-- Dates in the future come from a wrong clock; left alone they would never be purged.
+	local old = string.format("`player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d) AND (`created` < %d OR `created` > %d)%s",
+		BotMarket and BotMarket.BOT_ACCOUNT_ID or 65000, now - maxAge, now, BotWorldSql and BotWorldSql() or "")
+	local resultId = db.storeQuery("SELECT COUNT(*) AS `n` FROM `market_offers` WHERE " .. old)
+	local n = resultId and Result.getNumber(resultId, "n") or 0
+	if resultId then
+		Result.free(resultId)
+	end
+	local ok = resultId and (n == 0 or db.query(string.format("UPDATE `market_offers` SET `created` = %d - FLOOR(RAND() * %d) WHERE %s", now, math.floor(maxAge * DATES_KEEP_SHARE), old)))
+	local ms = (Game.monotonicMs and Game.monotonicMs() or 0) - t0
+	if ok then
+		logger.info(string.format("[MARKET_DATES] renewed=%d ms=%d", n, ms))
+	else
+		logger.warn(string.format("[MARKET_DATES] FAILED old=%d ms=%d: the core gives expired bot offers back one by one", n, ms))
+	end
+end
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- DEPTH REFRESH: reconcile the per-(item, side) ledger with the DB
 -- ─────────────────────────────────────────────────────────────────────────────
 -- The seller pass keeps the ledger current optimistically as it creates offers, but only the DB

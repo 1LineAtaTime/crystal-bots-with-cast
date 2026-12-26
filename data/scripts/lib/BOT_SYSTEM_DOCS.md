@@ -2151,6 +2151,10 @@ gold-NPC shop items, currency-aware):
 - They **create auctions and bids**, **cancel** stale ones, and **accept**
   matching offers, at realistic prices.
 - Funded from a bot bank pool so offers are real and fillable by players.
+- **New dates at the start.** Bots renew offers only while the server runs. At every start, before the
+  core's expiry check, bot offers older than the 7-day purge age get dates spread over the last 6 days
+  (one UPDATE). A server that was off for months, or a database seed with old offers, starts with a full
+  market, and the core does not give 20,000 expired offers back one by one. `[MARKET_DATES] renewed= ms=`.
 - **Market fill (AHBot-style floor).** A fresh DB (local/portable launcher, new test server)
   does not start empty: at boot (+90 s) and every 30 min `BotMarketFill`
   (`globalevents/bot_market.lua`) counts the bots' live offers (younger than the 7-day purge age).
