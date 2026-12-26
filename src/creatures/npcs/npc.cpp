@@ -587,7 +587,7 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 		}
 
 		player->executeBatchInventoryUpdate();
-		player->openPlayerContainers();
+		player->onSendContainer(container);
 	}
 }
 
