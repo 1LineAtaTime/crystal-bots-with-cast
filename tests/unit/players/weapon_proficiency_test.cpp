@@ -52,6 +52,25 @@ suite<"weapon_proficiency"> weaponProficiencyTest = [] {
 		expect(!Proficiencies::hasPerkSlot(tree, 1, 0));
 	};
 
+	test("influenced creatures give 10% more per stack") = [] {
+		// Stacks 0-5, then fiendish
+		static constexpr uint32_t table[6][7] = {
+			{ 1, 1, 1, 1, 1, 1, 2 },
+			{ 30, 33, 36, 39, 42, 45, 75 },
+			{ 70, 77, 84, 91, 98, 105, 175 },
+			{ 100, 110, 120, 130, 140, 150, 250 },
+			{ 165, 181, 198, 214, 230, 247, 412 },
+			{ 240, 264, 288, 312, 336, 360, 600 },
+		};
+		for (const auto &row : table) {
+			expect(eq(Proficiencies::applyForgeBonus(row[0], ForgeClassifications_t::FORGE_NORMAL_MONSTER, 0), row[0]));
+			for (uint16_t stack = 1; stack <= 5; ++stack) {
+				expect(eq(Proficiencies::applyForgeBonus(row[0], ForgeClassifications_t::FORGE_INFLUENCED_MONSTER, stack), row[stack]));
+			}
+			expect(eq(Proficiencies::applyForgeBonus(row[0], ForgeClassifications_t::FORGE_FIENDISH_MONSTER, 15), row[6]));
+		}
+	};
+
 	test("picked and shaped slots are found by level and position") = [] {
 		WeaponProficiencyData data;
 		data.activePerks = { { 1, 2 }, { 3, 1 } };

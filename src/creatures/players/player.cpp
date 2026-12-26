@@ -7051,7 +7051,7 @@ bool Player::onKilledMonster(const std::shared_ptr<Monster> &monster) {
 		addHuntingTaskKill(mType);
 		addBestiaryKill(mType);
 		addBosstiaryKill(mType);
-		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), false);
+		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), monster->getForgeStack(), false);
 
 		// Bots never use the task board (canary fork: on_kill_taskboard.lua bot guard).
 		if (!isBotPlayer()) {
@@ -7059,7 +7059,7 @@ bool Player::onKilledMonster(const std::shared_ptr<Monster> &monster) {
 			g_ioweeklytasks().onCreatureKill(getPlayer(), mType->info.raceid);
 		}
 	} else if (monster->getForgeStack() == 40) {
-		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), true);
+		addWeaponProficiencyExperience(mType, monster->getMonsterForgeClassification(), monster->getForgeStack(), true);
 	}
 
 	return false;
@@ -14122,7 +14122,7 @@ void Player::tryProcWeaponProficiencyHomingMissile(const std::shared_ptr<Creatur
 	}
 }
 
-void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &mType, const ForgeClassifications_t classification, const bool bossSoulpit) {
+void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &mType, const ForgeClassifications_t classification, const uint16_t forgeStack, const bool bossSoulpit) {
 	uint32_t addProficiencyExperience = 0;
 	const auto weaponProficiencyRate = std::max(0.0f, g_configManager().getFloat(RATE_WEAPON_PROFICIENCY));
 	if (bossSoulpit) {
@@ -14172,11 +14172,7 @@ void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &
 					break;
 			}
 
-			if (classification == ForgeClassifications_t::FORGE_INFLUENCED_MONSTER) {
-				addProficiencyExperience = static_cast<uint32_t>(addProficiencyExperience * 1.1);
-			} else if (classification == ForgeClassifications_t::FORGE_FIENDISH_MONSTER) {
-				addProficiencyExperience = static_cast<uint32_t>(addProficiencyExperience * 2.5);
-			}
+			addProficiencyExperience = Proficiencies::applyForgeBonus(addProficiencyExperience, classification, forgeStack);
 		}
 	}
 

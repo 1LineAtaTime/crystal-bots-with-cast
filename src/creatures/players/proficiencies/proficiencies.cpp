@@ -204,6 +204,16 @@ bool Proficiencies::hasPerkSlot(const WeaponProficiencyStruct &proficiency, uint
 		&& position > 0 && position <= proficiency.proficiencyDataLevel[level - 1].proficiencyDataPerks.size();
 }
 
+uint32_t Proficiencies::applyForgeBonus(uint32_t experience, ForgeClassifications_t classification, uint16_t forgeStack) {
+	if (classification == ForgeClassifications_t::FORGE_INFLUENCED_MONSTER) {
+		return static_cast<uint32_t>(experience * (1 + 0.1 * forgeStack));
+	}
+	if (classification == ForgeClassifications_t::FORGE_FIENDISH_MONSTER) {
+		return static_cast<uint32_t>(experience * 2.5);
+	}
+	return experience;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // 15.30 SHAPE catalogue helpers. Pure functions over WEAPON_PROFICIENCY_SHAPE_* that mirror the official client:
 // the index decoder (client FUN_140ef6410), the per-vocation option arrays and the rank curves (client FUN_140ef7de0).

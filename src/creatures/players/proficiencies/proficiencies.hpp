@@ -108,6 +108,8 @@ public:
 	static bool isMastered(uint8_t level, uint8_t treeLevels);
 	// Level and position are 1-based, like the stored perks.
 	static bool hasPerkSlot(const WeaponProficiencyStruct &proficiency, uint8_t level, uint8_t position);
+	// Influenced creatures give 10% more experience per stack, fiendish ones 150% more.
+	static uint32_t applyForgeBonus(uint32_t experience, ForgeClassifications_t classification, uint16_t forgeStack);
 
 	// 15.30 SHAPE catalogue helpers (pure functions over the constant tables, mirror the official client).
 	// cipVocation = Vocation_t client id (1 knight, 2 paladin, 3 sorcerer, 4 druid, 5 monk; promotions already folded).
