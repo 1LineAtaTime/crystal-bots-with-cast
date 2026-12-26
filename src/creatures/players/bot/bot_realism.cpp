@@ -225,7 +225,27 @@ ReturnValue BotEngine::botEngineTeleport(const char* site, const std::shared_ptr
 	}
 	tpWalk5m_.teleports++;
 	botDropWalkForTeleport(player);
-	const ReturnValue ret = g_game().internalTeleport(thing, dest, push, flags);
+	// A landing tile with room for one (a temple's arrival tile, the floor in front of a locker) that
+	// is taken: land beside it, as the server does with a player who logs in there. internalTeleport stacks.
+	Position to = dest;
+	if (isTakenSingleTile(dest, player)) {
+		const auto it = guidToIndex_.find(player->getGUID());
+		for (int32_t r = 1; it != guidToIndex_.end() && r <= 3 && to == dest; r++) {
+			for (int32_t i = 0; i < (2 * r + 1) * (2 * r + 1) && to == dest; i++) {
+				const int32_t dx = i % (2 * r + 1) - r;
+				const int32_t dy = i / (2 * r + 1) - r;
+				if (std::max(std::abs(dx), std::abs(dy)) != r) {
+					continue;
+				}
+				const Position p(static_cast<uint16_t>(dest.x + dx), static_cast<uint16_t>(dest.y + dy), dest.z);
+				const auto tile = g_game().map.getTile(p);
+				if (tile && tile->getCreatureCount() == 0 && !isUnsafeWakeTile(bots_[it->second], p) && g_game().isSightClear(dest, p, true)) {
+					to = p;
+				}
+			}
+		}
+	}
+	const ReturnValue ret = g_game().internalTeleport(thing, to, push, flags);
 	if (!player->listWalkDir.empty()) {
 		tpWalk5m_.residual++; // a MoveEvent of the landing tile queued a walk: worth a look, not dropped
 	}
