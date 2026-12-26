@@ -484,38 +484,19 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 		const auto preSize = container->size();
 		const uint64_t preTotal = totalPrice;
 
-		bool hasSellable = false;
+		// The same rules as onPlayerSellItem. Anything it refuses would fill the batch and stop the sale.
 		const auto &shopVector = getShopItemVector(player->getGUID());
-		for (ContainerIterator it = container->iterator(); it.hasNext(); it.advance()) {
-			const auto &item = *it;
-			if (!item) {
-				continue;
+		const auto isSellable = [&shopVector, &container](const std::shared_ptr<Item> &item) {
+			if (!item || item->getParent() != container || item->getTier() > 0 || item->hasImbuements() || !item->hasMarketAttributes()) {
+				return false;
 			}
-			uint32_t sellPriceCandidate = 0;
-			const ItemType &itemType = Item::items[item->getID()];
-			for (const ShopBlock &shopBlock : shopVector) {
-				if (itemType.id == shopBlock.itemId && shopBlock.itemSellPrice != 0) {
-					sellPriceCandidate = shopBlock.itemSellPrice;
-					break;
-				}
+			if (const auto &child = item->getContainer(); child && child->size() > 0) {
+				return false;
 			}
-			if (sellPriceCandidate == 0) {
-				continue;
-			}
-			if (item->getTier() > 0 || item->hasImbuements()) {
-				continue;
-			}
-			if (const auto &child = item->getContainer()) {
-				if (child->size() > 0) {
-					continue;
-				}
-			}
-			if (!item->hasMarketAttributes()) {
-				continue;
-			}
-			hasSellable = true;
-			break;
-		}
+			return std::ranges::any_of(shopVector, [&item](const ShopBlock &shopBlock) {
+				return item->getID() == shopBlock.itemId && shopBlock.itemSellPrice != 0;
+			});
+		};
 
 		phmap::flat_hash_map<uint16_t, uint16_t> toSell;
 		uint32_t MAX_BATCH_SIZE = 10;
@@ -524,7 +505,7 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 
 		for (ContainerIterator it = container->iterator(); it.hasNext() && !hasMore; it.advance()) {
 			const auto &item = *it;
-			if (!item) {
+			if (!isSellable(item)) {
 				continue;
 			}
 
@@ -580,7 +561,7 @@ void Npc::onPlayerSellAllLoot(uint32_t playerId, uint16_t itemId, bool ignore, u
 				if (preSize == 0) {
 					ss << "You have no items in your loot pouch.";
 					player->sendTextMessage(MESSAGE_FAILURE, ss.str());
-				} else if (!hasSellable) {
+				} else if (toSell.empty()) {
 					ss << "You have no sellable items in your loot pouch.";
 					player->sendTextMessage(MESSAGE_FAILURE, ss.str());
 				} else {
