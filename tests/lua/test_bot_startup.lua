@@ -42,6 +42,10 @@ local function startup(options)
 		end
 		return event
 	end
+	BotWorldSql = function() return "" end -- data/global.lua: no world filter without WORLD_ID
+	BotWorldGuidSql = BotWorldSql
+	BotWorldCol, BotWorldVal = BotWorldSql, BotWorldSql
+	BotPool = { reconcile = function() end }
 	Position = function(...) return { ... } end
 	db = {
 		query = function() return true end,
