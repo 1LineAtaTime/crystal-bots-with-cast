@@ -11419,6 +11419,38 @@ void Player::triggerTranscendence() {
 }
 
 // Forge system
+namespace {
+	// Gives back the items the forge has already removed when it stops half way.
+	class ForgeRefund {
+	public:
+		explicit ForgeRefund(std::shared_ptr<Player> owner) :
+			player(std::move(owner)) { }
+
+		~ForgeRefund() {
+			for (const auto &item : items) {
+				const auto &copy = item->clone();
+				if (!copy || g_game().internalPlayerAddItem(player, copy) != RETURNVALUE_NOERROR) {
+					g_logger().error("[ForgeRefund] Failed to give item {} (tier {}) back to player {}", item->getID(), item->getTier(), player->getName());
+				}
+			}
+		}
+
+		ForgeRefund(const ForgeRefund &) = delete;
+		ForgeRefund &operator=(const ForgeRefund &) = delete;
+
+		void add(const std::shared_ptr<Item> &item) {
+			items.emplace_back(item);
+		}
+		void clear() {
+			items.clear();
+		}
+
+	private:
+		std::shared_ptr<Player> player;
+		std::vector<std::shared_ptr<Item>> items;
+	};
+}
+
 void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint8_t tier, uint16_t secondItemId, bool success, bool reduceTierLoss, bool convergence, uint8_t bonus, uint8_t coreCount) {
 	if (getFreeBackpackSlots() == 0) {
 		sendCancelMessage(RETURNVALUE_NOTENOUGHROOM);
@@ -11474,9 +11506,14 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 			valid = firstItemId == secondItemId;
 		}
 
+		uint64_t price = 0;
 		if (valid) {
 			const auto* itemClassification = g_game().getItemsClassification(classification, false);
 			valid = itemClassification && itemClassification->tiers.contains(static_cast<uint8_t>(tier + 1));
+			if (valid) {
+				const auto &tierInfo = itemClassification->tiers.at(static_cast<uint8_t>(tier + 1));
+				price = convergence ? tierInfo.convergenceFusionPrice : tierInfo.regularPrice;
+			}
 		}
 
 		// Both items must exist before anything is removed, so a crafted request cannot destroy items.
@@ -11502,6 +11539,11 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 			sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 			return;
 		}
+
+		if (getMoney() + getBankBalance() < price) {
+			sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
+			return;
+		}
 	}
 
 	ForgeHistory history;
@@ -11510,6 +11552,7 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 	history.success = success;
 	history.tierLoss = reduceTierLoss;
 
+	ForgeRefund refund(getPlayer());
 	const auto &firstForgingItem = getForgeItemFromId(firstItemId, tier);
 	if (!firstForgingItem) {
 		g_logger().error("[Log 1] Player with name {} failed to fuse item with id {}", getName(), firstItemId);
@@ -11523,6 +11566,7 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 		return;
 	}
+	refund.add(firstForgingItem);
 	const auto &secondForgingItem = getForgeItemFromId(secondItemId, tier);
 	if (!secondForgingItem) {
 		g_logger().error("[Log 2] Player with name {} failed to fuse item with id {}", getName(), secondItemId);
@@ -11536,6 +11580,7 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 		return;
 	}
+	refund.add(secondForgingItem);
 
 	const auto &exaltationChest = Item::CreateItem(ITEM_EXALTATION_CHEST, 1);
 	if (!exaltationChest) {
@@ -11739,6 +11784,8 @@ void Player::forgeFuseItems(ForgeAction_t actionType, uint16_t firstItemId, uint
 		returnValue = RETURNVALUE_NOERROR;
 	}
 
+	refund.clear();
+
 	history.firstItemName = firstForgingItem->getName();
 	history.secondItemName = secondForgingItem->getName();
 	history.bonus = bonus;
@@ -11848,6 +11895,12 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 			return;
 		}
 	}
+	if (getMoney() + getBankBalance() < cost) {
+		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
+		return;
+	}
+
+	ForgeRefund refund(getPlayer());
 	auto returnValue = g_game().internalRemoveItem(donorItem, 1);
 	if (returnValue != RETURNVALUE_NOERROR) {
 		g_logger().error("[Log 1] Failed to remove transfer item {} from player with name {}", donorItemId, getName());
@@ -11855,6 +11908,8 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 		return;
 	}
+
+	refund.add(donorItem);
 
 	const auto &receiveItem = getForgeItemFromId(receiveItemId, 0);
 	if (!receiveItem) {
@@ -11869,6 +11924,7 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 		return;
 	}
+	refund.add(receiveItem);
 
 	const auto &exaltationChest = Item::CreateItem(ITEM_EXALTATION_CHEST, 1);
 	if (!exaltationChest) {
@@ -11906,7 +11962,7 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 		return;
 	}
 
-	if (!removeItemCountById(ITEM_FORGE_CORE, coresAmount)) {
+	if (coresAmount > 0 && !removeItemCountById(ITEM_FORGE_CORE, coresAmount)) {
 		g_logger().error("[{}] Failed to remove item 'id: {}, count: {}' from player {}", __FUNCTION__, fmt::underlying(ITEM_FORGE_CORE), 1, getName());
 		sendForgeError(RETURNVALUE_CONTACTADMINISTRATOR);
 		return;
@@ -11936,6 +11992,8 @@ void Player::forgeTransferItemTier(ForgeAction_t actionType, uint16_t donorItemI
 		sendTextMessage(MESSAGE_EVENT_ADVANCE, "You did not have enough room or capacity - your exaltation chest was dropped at your feet.");
 		returnValue = RETURNVALUE_NOERROR;
 	}
+
+	refund.clear();
 
 	history.firstItemName = Item::items[donorItemId].name;
 	history.secondItemName = newReceiveItem->getName();
