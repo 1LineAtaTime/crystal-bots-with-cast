@@ -89083,6 +89083,15 @@
 		<attribute key="attack" value="21" />
 		<attribute key="weight" value="80" />
 	</item>
+	<item id="53171" article="a" name="froststorm arrow">
+		<attribute key="primarytype" value="ammunition" />
+		<attribute key="weaponType" value="ammunition" />
+		<attribute key="ammotype" value="arrow" />
+		<attribute key="shootType" value="froststormarrow" />
+		<attribute key="maxhitchance" value="100" />
+		<attribute key="attack" value="21" />
+		<attribute key="weight" value="80" />
+	</item>
 	<item id="53172" article="a" name="thunderstorm arrow">
 		<attribute key="primarytype" value="ammunition" />
 		<attribute key="weaponType" value="ammunition" />
