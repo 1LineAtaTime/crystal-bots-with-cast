@@ -4304,6 +4304,7 @@ inline constexpr int64_t HUNT_OVERTIME_MAX_MS = 1500000;
 struct HuntOvertimeStep {
 	size_t waypoint = 0;
 	int64_t since = 0;
+	int64_t seen = 0; // last patrol tick: a fight or a flight in between does not count as stuck
 };
 inline std::unordered_map<uint32_t, HuntOvertimeStep> s_huntOvertimeStep; // guid -> last waypoint reached past the time
 

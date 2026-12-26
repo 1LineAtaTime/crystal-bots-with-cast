@@ -1961,8 +1961,11 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 		const int64_t now = OTSYS_TIME();
 		auto& step = s_huntOvertimeStep[bot.guid];
 		if (step.since < bot.huntEndTime || step.waypoint != bot.huntWaypointIdx) {
-			step = { bot.huntWaypointIdx, now };
+			step = { bot.huntWaypointIdx, now, now };
+		} else if (now - step.seen > 10000) {
+			step.since += now - step.seen;
 		}
+		step.seen = now;
 		if (now - step.since > HUNT_OVERTIME_STUCK_MS || over > HUNT_OVERTIME_MAX_MS) {
 			abortHunt(bot, "overtime");
 			return;
