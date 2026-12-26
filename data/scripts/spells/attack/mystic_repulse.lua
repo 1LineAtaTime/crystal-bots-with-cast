@@ -66,7 +66,7 @@ spell:range(7)
 spell:needTarget(true)
 spell:blockWalls(true)
 spell:needWeapon(false)
-spell:cooldown(12 * 1000) -- Vocation Adjustment: -> 12s
+spell:cooldown(8 * 1000)
 spell:groupCooldown(2 * 1000)
 spell:vocation("monk;true", "exalted monk;true")
 spell:register()

@@ -80,7 +80,7 @@ spell:needPosition(true) -- cast at the clicked tile (cursor/crosshair); var is 
 spell:blockWalls(true)
 spell:needWeapon(false)
 spell:needLearn(false)
-spell:cooldown(12 * 1000)
+spell:cooldown(8 * 1000)
 spell:groupCooldown(2 * 1000)
 spell:vocation("monk;true", "exalted monk;true")
 spell:register()
