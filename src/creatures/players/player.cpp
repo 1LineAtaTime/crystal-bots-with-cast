@@ -3262,11 +3262,9 @@ bool Player::closeShopWindow() {
 }
 
 void Player::onWalk(Direction &dir) {
-	if (hasCondition(CONDITION_PARALYZE)) {
-		uint32_t delay = g_configManager().getNumber(PARALYZE_DELAY_INTERVAL);
+	if (const auto delay = g_configManager().getNumber(PARALYZE_DELAY_INTERVAL); delay > 0 && hasCondition(CONDITION_PARALYZE)) {
 		setNextAction(OTSYS_TIME() + delay);
 		lastWalking = OTSYS_TIME() + delay;
-		return;
 	}
 
 	if (hasCondition(CONDITION_FEARED)) {
