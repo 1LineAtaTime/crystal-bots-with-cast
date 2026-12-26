@@ -626,6 +626,7 @@ private:
 	friend class PlayerAttachedEffects;
 
 	std::unordered_set<uint32_t> knownCreatureSet;
+	std::optional<std::pair<uint8_t, uint8_t>> lastRestingStatus; // protection zone, reward streak
 	std::shared_ptr<Player> player = nullptr;
 
 	std::list<uint32_t> creatureOrder;
