@@ -2033,7 +2033,13 @@ void ProtocolGame::parsePacketFromDispatcher(NetworkMessage &msg, uint8_t recvby
 			parseQuickLootBlackWhitelist(msg);
 			break;
 		case 0x92:
-			parseCyclopediaMapAction(msg, recvbyte);
+			// Without a body it opens the depot search, with one it is an old map action. canRead() counts one
+			// byte too many here (the padding length in front of the opcode).
+			if (msg.canRead(2)) {
+				parseCyclopediaMapAction(msg, recvbyte);
+			} else {
+				parseOpenDepotSearch();
+			}
 			break;
 		case 0x93:
 			parseCloseDepotSearch();

@@ -11108,7 +11108,7 @@ void Player::retrieveAllItemsFromDepotSearch(uint16_t itemId, uint8_t tier, bool
 		}
 
 		sendCancelMessage(ret);
-		return;
+		break;
 	}
 
 	requestDepotSearchItem(itemId, tier);
