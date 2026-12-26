@@ -79,14 +79,14 @@ void IOBosstiary::loadBoostedBoss() {
 
 	auto oldBossRace = result->getNumber<uint16_t>("raceid");
 	while (true) {
-		uint32_t randomIndex = uniform_random(0, static_cast<int32_t>(bossInfo.size()));
+		uint32_t randomIndex = uniform_random(0, static_cast<int32_t>(bossInfo.size()) - 1);
 		auto it = std::next(bossInfo.begin(), randomIndex);
 		if (it == bossInfo.end()) {
 			break;
 		}
 
 		const auto &[randomBossId, randomBossName] = *it;
-		if (randomBossId == oldBossRace) {
+		if (randomBossId == oldBossRace && bossInfo.size() > 1) {
 			continue;
 		}
 
