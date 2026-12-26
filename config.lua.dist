@@ -1429,17 +1429,45 @@ botCrowdPushChancePct = 70
 -- only acts on a server whose core lets players push NPCs.
 botCrowdPushNpcs = false
 
--- Rathleton (Oramond) voting: bots spend voting rights at Marvin's tally like players do
--- (the same KV tallies, the same rank gates: shortcut for everyone, dungeon from Commoner = 50
--- votes cast, boss from Inhabitant, raid from Citizen). Bots don't do the Oramond tasks, so a bot
--- is handed the rights it casts (as the event haul). Per 14-day period the bots together cast a
--- random number of votes in [Min, Max], spread over the period; real players' votes count the same
--- and can outweigh them. Topic weights: how often a bot picks each topic its rank allows
--- ("topic=weight,..."; a topic left out or at 0 is never picked). `/oramond botstatus|botvote <n>`.
-botOramondVotingEnable = true
-botOramondVotesPerPeriodMin = 150
-botOramondVotesPerPeriodMax = 450
-botOramondVoteTopicWeights = "shortcut=40,dungeon=30,boss=20,raid=10"
+-- Simulated bot votes: the bots take part in the world's votes and shared event goals without being online or awake.
+-- Votes simply come in over time, like the bots' market offers. They count exactly like the votes of players.
+--
+-- The ...Chance settings: how likely ONE vote comes in each minute, in percent.
+--   1 = about 14 votes a day, 10 = 144 a day, 100 = 1440 a day (one every minute), 0.1 = 1 to 2 a day, 0 = none.
+--   Decimals are fine (1.5). A bigger number means more bot votes, so the votes of real players weigh less.
+-- The other settings (Topics, Shortcut, Wizards, ...): what the bots vote for. A choice with 2 is picked twice as often
+--   as one with 1; a choice with 0, or one you leave out, is never picked. If all are 0 or missing, all are equally likely.
+-- The time while the server is off counts too: the missed votes are added at the next start. Only the time during which
+-- a vote or event really runs counts. After /reload config or a restart the new numbers apply.
+-- To see the state in the game: /botvotes status
+botVotesEnable = true                  -- false = no simulated votes at all
+
+-- Oramond: the voting of Rathleton, counted every 14 days. 1.5 = about 300 votes per count.
+botVotesOramondChance = 1.5
+-- First the topic of a vote is drawn, then the choice within that topic.
+botVotesOramondTopics = "shortcut=40,dungeon=30,boss=20,raid=10"
+botVotesOramondShortcut = "minotaurs=1,fungi=1,catacombs=1"        -- the slide back to the depot
+botVotesOramondDungeon = "golems=1,minotaurs=1,wrath=1"            -- the creatures in the voted dungeon
+botVotesOramondBoss = "bullwark=1,lisa=1,gloothfairy=1"            -- the boss you can fight
+botVotesOramondRaid = "minotaurs=1,mechanical=1,wildlife=1"        -- the factory raid
+
+-- The Colours of Magic (8 days): votes for a wizard, the most votes win. 1 = about 115 votes per event.
+botVotesColoursChance = 1
+botVotesColoursWizards = "orange=1,green=1,violet=1"
+
+-- Bewitched (4 days): 200 ingredients are needed every 8 hours, or the event is lost. 50 = the bots alone need
+-- about 7 of the 8 hours. Below about 45 they usually need the help of players.
+botVotesBewitchedChance = 50
+
+-- Demon's Lullaby (7 days): 500 happy infants are needed. 5 = the bots alone bring about 500: a few more from
+-- players decide it.
+botVotesLullabyChance = 5
+
+-- Annual Autumn Vintage (7 days): 40 loads of berries are needed. 0.4 = the bots alone make about 40.
+botVotesVintageChance = 0.4
+
+-- Tibia Anniversary (3 days): every 30 rags start one hour of party time in Thais. 10 = a party about every 6 hours.
+botVotesAnniversaryChance = 10
 
 -- #5 Area music (official 13.00+ behaviour): a Cyclopedia area's track (0x85 music, the ids of the
 -- client's MusicTemplate table) starts 2-5 s after a real player or cast viewer arrives, plays once

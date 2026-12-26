@@ -430,6 +430,9 @@ local function runQueuedBotCommand(cmdId, botName, cmd)
 		end
 		local rv = BotSystem.executeReload(opts)
 		resultText = (rv and rv.message) or "reload returned nil"
+	elseif botName == "_global" and low:match("^votes%f[%s%z]") then
+		-- _global / votes status | votes roll <poll> <minutes> | ... : the /botvotes command
+		resultText = table.concat(BotVotes.command(low:sub(6)), "\n")
 	elseif low == "storages" then
 		resultText = BotStorages.dump(botName)
 	elseif botName == "_global" and low == "servershutdown" then

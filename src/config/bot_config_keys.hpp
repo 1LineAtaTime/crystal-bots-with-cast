@@ -1117,13 +1117,24 @@
 	   drag refuses every NPC anyway (Npc::isPushable / canInteract); on only acts on \
 	   a core that lets players push NPCs. Never while somebody talks to the NPC */   \
 	BOOL(BOT_CROWD_PUSH_NPCS,              "botCrowdPushNpcs",              false)    \
-	/* Bots spend Oramond voting rights at Marvin's tally (the real KV, the     \
-	   rank gates kept), spread over each 14-day period: data/scripts/bot_events/      \
-	   oramond_voting.lua */                                                         \
-	BOOL(BOT_ORAMOND_VOTING_ENABLE,        "botOramondVotingEnable",        true)     \
-	INT (BOT_ORAMOND_VOTES_PER_PERIOD_MIN, "botOramondVotesPerPeriodMin",   150)      \
-	INT (BOT_ORAMOND_VOTES_PER_PERIOD_MAX, "botOramondVotesPerPeriodMax",   450)      \
-	STR (BOT_ORAMOND_VOTE_TOPIC_WEIGHTS,   "botOramondVoteTopicWeights",    "shortcut=40,dungeon=30,boss=20,raid=10")
+	/* Simulated bot votes: no bot is woken, every minute of real time each open poll    \
+	   rolls its chance (percent, decimals allowed, 0 = off) and a hit adds one vote     \
+	   to the real tally. The other keys hold the shares of the choices,                 \
+	   "name=number,..." (no number above 0 = equal shares).                             \
+	   Read by data/scripts/bot_events/vote_sim.lua */                                   \
+	BOOL(BOT_VOTES_ENABLE,                 "botVotesEnable",                true)        \
+	STR (BOT_VOTES_ORAMOND_CHANCE,         "botVotesOramondChance",         "1.5")       \
+	STR (BOT_VOTES_ORAMOND_TOPICS,         "botVotesOramondTopics",         "shortcut=40,dungeon=30,boss=20,raid=10") \
+	STR (BOT_VOTES_ORAMOND_SHORTCUT,       "botVotesOramondShortcut",       "minotaurs=1,fungi=1,catacombs=1") \
+	STR (BOT_VOTES_ORAMOND_DUNGEON,        "botVotesOramondDungeon",        "golems=1,minotaurs=1,wrath=1") \
+	STR (BOT_VOTES_ORAMOND_BOSS,           "botVotesOramondBoss",           "bullwark=1,lisa=1,gloothfairy=1") \
+	STR (BOT_VOTES_ORAMOND_RAID,           "botVotesOramondRaid",           "minotaurs=1,mechanical=1,wildlife=1") \
+	STR (BOT_VOTES_COLOURS_CHANCE,         "botVotesColoursChance",         "1")         \
+	STR (BOT_VOTES_COLOURS_WIZARDS,        "botVotesColoursWizards",        "orange=1,green=1,violet=1") \
+	STR (BOT_VOTES_BEWITCHED_CHANCE,       "botVotesBewitchedChance",       "50")        \
+	STR (BOT_VOTES_LULLABY_CHANCE,         "botVotesLullabyChance",         "5")         \
+	STR (BOT_VOTES_VINTAGE_CHANCE,         "botVotesVintageChance",         "0.4")       \
+	STR (BOT_VOTES_ANNIVERSARY_CHANCE,     "botVotesAnniversaryChance",     "10")
 
 // ============================================================================
 // WORLD_AREA tunables (#5 area music, #71 ambient bots stay in cities).

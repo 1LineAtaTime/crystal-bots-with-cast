@@ -64,6 +64,9 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
   and boss, and house auctions all follow the server save.
 - **Oramond voting**: Rathleton's magistrate topics (shortcut, dungeon, boss, raid) are decided by
   player votes cast at Marvin, counted every 14 days at the Monday server save, as on Global.
+- **Simulated bot votes**: bots also vote, without being awake: in Oramond, for a wizard in The Colours of Magic, and
+  towards the shared goals of Bewitched, Demon's Lullaby, the Autumn Vintage and the Tibia Anniversary. Every chance
+  is a `botVotes*` setting in `config.lua`; `/botvotes status` shows the counts.
 
 **Navigation**
 - True **multi-floor routing** over a portal graph: stairs, ladders, ropes, holes, levitate chains and teleporters.
@@ -94,6 +97,8 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 
 **Market: an Auction-House bot, like AHbot on WoW emulators**
 - Ships with a **pre-populated market**, so the board is never empty on a fresh server.
+- **Survives long breaks**: bot offers that got old while the server was off get new dates at the next start, and a
+  thin or empty board fills itself in the background while you play.
 - Bots **continuously create new buy and sell orders**, cancel stale ones, and re-stock the book.
 - **Real player orders are prioritised**: every offer owned by a human gets its own independent roll each sweep, then a price gate: bots deliberately overpay on the sell side and under-bid on the buy side so a fairly-priced listing actually clears.
 - Depth caps steer new offers to empty books; no-reference items are guarded against gold-faucet abuse.
@@ -514,7 +519,7 @@ activity's absolute rate at once. Run **`/cavebot activity`** to see nominal vs
 eligible vs *realised* shares, split by awake and hibernated.
 
 Other weight-style keys worth knowing: `botRoam*` (ambient roam), `botMarket*`
-(auction-house behaviour), `botGang*` (raid odds), `botEvent*` (seasonal events),
+(auction-house behaviour), `botGang*` (raid odds), `botEvent*` (seasonal events), `botVotes*` (simulated votes),
 `botWalkPause*` / `botJitter*` (human motion), `botDensityCap*` (crowding), `botProx*`
 (player-proximity weighting), and `botFidgetChancePct` (item drops).
 

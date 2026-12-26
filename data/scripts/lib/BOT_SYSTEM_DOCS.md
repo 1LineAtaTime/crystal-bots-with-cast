@@ -2834,6 +2834,37 @@ map, so a strict superset), with `--route` for a before/after waypoint dump.
 Telemetry: one `[SPLICE] precomputed …` inventory per boot, plus a periodic `[SPLICE] N route(s)
 spliced` line — both unconditional, no verbose mode needed.
 
+## 11d. Simulated votes (`BotVotes`)
+
+Bots take part in the world's votes and shared event goals without being awake. `data/scripts/bot_events/vote_sim.lua`
+rolls every open poll once per minute of real time; a hit adds one vote to the tally a player's vote goes to. No bot is
+woken, moved or changed, and no `Player` object is used. Bots that are awake at an event keep counting on top.
+
+| Poll | Open | One vote | Default chance | Bots alone |
+|---|---|---|---|---|
+| `oramond` | always, counted every 14 days | one vote on a topic and option | 1.5 %/min | ~302 votes per count |
+| `colours` | Colours of Magic (8 days) | one vote for a wizard | 1 %/min | ~115 votes |
+| `bewitched` | each 8 h phase | one ingredient of 200 | 50 %/min | a phase is full after ~6.7 h |
+| `lullaby` | Demon's Lullaby (7 days) | one returned infant of 500 | 5 %/min | ~504 |
+| `vintage` | Autumn Vintage (7 days) | one load of 40 | 0.4 %/min | ~40 |
+| `anniversary` | Tibia Anniversary (3 days) | one old rag of 30, none during party time | 10 %/min | a party every ~6 h |
+
+- **Time.** The world KV `bot-votes`/`<poll>` holds the unix time up to which a poll was rolled. Minutes the server was off
+  are rolled at the next start (the number of hits is drawn, so weeks cost one clock write and at most one write per
+  option). Only minutes inside the running count are used. A poll that is off forgets its time: nothing is made up later.
+- **Order.** A count whose time is over gets its last votes right before it is counted: `OramondVoting.onBeforeCount`
+  and `AnnualEvents.onBeforeCount` (also at a Bewitched phase end). Votes of whole Oramond periods in which the
+  server was off are dropped, as nobody counts those periods.
+- **Tally.** Each event script has one function that the player's action uses too: `OramondVoting.addVotes`,
+  `ColoursOfMagic.addVotes`, `Bewitched.addIngredients`, `DemonsLullaby.addReturned`, `AutumnVintage.addLoads`,
+  `Anniversary.addRags`. Phase ends, messages, party time and the world win happen there.
+- **Config:** `botVotes*` (§13). A text that cannot be read gives one warning at the start and is ignored.
+- **Command:** `/botvotes status [poll] | roll <poll> <minutes> | cast <poll> <n> | add <poll> <option> <n>`, without a
+  client `bot_commands` `('_global', 'votes status')`. `/oramond botstatus | botvote <n> | botroll <minutes>` do the same.
+- **Log:** `[BOT_VOTES] poll= minutes= hits= options=a:n,b:n tally= next=` at the first roll after a start, then at most
+  every 10 minutes and only when there was a vote. `next` = when the tally is counted.
+- **Test:** `luajit tests/lua/test_vote_sim.lua` (real scripts, simulated clock, KV, schedule and config).
+
 ## 12. Command reference
 
 ### Global — `/cavebot <subcommand>` (no bot name)
@@ -3464,6 +3495,9 @@ why no derived "effective share" arithmetic is written into these tables.
   `botAwakeRotatePct`, `botAwakeRotateWindowSec` — under dispatcher load, caps how many
   *unobserved* awake bots run their AI per tick. Bots a player can actually see are **never**
   throttled.
+- **Simulated votes:** `botVotesEnable`, `botVotes{Oramond,Colours,Bewitched,Lullaby,Vintage,Anniversary}Chance` (percent
+  per minute, decimals allowed, 0 = off), `botVotesOramond{Topics,Shortcut,Dungeon,Boss,Raid}`, `botVotesColoursWizards`
+  (shares, `"name=number,..."`) — see §11d
 - **Telemetry:** `botTelemetryEnabled` (default **off** — see §14)
 
 > All bot configuration lives in `config.lua`. There is deliberately no second config file or
