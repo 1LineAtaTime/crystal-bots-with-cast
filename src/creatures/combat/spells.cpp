@@ -749,22 +749,22 @@ void Spell::getCombatDataAugment(const std::shared_ptr<Player> &player, CombatDa
 						break;
 					}
 					case PROFICIENCY_AUGMENTTYPE_LIFE_LEECH: {
-						const int32_t augmentValueLifeLeech = playerProficiencyAugment.value * 1000;
+						const int32_t augmentValueLifeLeech = playerProficiencyAugment.value * 10000;
 						damage.lifeLeech += augmentValueLifeLeech;
 						break;
 					}
 					case PROFICIENCY_AUGMENTTYPE_MANA_LEECH: {
-						const int32_t augmentValueManaLeech = playerProficiencyAugment.value * 1000;
+						const int32_t augmentValueManaLeech = playerProficiencyAugment.value * 10000;
 						damage.manaLeech += augmentValueManaLeech;
 						break;
 					}
 					case PROFICIENCY_AUGMENTTYPE_CRITICAL_EXTRA_DAMAGE: {
-						const int32_t augmentValueCriticalDamage = playerProficiencyAugment.value * 1000;
+						const int32_t augmentValueCriticalDamage = playerProficiencyAugment.value * 10000;
 						damage.criticalDamage += augmentValueCriticalDamage;
 						break;
 					}
 					case PROFICIENCY_AUGMENTTYPE_CRITICAL_HIT_CHANCE: {
-						const int32_t augmentValueCriticalChance = playerProficiencyAugment.value * 1000;
+						const int32_t augmentValueCriticalChance = playerProficiencyAugment.value * 10000;
 						damage.criticalChance += augmentValueCriticalChance;
 						break;
 					}
