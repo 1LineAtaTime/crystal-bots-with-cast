@@ -1331,22 +1331,21 @@ bool ConditionRegeneration::executeCondition(const std::shared_ptr<Creature> &cr
 	internalHealthTicks += interval;
 	internalManaTicks += interval;
 
-	if (const auto &player = creature->getPlayer()) {
-		player->sendStats();
-	}
-
 	const auto &player = creature->getPlayer();
+	const bool inProtectionZone = creature->getZoneType() == ZONE_PROTECTION;
+	const bool healthDue = internalHealthTicks >= getHealthTicks(creature) && creature->getHealth() < creature->getMaxHealth();
+	const bool manaDue = internalManaTicks >= getManaTicks(creature) && creature->getMana() < creature->getMaxMana();
+
 	int32_t dailyStreak = 0;
-	if (player) {
+	if (player && inProtectionZone && (healthDue || manaDue)) {
 		auto optStreak = player->kv()->scoped("daily-reward")->get("streak");
 		if (optStreak) {
 			dailyStreak = static_cast<int32_t>(optStreak->getNumber());
 		}
 	}
 
-	bool inProtectionZone = creature->getZoneType() == ZONE_PROTECTION;
 	if (!inProtectionZone || dailyStreak >= DAILY_REWARD_HP_REGENERATION) {
-		if (internalHealthTicks >= getHealthTicks(creature) && creature->getHealth() < creature->getMaxHealth()) {
+		if (healthDue) {
 			internalHealthTicks = 0;
 
 			int32_t realHealthGain = creature->getHealth();
@@ -1382,10 +1381,10 @@ bool ConditionRegeneration::executeCondition(const std::shared_ptr<Creature> &cr
 		}
 	}
 
-	if (creature->getZoneType() != ZONE_PROTECTION || dailyStreak >= DAILY_REWARD_MP_REGENERATION) {
-		if (internalManaTicks >= getManaTicks(creature) && creature->getMana() < creature->getMaxMana()) {
+	if (!inProtectionZone || dailyStreak >= DAILY_REWARD_MP_REGENERATION) {
+		if (manaDue) {
 			internalManaTicks = 0;
-			if (creature->getZoneType() == ZONE_PROTECTION && dailyStreak >= DAILY_REWARD_DOUBLE_MP_REGENERATION) {
+			if (inProtectionZone && dailyStreak >= DAILY_REWARD_DOUBLE_MP_REGENERATION) {
 				creature->changeMana(manaGain * 2); // Double regen from daily reward
 			} else {
 				creature->changeMana(manaGain);
@@ -1393,7 +1392,12 @@ bool ConditionRegeneration::executeCondition(const std::shared_ptr<Creature> &cr
 		}
 	}
 
-	return ConditionGeneric::executeCondition(creature, interval);
+	const int32_t minutesBefore = getTicks() / 60000;
+	const bool active = ConditionGeneric::executeCondition(creature, interval);
+	if (player && getTicks() / 60000 != minutesBefore) {
+		player->sendStats(); // food time left, shown in minutes
+	}
+	return active;
 }
 
 bool ConditionRegeneration::setParam(ConditionParam_t param, int32_t value) {
