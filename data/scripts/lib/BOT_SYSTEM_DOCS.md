@@ -439,6 +439,10 @@ out of the tick loop) and **wake** on demand.
 - **Wake triggers:** a real player or cast viewer comes near, a viewer clicks the
   bot in the cast list, or someone PMs the bot. Waking can include an off-screen
   walk-in / login "sparkle" so it looks natural.
+- **Asleep is still online:** the engine marks a bot as away before it takes it off the map
+  (`Game::setPlayerAway`). Nobody is told that it logged out or in, VIP lists show it online, and it gets private
+  messages. Exiva does not find it: it is not on the map. A real logout (time of day, bed, `/cavebot <bot> inactive`)
+  is told as for any player, also when the bot was asleep.
 - **Density cap** (`botDensityCapEnabled`, default on) limits how many bots wake
   near a player so crowds don't balloon. Real players and cast-watched bots form
   an anchor cluster (`botDensityAnchorClusterRadius`); per cluster the inner /

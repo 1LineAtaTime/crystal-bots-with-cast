@@ -1028,6 +1028,9 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 		// anything changed, #423) so activateBot re-materializes it from the DB, and leave the
 		// hibernation bookkeeping so it is no longer listed or woken as a hibernated bot.
 		hibernationPool_.erase(guid);
+		if (player) {
+			g_game().setPlayerAway(player, false); // now VIP lists see it log out
+		}
 		setBotHibernated(bot, false);
 	}
 
@@ -1742,6 +1745,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		// destroyed the Player and re-loaded from DB on wake — that synchronous I/O on
 		// the game thread was the root cause of map-tile lag during fast traversal.
 		hibernationPool_[guid] = player;
+		g_game().setPlayerAway(player, true); // still online in VIP lists and for private messages
 
 		// #275: count (both switch arms) a body leaving a screen someone is looking at.
 		if (!currentAnchorPts_.empty()) {

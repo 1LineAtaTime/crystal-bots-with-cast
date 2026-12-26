@@ -2906,6 +2906,7 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}{}",
 				pos.x, pos.y, pos.z, guid, botcompat::worldFilter()));
 			saveBotPlayerOnLeave(bot, poolPlayer, true, "force_deactivate"); // #423
+			g_game().setPlayerAway(poolPlayer, false); // now VIP lists see it log out
 		}
 	}
 	setBotHibernated(bot, false);

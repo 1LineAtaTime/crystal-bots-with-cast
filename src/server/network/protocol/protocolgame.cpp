@@ -9231,7 +9231,7 @@ void ProtocolGame::sendAddCreature(const std::shared_ptr<Creature> &creature, co
 		for (const VIPEntry &entry : vipEntries) {
 			VipStatus_t vipStatus = VipStatus_t::ONLINE;
 
-			std::shared_ptr<Player> vipPlayer = g_game().getPlayerByGUID(entry.guid);
+			std::shared_ptr<Player> vipPlayer = g_game().getOnlinePlayerByGUID(entry.guid);
 			if (!vipPlayer) {
 				vipStatus = VipStatus_t::OFFLINE;
 			} else if (vipPlayer->isExerciseTraining()) {
@@ -9244,7 +9244,7 @@ void ProtocolGame::sendAddCreature(const std::shared_ptr<Creature> &creature, co
 		for (const VIPEntry &entry : vipEntries) {
 			VipStatus_t vipStatus = VipStatus_t::ONLINE;
 
-			std::shared_ptr<Player> vipPlayer = g_game().getPlayerByGUID(entry.guid);
+			std::shared_ptr<Player> vipPlayer = g_game().getOnlinePlayerByGUID(entry.guid);
 			if (!vipPlayer || vipPlayer->isInGhostMode()) {
 				vipStatus = VipStatus_t::OFFLINE;
 			} else if (vipPlayer->isExerciseTraining()) {
