@@ -20,6 +20,7 @@
 #include "config/configmanager.hpp"
 #include "creatures/appearance/mounts/mounts.hpp"
 #include "creatures/interactions/chat.hpp"
+#include "game/functions/game_reload.hpp"
 #include "game/game.hpp"
 #include "game/scheduling/dispatcher.hpp"
 #include "game/scheduling/save_manager.hpp"
@@ -132,7 +133,7 @@ void Signals::sighupHandler() {
 	g_game().raids.startup();
 	g_logger().info("Reloaded raids");
 
-	Item::items.reload();
+	GameReload::init(Reload_t::RELOAD_TYPE_ITEMS);
 	g_logger().info("Reloaded items");
 
 	g_game().mounts->reload();
