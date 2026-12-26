@@ -1798,6 +1798,12 @@ bool Combat::doCombatChain(const std::shared_ptr<Creature> &caster, const std::s
 
 						CombatDamage damage = combat->getCombatDamage(caster, nextTarget);
 						damage.affected = affected;
+
+						// Same steps as doCombatHealth: critical hit, fatal, charms and monster multiplier for this hop
+						const std::vector<std::shared_ptr<Creature>> affectedTargets { nextTarget };
+						Combat::applyExtensions(caster, affectedTargets, damage, combat->params);
+						nextTarget->setCombatDamage(CombatDamage());
+
 						Combat::CombatHealthFunc(caster, nextTarget, combat->params, &damage);
 						if (combat->params.targetCallback) {
 							combat->params.targetCallback->onTargetCombat(caster, nextTarget);
@@ -3076,7 +3082,8 @@ void MagicField::onStepInField(const std::shared_ptr<Creature> &creature) {
 
 void Combat::applyExtensions(const std::shared_ptr<Creature> &caster, const std::vector<std::shared_ptr<Creature>> &targets, CombatDamage &damage, const CombatParams &params) {
 	metrics::method_latency measure(__METRICS_METHOD_NAME__);
-	if (damage.extension || !caster || damage.primary.type == COMBAT_HEALING) {
+	// COMBAT_NONE: chain spells without damage (Divine Dazzle) have nothing to crit and no element index
+	if (damage.extension || !caster || damage.primary.type == COMBAT_HEALING || damage.primary.type == COMBAT_NONE) {
 		return;
 	}
 
