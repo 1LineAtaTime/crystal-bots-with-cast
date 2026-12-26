@@ -661,3 +661,293 @@ end
 
 monitor:interval(300000) -- 5 min
 monitor:register()
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- MARKET FILL: AHBot-style floor for a fresh or drained market
+-- ─────────────────────────────────────────────────────────────────────────────
+-- The seller pass lists ~1-3 offers a minute (4 per fire at most, for the lag reasons above), so a
+-- fresh DB started with an empty market and took months to reach the live server's ~20k bot
+-- offers. This pass keeps a FLOOR instead: at boot (+FILL_START_DELAY_SECS) and every
+-- FILL_RECHECK_SECS it counts the bots' LIVE offers (younger than PURGE_MAX_AGE_SECS, so a week-old
+-- book the purge is about to delete does not count) and, below FILL_TRIGGER_PCT of the target,
+-- lists FILL_PER_SEC offers per second until the target is reached.
+--
+-- Same picker (coverage-first + depth caps), prices, tiers, stacks and Game.botCreateMarketOffer
+-- as the seller pass, so a filled market looks exactly like a grown one. Offers are spread
+-- round-robin over the active bots and never past a bot's maxMarketOffersAtATimePerPlayer (the
+-- INSERT would be skipped silently by the cap guard). Each INSERT is one async statement on the
+-- bot DB worker, which runs everything the bots store in order.
+--
+-- One batch at a time: behind a batch goes a marker query, and nothing more is listed until it is
+-- answered. The batch size follows the measured time per offer (FILL_BATCH_MS), so the fill takes
+-- the database's own speed and a position save, an admin command or a guild job never waits for
+-- more than about one batch. (Listing 150/s without waiting queued thousands of INSERTs on a
+-- database that does 40/s: other jobs waited two minutes and a stop lost the bots' positions.)
+--
+-- Telemetry: [MARKET_FILL] check|start|progress|done. Acceptance: on a fresh DB `done
+-- reason=target` (~2.5 min on a fast database), `waitMsMax` < 2000 and `[BotMarketMonitor] active
+-- offers: bot=` near the target; on a filled DB every check logs `-> skip`.
+
+local function fillWorldSql(col)
+	return BotWorldSql and BotWorldSql(col) or ""
+end
+
+local fill = {
+	state = "idle", -- idle -> counting -> filling -> idle
+	nextCheckAt = os.time() + (BotMarket and BotMarket.FILL_START_DELAY_SECS or 90),
+	seq = 0, -- number of the last batch, and countSeq of the last count: older answers are ignored
+	countSeq = 0,
+}
+
+-- Bot-limited when the per-bot caps, not FILL_TARGET, set the target: the check can run while
+-- BotStartup is still registering bots (seen: 130 of ~370), so it rechecks soon to top up.
+local FILL_BOT_LIMITED_RECHECK_SECS = 120
+
+local function fillTarget()
+	local byCap = math.floor(#BotMarket.botGuids * BotMarket.MAX_OFFERS_PER_BOT * BotMarket.FILL_BOT_CAP_PCT / 100)
+	fill.botLimited = byCap < BotMarket.FILL_TARGET
+	return math.min(BotMarket.FILL_TARGET, byCap)
+end
+
+local function fillNextCheckIn()
+	return fill.botLimited and FILL_BOT_LIMITED_RECHECK_SECS or BotMarket.FILL_RECHECK_SECS
+end
+
+local function fillFinish(reason)
+	local broken = reason == "db_error" or reason == "no_answer"
+	local log = broken and logger.warn or logger.info
+	log(string.format(
+		"[MARKET_FILL] done reason=%s made=%d failed=%d capBlocked=%d live~=%d target=%d secs=%d tickMaxMs=%d batches=%d waitMsMax=%d",
+		reason, fill.made, fill.failed, fill.capBlocked, fill.live + fill.made, fill.target,
+		os.time() - fill.startedAt, fill.tickMaxMs, fill.batches, fill.waitMsMax))
+	fill.state, fill.sentAt = "idle", nil
+	fill.nextCheckAt = os.time() + (broken and FILL_BOT_LIMITED_RECHECK_SECS or fillNextCheckIn())
+	-- Reconcile the optimistic ledger with what actually landed (cap-skipped INSERTs leave no row).
+	pcall(BotMarket.refreshDepth)
+end
+
+-- Count the bots' offers per bot (all ages: the per-bot cap counts every row) and how many of
+-- them are live (younger than the purge age). One grouped query on the bot DB worker.
+local function fillCount()
+	fill.state = "counting"
+	fill.countStartedAt = os.time()
+	fill.countSeq = fill.countSeq + 1
+	local countSeq = fill.countSeq
+	-- Re-read the active bot list (one indexed SELECT): BotMarket.botGuids is otherwise loaded once
+	-- at the first market pass, often mid-BotStartup, and would cap the target at that partial count.
+	BotMarket._loadBots()
+	if #BotMarket.botGuids == 0 then
+		fill.state = "idle"
+		fill.nextCheckAt = os.time() + 30
+		return
+	end
+	local cutoff = os.time() - PURGE_MAX_AGE_SECS
+	db.botAsyncStoreQuery(string.format(
+		"SELECT `mo`.`player_id` AS `pid`, COUNT(*) AS `n`, SUM(`mo`.`created` >= %d) AS `live` " ..
+		"FROM `market_offers` `mo` JOIN `players` `p` ON `p`.`id` = `mo`.`player_id` " ..
+		"WHERE `p`.`account_id` = %d%s GROUP BY `mo`.`player_id` UNION ALL SELECT 0, 0, 0",
+		cutoff, BotMarket.BOT_ACCOUNT_ID, fillWorldSql("`mo`.`world_id`")),
+		function(resultId)
+			if countSeq ~= fill.countSeq or fill.state ~= "counting" then
+				if resultId then Result.free(resultId) end
+				return
+			end
+			-- The 0 row is always there, so no result means the query failed. Without this a full
+			-- market would look empty and be filled again.
+			if not resultId then
+				logger.warn("[MARKET_FILL] count failed -- retrying at the next check")
+				fill.state = "idle"
+				fill.nextCheckAt = os.time() + FILL_BOT_LIMITED_RECHECK_SECS
+				return
+			end
+			local perBot, live = {}, 0
+			repeat
+				local pid = Result.getNumber(resultId, "pid")
+				if pid ~= 0 then
+					perBot[pid] = Result.getNumber(resultId, "n")
+					live = live + Result.getNumber(resultId, "live")
+				end
+			until not Result.next(resultId)
+			Result.free(resultId)
+
+			local target = fillTarget()
+			local trigger = math.floor(target * BotMarket.FILL_TRIGGER_PCT / 100)
+			if target <= 0 or live >= trigger then
+				logger.info(string.format("[MARKET_FILL] check live=%d trigger=%d target=%d bots=%d botLimited=%s -> skip",
+					live, trigger, target, #BotMarket.botGuids, tostring(fill.botLimited)))
+				fill.state = "idle"
+				fill.nextCheckAt = os.time() + fillNextCheckIn()
+				return
+			end
+
+			-- An EMPTY market_offers table makes refreshDepth return no result, and it then keeps
+			-- the never-loaded ledger, so coverage-first would stay off for the whole fill. With no
+			-- rows at all the empty ledger is exact: build the uncovered sets from it.
+			if BotMarket.depthLoadedAt == 0 and not next(perBot) then
+				BotMarket._rebuildUncovered()
+				BotMarket.depthLoadedAt = os.time()
+			end
+
+			local bots = {}
+			for _, guid in ipairs(BotMarket.botGuids) do
+				bots[#bots + 1] = { guid = guid, n = perBot[guid] or 0 }
+			end
+			for i = #bots, 2, -1 do
+				local j = math.random(1, i)
+				bots[i], bots[j] = bots[j], bots[i]
+			end
+
+			fill.bots, fill.cursor = bots, 0
+			fill.live, fill.target = live, target
+			fill.made, fill.failed, fill.capBlocked, fill.blockedStreak = 0, 0, 0, 0
+			fill.startedAt, fill.lastLogAt, fill.tickMaxMs = os.time(), os.time(), 0
+			fill.lastTickMs = marketNowMs()
+			fill.batchSize, fill.batches, fill.waitMsMax, fill.sentAt = BotMarket.FILL_BATCH_FIRST, 0, 0, nil
+			fill.state = "filling"
+			logger.info(string.format("[MARKET_FILL] start live=%d trigger=%d target=%d bots=%d cap=%d/bot perSec=%d",
+				live, trigger, target, #bots, BotMarket.MAX_OFFERS_PER_BOT, BotMarket.FILL_PER_SEC))
+		end)
+end
+
+-- Next bot with room under the per-bot cap, round-robin; nil when every bot is full.
+local function fillNextBot()
+	local total = #fill.bots
+	for _ = 1, total do
+		fill.cursor = fill.cursor % total + 1
+		local b = fill.bots[fill.cursor]
+		if b.n < BotMarket.MAX_OFFERS_PER_BOT then
+			return b
+		end
+	end
+	return nil
+end
+
+-- Close the batch just queued: a marker query behind its INSERTs. Its answer sets the size of the
+-- next batch and, with a reason, ends the fill.
+local function fillSendMarker(offers, reason)
+	fill.seq = fill.seq + 1
+	fill.batches = fill.batches + 1
+	fill.sentAt = marketNowMs()
+	local seq = fill.seq
+	db.botAsyncStoreQuery("SELECT 1 AS `ok`", function(resultId)
+		if resultId then Result.free(resultId) end
+		if seq ~= fill.seq or fill.state ~= "filling" then return end
+		local ms = math.max(1, marketNowMs() - fill.sentAt)
+		fill.sentAt = nil
+		fill.waitMsMax = math.max(fill.waitMsMax, ms)
+		if not resultId then return fillFinish("db_error") end
+		fill.batchSize = math.max(1, math.min(BotMarket.FILL_BATCH_MAX, math.floor(offers * BotMarket.FILL_BATCH_MS / ms)))
+		if reason then fillFinish(reason) end
+	end)
+end
+
+local function fillTick()
+	local t0 = marketNowMs()
+	if fill.sentAt then
+		-- A lost answer must not hold the fill forever; the new number makes a late one harmless.
+		if t0 - fill.sentAt > BotMarket.FILL_ANSWER_TIMEOUT_SECS * 1000 then
+			fill.seq = fill.seq + 1
+			fillFinish("no_answer")
+		end
+		return
+	end
+	-- Budget by elapsed time (FILL_PER_SEC), never more than one batch.
+	local budget = math.min(fill.batchSize, math.floor((t0 - fill.lastTickMs) * BotMarket.FILL_PER_SEC / 1000))
+	if budget < 1 then return end
+	fill.lastTickMs = t0
+	local madeBefore, reason = fill.made, nil
+	for _ = 1, budget do
+		if fill.live + fill.made >= fill.target then
+			reason = "target"
+			break
+		end
+		local bot = fillNextBot()
+		if not bot then
+			reason = "bots_full"
+			break
+		end
+		local itemId, action = BotMarket.pickOffer()
+		if not itemId then
+			fill.capBlocked = fill.capBlocked + 1
+			fill.blockedStreak = fill.blockedStreak + 1
+			if fill.blockedStreak >= BotMarket.FILL_MAX_BLOCKED_STREAK then
+				reason = "saturated"
+				break
+			end
+		else
+			fill.blockedStreak = 0
+			local actionStr = (action == MARKETACTION_SELL) and "SELL" or "BUY"
+			local price = BotMarket.computeListingPrice(itemId, actionStr)
+			if price and price > 0 then
+				local entry = BotMarket.prices[itemId] or {}
+				local tier = BotMarket.rollTier(entry.upgrade_class)
+				local amount = BotMarket.rollStackSize(itemId, action)
+				local anon = BotMarket.rollAnonymous()
+				if Game.botCreateMarketOffer(bot.guid, action, itemId, amount, price, tier, anon) then
+					BotMarket.noteOfferCreated(itemId, action, amount)
+					bot.n = bot.n + 1
+					fill.made = fill.made + 1
+				else
+					BotMarket.noteOfferFailed(itemId)
+					fill.failed = fill.failed + 1
+				end
+			end
+		end
+	end
+	local ms = marketNowMs() - t0
+	if ms > fill.tickMaxMs then fill.tickMaxMs = ms end
+	local offers = fill.made - madeBefore
+	if offers > 0 then
+		fillSendMarker(offers, reason)
+	elseif reason then
+		return fillFinish(reason)
+	end
+	if os.time() - fill.lastLogAt >= 30 then
+		fill.lastLogAt = os.time()
+		logger.info(string.format(
+			"[MARKET_FILL] progress made=%d live~=%d target=%d failed=%d capBlocked=%d tickMaxMs=%d batches=%d batchSize=%d waitMsMax=%d",
+			fill.made, fill.live + fill.made, fill.target, fill.failed, fill.capBlocked, fill.tickMaxMs,
+			fill.batches, fill.batchSize, fill.waitMsMax))
+	end
+end
+
+local fillPass = GlobalEvent("BotMarketFill")
+
+function fillPass.onThink(interval)
+	if not PASSES_ENABLED then return true end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
+	if not BotMarket or (BotMarket.FILL_TARGET or 0) <= 0 then return true end
+	if fill.state == "filling" then
+		local ok, err = pcall(fillTick)
+		if not ok then
+			logger.warn("[MARKET_FILL] tick error: " .. tostring(err))
+			fill.state = "idle"
+			fill.nextCheckAt = os.time() + BotMarket.FILL_RECHECK_SECS
+		end
+		return true
+	end
+	if fill.state == "counting" then
+		-- Never latch forever on a lost callback (same rule as refreshDepth's in-flight latch).
+		if os.time() - (fill.countStartedAt or 0) > 300 then
+			logger.warn("[MARKET_FILL] count never completed -- retrying at the next check")
+			fill.state = "idle"
+			fill.nextCheckAt = os.time() + 60
+		end
+		return true
+	end
+	if os.time() < fill.nextCheckAt then return true end
+	if not ensureLoaded() then
+		fill.nextCheckAt = os.time() + 30 -- bot list not committed yet (see ensureLoaded)
+		return true
+	end
+	local ok, err = pcall(fillCount)
+	if not ok then
+		logger.warn("[MARKET_FILL] count error: " .. tostring(err))
+		fill.state = "idle"
+		fill.nextCheckAt = os.time() + BotMarket.FILL_RECHECK_SECS
+	end
+	return true
+end
+
+fillPass:interval(250) -- while filling: at most one batch per think; otherwise a cheap clock check
+fillPass:register()

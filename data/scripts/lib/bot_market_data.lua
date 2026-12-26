@@ -179,6 +179,32 @@ BotMarket.ACCEPT_ROW_LIMIT = 5000
 BotMarket.SELLER_INTERVAL_MIN = 30
 BotMarket.SELLER_INTERVAL_MAX = 120
 
+-- ── Market fill (AHBot-style floor) ─────────────────────────────────────────
+-- The seller pass adds ~1-3 offers a minute, so a fresh DB (the local/portable launcher, a new
+-- test server) started with an empty market and needed months to look like the live one. The fill
+-- pass (globalevents/bot_market.lua, BotMarketFill) checks the bots' LIVE offers (younger than the
+-- purge age) at boot and every FILL_RECHECK_SECS; below FILL_TRIGGER_PCT of the target it lists
+-- up to FILL_PER_SEC offers per second through the same picker, prices and depth caps as the seller
+-- pass until the target is reached, then hands back to the seller pass.
+-- Target = min(FILL_TARGET, FILL_BOT_CAP_PCT% of bots x per-bot cap). 0 disables the fill.
+BotMarket.FILL_TARGET = 20000
+BotMarket.FILL_TRIGGER_PCT = 60
+BotMarket.FILL_BOT_CAP_PCT = 90
+-- Time-based budget (GlobalEvent thinks run several times a second, so a per-think count is not a
+-- rate). 150/s measured on the portable bundle: 20k offers in ~2.5 min, Lua tick <= 3 ms, 0 failed.
+BotMarket.FILL_PER_SEC = 150
+-- Offers go to the database in batches, one at a time: as many as it stores in about FILL_BATCH_MS,
+-- at most FILL_BATCH_MAX, FILL_BATCH_FIRST until the speed is known. No answer for
+-- FILL_ANSWER_TIMEOUT_SECS ends the fill until the next check.
+BotMarket.FILL_BATCH_MS = 500
+BotMarket.FILL_BATCH_MAX = 40
+BotMarket.FILL_BATCH_FIRST = 10
+BotMarket.FILL_ANSWER_TIMEOUT_SECS = 120
+BotMarket.FILL_START_DELAY_SECS = 90
+BotMarket.FILL_RECHECK_SECS = 1800
+-- Stop when this many picks in a row come back saturated (the catalogue is full at the depth caps).
+BotMarket.FILL_MAX_BLOCKED_STREAK = 200
+
 -- Map appearances.dat ITEM_CATEGORY → seller bin
 BotMarket.CATEGORY_TO_BIN = {
 	-- Equipment
