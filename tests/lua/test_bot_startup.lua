@@ -282,6 +282,17 @@ test("every bot receives quest access before it can hibernate", function()
 	check(n == 60, "quest access was not applied to every loaded bot")
 end)
 
+test("a bot that already sleeps when the last one has loaded keeps its online row", function()
+	local s = startup({ target = 120, loadMs = 50, hibernateAfterMs = 3000 })
+	local last
+	for _, query in ipairs(s.queries) do
+		if query:find("INSERT IGNORE INTO `players_online`", 1, true) then last = query end
+	end
+	local _, rows = last:match("VALUES (.*)"):gsub("%(%d", "")
+	check(s.loaded < 120, "the scenario needs sleeping bots")
+	check(rows == 120, "rows written: " .. rows)
+end)
+
 test("hidden bots never touch players_online", function()
 	local s = startup({ target = 51, showOnline = false })
 	for _, query in ipairs(s.queries) do

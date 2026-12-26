@@ -234,6 +234,7 @@ function botStartup.onStartup()
 	local STARTUP_PRESSURE_MULT, STARTUP_BATCH_LOG = 4, 50
 	local planned = #botNames
 	local loadedCount, failedCount = 0, 0
+	local loadedGuids = {} -- BotPlayers holds only the awake ones, and some sleep before the last one loaded
 	local nextDelayMs = STARTUP_MIN_DELAY_MS
 	local loadStartedAt = Game.monotonicMs()
 	local maxLatenessMs, maxLoadMs = 0, 0
@@ -268,11 +269,7 @@ function botStartup.onStartup()
 
 	local function finishLoading()
 		-- Again with the bots that really loaded.
-		local guids = {}
-		for guid, _ in pairs(BotPlayers) do
-			table.insert(guids, tostring(guid))
-		end
-		writeOnlineRows(guids)
+		writeOnlineRows(loadedGuids)
 
 		addEvent(function()
 			-- Quest/access storages are set per bot right after its load (#57).
@@ -318,6 +315,7 @@ function botStartup.onStartup()
 			loadedCount = loadedCount + 1
 			local guid = player:getGuid()
 			BotPlayers[guid] = player
+			table.insert(loadedGuids, tostring(guid))
 
 			-- Register death handler
 			player:registerEvent("BotDeath")
