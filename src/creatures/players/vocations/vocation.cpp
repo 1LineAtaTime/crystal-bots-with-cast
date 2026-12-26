@@ -400,6 +400,7 @@ absl::uint128 Vocation::getTotalMana(uint32_t magLevel) {
 	for (uint32_t i = 1; i <= magLevel; ++i) {
 		totalMana += getReqMana(i);
 	}
+	cacheManaTotal[magLevel] = totalMana;
 	return totalMana;
 }
 
