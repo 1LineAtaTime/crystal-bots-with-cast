@@ -150,7 +150,11 @@ void SaveManager::schedulePlayer(std::weak_ptr<Player> playerPtr) {
 				return;
 			}
 		}
-		doSavePlayer(player);
+		try {
+			doSavePlayer(player);
+		} catch (const std::exception &e) {
+			logger.error("Failed to save player {}: {}", player->getName(), e.what());
+		}
 	});
 }
 
