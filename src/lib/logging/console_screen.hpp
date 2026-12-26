@@ -148,7 +148,8 @@ namespace console {
 					if (line.empty()) {
 						break;
 					}
-					if (m_history.empty() || m_history.back() != line) {
+					// compare(), not !=: the test library has its own != and || for strings, and they evaluate both sides.
+					if (m_history.empty() || m_history.back().compare(line) != 0) {
 						m_history.emplace_back(line);
 						if (m_history.size() > MAX_HISTORY) {
 							m_history.pop_front();
