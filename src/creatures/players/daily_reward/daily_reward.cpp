@@ -759,6 +759,13 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 			return;
 		}
 
+		// Like every other writer of the store inbox: new items go to the front, which is the slot the client is told.
+		const auto addToInbox = [&player, &inbox](const std::shared_ptr<Item> &item) {
+			if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
+				g_logger().error("[DailyRewards::playerSelectReward] item {} did not fit into the store inbox of player '{}'", item->getID(), player->getName());
+			}
+		};
+
 		std::string description;
 		for (size_t index = 0; index < selectedItems.size(); ++index) {
 			const auto &selected = selectedItems[index];
@@ -772,20 +779,20 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 						}
 						inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
 						inboxItem->setAttribute(ItemAttribute_t::CHARGES, dailyTable.itemCharges);
-						inbox->addItemBack(inboxItem);
+						addToInbox(inboxItem);
 					}
 				} else {
 					const auto &inboxItem = Item::CreateItem(selected.itemId, selected.count);
 					if (inboxItem) {
 						inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-						inbox->addItemBack(inboxItem);
+						addToInbox(inboxItem);
 					}
 				}
 			} else if (itemType.stackable) {
 				const auto &inboxItem = Item::CreateItem(selected.itemId, selected.count);
 				if (inboxItem) {
 					inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-					inbox->addItemBack(inboxItem);
+					addToInbox(inboxItem);
 				}
 			} else {
 				for (uint8_t itemIndex = 0; itemIndex < selected.count; ++itemIndex) {
@@ -794,7 +801,7 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 						continue;
 					}
 					inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-					inbox->addItemBack(inboxItem);
+					addToInbox(inboxItem);
 				}
 			}
 
