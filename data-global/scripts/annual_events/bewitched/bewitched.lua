@@ -379,7 +379,8 @@ local function tick()
 	local now = os.time()
 	local cur = phaseAt(now)
 	if w.phase < cur then
-		nextPhase(w, cur, "8 h")
+		AnnualEvents.beforeCount(ID)
+		nextPhase(runningWorld(), cur, "8 h")
 		w = getWorld()
 		if w.result ~= 0 then
 			return
@@ -417,6 +418,43 @@ local function refuse(player, text)
 	return true
 end
 
+-- start and end of the phase the cauldron is in, nil when nothing is brewed
+function Bewitched.phaseWindow()
+	local win = AnnualEvents.window(ID)
+	if not win then
+		return nil
+	end
+	local w = getWorld()
+	if w.occ ~= win.occ then
+		w = freshWorld(win.occ)
+	end
+	if w.result ~= 0 then
+		return nil
+	end
+	local from = win.startTs + (w.phase - 1) * PHASE_SECS
+	return from, math.min(from + PHASE_SECS, win.endTs)
+end
+
+-- up to n pieces of the wanted ingredient into the cauldron: returns how many it took
+function Bewitched.addIngredients(n)
+	local w = runningWorld()
+	n = math.min(n, NEED - w.got)
+	if w.result == 2 or n <= 0 then
+		return 0
+	end
+	w.got = w.got + n
+	setWorld(w)
+	STATS.ingredients = STATS.ingredients + n
+	Position(CAULDRON_POS):sendMagicEffect(CONST_ME_MAGIC_GREEN)
+	if w.got >= NEED then
+		for _, p in ipairs(Game.getSpectators(Position(CAULDRON_POS), false, true, 9, 9, 7, 7)) do
+			p:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format(MSG.enough, plural(w.ing)))
+		end
+		log("phase %d complete", w.phase)
+	end
+	return n
+end
+
 function Bewitched.contribute(player, target)
 	if type(target) ~= "userdata" or not target.isItem or not target:isItem() or target:getActionId() == DISPLAY_AID then
 		return refuse(player, MSG.notIng)
@@ -440,8 +478,6 @@ function Bewitched.contribute(player, target)
 	if not target:remove(n) then
 		return true
 	end
-	w.got = w.got + n
-	setWorld(w)
 	local r = meOf(player)
 	local fav = n * INGREDIENTS[id]
 	gainFavour(player, r, fav)
@@ -455,17 +491,10 @@ function Bewitched.contribute(player, target)
 	if r.ingredients >= 500 then
 		award(player, "Honorary Witch")
 	end
-	STATS.ingredients = STATS.ingredients + n
-	Position(CAULDRON_POS):sendMagicEffect(CONST_ME_MAGIC_GREEN)
 	local what = n == 1 and ItemType(id):getName() or plural(id)
-	player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format(MSG.gave, n, what, fav, w.got, NEED))
-	log("%s added %d %s (+%d favour, now %d): %d/%d", player:getName(), n, what, fav, r.favour, w.got, NEED)
-	if w.got >= NEED then
-		for _, p in ipairs(Game.getSpectators(Position(CAULDRON_POS), false, true, 9, 9, 7, 7)) do
-			p:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format(MSG.enough, plural(id)))
-		end
-		log("phase %d complete", w.phase)
-	end
+	player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format(MSG.gave, n, what, fav, w.got + n, NEED))
+	log("%s added %d %s (+%d favour, now %d): %d/%d", player:getName(), n, what, fav, r.favour, w.got + n, NEED)
+	Bewitched.addIngredients(n)
 	return true
 end
 

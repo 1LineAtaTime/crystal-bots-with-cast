@@ -33,6 +33,10 @@
 	}
 	ctx = { id, occ, startTs, endTs, rewardUntil, reason = "boot" | "gm", boot = reason == "boot" }
 	occ is the start of the occurrence: per-player claims store it, so they reset every year.
+
+	AnnualEvents.onBeforeCount(id), optional: called right before what the world did for an event is
+	counted because its time is up (the end of the event, or of one of its phases), so that
+	contributions that are still due reach the tally.
 ]]
 
 AnnualEvents = AnnualEvents or { loaded = {}, areas = {}, tokens = {} }
@@ -288,6 +292,16 @@ local function callHook(id, content, name, ctx)
 	end
 end
 
+-- see AnnualEvents.onBeforeCount above
+function AnnualEvents.beforeCount(id)
+	if AnnualEvents.onBeforeCount then
+		local ok, err = pcall(AnnualEvents.onBeforeCount, id)
+		if not ok then
+			logger.error("[Annual Events] {} onBeforeCount failed: {}", id, tostring(err))
+		end
+	end
+end
+
 local function contextOf(id, window, reason)
 	return { id = id, occ = window.startTime, startTs = window.startTime, endTs = window.endTime, rewardUntil = window.rewardUntil, reason = reason, boot = reason == "boot" }
 end
@@ -326,6 +340,7 @@ local function finishLast(id, content, event, reason)
 	local store = kv.scoped(id)
 	if store:get("ended") ~= last.startTime then
 		store:set("ended", last.startTime)
+		AnnualEvents.beforeCount(id)
 		callHook(id, content, "onEnd", contextOf(id, last, reason))
 	end
 end

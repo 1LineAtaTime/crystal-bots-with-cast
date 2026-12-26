@@ -10,6 +10,9 @@
 
 	The tallies, the open period and the standing results live in the global KV scope
 	"oramond-voting"; a player's rights, votes cast and rank use the existing quest storages.
+
+	OramondVoting.onBeforeCount(period), optional: called right before the votes of a period are
+	counted, so that votes that are still due reach its tally.
 ]]
 
 OramondVoting = {
@@ -122,12 +125,13 @@ function OramondVoting.periodOf(timestamp)
 	return math.floor(days / OramondVoting.PERIOD_DAYS)
 end
 
---- Timestamp of the server save that ends the current period (the next count).
+--- Timestamp of the server save that ends a period (its count).
+---@param period number|nil default: the current period
 ---@return number
-function OramondVoting.nextCount()
+function OramondVoting.nextCount(period)
 	local anchor = OramondVoting.ANCHOR_DATE
 	local hour, minute = configManager.getString(configKeys.GLOBAL_SERVER_SAVE_TIME):match("^(%d+):(%d+)")
-	local startDay = (OramondVoting.periodOf() + 1) * OramondVoting.PERIOD_DAYS
+	local startDay = ((period or OramondVoting.periodOf()) + 1) * OramondVoting.PERIOD_DAYS
 	return os.time({ year = anchor.year, month = anchor.month, day = anchor.day + startDay, hour = tonumber(hour) or 0, min = tonumber(minute) or 0 })
 end
 
@@ -165,6 +169,17 @@ end
 ---@return number votes cast on it in the open period
 function OramondVoting.getVotes(topicId, optionId)
 	return store():scoped("tally"):scoped(topicId):get(optionId) or 0
+end
+
+--- Adds votes to the tally of the open period.
+---@return boolean false when there is no such topic or option
+function OramondVoting.addVotes(topicId, optionId, amount)
+	local topic = OramondVoting.topics[topicId]
+	if not topic or not findOption(topic, optionId) then
+		return false
+	end
+	store():scoped("tally"):scoped(topicId):set(optionId, OramondVoting.getVotes(topicId, optionId) + amount)
+	return true
 end
 
 --- Puts the standing results into the world: only the voted shortcut slide is there.
@@ -216,6 +231,9 @@ function OramondVoting.update(force)
 	end
 	if open >= current and not force then
 		return false
+	end
+	if OramondVoting.onBeforeCount then
+		OramondVoting.onBeforeCount(open)
 	end
 
 	local tally = kvStore:scoped("tally")
@@ -273,9 +291,7 @@ function OramondVoting.castVotes(player, topicId, optionId, amount)
 		return false
 	end
 	player:setStorageValue(Storage.HeroRathleton.VotesCasted, OramondVoting.getVotesCast(player) + amount)
-	local tally = store():scoped("tally"):scoped(topicId)
-	tally:set(optionId, (tally:get(optionId) or 0) + amount)
-	return true
+	return OramondVoting.addVotes(topicId, optionId, amount)
 end
 
 ---@return table|nil the next rank if the player has cast enough votes for it

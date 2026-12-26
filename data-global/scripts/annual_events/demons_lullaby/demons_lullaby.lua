@@ -520,6 +520,15 @@ function DemonsLullaby.give(player)
 	return true, "Uh ... Uhm ... Really? Fabulous! Here we go! Take care! It is now bound to YOU, so don't try to swap it with another baby. My magic will prevent that and return it to you!"
 end
 
+-- n more pleased infants back with their mother: returns the world record
+function DemonsLullaby.addReturned(n)
+	local w = runningWorld()
+	w.returned = (tonumber(w.returned) or 0) + n
+	setWorld(w)
+	STATS.returned = STATS.returned + n
+	return w
+end
+
 -- "baby" -> "yes": ok, text
 function DemonsLullaby.giveBack(player)
 	if not EventsScheduler.isActive(ID) then
@@ -544,10 +553,7 @@ function DemonsLullaby.giveBack(player)
 	if years >= 5 then
 		player:addAchievement("Nanny from Hell")
 	end
-	local w = runningWorld()
-	w.returned = (tonumber(w.returned) or 0) + 1
-	setWorld(w)
-	STATS.returned = STATS.returned + 1
+	local w = DemonsLullaby.addReturned(1)
 	log("pleased infant returned by %s (world %d/%d, years %d, doll %s)", player:getName(), w.returned, WORLD_GOAL, years, ItemType(doll):getName())
 	return true, "Brilliant! Your world might actually avert my wrath. We will see. To remind you of these cheerful days I'll hand you a magical simulacrum of one of my children!"
 end

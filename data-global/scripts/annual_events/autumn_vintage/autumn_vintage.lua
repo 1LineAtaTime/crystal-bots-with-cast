@@ -385,11 +385,9 @@ local function startTreading()
 end
 
 local function loadDone()
-	local w = runningWorld()
-	w.loads = w.loads + 1
+	local w = AutumnVintage.addLoads(1)
 	w.berries = 0
 	setWorld(w)
-	setTub(w.loads)
 	cellarSay(MSG.done)
 	log("load done: %d/%d loads", w.loads, WORLD_GOAL)
 	clearPests()
@@ -634,6 +632,17 @@ function AutumnVintage.onFluidUse(player, item, target, toPosition)
 		return true
 	end
 	return false
+end
+
+-- n more loads processed: returns the world record
+function AutumnVintage.addLoads(n)
+	local w = runningWorld()
+	w.loads = w.loads + n
+	setWorld(w)
+	if EventsScheduler.isActive(ID) then
+		setTub(w.loads)
+	end
+	return w
 end
 
 -- potions.lua: health / mana amount in percent

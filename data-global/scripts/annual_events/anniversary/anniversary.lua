@@ -300,6 +300,31 @@ end
 -- -----------------------------------------------------------------------------------------
 -- Old rag on the sewing table
 -- -----------------------------------------------------------------------------------------
+Anniversary = Anniversary or {}
+
+-- the world record (rags, parties, partyUntil)
+function Anniversary.world()
+	return state()
+end
+
+-- up to n rags into the dragons, the last one needed starts party time (none are taken while it lasts): returns how
+-- many were taken
+function Anniversary.addRags(n, why)
+	if partyActive() then
+		return 0
+	end
+	local w = state()
+	local rags = tonumber(w.rags) or 0
+	n = math.min(n, math.max(1, RAGS_NEEDED - rags))
+	w.rags = rags + n
+	A.stats.rags = A.stats.rags + n
+	saveState(w)
+	if w.rags >= RAGS_NEEDED then
+		startParty(PARTY_SECONDS, why)
+	end
+	return n
+end
+
 local rag = Action()
 
 function rag.onUse(player, item, fromPosition, target, toPosition, isHotkey)
@@ -316,20 +341,16 @@ function rag.onUse(player, item, fromPosition, target, toPosition, isHotkey)
 	if not item:remove(1) then
 		return false
 	end
-	local w = state()
-	w.rags = (tonumber(w.rags) or 0) + 1
-	A.stats.rags = A.stats.rags + 1
+	local rags = (tonumber(state().rags) or 0) + 1
 	toPosition:sendMagicEffect(CONST_ME_GIFT_WRAPS)
-	if w.rags >= RAGS_NEEDED then
-		saveState(w)
+	if rags >= RAGS_NEEDED then
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You are stuffing the empty cuddly dragons with cloth. But suddenly they come to live, spring off the table und prowl around!")
-		log("rag %d/%d by %s: party time", w.rags, RAGS_NEEDED, player:getName())
-		startParty(PARTY_SECONDS, "rags by " .. player:getName())
+		log("rag %d/%d by %s: party time", rags, RAGS_NEEDED, player:getName())
 	else
-		saveState(w)
 		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "You are stuffing the empty cuddly dragons with cloth. They are still looking a bit floppy.")
-		log("rag %d/%d by %s", w.rags, RAGS_NEEDED, player:getName())
+		log("rag %d/%d by %s", rags, RAGS_NEEDED, player:getName())
 	end
+	Anniversary.addRags(1, "rags by " .. player:getName())
 	return true
 end
 

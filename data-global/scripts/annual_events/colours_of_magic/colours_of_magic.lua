@@ -254,6 +254,19 @@ local function runningWorld()
 	return w
 end
 
+ColoursOfMagic = ColoursOfMagic or {}
+
+-- n more votes for a wizard ("orange", "green", "violet"): returns the world record, nil for another name
+function ColoursOfMagic.addVotes(wizard, n)
+	if not WIZARDS[wizard] then
+		return nil
+	end
+	local w = runningWorld()
+	w[wizard] = (tonumber(w[wizard]) or 0) + n
+	setWorld(w)
+	return w
+end
+
 -- the winning wizard while its week of rewards runs, or nil
 local function rewardWizard(now)
 	local w = getWorld()
@@ -396,9 +409,7 @@ function usedPowder.onUse(player, item, fromPosition, target, toPosition, isHotk
 	if r.events >= 3 then
 		player:addAchievement("True Colours")
 	end
-	local w = runningWorld()
-	w[wiz] = (tonumber(w[wiz]) or 0) + 1
-	setWorld(w)
+	local w = ColoursOfMagic.addVotes(wiz, 1)
 	STATS.joins = STATS.joins + 1
 	target:getPosition():sendMagicEffect(CONST_ME_MAGIC_GREEN)
 	player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("You used the remaining %s powder on a player marked '%s'. You joined the wizard %s.%s", colour, tmark, W.name, wiz == "orange" and " Have fun!" or ""))
@@ -480,8 +491,6 @@ local VIOLET_POTIONS = {
 	[7440] = attrCondition(JeanPierreMagicLevel, { [CONDITION_PARAM_STAT_MAGICPOINTS] = 5 }), -- mastermind
 	[49271] = attrCondition(JeanPierreMelee, { [CONDITION_PARAM_SKILL_FIST] = 6 }), -- transcendence (+2 on Crystal's +4)
 }
-
-ColoursOfMagic = ColoursOfMagic or {}
 
 -- reward hooks run for every potion / sculpt (bots too): one log line per kind per minute
 local rewardLogAt = {}
