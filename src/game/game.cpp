@@ -1569,7 +1569,7 @@ void Game::playerChangeVocation(uint32_t playerId, const uint8_t newVocationCipI
 
 	if (newVocationId != Vocation_t::VOCATION_NONE) {
 		player->setVocation(newVocationId);
-		player->sendSkills();
+		player->sendSkillsNow();
 		player->sendStats();
 		player->sendBasicData();
 		player->wheel()->sendGiftOfLifeCooldown();

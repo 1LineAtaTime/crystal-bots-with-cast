@@ -2549,6 +2549,11 @@ void Player::sendBlessStatus() const {
 }
 
 void Player::sendSkills() const {
+	m_skillsDirty = true;
+}
+
+void Player::sendSkillsNow() const {
+	m_skillsDirty = false;
 	if (client) {
 		client->sendSkills();
 	}
@@ -3156,6 +3161,9 @@ void Player::onChangeZone(ZoneType_t zone) {
 	wheel()->sendGiftOfLifeCooldown();
 	g_game().updateCreatureWalkthrough(static_self_cast<Player>());
 	sendIcons();
+	if (m_skillsDirty) {
+		sendSkillsNow(); // the wheel bonuses just changed
+	}
 	g_events().eventPlayerOnChangeZone(static_self_cast<Player>(), zone);
 
 	g_callbacks().executeCallback(EventCallback_t::playerOnChangeZone, &EventCallback::playerOnChangeZone, getPlayer(), zone);
@@ -9339,8 +9347,7 @@ void Player::onThink(uint32_t interval) {
 			executeBatchInventoryUpdate();
 		}
 		if (m_skillsDirty) {
-			m_skillsDirty = false;
-			sendSkills();
+			sendSkillsNow();
 		}
 		return;
 	}
@@ -9360,8 +9367,7 @@ void Player::onThink(uint32_t interval) {
 	}
 
 	if (m_skillsDirty) {
-		m_skillsDirty = false;
-		sendSkills();
+		sendSkillsNow();
 	}
 
 	MessageBufferTicks += interval;

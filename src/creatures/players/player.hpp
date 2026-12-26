@@ -1216,7 +1216,8 @@ public:
 	void sendStats();
 	void sendBasicData() const;
 	void sendBlessStatus() const;
-	void sendSkills() const;
+	void sendSkills() const; // with the next think
+	void sendSkillsNow() const;
 	void sendTextMessage(MessageClasses mclass, const std::string &message) const;
 	void sendTextMessage(const TextMessage &message) const;
 	void sendReLoginWindow(uint8_t unfairFightReduction) const;
@@ -2035,7 +2036,7 @@ private:
 	int64_t lastQuickLootNotification = 0;
 	int64_t m_lastManagedItemActivity = 0;
 	bool m_batchInventoryUpdateScheduled = false;
-	bool m_skillsDirty = false;
+	mutable bool m_skillsDirty = false;
 	int64_t lastWalking = 0;
 	uint64_t asyncOngoingTasks = 0;
 
