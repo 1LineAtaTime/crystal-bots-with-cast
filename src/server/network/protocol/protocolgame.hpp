@@ -149,6 +149,7 @@ private:
 
 	void release() override;
 
+	bool isCreatureUnknownToClient(const std::shared_ptr<Creature> &creature) const;
 	void checkCreatureAsKnown(uint32_t id, bool &known, uint32_t &removedKnown);
 	void removeCreature(uint32_t id);
 
