@@ -1285,7 +1285,7 @@ void PlayerWheel::revealGem(WheelGemQuality_t quality) {
 	// (TGemAtelierPageController selectGem / GEM_ATELIER_SELECT_GEM), not item type id.
 	if (m_player.client && !m_player.client->oldProtocol) {
 		const uint16_t revealedIndex = getGemIndex(gem.uuid);
-		if (revealedIndex != 0xFF) {
+		if (revealedIndex != 0xFFFF) {
 			m_player.client->sendGemAtelierGemRevealed(revealedIndex);
 		}
 	}
@@ -1343,7 +1343,7 @@ uint16_t PlayerWheel::getGemIndex(const std::string &uuid) const {
 		}
 	}
 	g_logger().error("[{}] Failed to find gem with uuid {}", __FUNCTION__, uuid);
-	return 0xFF;
+	return 0xFFFF;
 }
 
 void PlayerWheel::destroyGem(uint16_t index) {
@@ -1394,8 +1394,19 @@ void PlayerWheel::destroyGem(uint16_t index) {
 		g_logger().debug("[{}] Player {} destroyed a gem and received {} greater fragments", std::source_location::current().function_name(), m_player.getName(), greaterFragments);
 	}
 
+	bool wasActive = false;
+	for (auto &activeGem : m_activeGems) {
+		if (activeGem && activeGem.uuid == gem.uuid) {
+			activeGem = emptyGem;
+			wasActive = true;
+		}
+	}
+
 	m_destroyedGems.emplace_back(gem);
 	m_revealedGems.erase(m_revealedGems.begin() + index);
+	if (wasActive) {
+		loadPlayerBonusData();
+	}
 
 	const auto totalLesserFragment = m_player.getItemTypeCount(ITEM_LESSER_FRAGMENT) + m_player.getStashItemCount(ITEM_LESSER_FRAGMENT);
 	const auto totalGreaterFragment = m_player.getItemTypeCount(ITEM_GREATER_FRAGMENT) + m_player.getStashItemCount(ITEM_GREATER_FRAGMENT);
@@ -1516,12 +1527,20 @@ int32_t PlayerWheel::getSpellBonus(const std::string &spellName, WheelSpellBoost
 
 void PlayerWheel::addGems(NetworkMessage &msg) const {
 	const auto activeGems = getActiveGems();
-	msg.addByte(activeGems.size());
-	g_logger().debug("[{}] Player {} has {} active gems", __FUNCTION__, m_player.getName(), activeGems.size());
+	std::vector<uint16_t> activeGemIndexes;
+	activeGemIndexes.reserve(activeGems.size());
 	for (const auto &gem : activeGems) {
-		auto index = getGemIndex(gem.uuid);
+		const uint16_t index = getGemIndex(gem.uuid);
+		if (index == 0xFFFF) {
+			continue;
+		}
 		g_logger().debug("[{}] Adding active gem: {} with index {}", __FUNCTION__, gem.toString(), index);
-		msg.add<uint16_t>(getGemIndex(gem.uuid));
+		activeGemIndexes.emplace_back(index);
+	}
+	g_logger().debug("[{}] Player {} has {} active gems", __FUNCTION__, m_player.getName(), activeGemIndexes.size());
+	msg.addByte(static_cast<uint8_t>(activeGemIndexes.size()));
+	for (const uint16_t index : activeGemIndexes) {
+		msg.add<uint16_t>(index);
 	}
 
 	msg.add<uint16_t>(m_revealedGems.size());
@@ -2175,6 +2194,7 @@ void PlayerWheel::addInitialGems() {
 					gem.basicModifier2 = selectBasicModifier2(gem.basicModifier1);
 				}
 				gem.save(gemsKV());
+				m_revealedGems.emplace_back(gem);
 			}
 		}
 		gemsKV()->set("initialGems", true);
