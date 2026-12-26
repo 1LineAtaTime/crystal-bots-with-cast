@@ -26,7 +26,10 @@
 KVSQL::KVSQL(Database &db, Logger &logger) :
 	KVStore(logger), db(db) { }
 
+// The store keeps what is loaded or evicted here for every thread, so it must not depend on the transaction the
+// calling thread may have open (a player save reads and sets keys): neither undone with it nor missing after it.
 std::optional<ValueWrapper> KVSQL::load(const std::string &key) {
+	const Database::OutsideTransaction outsideTransaction;
 	const auto query = fmt::format("SELECT `key_name`, `timestamp`, `value` FROM `kv_store` WHERE `key_name` = {}", db.escapeString(key));
 	const auto result = db.storeQuery(query);
 	if (result == nullptr) {
@@ -51,6 +54,7 @@ std::optional<ValueWrapper> KVSQL::load(const std::string &key) {
 }
 
 std::vector<std::string> KVSQL::loadPrefix(const std::string &prefix /* = ""*/) {
+	const Database::OutsideTransaction outsideTransaction;
 	std::vector<std::string> keys;
 	std::string keySearch = db.escapeString(prefix + "%");
 	const auto query = fmt::format("SELECT `key_name` FROM `kv_store` WHERE `key_name` LIKE {}", keySearch);
@@ -69,6 +73,7 @@ std::vector<std::string> KVSQL::loadPrefix(const std::string &prefix /* = ""*/) 
 }
 
 bool KVSQL::save(const std::string &key, const ValueWrapper &value) {
+	const Database::OutsideTransaction outsideTransaction;
 	auto update = dbUpdate();
 	prepareSave(key, value, update);
 	return update.execute();
@@ -89,8 +94,7 @@ bool KVSQL::prepareSave(const std::string &key, const ValueWrapper &value, DBIns
 		return db.executeQuery(query);
 	}
 
-	update.addRow(fmt::format("{}, {}, {}", db.escapeString(key), value.getTimestamp(), db.escapeString(data)));
-	return true;
+	return update.addRow(fmt::format("{}, {}, {}", db.escapeString(key), value.getTimestamp(), db.escapeString(data)));
 }
 
 bool KVSQL::saveAll() {
@@ -107,7 +111,7 @@ bool KVSQL::saveAll() {
 	});
 
 	if (!success) {
-		g_logger().error("[{}] Error occurred saving player", __FUNCTION__);
+		g_logger().error("[{}] Error occurred saving the key-value store", __FUNCTION__);
 	}
 
 	return success;

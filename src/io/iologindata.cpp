@@ -203,21 +203,37 @@ bool IOLoginData::loadPlayer(const std::shared_ptr<Player> &player, const DBResu
 }
 
 bool IOLoginData::savePlayer(const std::shared_ptr<Player> &player) {
-	try {
-		bool success = DBTransaction::executeWithinTransaction([player]() {
-			return savePlayerGuard(player);
-		});
-
-		if (!success) {
-			g_logger().error("[{}] Error occurred saving player", __FUNCTION__);
-		}
-
-		return success;
-	} catch (const DatabaseException &e) {
-		g_logger().error("[{}] Exception occurred: {}", __FUNCTION__, e.what());
+	if (!player) {
+		g_logger().error("[{}] Player nullptr", __FUNCTION__);
+		return false;
 	}
 
-	return false;
+	// What the save marks as written is only written once the transaction is committed.
+	const bool outfitsModified = player->isOutfitsModified();
+	const bool mountsModified = player->isMountsModified();
+	const time_t lastLoginSaved = player->lastLoginSaved;
+	const auto markAsUnsaved = [&] {
+		if (outfitsModified) {
+			player->setOutfitsModified(true);
+		}
+		if (mountsModified) {
+			player->setMountsModified(true);
+		}
+		player->lastLoginSaved = lastLoginSaved;
+	};
+
+	const bool success = DBTransaction::executeWithinTransaction([&]() {
+		markAsUnsaved(); // the attempt before this one may have been undone
+		return savePlayerGuard(player);
+	});
+
+	player->lastSaveFailed = !success;
+	if (!success) {
+		markAsUnsaved();
+		g_logger().error("[{}] Player {} was not saved, the database keeps the previous save", __FUNCTION__, player->getName());
+	}
+
+	return success;
 }
 
 bool IOLoginData::savePlayerGuard(const std::shared_ptr<Player> &player) {

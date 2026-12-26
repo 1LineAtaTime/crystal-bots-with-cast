@@ -530,7 +530,7 @@ charBazaarMaxDays = 28
 -- MySQL
 -- NOTE: mysqlPoolSize 4 (default) — small to medium servers
 -- 8–16 — high-traffic servers with heavy market usage
--- 1 — equivalent to the old single-connection behavior
+-- 2 — the minimum: a save keeps one connection for its transaction, everything else needs another
 mysqlHost = "127.0.0.1"
 mysqlUser = "root"
 mysqlPass = "root"

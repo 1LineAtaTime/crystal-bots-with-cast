@@ -97,6 +97,7 @@ int64_t DbDispatcherStats::fetchResetSyncDbUs() {
 
 
 thread_local Database::DBConnection* Database::tls_pinnedConnection = nullptr;
+thread_local bool Database::tls_transactionLost = false;
 
 Database::~Database() {
 	for (auto &conn : connections) {
@@ -112,8 +113,9 @@ Database &Database::getInstance() {
 
 bool Database::connect() {
 	uint32_t poolSize = g_configManager().getNumber(MYSQL_POOL_SIZE);
-	if (poolSize < 1) {
-		poolSize = 1;
+	// A save holds one connection for its transaction and needs a second one for what it reads from the KV store.
+	if (poolSize < 2) {
+		poolSize = 2;
 	}
 	if (poolSize > 32) {
 		poolSize = 32;
@@ -271,7 +273,7 @@ void Database::createDatabaseBackup(bool compress) const {
 	}
 }
 
-Database::DBConnection* Database::getConnection() {
+Database::DBConnection* Database::getConnection(bool forTransaction /* = false*/) {
 	if (tls_pinnedConnection) {
 		return tls_pinnedConnection;
 	}
@@ -281,32 +283,102 @@ Database::DBConnection* Database::getConnection() {
 		return nullptr;
 	}
 
-	size_t count = connections.size();
-	size_t idx = nextIndex.fetch_add(1, std::memory_order_relaxed) % count;
-	auto &conn = connections[idx];
-	conn->mutex.lock();
-	return conn.get();
+	// One connection is never used for a transaction: a single query (usually of the dispatcher) must not wait
+	// for whole saves, and a save that needs a second connection must always get one.
+	const size_t count = connections.size();
+	const size_t maxTransactions = std::max<size_t>(1, count - 1);
+
+	DBConnection* found = nullptr;
+	std::unique_lock lock(poolMutex);
+	poolReleased.wait(lock, [&] {
+		if (forTransaction && openTransactions >= maxTransactions) {
+			return false;
+		}
+		for (size_t i = 0; i < count; ++i) {
+			const size_t idx = (nextIndex + i) % count;
+			if (!connections[idx]->busy) {
+				found = connections[idx].get();
+				nextIndex = idx + 1;
+				return true;
+			}
+		}
+		return false;
+	});
+
+	found->busy = true;
+	if (forTransaction) {
+		++openTransactions;
+	}
+	return found;
 }
 
 void Database::putConnection(DBConnection* conn) {
-	if (tls_pinnedConnection != conn) {
-		conn->mutex.unlock();
+	if (tls_pinnedConnection == conn) {
+		return;
 	}
+
+	{
+		std::scoped_lock lock(poolMutex);
+		conn->busy = false;
+	}
+	poolReleased.notify_all();
+}
+
+void Database::endTransaction() {
+	DBConnection* conn = std::exchange(tls_pinnedConnection, nullptr);
+	conn->transactionLost = false;
+	{
+		std::scoped_lock lock(poolMutex);
+		--openTransactions;
+	}
+	putConnection(conn);
 }
 
 bool Database::beginTransaction() {
-	DBConnection* conn = getConnection();
+	if (tls_pinnedConnection) {
+		// A second BEGIN would commit the first half of the open transaction.
+		g_logger().error("[{}] This thread already has an open transaction", __FUNCTION__);
+		return false;
+	}
+
+	tls_transactionLost = false;
+	SyncDbTimer syncTimer("begin", "BEGIN");
+	DBConnection* conn = getConnection(true);
 	if (!conn) {
 		return false;
 	}
 
-	if (mysql_query(conn->handle, "BEGIN") != 0) {
-		g_logger().error("MySQL Error Message: {}", mysql_error(conn->handle));
-		putConnection(conn);
-		return false;
+	// READ COMMITTED: without gap locks, saves of neighbouring players (delete + insert) do not deadlock.
+	// Nothing is open yet, so a lost connection is waited for here, as long as storeQuery() does.
+	bool started = false;
+	while (conn->handle && !started) {
+		started = mysql_query(conn->handle, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED") == 0 && mysql_query(conn->handle, "BEGIN") == 0;
+		if (!started) {
+			g_logger().error("Failed to begin a transaction, MySQL error [{}]: {}", mysql_errno(conn->handle), mysql_error(conn->handle));
+			if (!isRecoverableError(mysql_errno(conn->handle))) {
+				break;
+			}
+			std::this_thread::sleep_for(std::chrono::seconds(1));
+		}
 	}
 
 	tls_pinnedConnection = conn;
+	if (!started) {
+		endTransaction();
+	}
+	return started;
+}
+
+bool Database::failTransaction(DBConnection* conn) {
+	if (conn != tls_pinnedConnection) {
+		return false;
+	}
+
+	const unsigned int error = mysql_errno(conn->handle);
+	if (error == 1213 /*ER_LOCK_DEADLOCK*/ || isRecoverableError(error)) {
+		conn->transactionLost = true;
+		tls_transactionLost = true;
+	}
 	return true;
 }
 
@@ -318,27 +390,17 @@ bool Database::rollback() {
 
 	if (!tls_pinnedConnection->handle) {
 		g_logger().error("Database not initialized!");
-		// Hand the connection back instead of just dropping the pointer. putConnection()
-		// unlocks only when the connection is no longer the pinned one, so clearing the TLS
-		// pointer on its own leaves this pool connection locked for the rest of uptime.
-		DBConnection* conn = tls_pinnedConnection;
-		tls_pinnedConnection = nullptr;
-		putConnection(conn);
+		endTransaction();
 		return false;
 	}
 
-	if (mysql_rollback(tls_pinnedConnection->handle) != 0) {
+	const bool success = mysql_rollback(tls_pinnedConnection->handle) == 0;
+	if (!success) {
 		g_logger().error("Message: {}", mysql_error(tls_pinnedConnection->handle));
-		DBConnection* conn = tls_pinnedConnection;
-		tls_pinnedConnection = nullptr;
-		putConnection(conn);
-		return false;
 	}
 
-	DBConnection* conn = tls_pinnedConnection;
-	tls_pinnedConnection = nullptr;
-	putConnection(conn);
-	return true;
+	endTransaction();
+	return success;
 }
 
 bool Database::commit() {
@@ -349,36 +411,40 @@ bool Database::commit() {
 
 	if (!tls_pinnedConnection->handle) {
 		g_logger().error("Database not initialized!");
-		// Same leak as in rollback(): release the connection, do not just drop the pointer.
-		DBConnection* conn = tls_pinnedConnection;
-		tls_pinnedConnection = nullptr;
-		putConnection(conn);
+		endTransaction();
 		return false;
 	}
 
-	if (mysql_commit(tls_pinnedConnection->handle) != 0) {
+	SyncDbTimer syncTimer("commit", "COMMIT");
+	bool success = !tls_pinnedConnection->transactionLost;
+	if (success && mysql_commit(tls_pinnedConnection->handle) != 0) {
 		g_logger().error("Message: {}", mysql_error(tls_pinnedConnection->handle));
-		DBConnection* conn = tls_pinnedConnection;
-		tls_pinnedConnection = nullptr;
-		putConnection(conn);
-		return false;
+		failTransaction(tls_pinnedConnection);
+		success = false;
 	}
 
-	DBConnection* conn = tls_pinnedConnection;
-	tls_pinnedConnection = nullptr;
-	putConnection(conn);
-	return true;
+	if (!success) {
+		mysql_rollback(tls_pinnedConnection->handle);
+	}
+
+	endTransaction();
+	return success;
 }
 
 bool Database::isRecoverableError(unsigned int error) {
-	return error == CR_SERVER_LOST || error == CR_SERVER_GONE_ERROR || error == CR_CONN_HOST_ERROR || error == 1053 /*ER_SERVER_SHUTDOWN*/ || error == CR_CONNECTION_ERROR;
+	return error == CR_SERVER_LOST || error == CR_SERVER_GONE_ERROR || error == CR_CONN_HOST_ERROR || error == 1053 /*ER_SERVER_SHUTDOWN*/ || error == 1927 /*ER_CONNECTION_KILLED*/ || error == CR_CONNECTION_ERROR;
 }
 
-bool Database::retryQuery(MYSQL* handle, std::string_view query, int retries) {
+bool Database::retryQuery(DBConnection* conn, std::string_view query, int retries) {
+	if (conn->transactionLost) {
+		return false;
+	}
+
+	MYSQL* handle = conn->handle;
 	while (retries > 0 && mysql_query(handle, query.data()) != 0) {
 		g_logger().error("Query: {}", query.substr(0, 256));
 		g_logger().error("MySQL error [{}]: {}", mysql_errno(handle), mysql_error(handle));
-		if (!isRecoverableError(mysql_errno(handle))) {
+		if (failTransaction(conn) || !isRecoverableError(mysql_errno(handle))) {
 			return false;
 		}
 		std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -393,6 +459,7 @@ bool Database::retryQuery(MYSQL* handle, std::string_view query, int retries) {
 }
 
 bool Database::executeQuery(std::string_view query) {
+	SyncDbTimer syncTimer("execute", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
 	DBConnection* conn = getConnection();
 	if (!conn) {
 		return false;
@@ -415,9 +482,8 @@ bool Database::executeQuery(std::string_view query) {
 
 	g_logger().trace("Executing Query: {}", query);
 
-	SyncDbTimer syncTimer("execute", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
 	metrics::query_latency measure(query.substr(0, 50));
-	bool success = retryQuery(conn->handle, query, 10);
+	bool success = retryQuery(conn, query, 10);
 	mysql_free_result(mysql_store_result(conn->handle));
 	measure.stop();
 
@@ -426,6 +492,7 @@ bool Database::executeQuery(std::string_view query) {
 }
 
 DBResult_ptr Database::storeQuery(std::string_view query) {
+	SyncDbTimer syncTimer("store", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
 	DBConnection* conn = getConnection();
 	if (!conn) {
 		return nullptr;
@@ -449,13 +516,17 @@ DBResult_ptr Database::storeQuery(std::string_view query) {
 
 	g_logger().trace("Storing Query: {}", query);
 
-	SyncDbTimer syncTimer("store", query); // JITTER FIX: uncapped >10ms dispatcher-thread log
+	if (conn->transactionLost) {
+		putConnection(conn);
+		return nullptr;
+	}
+
 	metrics::query_latency measure(query.substr(0, 50));
 retry:
 	if (mysql_query(conn->handle, query.data()) != 0) {
 		g_logger().error("Query: {}", query);
 		g_logger().error("Message: {}", mysql_error(conn->handle));
-		if (!isRecoverableError(mysql_errno(conn->handle))) {
+		if (failTransaction(conn) || !isRecoverableError(mysql_errno(conn->handle))) {
 			measure.stop();
 			putConnection(conn);
 			return nullptr;
@@ -555,7 +626,7 @@ uint64_t Database::insertAndGetId(std::string_view query) {
 
 	// Run the INSERT first (using the existing execute path for retry/error handling).
 	metrics::query_latency measure(query.substr(0, 50));
-	if (!retryQuery(conn->handle, query, 10)) {
+	if (!retryQuery(conn, query, 10)) {
 		measure.stop();
 		putConnection(conn);
 		return 0;
@@ -659,7 +730,9 @@ bool DBInsert::addRow(std::string_view row) {
 	// Count the row plus the surrounding ',(' and ')'. The extra byte on the
 	// first row is harmless and keeps the accounting simple.
 	const size_t rowLength = row.length() + 3;
-	auto max_packet_size = Database::getInstance().getMaxPacketSize();
+	// Stay below MAX_QUERY_SIZE too (minus room for the upsert columns), so that execute() never has to cut
+	// the rows itself: its search for "),(" can hit the data of an item.
+	const size_t max_packet_size = std::min<size_t>(Database::getInstance().getMaxPacketSize(), Database::MAX_QUERY_SIZE) - 4096;
 
 	// Flush the pending rows before adding a row that would cross the limit.
 	// execute() clears the buffer on success, so rows are never sent twice.

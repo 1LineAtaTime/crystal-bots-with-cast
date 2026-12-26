@@ -22,7 +22,10 @@
 #ifndef USE_PRECOMPILED_HEADERS
 	#include <mysql/mysql.h>
 	#include <atomic>
+	#include <chrono>
+	#include <condition_variable>
 	#include <mutex>
+	#include <thread>
 	#include <utility>
 	#include <vector>
 #endif
@@ -106,30 +109,65 @@ public:
 private:
 	struct DBConnection {
 		MYSQL* handle = nullptr;
-		std::mutex mutex;
+		bool busy = false; // guarded by poolMutex
+		// The server has already rolled the open transaction back (deadlock, lost connection). Another
+		// statement would run, and stay, on its own: refuse everything until the transaction ends.
+		bool transactionLost = false;
 	};
 
+public:
+	/**
+	 * Scope in which the queries of this thread do not belong to its open transaction: they run on
+	 * another connection, are not undone by a rollback and wait for a lost connection as usual.
+	 */
+	class OutsideTransaction {
+	public:
+		OutsideTransaction() :
+			pinned(std::exchange(tls_pinnedConnection, nullptr)) { }
+		~OutsideTransaction() {
+			tls_pinnedConnection = pinned;
+		}
+
+		OutsideTransaction(const OutsideTransaction &) = delete;
+		OutsideTransaction &operator=(const OutsideTransaction &) = delete;
+
+	private:
+		DBConnection* pinned;
+	};
+
+private:
 	bool beginTransaction();
 	bool rollback();
 	bool commit();
 
+	// Unpins the connection of this thread's transaction and gives it back to the pool.
+	void endTransaction();
+
 	static bool isRecoverableError(unsigned int error);
 
-	bool retryQuery(MYSQL* handle, std::string_view query, int retries);
+	bool retryQuery(DBConnection* conn, std::string_view query, int retries);
 
-	// Acquire a connection from the pool (mutex locked on return).
-	// If inside a transaction, returns the pinned connection (mutex already locked).
-	DBConnection* getConnection();
+	// After a failed statement: true if it belongs to a transaction, which must not go on or be retried here.
+	bool failTransaction(DBConnection* conn);
 
-	// Release a connection back to the pool (unlocks mutex).
+	// Acquire a free connection from the pool, or wait for one.
+	// If inside a transaction, returns the pinned connection.
+	DBConnection* getConnection(bool forTransaction = false);
+
+	// Release a connection back to the pool.
 	// If the connection is pinned by a transaction, does nothing.
 	void putConnection(DBConnection* conn);
 
 	std::vector<std::unique_ptr<DBConnection>> connections;
-	std::atomic<size_t> nextIndex { 0 };
+	std::mutex poolMutex;
+	std::condition_variable poolReleased;
+	size_t nextIndex = 0; // guarded by poolMutex
+	size_t openTransactions = 0; // guarded by poolMutex
 	uint64_t maxPacketSize = 1048576;
 
 	static thread_local DBConnection* tls_pinnedConnection;
+	// The last transaction of this thread was undone by the server, not by a wrong statement.
+	static thread_local bool tls_transactionLost;
 
 	friend class DBTransaction;
 };
@@ -258,7 +296,9 @@ class DBTransaction {
 public:
 	explicit DBTransaction() = default;
 
-	~DBTransaction() = default;
+	~DBTransaction() {
+		rollback();
+	}
 
 	// non-copyable
 	DBTransaction(const DBTransaction &) = delete;
@@ -268,9 +308,21 @@ public:
 	DBTransaction(const DBTransaction &&) = delete;
 	DBTransaction &operator=(const DBTransaction &&) = delete;
 
+	// For saves: everything the callback writes is kept, or nothing. The callback runs again from the start
+	// when the server undid the transaction (deadlock, lost connection), so it must be repeatable.
 	template <typename Func>
 	static bool executeWithinTransaction(const Func &toBeExecuted) {
-		return executeWithinTransactionRollbackOnFailure(toBeExecuted);
+		constexpr int maxTries = 10;
+		for (int tries = 1;; ++tries) {
+			if (executeWithinTransactionRollbackOnFailure(toBeExecuted)) {
+				return true;
+			}
+			if (!Database::tls_transactionLost || tries == maxTries) {
+				return false;
+			}
+			g_logger().warn("[{}] The database undid the transaction, running it again ({}/{})", __FUNCTION__, tries + 1, maxTries);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10 * tries));
+		}
 	}
 
 	template <typename Func>
@@ -304,11 +356,13 @@ private:
 
 		try {
 			// Start the transaction
+			if (!Database::getInstance().beginTransaction()) {
+				return false;
+			}
 			state = STATE_START;
-			return Database::getInstance().beginTransaction();
+			return true;
 		} catch (const std::exception &exception) {
 			// An error occurred while starting the transaction
-			state = STATE_NO_START;
 			g_logger().error("[{}] An error occurred while starting the transaction, error: {}", __FUNCTION__, exception.what());
 			return false;
 		}

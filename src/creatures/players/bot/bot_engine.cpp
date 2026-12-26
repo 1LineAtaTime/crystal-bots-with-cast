@@ -46,6 +46,7 @@ static BotSaveFp botSaveFingerprint(const std::shared_ptr<Player>& player) {
 	BotSaveFp fp;
 	fp.bank = player->getBankBalance();
 	fp.exp = player->getExperience();
+	fp.saveFailed = player->isLastSaveFailed();
 	std::vector<uint32_t> all;
 	for (const auto& item : player->getAllInventoryItems(false, false)) {
 		if (item) {
@@ -70,11 +71,12 @@ static BotSaveFp botSaveFingerprint(const std::shared_ptr<Player>& player) {
 	return fp;
 }
 
-// Bit set of what changed since the last known save: 1 bank, 2 exp, 4 items; 8 = no baseline.
+// Bit set of what changed since the last known save: 1 bank, 2 exp, 4 items; 8 = no baseline (or the async
+// save it was taken for failed: the hibernate path moves the baseline before that save has run).
 // #434: a clean result whose bag still changed (seeded items only) counts as s_botSave60sSeededOnly.
 static uint8_t botSaveDirty(uint32_t guid, const BotSaveFp& fp, bool countSeeded = false) {
 	const auto it = s_botSavedFp.find(guid);
-	if (it == s_botSavedFp.end()) {
+	if (it == s_botSavedFp.end() || fp.saveFailed) {
 		return 8;
 	}
 	const uint8_t dirty = static_cast<uint8_t>((it->second.bank != fp.bank ? 1 : 0) | (it->second.exp != fp.exp ? 2 : 0)

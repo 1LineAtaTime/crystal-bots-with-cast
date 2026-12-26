@@ -719,6 +719,11 @@ public:
 		return lastLoginSaved;
 	}
 
+	// The database still holds an older state of this player (IOLoginData::savePlayer).
+	bool isLastSaveFailed() const {
+		return lastSaveFailed;
+	}
+
 	time_t getLastLogout() const {
 		return lastLogout;
 	}
@@ -2162,6 +2167,8 @@ private:
 
 	// Bestiary
 	bool charmExpansion = false;
+
+	std::atomic_bool lastSaveFailed = false;
 
 	// outfits and mounts
 	bool mountsModified = false;

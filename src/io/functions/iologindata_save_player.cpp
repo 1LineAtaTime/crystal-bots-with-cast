@@ -1153,6 +1153,10 @@ bool IOLoginDataSave::savePlayerOutfits(const std::shared_ptr<Player> &player) {
 		return false;
 	}
 
+	// Before reading them: a bot is saved on another thread and may get a new one meanwhile.
+	// IOLoginData::savePlayer sets it again if the save fails.
+	player->setOutfitsModified(false);
+
 	DBInsert outfitQuery("INSERT INTO `player_outfits` (`player_id`, `outfit_id`, `addons`) VALUES ");
 	for (const auto &outfit : player->outfitsMap) {
 		if (!outfitQuery.addRow(fmt::format("{:d}, {:d}, {:d}", player->getGUID(), outfit.lookType, outfit.addons))) {
@@ -1160,12 +1164,7 @@ bool IOLoginDataSave::savePlayerOutfits(const std::shared_ptr<Player> &player) {
 		}
 	}
 
-	if (!outfitQuery.execute()) {
-		return false;
-	}
-
-	player->setOutfitsModified(false);
-	return true;
+	return outfitQuery.execute();
 }
 
 bool IOLoginDataSave::savePlayerMounts(const std::shared_ptr<Player> &player) {
@@ -1178,6 +1177,8 @@ bool IOLoginDataSave::savePlayerMounts(const std::shared_ptr<Player> &player) {
 		return false;
 	}
 
+	player->setMountsModified(false);
+
 	DBInsert mountQuery("INSERT INTO `player_mounts` (`player_id`, `mount_id`) VALUES ");
 	for (const auto &mountId : player->mountsMap) {
 		if (!mountQuery.addRow(fmt::format("{:d}, {:d}", player->getGUID(), mountId))) {
@@ -1185,12 +1186,7 @@ bool IOLoginDataSave::savePlayerMounts(const std::shared_ptr<Player> &player) {
 		}
 	}
 
-	if (!mountQuery.execute()) {
-		return false;
-	}
-
-	player->setMountsModified(false);
-	return true;
+	return mountQuery.execute();
 }
 
 void IOLoginDataSave::savePlayerExivaRestrictions(const std::shared_ptr<Player> &player) {

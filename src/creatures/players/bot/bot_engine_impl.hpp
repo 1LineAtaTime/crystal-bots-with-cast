@@ -6307,6 +6307,7 @@ struct BotSaveFp {
 	uint64_t items = 0;
 	uint64_t itemsAll = 0; // the same hash with the seeded items in: only feeds the seededOnly counter
 	std::vector<uint32_t> itemKeys;
+	bool saveFailed = false; // the save this fingerprint would be compared with never reached the DB
 };
 inline std::unordered_map<uint32_t, BotSaveFp> s_botSavedFp;
 
