@@ -1857,7 +1857,7 @@ void Player::sendLootStats(const std::shared_ptr<Item> &item, uint8_t count) {
 	forwardToCastViewers([item, count](ProtocolGame* v) { v->sendLootStats(item, count); });
 
 	if (m_party) {
-		m_party->addPlayerLoot(getPlayer(), item);
+		m_party->addPlayerLoot(getPlayer(), item, count);
 	}
 }
 
@@ -9423,6 +9423,8 @@ void Player::postAddNotification(const std::shared_ptr<Thing> &thing, const std:
 		}
 
 		if (isManagedItemBatchActive()) {
+			// At once, sends nothing: the next item of the batch checks the free capacity.
+			updateInventoryWeight();
 			scheduleBatchInventoryUpdate();
 		} else {
 			updateInventoryWeight();
@@ -9507,6 +9509,8 @@ void Player::postRemoveNotification(const std::shared_ptr<Thing> &thing, const s
 		}
 
 		if (isManagedItemBatchActive()) {
+			// At once, sends nothing: the next item of the batch checks the free capacity.
+			updateInventoryWeight();
 			scheduleBatchInventoryUpdate();
 		} else {
 			updateInventoryWeight();

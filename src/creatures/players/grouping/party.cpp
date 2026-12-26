@@ -822,7 +822,7 @@ void Party::updateTrackerAnalyzer() {
 	leader->updatePartyTrackerAnalyzer();
 }
 
-void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item) {
+void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shared_ptr<Item> &item, uint32_t lootCount) {
 	const auto &leader = getLeader();
 	if (!leader) {
 		return;
@@ -834,7 +834,7 @@ void Party::addPlayerLoot(const std::shared_ptr<Player> &player, const std::shar
 		membersData.emplace_back(playerAnalyzer);
 	}
 
-	uint32_t count = std::max<uint32_t>(1, item->getItemCount());
+	uint32_t count = std::max<uint32_t>(1, lootCount);
 	if (auto it = playerAnalyzer->lootMap.find(item->getID()); it != playerAnalyzer->lootMap.end()) {
 		it->second += count;
 	} else {
