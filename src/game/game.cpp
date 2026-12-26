@@ -8959,13 +8959,14 @@ void Game::applyManaLeech(
 		return;
 	}
 
-	// Void charm rune
-	if (targetMonster) {
+	// Void charm rune, only with equipment that gives mana leech
+	if (targetMonster && attackerPlayer->getSkill(SKILL_MANA_LEECH_AMOUNT, SKILLVALUE_LEVEL) > 0) {
 		const uint16_t playerCharmVoidRaceId = attackerPlayer->getRaceIdByCharmsArray(CHARM_MINOR_VOIDSCALL);
 		if (playerCharmVoidRaceId != 0 && playerCharmVoidRaceId == targetMonster->getRaceId()) {
 			if (const auto &charmVoid = g_iobestiary().getBestiaryCharm(CHARM_MINOR_VOIDSCALL)) {
 				const auto charmTier = attackerPlayer->getTierByCharmsArray(CHARM_MINOR_VOIDSCALL);
-				manaSkill += static_cast<uint16_t>(manaSkill * (charmVoid->chance[charmTier] / 100.0));
+				// The charm is in percent, leech in 1/100 of a percent
+				manaSkill += static_cast<uint16_t>(std::lround(charmVoid->getChance(charmTier) * 100.0));
 			}
 		}
 	}
@@ -9000,12 +9001,13 @@ void Game::applyLifeLeech(
 		return;
 	}
 
-	if (targetMonster) {
+	// Vampiric charm rune, only with equipment that gives life leech
+	if (targetMonster && attackerPlayer->getSkill(SKILL_LIFE_LEECH_AMOUNT, SKILLVALUE_LEVEL) > 0) {
 		const uint16_t playerCharmVampRaceId = attackerPlayer->getRaceIdByCharmsArray(CHARM_MINOR_VAMPIRIC);
 		if (playerCharmVampRaceId != 0 && playerCharmVampRaceId == targetMonster->getRaceId()) {
 			if (const auto &charmVamp = g_iobestiary().getBestiaryCharm(CHARM_MINOR_VAMPIRIC)) {
 				const auto charmTier = attackerPlayer->getTierByCharmsArray(CHARM_MINOR_VAMPIRIC);
-				lifeSkill += charmVamp->chance[charmTier];
+				lifeSkill += static_cast<uint16_t>(std::lround(charmVamp->getChance(charmTier) * 100.0));
 			}
 		}
 	}
