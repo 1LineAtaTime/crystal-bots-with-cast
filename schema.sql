@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `server_config` (
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
-INSERT INTO `server_config` (`config`, `value`, `world_id`) VALUES ('db_version', '71', 1), ('motd_hash', '', 1), ('motd_num', '0', 1), ('players_record', '0', 1);
+INSERT INTO `server_config` (`config`, `value`, `world_id`) VALUES ('db_version', '72', 1), ('motd_hash', '', 1), ('motd_num', '0', 1), ('players_record', '0', 1);
 
 -- Table structure `accounts`
 CREATE TABLE IF NOT EXISTS `accounts` (
@@ -848,7 +848,7 @@ CREATE TABLE IF NOT EXISTS `player_bounty_tasks` (
     `state` tinyint NOT NULL DEFAULT 0,
     `difficulty` tinyint NOT NULL DEFAULT 0,
     `bounty_points` int NOT NULL DEFAULT 0,
-    `reroll_tokens` tinyint NOT NULL DEFAULT 0,
+    `reroll_tokens` tinyint UNSIGNED NOT NULL DEFAULT 0,
     `free_reroll` bigint NOT NULL DEFAULT 0,
     `active_raceid` int NOT NULL DEFAULT 0,
     `active_kills` int NOT NULL DEFAULT 0,
@@ -857,10 +857,10 @@ CREATE TABLE IF NOT EXISTS `player_bounty_tasks` (
     `active_reward_points` tinyint NOT NULL DEFAULT 0,
     `active_task_grade` tinyint NOT NULL DEFAULT 0,
     `active_task_difficulty` tinyint NOT NULL DEFAULT 0,
-    `talisman_damage_level` tinyint NOT NULL DEFAULT 0,
-    `talisman_lifeleech_level` tinyint NOT NULL DEFAULT 0,
-    `talisman_loot_level` tinyint NOT NULL DEFAULT 0,
-    `talisman_bestiary_level` tinyint NOT NULL DEFAULT 0,
+    `talisman_damage_level` tinyint UNSIGNED NOT NULL DEFAULT 0,
+    `talisman_lifeleech_level` tinyint UNSIGNED NOT NULL DEFAULT 0,
+    `talisman_loot_level` tinyint UNSIGNED NOT NULL DEFAULT 0,
+    `talisman_bestiary_level` tinyint UNSIGNED NOT NULL DEFAULT 0,
     `preferred_lists` BLOB NULL,
     `current_creatures_list` BLOB NULL,
     CONSTRAINT `player_bounty_tasks_pk` PRIMARY KEY (`player_id`),

@@ -98,11 +98,13 @@ run by themselves at the next server start.
 |---|---|---|
 | `92_bot_pool_expert_pvp.sql` | v2026.12.18 | `bot_pool_retired` (the server also creates it at startup), `player_kills.weight` (Expert PvP, = migration 71) and `db_version` 71 |
 | `93_first_start.sql` | v2026.12.18 | the same marks as part `33_first_start`. A server that was started before has them already, then it changes nothing |
+| `94_bounty_task_columns.sql` | v2026.12.18 | `player_bounty_tasks`: reroll tokens and talisman levels up to 255 (= migration 72) and `db_version` 72 |
 
 ## Schema and `db_version`
 
 - The bot schema is **not** a numbered migration. `data/migrations/` holds upstream's files
-  plus `71.lua` (the Expert PvP frag weights, `player_kills.weight`), so `db_version` tracks
+  plus `71.lua` (the Expert PvP frag weights, `player_kills.weight`) and `72.lua` (the unsigned
+  `player_bounty_tasks` columns), so `db_version` tracks
   upstream and upstream's own migrations always apply.
 
 ## Notes

@@ -26,6 +26,17 @@ The migration system is designed to apply updates to the database schema or data
    - After each migration script is successfully applied, the system updates the database version to reflect the applied change.
    - This ensures that the script is not re-applied on subsequent server startups.
 
+## Numbers of our own migrations
+
+`71.lua` (Expert PvP frag weights) and `72.lua` (bounty task columns up to 255) are ours. Official Crystal is at 70.
+
+A script runs only when its number is above `db_version`. When official Crystal ships its own 71 or 72, a database of ours is already at 72 and would skip them without an error. So, at every upstream merge:
+
+- An upstream migration with a number that we already use gets the next free number above ours. Ours keep their numbers.
+- The renumbered script must be safe on a database that already has our change, for example check `information_schema.COLUMNS` before adding a column, as `71.lua` does.
+- Set `db_version` in `schema.sql` to the highest number.
+- Later upstream migrations move up as well, in their own order.
+
 ## Example Migration Script
 
 Below is an example of what a migration script might look like. Note that no return value is required, as all migration files are applied based on the current database version.
