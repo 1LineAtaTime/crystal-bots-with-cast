@@ -610,50 +610,31 @@ void IOWeeklyTasks::buyShopOffer(const std::shared_ptr<Player> &player, uint8_t 
 		return kit;
 	};
 
-	switch (offer.offerType) {
-		case HUNTING_SHOP_OFFER_ITEM: {
-			auto item = createItemForInbox(static_cast<uint16_t>(offer.looktypeOrItemId));
-			if (!item) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Failed to create item with id {}", offer.looktypeOrItemId);
-				player->sendMessageDialog("Failed to create item. Please contact an administrator.");
-				break;
-			}
-			auto inbox = player->getInbox();
-			if (!inbox) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Player {} has no inbox", player->getName());
-				player->sendMessageDialog("Your inbox is not available. Please relog and try again.");
-				break;
-			}
-			uint32_t remainderCount = 0;
-			auto ret = g_game().internalAddItem(std::static_pointer_cast<Cylinder>(inbox), item, INDEX_WHEREEVER, FLAG_NOLIMIT, false, remainderCount);
-			if (ret != RETURNVALUE_NOERROR) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Failed to add item {} to inbox of {}: {}", offer.looktypeOrItemId, player->getName(), static_cast<int>(ret));
-				player->sendMessageDialog("Failed to deliver item to your inbox.");
-				break;
-			}
-			player->sendTextMessage(MESSAGE_STATUS, "You have purchased: " + offer.name + ". Check your Store inbox.");
-			break;
+	// Helper: put one item into the Store inbox, where the message below sends the player
+	auto deliverToStoreInbox = [&player, &createItemForInbox](uint32_t itemId) -> std::shared_ptr<Item> {
+		const auto &storeInbox = player->getStoreInbox();
+		const auto &item = storeInbox ? createItemForInbox(static_cast<uint16_t>(itemId)) : nullptr;
+		uint32_t remainderCount = 0;
+		if (!item || g_game().internalAddItem(storeInbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT, false, remainderCount) != RETURNVALUE_NOERROR) {
+			g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Failed to deliver item {} to the store inbox of {}", itemId, player->getName());
+			return nullptr;
 		}
+		return item;
+	};
+
+	switch (offer.offerType) {
+		case HUNTING_SHOP_OFFER_ITEM:
 		case HUNTING_SHOP_OFFER_ITEM_DOUBLE: {
-			// Beds and similar double items: send a single decoration kit for the primary part (headboard).
-			// When unwrapped in a house, the game places both parts automatically.
-			auto inbox = player->getInbox();
-			if (!inbox) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Player {} has no inbox", player->getName());
-				player->sendMessageDialog("Your inbox is not available. Please relog and try again.");
-				break;
+			const auto &firstPart = deliverToStoreInbox(offer.looktypeOrItemId);
+			bool delivered = firstPart != nullptr;
+			// Beds have two parts and a kit unwraps to only one of them, so both are delivered or none.
+			if (delivered && offer.offerType == HUNTING_SHOP_OFFER_ITEM_DOUBLE && offer.itemId2 != 0 && !deliverToStoreInbox(offer.itemId2)) {
+				g_game().internalRemoveItem(firstPart);
+				delivered = false;
 			}
-			auto item = createItemForInbox(static_cast<uint16_t>(offer.looktypeOrItemId));
-			if (!item) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Failed to create item with id {}", offer.looktypeOrItemId);
-				player->sendMessageDialog("Failed to create item. Please contact an administrator.");
-				break;
-			}
-			uint32_t remainderCount = 0;
-			auto ret = g_game().internalAddItem(std::static_pointer_cast<Cylinder>(inbox), item, INDEX_WHEREEVER, FLAG_NOLIMIT, false, remainderCount);
-			if (ret != RETURNVALUE_NOERROR) {
-				g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Failed to add item {} to inbox of {}: {}", offer.looktypeOrItemId, player->getName(), static_cast<int>(ret));
-				player->sendMessageDialog("Failed to deliver item to your inbox.");
+			if (!delivered) {
+				player->addTaskHuntingPoints(actualPrice);
+				player->sendMessageDialog("The offer could not be delivered to your Store inbox and your points were returned. Please contact an administrator.");
 				break;
 			}
 			player->sendTextMessage(MESSAGE_STATUS, "You have purchased: " + offer.name + ". Check your Store inbox.");
