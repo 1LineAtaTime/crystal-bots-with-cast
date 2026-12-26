@@ -8954,7 +8954,8 @@ void Game::applyManaLeech(
 
 	uint16_t manaChance = attackerPlayer->getSkillLevel(SKILL_MANA_LEECH_CHANCE) + wheelLeechChance + damage.manaLeechChance;
 	uint16_t manaSkill = attackerPlayer->getSkillLevel(SKILL_MANA_LEECH_AMOUNT) + wheelLeechAmount + damage.manaLeech;
-	if (normal_random(0, 100) >= manaChance) {
+	// Leech always works; only a source that still brings a chance (old items, imbuements) is rolled.
+	if (manaChance > 0 && normal_random(0, 100) >= manaChance) {
 		return;
 	}
 
@@ -8995,7 +8996,7 @@ void Game::applyLifeLeech(
 	auto wheelLeechAmount = attackerPlayer->wheel()->checkDrainBodyLeech(target, SKILL_LIFE_LEECH_AMOUNT);
 	uint16_t lifeChance = attackerPlayer->getSkillLevel(SKILL_LIFE_LEECH_CHANCE) + wheelLeechChance + damage.lifeLeechChance;
 	uint16_t lifeSkill = attackerPlayer->getSkillLevel(SKILL_LIFE_LEECH_AMOUNT) + wheelLeechAmount + damage.lifeLeech;
-	if (normal_random(0, 100) >= lifeChance) {
+	if (lifeChance > 0 && normal_random(0, 100) >= lifeChance) {
 		return;
 	}
 
