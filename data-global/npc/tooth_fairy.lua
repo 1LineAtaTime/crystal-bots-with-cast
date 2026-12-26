@@ -113,11 +113,11 @@ local function creatureSayCallback(npc, creature, type, message)
 			player:setStorageValue(Storage.Quest.U11_40.ThreatenedDreams.Mission04.TeethCollection, 1)
 		end
 		if player:getStorageValue(Storage.Quest.U11_40.ThreatenedDreams.Mission04.TeethCollection) == 1 then
-			npcHandler:say("Did you brought all the teeth for my collection?", npc, creature)
+			npcHandler:say("Did you bring all the teeth for my collection?", npc, creature)
 			npcHandler:setTopic(playerId, 2)
 		end
 	elseif MsgContains(message, "yes") and npcHandler:getTopic(playerId) == 2 then
-		if player:removeItem(10196, 1) and player:removeItem(22649, 1) and player:removeItem(9685, 1) and player:removeItem(5893, 1) and player:removeItem(10275, 1) and player:removeItem(22052, 1) then
+		if npc:takeItems(player, { [10196] = 1, [22649] = 1, [9685] = 1, [5893] = 1, [10275] = 1, [22052] = 1 }) then
 			npcHandler:say("Oh, I see! You really found all the teeth for me! Thank you, human being! Please take this in return.", npc, creature)
 			player:addItem(3026, 6)
 			player:setStorageValue(Storage.Quest.U11_40.ThreatenedDreams.Mission04.TeethCollection, 2)
