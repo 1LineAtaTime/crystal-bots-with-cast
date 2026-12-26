@@ -1813,8 +1813,9 @@ botTradePairLimit = 3
 -- See data/scripts/lib/BOT_SYSTEM_DOCS.md for the full design.
 
 -- ---- Population visibility ----
--- Do the bots count as players online? true = all of them, asleep or awake; false = none, only real
--- players. Used for the number on the client's login screen, the website and server lists.
+-- Do the bots count as players online? true = all that are logged in, asleep or awake (every bot, or the
+-- share of the hour with botPopulationTimeOfDay); false = none, only real players. Used for the number on
+-- the client's login screen, the website and server lists.
 -- A change needs a restart.
 botPlayersShowAsOnline = true
 

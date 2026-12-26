@@ -26,6 +26,31 @@ local function initializeBotQuestAccess(player)
 	questAccessCount = questAccessCount + 1
 end
 
+-- The rows of the bots in players_online, asleep or awake: the website and the client's login screen count
+-- that table. The core leaves bot rows alone (Player::onCreatureAppear), so with
+-- botPlayersShowAsOnline = false there are none. Async: the dispatcher never waits for it.
+local onlineRows -- the guids of the last write, in order
+local botsLoading = false
+
+local function writeOnlineRows(guids)
+	if not configManager.getBoolean(configKeys.BOT_PLAYERS_SHOW_AS_ONLINE) then
+		return
+	end
+	table.sort(guids, function(a, b) return tonumber(a) < tonumber(b) end)
+	onlineRows = table.concat(guids, ",")
+	db.botAsyncQuery(string.format(
+		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s)%s",
+		BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), #guids > 0 and " AND `player_id` NOT IN (" .. onlineRows .. ")" or ""))
+	if #guids > 0 then
+		local rows = {}
+		for _, guid in ipairs(guids) do
+			table.insert(rows, "(" .. guid .. BotWorldVal() .. ")")
+		end
+		db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(rows, ","))
+	end
+	BotLog.debug("[BotManager] Synced " .. #guids .. " bot rows to players_online (async)")
+end
+
 -- Startup: load all bot players from database
 local botStartup = GlobalEvent("BotStartup")
 
@@ -239,37 +264,24 @@ function botStartup.onStartup()
 	local loadStartedAt = Game.monotonicMs()
 	local maxLatenessMs, maxLoadMs = 0, 0
 
-	-- The rows of all bots in players_online, asleep or awake: the website and the client's login screen
-	-- count that table. The core leaves bot rows alone (Player::onCreatureAppear), so with
-	-- botPlayersShowAsOnline = false there are none. Async: the dispatcher never waits for it.
-	local function writeOnlineRows(guids)
-		if #guids == 0 or not configManager.getBoolean(configKeys.BOT_PLAYERS_SHOW_AS_ONLINE) then
-			return
-		end
-		db.botAsyncQuery(string.format(
-			"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s) AND `player_id` NOT IN (%s)",
-			BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), table.concat(guids, ",")))
-		local rows = {}
-		for _, guid in ipairs(guids) do
-			table.insert(rows, "(" .. guid .. BotWorldVal() .. ")")
-		end
-		db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`" .. BotWorldCol() .. ") VALUES " .. table.concat(rows, ","))
-		BotLog.debug("[BotManager] Synced " .. #guids .. " bot rows to players_online (async)")
-	end
-
 	-- Before the bots load: the client asks for the number once, when it starts. In an event, so that it
-	-- runs after server_initialization.lua has emptied the table.
+	-- runs after server_initialization.lua has emptied the table. With the time of day on, only as many as
+	-- will log in; which ones is not known yet.
+	botsLoading = true
 	addEvent(function()
 		local guids = {}
-		for _, name in ipairs(botNames) do
-			table.insert(guids, tostring(botIds[name]))
+		for i = 1, Game.getOnlineBotTarget(#botNames) do
+			table.insert(guids, tostring(botIds[botNames[i]]))
 		end
 		writeOnlineRows(guids)
 	end, 100)
 
 	local function finishLoading()
-		-- Again with the bots that really loaded.
-		writeOnlineRows(loadedGuids)
+		-- Again with the bots that really loaded. With the time of day on, botOnlineRows does it.
+		if Game.getOnlineBotTarget(#loadedGuids) == #loadedGuids then
+			writeOnlineRows(loadedGuids)
+		end
+		botsLoading = false
 
 		addEvent(function()
 			-- Quest/access storages are set per bot right after its load (#57).
@@ -390,6 +402,27 @@ function botStartup.onStartup()
 end
 
 botStartup:register()
+
+-- The rows follow the bots that log in and out: time of day, a bed, `/cavebot <name> inactive`. A bot that
+-- sleeps is still online. Nothing is written while nobody logs in or out.
+local botOnlineRows = GlobalEvent("BotOnlineRows")
+
+function botOnlineRows.onThink(interval)
+	if botsLoading then
+		return true
+	end
+	local guids = Game.getOnlineBotGuids()
+	if guids then
+		table.sort(guids)
+		if table.concat(guids, ",") ~= onlineRows then
+			writeOnlineRows(guids)
+		end
+	end
+	return true
+end
+
+botOnlineRows:interval(10000)
+botOnlineRows:register()
 
 -- Population manager: DISABLED — only polls bot_commands table for admin control
 -- Max bytes of a command result persisted to bot_commands.result.

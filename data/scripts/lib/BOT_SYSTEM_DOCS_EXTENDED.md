@@ -1593,7 +1593,7 @@ reloadable section.
 
 | Pipeline | Updated by | Read by | Cadence |
 |---|---|---|---|
-| `players_online` DB table | players: `IOLoginData::updateOnlineStatus`; bots: `bot_manager.lua` (none with the flag off) | MyAAC `/online` page, `login.php` "is player online" | players: login and logout; bots: before they are loaded, once more after it, removed when the server stops |
+| `players_online` DB table | players: `IOLoginData::updateOnlineStatus`; bots: `bot_manager.lua` (none with the flag off) | MyAAC `/online` page, `login.php` "is player online" | players: login and logout; bots: before they are loaded, after it, then within 10 s of a bot logging in or out, removed when the server stops |
 | TCP status protocol — binary 0x20 | `ProtocolStatus::sendInfo` ([protocolstatus.cpp:189](../../../src/server/network/protocol/protocolstatus.cpp#L189)) | MyAAC `OTS_ServerInfo::info()`, third-party status pollers | on probe (cached ~6s by MyAAC) |
 | TCP status protocol — XML | `ProtocolStatus::sendStatusString` ([protocolstatus.cpp:109](../../../src/server/network/protocol/protocolstatus.cpp#L109)) | MyAAC `OTS_ServerInfo::status()` → page header sidebar widget (every page on the site) | on probe (cached ~6s by MyAAC) |
 
@@ -1604,15 +1604,16 @@ count = g_game().getPlayersOnline()                  // real players + awake bot
 ```
 With `false` the two status answers count real players only (`countPlayersOnline()` in protocolstatus.cpp).
 
-The DB pipeline builds the actual ID list via
-`g_botEngine().getActiveBotGuids()` (which returns awake + hibernated together);
-`INSERT IGNORE` dedupes against the awake bots that are also in `getPlayers()`.
+The DB pipeline builds the actual ID list via `Game.getOnlineBotGuids()`, which is
+`g_botEngine().getActiveBotGuids()` (awake + hibernated together). A bot the time of day
+logged out is in neither count (`botPopulationTimeOfDay`).
 
 ### New `IBotEngine` API methods (ABI surface)
 
 | Method | Returns | Used by |
 |---|---|---|
-| `getActiveBotGuids()` | `vector<uint32_t>` of every `bot.active && !name.empty()` (awake + hibernated) | `Game::updatePlayersOnline` to populate the DB table |
+| `getActiveBotGuids()` | `vector<uint32_t>` of every `bot.active && !name.empty()` (awake + hibernated) | `Game.getOnlineBotGuids()`: `bot_manager.lua` keeps the DB table equal to it |
+| `getOnlineBotTarget(loaded)` | how many of `loaded` bots should be online at this hour (all with the time of day off) | `Game.getOnlineBotTarget()`: the rows written before the bots load |
 | `getHibernatedBotCount()` | `size_t` of every `bot.active && bot.hibernated` | `ProtocolStatus::sendInfo` / `sendStatusString` to inflate the count |
 
 Both are guid/count siblings of the existing `getActiveBotNames()` used by the cast
@@ -1626,7 +1627,9 @@ The sidebar widget pulls from the live TCP status probe (responds within ~6s of 
 visit). The `/online` page and the client's login screen read `players_online`. `bot_manager.lua` writes
 the rows of all chosen bots before the first one is loaded (a player who logged in at once saw
 "0 players online"), again when the last one is loaded (`[BotManager] Synced N bot rows`), and deletes them
-when the server stops. The core leaves bot rows alone: before, a bot lost its row when it went to sleep, so
+when the server stops. In between, the global event `BotOnlineRows` compares the logged-in bots with the last
+write every 10 s and writes only when one logged in or out, so the number follows `botPopulationTimeOfDay`.
+With the time of day on, the first write holds as many rows as bots will log in. The core leaves bot rows alone: before, a bot lost its row when it went to sleep, so
 the page showed only awake bots.
 
 ### What was intentionally left untouched

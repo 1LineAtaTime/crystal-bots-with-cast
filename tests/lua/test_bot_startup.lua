@@ -39,6 +39,8 @@ local function startup(options)
 		local event = { register = function() end, interval = function() end }
 		if name == "BotStartup" then
 			startupEvent = event
+		elseif name == "BotOnlineRows" then
+			state.onlineRowsEvent = event
 		end
 		return event
 	end
@@ -94,10 +96,13 @@ local function startup(options)
 		createTile = function() end,
 		monotonicMs = function() return state.now end,
 		botRestoreStates = function() end,
+		getOnlineBotTarget = function(loaded) return math.min(loaded, options.onlineTarget or loaded) end,
+		getOnlineBotGuids = function() return state.online end,
 		loadBotPlayer = function(name)
 			state.attempts[name] = (state.attempts[name] or 0) + 1
 			local call = { name = name, start = state.now }
 			state.calls[#state.calls + 1] = call
+			if options.onLoad then options.onLoad(state) end
 			state.now = state.now + ((options.loadMsFor and options.loadMsFor[name]) or options.loadMs or 0)
 			call.finish = state.now
 			local failure = options.failures and options.failures[name]
@@ -307,6 +312,55 @@ test("visible bots are written to players_online before and after loading", func
 		if query:find("INSERT IGNORE INTO `players_online`", 1, true) then inserts = inserts + 1 end
 	end
 	check(inserts == 2, "players_online sync must run exactly twice")
+end)
+
+-- The guids of a write to players_online: what is deleted around, what is inserted.
+local function rowsWritten(s, from)
+	local inserted, deletes = nil, 0
+	for i = from or 1, #s.queries do
+		local values = s.queries[i]:match("^INSERT IGNORE INTO `players_online`.* VALUES (.*)")
+		if values then inserted = values end
+		if s.queries[i]:find("^DELETE FROM `players_online`") then deletes = deletes + 1 end
+	end
+	return inserted, deletes
+end
+
+test("with the time of day on, the start shows as many bots as will log in", function()
+	local s = startup({ target = 50, onlineTarget = 10 })
+	local values, deletes = rowsWritten(s)
+	check(select(2, values:gsub("%(%d", "")) == 10, "rows before the load: " .. tostring(values))
+	check(deletes == 1, "the loaded bots must not be written as online")
+end)
+
+test("the rows follow the bots that log in and out", function()
+	local s = startup({ target = 5 })
+	local think = s.onlineRowsEvent.onThink
+	local function after(online)
+		s.online = online
+		local from = #s.queries + 1
+		check(think(10000) == true, "a globalevent that does not return true ends")
+		local values, deletes = rowsWritten(s, from)
+		return values, deletes
+	end
+	check(select(2, after({ 5, 3, 1, 2, 4 })) == 0, "the same bots were written again")
+	local values, deletes = after({ 4, 2 })
+	check(values == "(2),(4)" and deletes == 1, "a logout did not take the row away: " .. tostring(values))
+	check(select(2, after({ 2, 4 })) == 0, "the same bots were written again")
+	check(after({ 2, 4, 5 }) == "(2),(4),(5)", "a login did not add the row")
+	check(select(2, after(nil)) == 0, "without an engine the rows stay as they are")
+	values, deletes = after({})
+	check(values == nil and deletes == 1, "nobody online must leave no row")
+end)
+
+test("the rows are not touched while the bots load", function()
+	local seen = 0
+	startup({ target = 60, loadMs = 50, onLoad = function(state)
+		state.online = { 1 }
+		local before = #state.queries
+		state.onlineRowsEvent.onThink(10000)
+		seen = seen + (#state.queries - before)
+	end })
+	check(seen == 0, "the rows of bots that are still loading were taken away")
 end)
 
 test("zero target and empty pool schedule no loads", function()

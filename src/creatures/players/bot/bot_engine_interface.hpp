@@ -567,11 +567,13 @@ public:
 	// with transient broadcasting/removed flags during hibernate/wake transitions.
 	virtual std::vector<std::string> getActiveBotNames() const = 0;
 
-	// Guid sibling of getActiveBotNames(). Used by Game::updatePlayersOnline to
-	// include hibernated bots in the players_online DB table when the
-	// botPlayersShowAsOnline config flag is true (awake bots are already covered
-	// via g_game().getPlayers()).
+	// Guid sibling of getActiveBotNames(): every bot that is logged in, awake or asleep.
+	// bot_manager.lua keeps the bots' rows in players_online equal to it (Game.getOnlineBotGuids).
 	virtual std::vector<uint32_t> getActiveBotGuids() const = 0;
+
+	// How many of `loaded` bots should be online now: all of them, or the share of the hour with
+	// botPopulationTimeOfDay.
+	virtual uint32_t getOnlineBotTarget(uint32_t loaded) const = 0;
 
 	// Count of bots that are active && hibernated. Used by ProtocolStatus to
 	// inflate the reported player count when botPlayersShowAsOnline is true so

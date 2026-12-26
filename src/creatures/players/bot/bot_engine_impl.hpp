@@ -7525,6 +7525,7 @@ public:
 	void broadcastAdminLog(const std::string& multiline);
 	std::vector<std::string> getActiveBotNames() const override;
 	std::vector<uint32_t> getActiveBotGuids() const override;
+	uint32_t getOnlineBotTarget(uint32_t loaded) const override;
 	size_t getHibernatedBotCount() const override;
 
 private:

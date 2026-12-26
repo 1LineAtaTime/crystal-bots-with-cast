@@ -3436,6 +3436,13 @@ std::vector<uint32_t> BotEngine::getActiveBotGuids() const {
 	return out;
 }
 
+uint32_t BotEngine::getOnlineBotTarget(uint32_t loaded) const {
+	if (!g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY)) {
+		return loaded;
+	}
+	return static_cast<uint32_t>(botPopulationTarget(loaded).target);
+}
+
 size_t BotEngine::getHibernatedBotCount() const {
 	size_t n = 0;
 	for (const auto &bot : bots_) {
