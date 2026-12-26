@@ -2883,7 +2883,14 @@ Every GM command can be typed into the server's own terminal, with or without th
   be added there**, or the console refuses it.
 - `consoleCommands`: `"auto"` (default) reads only a real terminal, `"on"` also a pipe or a file, `"off"` nothing. It opens
   no network port. Every command and its answer is in the log (`[Console]`).
-- Code: `src/server/server_console.cpp`. A thread reads the lines, the dispatcher runs them every 200 ms.
+- The command being typed stays on the last line while the log runs above it (up key: earlier commands). After a
+  command the log waits 5 seconds so its answer can be read; Enter or Esc on the empty line goes on at once. In a classic
+  Windows console the log also waits while the window is scrolled up. Windows Terminal and Linux terminals keep the
+  position themselves.
+- Code: `src/server/server_console.cpp` runs the commands (the dispatcher looks every 200 ms);
+  `src/lib/logging/console_terminal.cpp` owns the terminal with a thread of its own, so nothing on the screen ever
+  blocks the server. `SERVER_LOG_WINDOW=1` in the environment shows the log there although the standard output goes
+  to a file.
 
 ### Global — `/cavebot <subcommand>` (no bot name)
 

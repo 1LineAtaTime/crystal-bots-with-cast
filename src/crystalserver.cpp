@@ -45,6 +45,7 @@
 #include "server/network/protocol/protocolstatus.hpp"
 #include "server/network/webhook/webhook.hpp"
 #include "server/server_console.hpp"
+#include "lib/logging/console_terminal.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 
 #ifdef FEATURE_EXTENSIONS
@@ -68,7 +69,9 @@ CrystalServer::CrystalServer(
 	g_dispatcher().init();
 
 #ifdef _WIN32
-	SetConsoleTitleA(SOFTWARE_NAME);
+	if (!ConsoleTerminal::getInstance().isOpen()) { // a window of its own has a title
+		SetConsoleTitleA(SOFTWARE_NAME);
+	}
 #endif
 }
 

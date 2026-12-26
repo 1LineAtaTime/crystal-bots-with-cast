@@ -17,18 +17,74 @@
 
 #include <spdlog/spdlog.h>
 #include <spdlog/async.h>
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include "lib/di/container.hpp"
+#include "lib/logging/console_terminal.hpp"
+
+namespace {
+	// FORK(bot): the standard output, and the server's terminal once it is open. One instance for all loggers.
+	class ServerSink final : public spdlog::sinks::base_sink<std::mutex> {
+	protected:
+		void sink_it_(const spdlog::details::log_msg &msg) override {
+			auto &terminal = ConsoleTerminal::getInstance();
+			if (terminal.isOpen()) {
+				const bool answer = msg.logger_name == spdlog::string_view_t(LogWithSpdLog::CONSOLE_LOGGER);
+				spdlog::memory_buf_t text;
+				formatter_->format(msg, text);
+				terminal.show({ text.data(), text.size() }, answer ? console::Color::Green : colorOf(msg.level), answer);
+				if (terminal.isStandardOutput()) {
+					return;
+				}
+			}
+			m_stdout.log(msg);
+		}
+
+		void flush_() override {
+			m_stdout.flush();
+		}
+
+		void set_formatter_(std::unique_ptr<spdlog::formatter> formatter) override {
+			m_stdout.set_formatter(formatter->clone());
+			formatter_ = std::move(formatter);
+		}
+
+	private:
+		static console::Color colorOf(spdlog::level::level_enum level) {
+			switch (level) {
+				case spdlog::level::trace:
+				case spdlog::level::debug:
+					return console::Color::Dim;
+				case spdlog::level::warn:
+					return console::Color::Yellow;
+				case spdlog::level::err:
+					return console::Color::Red;
+				case spdlog::level::critical:
+					return console::Color::Magenta;
+				default:
+					return console::Color::Normal;
+			}
+		}
+
+		spdlog::sinks::stdout_color_sink_mt m_stdout;
+	};
+}
 
 LogWithSpdLog::LogWithSpdLog() {
+	// Registered before the log thread exists, so it runs after that thread has written its last lines.
+	std::atexit([] { ConsoleTerminal::getInstance().close(std::chrono::seconds(1)); });
+	// Set by whoever starts the server this way: the standard output goes to a log file and this window shows it too.
+	if (const char* show = std::getenv("SERVER_LOG_WINDOW"); show && std::string_view(show) == "1") {
+		ConsoleTerminal::getInstance().open();
+	}
+
 	// FORK(bot) perf: async thread pool, 8192 queue slots, 1 background writer thread, so a burst of
 	// bot telemetry never blocks the dispatcher on stdout/journald.
 	spdlog::init_thread_pool(8192, 1);
 
-	auto stdout_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
 	auto async_logger = std::make_shared<spdlog::async_logger>(
 		"async_default",
-		stdout_sink,
+		std::make_shared<ServerSink>(),
 		spdlog::thread_pool(),
 		spdlog::async_overflow_policy::overrun_oldest
 	);

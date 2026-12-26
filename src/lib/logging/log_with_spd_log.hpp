@@ -29,6 +29,9 @@ public:
 
 	static Logger &getInstance();
 
+	// FORK(bot): the logger of the answers in the server's console, see server/server_console.cpp.
+	static constexpr const char* CONSOLE_LOGGER = "console";
+
 	// FORK(bot): another logger on the same console and log thread that logLevel does not filter.
 	// Never freed, so a line written while the server exits cannot touch a destroyed logger.
 	// nullptr when the tests put their own logger in place.

@@ -25,6 +25,7 @@
 #include "game/scheduling/dispatcher.hpp"
 #include "lib/di/container.hpp"
 #include "lib/logging/bot_log.hpp"
+#include "lib/logging/console_terminal.hpp"
 #include "lua/creature/talkaction.hpp"
 #include "utils/tools.hpp"
 
@@ -201,7 +202,7 @@ bool ServerConsole::isReading() {
 
 void ServerConsole::print(const std::string &text) {
 	++s_printed;
-	static spdlog::logger* logger = LogWithSpdLog::makeUnfilteredLogger("console");
+	static spdlog::logger* logger = LogWithSpdLog::makeUnfilteredLogger(LogWithSpdLog::CONSOLE_LOGGER);
 	std::istringstream lines(text);
 	std::string line;
 	while (std::getline(lines, line)) {
@@ -225,10 +226,21 @@ void ServerConsole::start() {
 		return;
 	}
 
-	std::thread([&target = input()] {
-		readInput(target);
-		target.reading.store(false);
-	}).detach();
+	if (auto &terminal = ConsoleTerminal::getInstance(); terminal.open()) {
+		terminal.readCommands([&target = input()](const std::u32string &text) {
+			// Names and texts are Latin-1 in the server, as the client sends them.
+			std::string line;
+			for (const char32_t c : text) {
+				line += c < 0x100 ? static_cast<char>(c) : '?';
+			}
+			target.push(std::move(line));
+		});
+	} else {
+		std::thread([&target = input()] {
+			readInput(target);
+			target.reading.store(false);
+		}).detach();
+	}
 
 	g_dispatcher().cycleEvent(
 		DRAIN_INTERVAL_MS, [this] {
