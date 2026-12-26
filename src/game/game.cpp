@@ -9430,10 +9430,8 @@ void Game::checkImbuementsAndSereneStatus() {
 		bool hasNearbyPartyMembers = party ? hasPartyMembersNearby(mapPlayer) : false;
 		bool hasLessThanSixMonsters = isPlayerNoBoxed(mapPlayer);
 
-		bool condition1 = !party || !hasNearbyPartyMembers;
-		bool condition2 = hasLessThanSixMonsters;
-
-		mapPlayer->setSerene(condition1 && condition2);
+		// Serene is lost only when party members are nearby and six or more monsters stand around the monk.
+		mapPlayer->setSerene(!hasNearbyPartyMembers || hasLessThanSixMonsters);
 		projectMonkVirtueAura(mapPlayer);
 	}
 }
