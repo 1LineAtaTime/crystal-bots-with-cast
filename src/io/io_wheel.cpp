@@ -223,6 +223,22 @@ const std::vector<std::string> &IOWheel::getFocusSpells() const {
 	return InternalPlayerWheel::m_focusSpells;
 }
 
+std::string IOWheel::getSpellTableName(std::string_view spellName) {
+	const auto isIn = [spellName](const std::vector<std::string> &spells) {
+		return std::ranges::find(spells, spellName) != spells.end();
+	};
+	if (isIn(InternalPlayerWheel::m_forkedSpells)) {
+		return "Any_Forked_Spell";
+	}
+	if (isIn(InternalPlayerWheel::m_specialSpells)) {
+		return "Any_Special_Mage_Spell";
+	}
+	if (isIn(InternalPlayerWheel::m_focusSpells)) {
+		return "Any_Focus_Mage_Spell";
+	}
+	return std::string(spellName);
+}
+
 using VocationBonusFunction = std::function<void(const std::shared_ptr<Player> &, uint16_t, uint8_t, PlayerWheelMethodsBonusData &)>;
 using VocationBonusMap = std::map<WheelSlots_t, VocationBonusFunction>;
 const VocationBonusMap &IOWheel::getWheelMapFunctions() const {
@@ -340,6 +356,7 @@ void IOWheel::initializePaladinSpells() {
 void IOWheel::initializeSorcererSpells() {
 	m_wheelBonusData.spells.sorcerer[0].name = "Any_Special_Mage_Spell"; // Vocation Adjustment: Special Spells (replaces Magic Shield)
 	m_wheelBonusData.spells.sorcerer[0].grade[1].decrease.cooldown = 4; // I -4s cd
+	m_wheelBonusData.spells.sorcerer[0].grade[1].decrease.secondaryGroupCooldown = 4; // I -4s secondary group cd
 	m_wheelBonusData.spells.sorcerer[0].grade[2].increase.damage = 50; // II +50% base damage
 
 	m_wheelBonusData.spells.sorcerer[1].name = "Death Echo"; // Vocation Adjustment: replaces Sap Strength

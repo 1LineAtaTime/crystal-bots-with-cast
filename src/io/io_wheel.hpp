@@ -143,6 +143,13 @@ public:
 	 */
 	const std::vector<std::string> &getFocusSpells() const;
 
+	/**
+	 * @brief Name under which a spell stands in the wheel bonus table.
+	 * @details Forked, special and focus spells share one table entry ("Any_Forked_Spell", ...); every other spell
+	 * has an entry with its own name.
+	 */
+	static std::string getSpellTableName(std::string_view spellName);
+
 	using VocationBonusFunction = std::function<void(const std::shared_ptr<Player> &, uint16_t, uint8_t, PlayerWheelMethodsBonusData &)>;
 	using VocationBonusMap = std::map<WheelSlots_t, VocationBonusFunction>;
 	/**

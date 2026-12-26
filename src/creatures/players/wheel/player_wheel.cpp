@@ -335,18 +335,20 @@ namespace {
 
 	template <typename SpellType>
 	int checkSpellAdditionalTarget(const std::array<SpellType, 5> &spellsTable, std::string_view spellName, uint8_t stage) {
+		const auto tableName = IOWheel::getSpellTableName(spellName);
+		int additionalTarget = 0;
 		for (const auto &spellTable : spellsTable) {
 			auto size = std::ssize(spellTable.grade);
 			g_logger().debug("spell target stage {}, grade {}", stage, size);
-			if (spellTable.name == spellName && stage < static_cast<uint8_t>(size)) {
-				const auto &spellData = spellTable.grade[stage];
-				if (spellData.increase.aditionalTarget) {
-					return spellData.increase.aditionalTarget;
+			if (spellTable.name == tableName && stage < static_cast<uint8_t>(size)) {
+				// A higher stage keeps the targets of the lower ones.
+				for (uint8_t grade = 1; grade <= stage; ++grade) {
+					additionalTarget = std::max(additionalTarget, spellTable.grade[grade].increase.aditionalTarget);
 				}
 			}
 		}
 
-		return 0;
+		return additionalTarget;
 	}
 
 	template <typename SpellType>
