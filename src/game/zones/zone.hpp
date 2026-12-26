@@ -93,56 +93,20 @@ struct Area {
 };
 
 namespace weak {
+	// Keyed by the address: a weak_ptr as key changes its hash when the object dies inside the set.
 	template <typename T>
-	struct ThingHasher {
-		std::size_t operator()(std::weak_ptr<T> thing) const {
-			if (thing.expired()) {
-				return 0;
-			}
-			return std::hash<void*> {}(thing.lock().get());
-		}
-	};
+	using map = std::unordered_map<const T*, std::weak_ptr<T>>;
 
 	template <typename T>
-	struct ThingComparator {
-		bool operator()(const std::weak_ptr<T> &lhs, const std::weak_ptr<T> &rhs) const {
-			return lhs.lock() == rhs.lock();
-		}
-	};
-
-	template <>
-	struct ThingHasher<Creature> {
-		std::size_t operator()(const std::weak_ptr<Creature> &weakCreature) const {
-			auto locked = weakCreature.lock();
-			if (!locked) {
-				return 0;
-			}
-			return std::hash<uint32_t> {}(locked->getID());
-		}
-	};
-
-	template <>
-	struct ThingComparator<Creature> {
-		bool operator()(const std::weak_ptr<Creature> &lhs, const std::weak_ptr<Creature> &rhs) const {
-			if (lhs.expired() || rhs.expired()) {
-				return false;
-			}
-			return lhs.lock()->getID() == rhs.lock()->getID();
-		}
-	};
-
-	template <typename T>
-	using set = std::unordered_set<std::weak_ptr<T>, ThingHasher<T>, ThingComparator<T>>;
-
-	template <typename T>
-	std::vector<std::shared_ptr<T>> lock(set<T> &weakSet) {
+	std::vector<std::shared_ptr<T>> lock(map<T> &weakMap) {
 		std::vector<std::shared_ptr<T>> result;
-		for (auto it = weakSet.begin(); it != weakSet.end();) {
-			if (it->expired()) {
-				it = weakSet.erase(it);
-			} else {
-				result.push_back(it->lock());
+		result.reserve(weakMap.size());
+		for (auto it = weakMap.begin(); it != weakMap.end();) {
+			if (auto locked = it->second.lock()) {
+				result.push_back(std::move(locked));
 				++it;
+			} else {
+				it = weakMap.erase(it);
 			}
 		}
 		return result;
@@ -227,11 +191,12 @@ protected:
 	std::unordered_set<Position> positions;
 	uint32_t id = 0; // ID 0 is used in zones created dynamically from lua. The map editor uses IDs starting from 1 (automatically generated).
 
-	weak::set<Item> itemsCache;
-	weak::set<Creature> creaturesCache;
-	weak::set<Monster> monstersCache;
-	weak::set<Npc> npcsCache;
-	weak::set<Player> playersCache;
+	std::mutex cacheMutex;
+	weak::map<Item> itemsCache;
+	weak::map<Creature> creaturesCache;
+	weak::map<Monster> monstersCache;
+	weak::map<Npc> npcsCache;
+	weak::map<Player> playersCache;
 
 	static phmap::parallel_flat_hash_map<std::string, std::shared_ptr<Zone>> zones;
 	static phmap::parallel_flat_hash_map<uint32_t, std::shared_ptr<Zone>> zonesByID;

@@ -108,22 +108,27 @@ std::vector<Position> Zone::getPositions() const {
 }
 
 std::vector<std::shared_ptr<Creature>> Zone::getCreatures() {
+	std::scoped_lock lock(cacheMutex);
 	return weak::lock(creaturesCache);
 }
 
 std::vector<std::shared_ptr<Player>> Zone::getPlayers() {
+	std::scoped_lock lock(cacheMutex);
 	return weak::lock(playersCache);
 }
 
 std::vector<std::shared_ptr<Monster>> Zone::getMonsters() {
+	std::scoped_lock lock(cacheMutex);
 	return weak::lock(monstersCache);
 }
 
 std::vector<std::shared_ptr<Npc>> Zone::getNpcs() {
+	std::scoped_lock lock(cacheMutex);
 	return weak::lock(npcsCache);
 }
 
 std::vector<std::shared_ptr<Item>> Zone::getItems() {
+	std::scoped_lock lock(cacheMutex);
 	return weak::lock(itemsCache);
 }
 
@@ -198,25 +203,27 @@ void Zone::creatureAdded(const std::shared_ptr<Creature> &creature) {
 		return;
 	}
 
+	std::scoped_lock lock(cacheMutex);
 	if (const auto &player = creature->getPlayer()) {
-		playersCache.insert(player);
+		playersCache[player.get()] = player;
 	} else if (const auto &monster = creature->getMonster()) {
-		monstersCache.insert(monster);
+		monstersCache[monster.get()] = monster;
 	} else if (const auto &npc = creature->getNpc()) {
-		npcsCache.insert(npc);
+		npcsCache[npc.get()] = npc;
 	}
 
-	creaturesCache.insert(creature);
+	creaturesCache[creature.get()] = creature;
 }
 
 void Zone::creatureRemoved(const std::shared_ptr<Creature> &creature) {
 	if (!creature) {
 		return;
 	}
-	creaturesCache.erase(creature);
-	playersCache.erase(creature->getPlayer());
-	monstersCache.erase(creature->getMonster());
-	npcsCache.erase(creature->getNpc());
+	std::scoped_lock lock(cacheMutex);
+	creaturesCache.erase(creature.get());
+	playersCache.erase(creature->getPlayer().get());
+	monstersCache.erase(creature->getMonster().get());
+	npcsCache.erase(creature->getNpc().get());
 }
 
 void Zone::thingAdded(const std::shared_ptr<Thing> &thing) {
@@ -235,23 +242,28 @@ void Zone::itemAdded(const std::shared_ptr<Item> &item) {
 	if (!item) {
 		return;
 	}
-	itemsCache.insert(item);
+	std::scoped_lock lock(cacheMutex);
+	itemsCache[item.get()] = item;
 }
 
 void Zone::itemRemoved(const std::shared_ptr<Item> &item) {
 	if (!item) {
 		return;
 	}
-	itemsCache.erase(item);
+	std::scoped_lock lock(cacheMutex);
+	itemsCache.erase(item.get());
 }
 
 void Zone::refresh() {
 	Benchmark bm_refresh;
-	creaturesCache.clear();
-	monstersCache.clear();
-	npcsCache.clear();
-	playersCache.clear();
-	itemsCache.clear();
+	{
+		std::scoped_lock lock(cacheMutex);
+		creaturesCache.clear();
+		monstersCache.clear();
+		npcsCache.clear();
+		playersCache.clear();
+		itemsCache.clear();
+	}
 
 	for (const auto &position : getPositions()) {
 		g_game().map.refreshZones(position);

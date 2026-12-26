@@ -27,6 +27,7 @@
 #include "enums/object_category.hpp"
 #include "game/game.hpp"
 #include "game/movement/teleport.hpp"
+#include "game/zones/zone.hpp"
 #include "items/bed.hpp"
 #include "items/containers/container.hpp"
 #include "items/containers/depot/depotlocker.hpp"
@@ -3475,6 +3476,15 @@ std::shared_ptr<Item> Item::transform(uint16_t itemId, uint16_t itemCount /*= -1
 	}
 
 	cylinder->replaceThing(itemIndex, newItem);
+
+	// replaceThing tells the zones nothing, and only items on the ground belong to a zone
+	if (fromTile && cylinder == fromTile) {
+		for (const auto &zone : fromTile->getZones()) {
+			zone->itemRemoved(static_self_cast<Item>());
+			zone->itemAdded(newItem);
+		}
+	}
+
 	cylinder->postAddNotification(newItem, cylinder, itemIndex);
 
 	resetParent();
