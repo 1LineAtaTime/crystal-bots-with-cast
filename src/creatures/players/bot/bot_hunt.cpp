@@ -1584,7 +1584,7 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 	// without editing authored data, and it must be able to arm a script that ships 0.
 	const auto ov = s_lureOverride.find(bot.guid);
 	if (ov != s_lureOverride.end()) {
-		return ov->second == 0 ? 0 : static_cast<uint8_t>(std::min<int32_t>(ov->second, cap));
+		return ov->second <= 1 ? 0 : static_cast<uint8_t>(std::min<int32_t>(ov->second, cap)); // 1 as in the data
 	}
 	if (!script) return 0;
 	// A 1 in the data switches gathering off on this hunt: attack the first monster in range, at any

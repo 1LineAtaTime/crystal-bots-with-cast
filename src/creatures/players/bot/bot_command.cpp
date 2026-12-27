@@ -3402,7 +3402,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 				return fmt::format(
 					"Bot '{}': lure override = {} (botLureEnable={}). {}",
 					botName, n, lureCfg_.enable ? "true" : "false",
-					n == 0 ? "0 disables luring for this bot."
+					n <= 1 ? "It attacks the first monster in range."
 					       : "Arms on the next PATROLLING tick, level gate bypassed.");
 			}
 			const HuntScript* lScript = nullptr;
