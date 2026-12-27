@@ -1348,7 +1348,7 @@ void BotEngine::auditWakeFirstAct(BotState& bot) {
 // struct reads every botAuditCensusSec; no Player lookups except one per awake bot (cast count).
 void BotEngine::auditCensus(int64_t /*nowMs*/) {
 	uint32_t active = 0, awake = 0, hib = 0, cast = 0, paused = 0;
-	uint32_t byState[9] = {};
+	uint32_t byState[10] = {};
 	uint32_t phaseAwake[5] = {};
 	uint32_t phaseHib[5] = {};
 	std::map<uint32_t, std::pair<uint32_t, uint32_t>> byTown; // townId -> (awake, hib)
@@ -1371,7 +1371,7 @@ void BotEngine::auditCensus(int64_t /*nowMs*/) {
 		if (b.aiPaused) {
 			paused++;
 		}
-		byState[std::min<size_t>(static_cast<size_t>(b.state), 8)]++;
+		byState[std::min<size_t>(static_cast<size_t>(b.state), std::size(byState) - 1)]++;
 		auto& t = byTown[b.townId];
 		if (b.hibernated) {
 			hib++;
@@ -1413,7 +1413,7 @@ void BotEngine::auditCensus(int64_t /*nowMs*/) {
 	auto out = std::back_inserter(s_audBuf);
 	s_audBuf += R"(,"state":{)";
 	bool first = true;
-	for (size_t i = 0; i < 9; ++i) {
+	for (size_t i = 0; i < std::size(byState); ++i) {
 		if (byState[i] == 0) {
 			continue;
 		}
@@ -1610,7 +1610,7 @@ namespace {
 	static_assert(std::size(kBotCostCatNames) == BCC_COUNT);
 	constexpr const char* kBotCostStateKeyNames[] = { "INACTIVE", "IDLE", "DWELLING", "COMBAT", "FLEEING", "TRAVELING",
 		"PK_ATTACK", "HUNTING", "PARTY", "HUNT/PREPARING", "HUNT/TRAVEL_TO", "HUNT/PATROLLING", "HUNT/LEAVING",
-		"HUNT/RESUPPLYING" };
+		"HUNT/RESUPPLYING", "RESIDENT" };
 	constexpr const char* kBotCostPartyRoles[] = { "member", "tank", "healer", "dps_mage", "dps_ranged" };
 	// Assumed cost of the per-call bookkeeping (zero the scratch, merge 2 x BCB_COUNT counters, the
 	// state-key add) and of one scope's own arithmetic, on top of its two measured clock reads. Only

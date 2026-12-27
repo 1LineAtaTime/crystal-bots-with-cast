@@ -745,6 +745,10 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		}
 
 		lastMs = now;
+		if (bot.resident) {
+			virtualTickResident(bot, now);
+			continue;
+		}
 
 		// #384 twin: a bot hibernated during its post-death temple chill holds still until it ends.
 		if (bot.deathPauseUntil > 0 && virtualDeathChillTick(bot, now)) continue;
@@ -3191,6 +3195,7 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 
 	auto& bot = bots_[it->second];
 	if (bot.active) return false;
+	if (bot.resident) return activateResident(bot);
 
 	auto player = bot.getPlayer();
 	if (!player) return false;
@@ -5420,6 +5425,7 @@ void BotEngine::tick() {
 		BotPhaseTimer _pt(botPerf_.phase[1], perf_phaseUs[1]);
 		sweepStaleCanaryParties();
 	}
+	tickResidents(OTSYS_TIME()); // Free without residents
 	// #78 bot guilds: poll the async reconcile, then set a few Players per tick (no-op when off/done).
 	tickGuilds(OTSYS_TIME());
 	// #81 player guilds opting in: invite poll/decide/write + guild-channel lines (free while the switch is off).
@@ -6335,6 +6341,18 @@ void BotEngine::tick() {
 			dcfg->lastBotTickTime = now;
 		}
 
+		// A resident does none of what follows. It walks at the engine's pace and stands at a slow one.
+		if (bot.resident) {
+			if (bot.wakeQuietTicks > 0) {
+				bot.wakeQuietTicks--;
+			} else if (!bot.aiPaused || dyingBots_.contains(bot.guid)) {
+				if (const auto r = residents_.find(bot.guid); (r != residents_.end() && !r->second.path.empty()) || bot.tickCounter % 5 == 0) {
+					processBot(bot);
+				}
+			}
+			continue;
+		}
+
 		// Healing runs at a fixed 200ms regardless of state tick rate (tick() is a
 		// cycleEvent(100) — game.cpp restartBotTickLoop — and TICK_FREQ_HEAL is 2).
 		// Heal stays active even when aiPaused — bots in spawns would die otherwise.
@@ -6695,6 +6713,10 @@ void BotEngine::processBot(BotState& bot) {
 		}
 	};
 	ProcTimer jitter_p(*this, botDiag(bot), bot);
+	if (bot.resident) {
+		tickResident(bot);
+		return;
+	}
 
 	// MANUAL CONTROL MODE — only command-driven actions are processed.
 	// No autonomous decisions (no random hunts, PK, vigilante, chat, etc.)
@@ -7351,6 +7373,20 @@ void BotEngine::processBot(BotState& bot) {
 	}
 }
 
+void BotEngine::greetVisitedNpc(BotState& bot, const std::shared_ptr<Player>& player, const std::string& npcName) {
+	// Canary's FOCUS_GREETWORDS is { "hi", "hello" } (data/npclib/npc_system/modules.lua) -- "hey"/"heya" are said
+	// but draw no reply, which is what happens when a real player uses them too.
+	static const char* kGreetings[] = { "hi", "hello", "hey", "heya" };
+	const char* greet = kGreetings[uniform_random(0, 3)];
+	botMoveFaceNpc(bot, player);
+	botSayLocal(player, greet);
+	castLog(bot, fmt::format("IDLE: greeting NPC '{}' with '{}'", npcName, greet));
+	// Journal signal so NPC visits are verifiable without an in-game observer (castLog only reaches cast viewers /
+	// verboseLog bots). Bounded by the dwell, so this cannot spam even with the whole pool awake.
+	botlog::debug("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})",
+		bot.guid, bot.name, bot.townId, npcName, greet, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+}
+
 // ============================================================================
 // IDLE state
 // ============================================================================
@@ -7967,20 +8003,7 @@ void BotEngine::doIdle(BotState& bot) {
 				auto nvIt = s_pendingNpcVisit.find(bot.guid);
 				if (nvIt != s_pendingNpcVisit.end()) {
 					if (auto p = bot.getPlayer()) {
-						// Canary's FOCUS_GREETWORDS is { "hi", "hello" } (data/npclib/npc_system/
-						// modules.lua) — "hey"/"heya" are said but draw no reply, which is what
-						// happens when a real player uses them too.
-						static const char* kGreetings[] = { "hi", "hello", "hey", "heya" };
-						const char* greet = kGreetings[uniform_random(0, 3)];
-						botMoveFaceNpc(bot, p); // #198
-						botSayLocal(p, greet);
-						castLog(bot, fmt::format("IDLE: greeting NPC '{}' with '{}'", nvIt->second, greet));
-						// Journal signal so NPC visits are verifiable without an in-game observer
-						// (castLog only reaches cast viewers / verboseLog bots). Bounded by the
-						// 15-60s dwell, so this cannot spam even with the whole pool awake.
-						botlog::debug("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})",
-							bot.guid, bot.name, bot.townId, nvIt->second, greet,
-							bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+						greetVisitedNpc(bot, p, nvIt->second);
 					}
 					s_pendingNpcVisit.erase(nvIt);
 				}

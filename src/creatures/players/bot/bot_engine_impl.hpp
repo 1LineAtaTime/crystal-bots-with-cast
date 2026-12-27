@@ -34,6 +34,7 @@
 #include "creatures/players/bot/bot_host.hpp" // #50: executable-side allocation of Tasks and Players
 #include "creatures/players/bot/bot_chasecore.hpp" // #352 walk-list trims + hold band
 #include "creatures/players/bot/bot_runawaycore.hpp" // Targets that run away or hide
+#include "creatures/players/bot/bot_residentcore.hpp" // The residents of the starter islands
 #include "creatures/players/bot/bot_pathcore.hpp" // BOT_NAV_REALISM Phase 2: dependency-free A* kernel
 #include "creatures/players/bot/bot_yieldcore.hpp" // #166: step-aside search, shared with botnavsim
 #include "creatures/players/bot/bot_navdump.hpp" // BOT_NAV_REALISM Phase 3: offline-sim map dump format
@@ -99,10 +100,10 @@ static inline int64_t botMonoMs() {
 // State name lookup for BotAIState (used in logs, status, etc.)
 static const char* botStateName(BotAIState state) {
 	static const char* names[] = {
-		"INACTIVE", "IDLE", "DWELLING", "COMBAT", "FLEEING", "TRAVELING", "PK_ATTACK", "HUNTING", "PARTY"
+		"INACTIVE", "IDLE", "DWELLING", "COMBAT", "FLEEING", "TRAVELING", "PK_ATTACK", "HUNTING", "PARTY", "RESIDENT"
 	};
 	auto idx = static_cast<uint8_t>(state);
-	return idx < 9 ? names[idx] : "UNKNOWN";
+	return idx < std::size(names) ? names[idx] : "UNKNOWN";
 }
 
 static const char* huntPhaseName(HuntPhase phase) {
@@ -7574,6 +7575,7 @@ public:
 	std::string buildTickPhaseHistogram() const;
 	void broadcastAdminLog(const std::string& multiline);
 	std::vector<std::string> getActiveBotNames() const override;
+	std::vector<std::string> getResidentNames() const override;
 	std::vector<uint32_t> getActiveBotGuids() const override;
 	uint32_t getOnlineBotTarget(uint32_t loaded) const override;
 	size_t getHibernatedBotCount() const override;
@@ -7581,7 +7583,8 @@ public:
 private:
 	// Materialize Player from DB and place in world (shared by activateBot reload-from-offline
 	// and wakeBot). Returns shared_ptr<Player> on success, nullptr on failure.
-	std::shared_ptr<Player> materializePlayerFromDb(BotState &bot);
+	// `staged`: put the body on the staging tile, not where it was saved.
+	std::shared_ptr<Player> materializePlayerFromDb(BotState &bot, bool staged = false);
 
 	// v2 virtual simulator (BOT_HIBERNATION_V2.md): advances hibernated bots' state
 	// machine + waypoint index in pure C++ memory (no engine ops).
@@ -8056,6 +8059,94 @@ private:
 	// Everything the target scan asks of a monster, except that it can be walked to.
 	bool isHuntPrey(BotState& bot, const std::shared_ptr<Player>& player, const HuntScript& script,
 		const std::shared_ptr<Creature>& creature, const char* kind);
+
+	// --- RESIDENTS of the starter islands (bot_resident.cpp) ----------------
+	struct Resident {
+		botresident::Island island = botresident::Island::Rookgaard;
+		int32_t rank = 0; // 1-20; 0 = its row is not usable, it never logs in
+		botresident::Cell place; // its reserved place: where it stands or walks to
+		std::vector<botresident::Cell> path; // the rest of the walk; empty = it stands
+		size_t step = 0;
+		int64_t stayUntilMs = 0;
+		int64_t nextTurnMs = 0;
+		int64_t greetAtMs = 0; // 0 = nothing to say
+		int64_t byeAtMs = 0;
+		int64_t nextOfferMs = 0; // no wake before this
+		int64_t nextLookMs = 0;
+		int64_t blockedSinceMs = 0;
+		int64_t hurtMs = 0;
+		int64_t nextEscapeMs = 0;
+		int32_t lastHealth = 0;
+		int32_t strolls = 0; // street spots left of a stroll
+		bool offSet = false; // reported as standing outside its area
+	};
+	enum class ResidentAim : uint8_t {
+		Any,
+		Street, // a street spot when there is a free one
+		Safe, // protection zone only
+		Temple, // a temple spot when there is a free one
+	};
+	struct ResidentStats { // of the running minute
+		uint32_t moves = 0, greets = 0, wakes = 0, held = 0, guests = 0, placed = 0, offSet = 0, escapes = 0, deaths = 0;
+		uint64_t awakeUs = 0, asleepUs = 0, passUs = 0;
+	};
+	bool isResident(uint32_t guid) const {
+		return residents_.contains(guid);
+	}
+	void rememberResident(BotState& bot, const std::shared_ptr<Player>& player);
+	void forgetResident(uint32_t guid);
+	std::string loadResidentData(); // spots and equipment; needs the live map
+	botresident::TileFacts residentTileFacts(const botresident::Cell& c) const; // bot_zgraph.cpp
+	bool activateResident(BotState& bot);
+	bool wakeResident(BotState& bot, bool asked);
+	void tickResidents(int64_t now); // once per tick: population, guests, log line
+	void tickResident(BotState& bot); // an awake one
+	void virtualTickResident(BotState& bot, int64_t now); // an asleep one
+	bool refusesResidentCommand(const std::string& botName, const std::string& command) const;
+	std::string residentCommand(const std::string& args);
+
+	// Reserves a free place. `area` < 0 = anywhere on the island. False = nothing fits.
+	bool takeResidentPlace(BotState& bot, Resident& r, int32_t area, ResidentAim aim, const std::function<bool(const botresident::Cell&)>& fits);
+	bool walkResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player);
+	bool sendResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, ResidentAim aim, const std::function<bool(const botresident::Cell&)>& fits);
+	void arriveResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	void stepResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	void stayResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	void returnResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player);
+	void guardResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	void residentDeathStep(BotState& bot, Resident& r, int64_t now);
+	void sayByeResident(BotState& bot, const std::shared_ptr<Player>& player);
+	bool bodyForResident(BotState& bot, Resident& r);
+	void logoutResident(BotState& bot, Resident& r);
+	bool residentStepOpen(const std::shared_ptr<Player>& player, const botresident::Cell& to) const;
+	bool residentSeen(const botresident::Cell& c) const;
+	std::vector<botresident::Cell> hiddenWay(const botresident::Cell& place) const;
+	bool residentCapReached(const botresident::Cell& c, uint32_t exceptGuid) const;
+	void tickResidentPopulation(int64_t now);
+	void tickResidentGuests(int64_t now);
+	void equipResident(BotState& bot, const Resident& r, const std::shared_ptr<Player>& player);
+	std::string residentReport() const;
+	uint32_t residentAccountId_ = 0; // 0 = none
+	bool residentPlacesReady_ = false;
+	std::unordered_map<uint32_t, Resident> residents_; // by guid
+	botresident::CheckedSet residentSet_;
+	botresident::SpotBook residentSpots_;
+	std::unordered_map<uint64_t, int64_t> residentClosed_; // tile -> until when they walk around it
+	std::array<int64_t, botresident::ISLANDS> residentGuestMs_ {};
+	int64_t residentPassMs_ = 0;
+	int64_t residentSummaryMs_ = 0;
+	ResidentStats residentStats_;
+	struct ResidentKit {
+		botresident::Island island = botresident::Island::Rookgaard;
+		int32_t vocation = 0, levelMin = 0, levelMax = 0;
+		std::vector<std::pair<Slots_t, uint16_t>> worn;
+		uint16_t ammo = 0; // into the quiver
+		std::vector<std::pair<uint16_t, uint16_t>> bag; // item, count
+	};
+	std::vector<ResidentKit> residentKits_;
+
+	// Says a greeting to the NPC the bot has walked up to, facing it. Shared by the town visit and the residents.
+	void greetVisitedNpc(BotState& bot, const std::shared_ptr<Player>& player, const std::string& npcName);
 
 	// --- RUNAWAY (bot_runaway.cpp) -----------------------------------------
 	// A single-target attack reaches `target` now or as soon as the shared cooldown ends.
@@ -12167,13 +12258,16 @@ private:
 	std::vector<uint64_t> botCostScratch_; // median scratch; reserved once
 	std::string botCostLastLine_;          // last window summary, for `botcost status`
 	// #395: processBot time by the state (HUNTING: by hunt phase) the call STARTED in. Exact, per call.
-	// Keys: the 9 BotAIState values, then 9 + hunt phase (5); key 7 (HUNTING itself) stays 0.
-	static constexpr size_t BOTCOST_STATE_KEYS = 14;
+	// Keys: the first 9 BotAIState values, then 9 + hunt phase (5), then the residents; key 7 (HUNTING itself) stays 0.
+	static constexpr size_t BOTCOST_STATE_KEYS = 15;
 	static const char* botCostStateKeyName(uint8_t key);
 	static uint8_t botCostStateKey(const BotState& b) {
 		const auto st = static_cast<uint8_t>(b.state);
 		if (b.state == BotAIState::HUNTING) {
 			return static_cast<uint8_t>(9 + std::min<uint8_t>(static_cast<uint8_t>(b.huntPhase), 4));
+		}
+		if (b.state == BotAIState::RESIDENT) {
+			return 14;
 		}
 		return st < 9 ? st : 0;
 	}

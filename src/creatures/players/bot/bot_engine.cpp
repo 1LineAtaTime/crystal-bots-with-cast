@@ -269,6 +269,10 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 	bot.vocationId = static_cast<uint8_t>(player->getVocationId());
 	bot.cachedLevel = static_cast<uint32_t>(player->getLevel());
 	bot.townId = 0;
+	bot.resident = residentAccountId_ != 0 && player->getAccountId() == residentAccountId_;
+	if (bot.resident) {
+		rememberResident(bot, player);
+	}
 
 	// BOT_LIVENESS_PACK Phase B: derive 16-bit personality seed from a proper hash
 	// mix of guid + server-start epoch. Naive (guid << 32) | epoch would correlate
@@ -300,7 +304,7 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 	// emit because tryEmitChat -> g_chat().talkToChannel -> ChatChannel::talk()
 	// fails the membership check (returns silently). Net: fewer broadcasters +
 	// fewer recipients, same per-bot semantics for the chatty subset.
-	if (bot.chattyness() >= 12) {  // 12..15 of 0..15 = ~25%
+	if (bot.chattyness() >= 12 && !bot.resident) {  // 12..15 of 0..15 = ~25%
 		g_chat().addUserToChannel(player, /*World Chat*/ 3);
 		g_chat().addUserToChannel(player, /*Advertising*/ 5);
 	}
@@ -329,6 +333,7 @@ void BotEngine::unregisterBot(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
 	if (it == guidToIndex_.end()) return;
 	audClearFirstActPending(guid); // #125 review
+	forgetResident(guid);
 	if (const auto p = bots_[it->second].getPlayer()) {
 		botGuildOnlineSync(p, "unregister"); // #435: no-op while it is still in the game (a logout then removes it)
 	}
@@ -391,7 +396,7 @@ void BotEngine::unregisterBot(uint32_t guid) {
 // Shared helper: load Player from DB by name and place in world. Used by both
 // activateBot (true-offline reload path) and wakeBot (hibernation wake path).
 // On success, bot.playerRef is updated and the new Player is returned.
-std::shared_ptr<Player> BotEngine::materializePlayerFromDb(BotState &bot) {
+std::shared_ptr<Player> BotEngine::materializePlayerFromDb(BotState &bot, bool staged) {
 	if (bot.name.empty()) return nullptr;
 
 	// #50: allocated by the executable. A make_shared here would give the control block a vptr
@@ -413,7 +418,7 @@ std::shared_ptr<Player> BotEngine::materializePlayerFromDb(BotState &bot) {
 
 	static constexpr Position INACTIVE_POS { 31970, 32283, 7 };
 	Position loginPos = newPlayer->getLoginPosition();
-	bool hasRealLoginPos = loginPos.x > 0 && loginPos.y > 0 &&
+	bool hasRealLoginPos = !staged && loginPos.x > 0 && loginPos.y > 0 &&
 	    !(loginPos.x == INACTIVE_POS.x && loginPos.y == INACTIVE_POS.y);
 	bool placed = false;
 	if (hasRealLoginPos) {
@@ -556,6 +561,9 @@ bool BotEngine::activateBot(uint32_t guid) {
 		const bool pooled = hibernationPool_.erase(guid) > 0;
 		setBotHibernated(bot, false);
 		botlog::debug("[BOT_POP] activate-cleared-hibernated bot='{}' guid={} pooled={}", bot.name, guid, pooled ? 1 : 0);
+	}
+	if (bot.resident) {
+		return activateResident(bot);
 	}
 
 	// If bot was truly removed from world (true-offline deactivation), reload it from DB.
@@ -1946,6 +1954,14 @@ bool BotEngine::wakeBot(uint32_t guid) {
 		}
 	}
 
+	if (bot.resident) { // Its own places, limits and view check
+		const bool asked = s_forceWakeGuid == guid || s_debugPinned.contains(guid) || (!proximityWake && !s_burstCenterValid && s_roamWakeGuid != guid);
+		s_forceWakeGuid = 0;
+		s_roamWakeGuid = 0;
+		s_assistReserveGuid = 0;
+		return wakeResident(bot, asked);
+	}
+
 	// #261 settle window after `wakeproximity on` (see s_wakeProxSettle): a bot suppressed while off
 	// wakes only out of view. Same single-shot flag discipline as the blocks around it.
 	if (s_wakeProximityOn && !s_wakeProxSettle.empty()) [[unlikely]] {
@@ -3165,6 +3181,12 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 			huntRepelPtsPeak_ = std::max(huntRepelPtsPeak_, static_cast<uint32_t>(huntRepelPts_.size()));
 		}
 		guardAnchor(player->getID(), player->getPosition(), roamOk, keepout);
+		if (roamOk && !residents_.empty()) {
+			// On a starter island the residents are the company; nobody travels there from the mainland.
+			const Position& at = player->getPosition();
+			botresident::Island island {};
+			roamOk = !residentSet_.nearIsland({ at.x, at.y, at.z }, botresident::ROAM_RADIUS, island);
+		}
 		anchors.push_back({player->getPosition(), roamOk, keepout, player->getID(), isBot}); // #303: isBot = a camera
 	}
 
@@ -3298,7 +3320,7 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// otherwise crowd out the cap for other island bots (idle/dwelling), making
 	// the cluster appear over-capacity when it's not really.
 	for (const auto& bot : bots_) {
-		if (bot.hibernated || !bot.active) continue;  // only awake bots count against caps
+		if (bot.hibernated || !bot.active || bot.resident) continue;  // only awake bots count against caps
 		if (isOnAdvStoneIsland(bot.currentPos)
 		    && (bot.advStoneDwellMode == 1 || bot.advStoneDwellMode == 2)) continue;
 		for (auto& cluster : currentAnchors_) {
@@ -3418,7 +3440,17 @@ std::vector<std::string> BotEngine::getActiveBotNames() const {
 		// so this returns a stable list regardless of whether the bot is currently
 		// hibernated or awake or mid-transition. Cast list filters out bots in
 		// transition states with the old broadcasting filter; this avoids that.
-		if (bot.active && !bot.name.empty()) {
+		if (bot.active && !bot.name.empty() && !bot.resident) {
+			out.push_back(bot.name);
+		}
+	}
+	return out;
+}
+
+std::vector<std::string> BotEngine::getResidentNames() const {
+	std::vector<std::string> out;
+	for (const auto& bot : bots_) {
+		if (bot.resident && bot.active && !bot.name.empty()) {
 			out.push_back(bot.name);
 		}
 	}
@@ -3822,7 +3854,7 @@ void BotEngine::doPopulationManagement() {
 		int32_t activated = 0;
 		std::vector<size_t> inactiveIndices;
 		for (size_t i = 0; i < bots_.size(); i++) {
-			if (!bots_[i].active && bots_[i].guid > 0) {
+			if (!bots_[i].active && bots_[i].guid > 0 && !bots_[i].resident) {
 				inactiveIndices.push_back(i);
 			}
 		}
@@ -3937,7 +3969,7 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		std::vector<size_t> inactiveIndices;
 		uint32_t skippedInView = 0;
 		for (size_t i = 0; i < bots_.size(); i++) {
-			if (bots_[i].active || bots_[i].guid == 0) {
+			if (bots_[i].active || bots_[i].guid == 0 || bots_[i].resident) {
 				continue;
 			}
 			if (s_inViewGuardOn && !currentAnchorPts_.empty() && bots_[i].currentPos.x > 0
@@ -4235,13 +4267,13 @@ void BotEngine::doBedAwarePopulationLogouts(const std::vector<size_t>& eligibleI
 uint32_t BotEngine::countActiveBots() const {
 	uint32_t count = 0;
 	for (const auto& bot : bots_) {
-		if (bot.active) count++;
+		if (bot.active && !bot.resident) count++;
 	}
 	return count;
 }
 
 uint32_t BotEngine::countTotalBots() const {
-	return static_cast<uint32_t>(bots_.size());
+	return static_cast<uint32_t>(bots_.size() - residents_.size());
 }
 
 // ============================================================================
@@ -4581,6 +4613,9 @@ void BotEngine::clearPersistedStates() {
 }
 
 void BotEngine::saveSingleBotState(const BotState& bot) {
+	if (bot.resident) {
+		return; // Nothing to resume
+	}
 	auto& db = Database::getInstance();
 
 	// Resolve name: use live player if available, fall back to cached bot.name
@@ -4893,6 +4928,9 @@ std::string BotEngine::saveBaseCommand(const std::string& args) {
 	}
 	uint32_t awake = 0, pooled = 0, rebased = 0;
 	for (const auto& bot : bots_) {
+		if (bot.resident) {
+			continue;
+		}
 		std::shared_ptr<Player> player = bot.getPlayer();
 		if (player) {
 			awake++;
@@ -4964,6 +5002,7 @@ void BotEngine::saveAllStates() {
 	for (const auto& bot : bots_) {
 		// Skip bots that are both inactive and have no hunt reservation
 		if (!bot.active && bot.huntScriptId == 0) continue;
+		if (bot.resident) continue; // Nothing to resume
 
 		// Resolve name: live player if available, fall back to cached bot.name
 		std::string escapedName;

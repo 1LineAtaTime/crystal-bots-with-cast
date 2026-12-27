@@ -4151,7 +4151,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 	// Skull cap (current) + kill-limit headroom (mirror checkRandomPK).
 	uint32_t skulled = 0, active = 0;
 	for (const auto& b : bots_) {
-		if (!b.active) continue;
+		if (!b.active || b.resident) continue;
 		active++;
 		auto p = b.getPlayer();
 		if (p && p->getSkull() >= SKULL_WHITE) skulled++;
@@ -5735,7 +5735,7 @@ void BotEngine::checkVigilante(BotState& bot) {
 	{
 		uint32_t skulled = 0, active = 0;
 		for (const auto& b : bots_) {
-			if (!b.active) continue;
+			if (!b.active || b.resident) continue;
 			active++;
 			auto p = b.getPlayer();
 			if (p && p->getSkull() >= SKULL_WHITE) skulled++;
@@ -5869,7 +5869,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 	// 5% skull cap: skip if >=5% of active bots already have any skull (white or higher)
 	uint32_t skulled = 0, active = 0;
 	for (const auto& b : bots_) {
-		if (!b.active) continue;
+		if (!b.active || b.resident) continue;
 		active++;
 		auto p = b.getPlayer();
 		if (p && p->getSkull() >= SKULL_WHITE) skulled++;

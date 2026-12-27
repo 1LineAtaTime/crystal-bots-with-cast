@@ -471,6 +471,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		return fmt::format("botyield={} detourHold={} partyYield={} holds={} waits={}", s_botYieldEnabled ? "on" : "off",
 			s_botDetourHold ? "on" : "off", s_botYieldParty ? "on" : "off", s_yieldHoldUntil.size(), s_yieldWaitUntil.size());
 	}
+	// The residents of the starter islands.
+	if (command == "resident" || command.rfind("resident ", 0) == 0) {
+		return residentCommand(command.size() > 9 ? command.substr(9) : std::string());
+	}
 	// Targets that run away or hide. `runaway [status|on|off|reset]`; off = the behaviour before it.
 	if (command == "runaway" || command.rfind("runaway ", 0) == 0) {
 		return runawayCommand(command.size() > 8 ? command.substr(8) : std::string("status"));
@@ -2861,6 +2865,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			return fmt::format("Dismissed {} party bot(s).", dismissed);
 		}
 		return "No party bots found.";
+	}
+
+	if (refusesResidentCommand(botName, command)) {
+		return fmt::format("Bot '{}' is a resident of a starter island: it only takes status, pos, why, hibernate, wake, pin, debug and log commands.", botName);
 	}
 
 	// Hibernation per-bot commands: handled before the live-player loop so they work

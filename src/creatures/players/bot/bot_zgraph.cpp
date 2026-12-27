@@ -6471,6 +6471,56 @@ static uint8_t zNavDumpTrigger(const ZCell& c, uint16_t& aidOut) {
 	return f;
 }
 
+// What the residents' rules ask about one tile. The dump's two answers, plus what the offline check cannot
+// see: an item that blocks although it could be moved, a field, and a step script on a position or an item id.
+botresident::TileFacts BotEngine::residentTileFacts(const botresident::Cell& c) const {
+	const ZCell cell = zCellAt(c.x, c.y, c.z);
+	if (!cell.exists()) {
+		return {};
+	}
+	uint16_t aid = 0;
+	botresident::TileFacts facts = botresident::factsOf(zNavDumpFlags(cell, c.x, c.y, c.z), zNavDumpTrigger(cell, aid));
+	static const std::unordered_set<int32_t> s_stepItems = [] {
+		std::unordered_set<int32_t> out;
+		for (const auto& [id, events] : g_moveEvents().getItemIdMap()) {
+			if (!events.moveEvent[MOVE_EVENT_STEP_IN].empty() || !events.moveEvent[MOVE_EVENT_STEP_OUT].empty()) {
+				out.insert(id);
+			}
+		}
+		return out;
+	}();
+	const auto look = [&](uint16_t id) {
+		const ItemType& type = Item::items[id];
+		if (type.blockSolid || type.isMagicField()) {
+			facts.walkable = false;
+		}
+		if (s_stepItems.contains(id)) {
+			facts.scripted = true;
+		}
+	};
+	if (cell.tile) {
+		if (const auto& ground = cell.tile->getGround()) {
+			look(ground->getID());
+		}
+		if (const auto* items = cell.tile->getItemList()) {
+			for (const auto& item : *items) {
+				look(item->getID());
+			}
+		}
+	} else {
+		if (cell.cached->ground) {
+			look(cell.cached->ground->id);
+		}
+		for (const auto& item : cell.cached->items) {
+			look(item->id);
+		}
+	}
+	if (g_moveEvents().hasPosition(Position(static_cast<uint16_t>(c.x), static_cast<uint16_t>(c.y), static_cast<uint8_t>(c.z)))) {
+		facts.scripted = true;
+	}
+	return facts;
+}
+
 // `/cavebot dumpnav world [file]`: the whole sweep box as a v3 sparse dump (default
 // navdump_world.bin in the server's working directory). A tick-sliced job: one (sector, floor) of
 // 256 cells per unit, streamed to disk as it goes; the portal section is the live graph itself, and

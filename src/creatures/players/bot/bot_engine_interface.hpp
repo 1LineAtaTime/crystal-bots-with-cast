@@ -26,6 +26,7 @@ enum class BotAIState : uint8_t {
 	PK_ATTACK = 6,
 	HUNTING = 7,
 	PARTY = 8,
+	RESIDENT = 9, // Lives on a starter island, driven by bot_resident.cpp only
 };
 
 // POI type
@@ -207,6 +208,7 @@ struct BotState {
 	bool active = false;
 	bool aiPaused = false;       // when true, tick loop skips this bot (used for CPU benchmarking)
 	bool isQuestBot = false;     // ~5% of bots run quest scripts (guid % 20 == 0)
+	bool resident = false;       // One of the few bots of the starter islands; never plays like the others
 	uint32_t tickCounter = 0;
 
 	// Hibernation: when true, Player object is destroyed but BotState persists so the AI
@@ -568,6 +570,8 @@ public:
 	// Used by the cast viewer character list — gives a stable count that doesn't jitter
 	// with transient broadcasting/removed flags during hibernate/wake transitions.
 	virtual std::vector<std::string> getActiveBotNames() const = 0;
+	// The residents that are logged in. Kept apart so a list with a limit can put them last.
+	virtual std::vector<std::string> getResidentNames() const = 0;
 
 	// Guid sibling of getActiveBotNames(): every bot that is logged in, awake or asleep.
 	// bot_manager.lua keeps the bots' rows in players_online equal to it (Game.getOnlineBotGuids).

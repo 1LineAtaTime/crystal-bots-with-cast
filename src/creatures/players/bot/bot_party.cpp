@@ -39,6 +39,7 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 
 	for (auto& bot : bots_) {
 		if (excludeGuids.count(bot.guid)) { continue; }
+		if (bot.resident) { continue; } // Never joins anybody
 		if (s_partyLeaderId.count(bot.guid)) { continue; } // already in a party
 		if (s_botToPartyHunt.count(bot.guid)) { continue; } // already in a party hunt
 		// Don't recruit a bot committed to an Adventurer's-Stone trip — doAdventurerStone
@@ -584,6 +585,10 @@ void BotEngine::onBotInvited(BotState& bot, const std::shared_ptr<Player>& invit
 	const std::shared_ptr<Party>& party) {
 	const int64_t nowMs = OTSYS_TIME();
 	s_prv.detected++;
+	if (bot.resident) {
+		declinePartyInvite(bot, party, "resident");
+		return;
+	}
 
 	// A bot already committed to an autonomous party hunt declines: a player must not be able to
 	// silently dissolve a running 2-3h team by clicking one of its members.

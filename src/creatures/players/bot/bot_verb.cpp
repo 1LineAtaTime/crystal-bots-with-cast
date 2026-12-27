@@ -307,7 +307,7 @@ bool BotEngine::handleVerb(const std::string& src, const std::shared_ptr<Player>
 	std::vector<BotState*> cands;
 	std::unordered_set<uint32_t> candSet;
 	auto addCand = [&](uint32_t guid) {
-		if (!candSet.insert(guid).second) return;
+		if (isResident(guid) || !candSet.insert(guid).second) return; // Residents take no orders
 		if (BotState* b = getBotState(guid)) cands.push_back(b);
 	};
 	if (isPm) {

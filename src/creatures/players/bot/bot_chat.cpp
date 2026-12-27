@@ -776,7 +776,7 @@ namespace {
 	enum class ReplyEligibility { Stationary, Walking, No };
 
 	ReplyEligibility localReplyEligibility(const BotState& bot) {
-		if (!bot.active || bot.hibernated || bot.aiPaused) return ReplyEligibility::No;
+		if (!bot.active || bot.hibernated || bot.aiPaused || bot.resident) return ReplyEligibility::No;
 		if (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING) return ReplyEligibility::Stationary;
 		if (bot.state == BotAIState::TRAVELING && bot.fcState == FloorChangeState::NONE
 		    && (bot.travelPhase == "walk_to_boat" || bot.travelPhase == "walk_from_boat" || bot.travelPhase == "arrived")) {
@@ -960,7 +960,7 @@ void BotEngine::onPlayerSayNearBots(uint32_t playerId, const Position& pos, cons
 	Cand owner;      // the thread's owner, when it can answer
 	const char* ownerWhy = "absent";
 	uint32_t inRange = 0, ineligible = 0, cooling = 0, leaving = 0;
-	std::array<uint32_t, 9> inelByState {};
+	std::array<uint32_t, 10> inelByState {};
 	for (auto& bot : bots_) {
 		if (!bot.active || !inSayEarshot(bot.currentPos, pos)) continue;
 		inRange++;
@@ -1120,6 +1120,9 @@ void BotEngine::onPlayerSayNearBots(uint32_t playerId, const Position& pos, cons
 }
 
 void BotEngine::onPlayerPmToBot(uint32_t botGuid, uint32_t playerId, const std::string& text) {
+	if (isResident(botGuid)) { // No small talk, no deal, no command
+		return;
+	}
 	// #71/#72: a PM from the player this bot is trading with, or holding for after a routed wts/wtb
 	// ("where are you", "how much for 50"). Only those two; every other PM falls through.
 	if (tradeHearPm(botGuid, playerId, text)) return;

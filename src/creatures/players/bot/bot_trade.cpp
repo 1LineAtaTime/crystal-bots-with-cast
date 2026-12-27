@@ -2138,6 +2138,10 @@ void BotEngine::beginTradeSession(BotState &bot, const std::shared_ptr<Player> &
 		refuse("orphan", std::string());
 		return;
 	}
+	if (bot.resident) {
+		refuse("resident", std::string());
+		return;
+	}
 	++s_tradeCnt.requests;
 	if (!s_tradeOn) {
 		refuse("off", "Not trading right now.");
@@ -3055,7 +3059,7 @@ const char* BotEngine::tradeDeliveryRefuses(const BotState &b, uint32_t playerGu
 	if (!b.active || (!b.hibernated && !awakeOk)) {
 		return "not_hibernated";
 	}
-	if (b.state != BotAIState::IDLE && b.state != BotAIState::DWELLING) {
+	if (b.resident || (b.state != BotAIState::IDLE && b.state != BotAIState::DWELLING)) {
 		return "busy_state";
 	}
 	if (b.huntScriptId > 0 || b.partyHuntId > 0 || b.advStoneActive || b.isQuestBot) {

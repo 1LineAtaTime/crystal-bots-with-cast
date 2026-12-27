@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <queue>
 #include <string>
 #include <string_view>
@@ -354,7 +355,12 @@ namespace botresident {
 		};
 
 		template <typename Facts>
-		void build(const std::vector<Spot> &wanted, const Surroundings &around, const Facts &facts) {
+		void build(const std::vector<Spot> &wanted, const Surroundings &all, const Facts &facts) {
+			// Only the spawns close to a spot matter, and the world has tens of thousands of others.
+			Surroundings around { .hostile = {}, .temples = all.temples, .npcs = all.npcs };
+			std::ranges::copy_if(all.hostile, std::back_inserter(around.hostile), [&](const Cell &m) {
+				return std::ranges::any_of(wanted, [&](const Spot &s) { return s.pos.z == m.z && distance(s.pos, m) <= SPOT_DISTANCE + HOSTILE_DISTANCE; });
+			});
 			nodes_.clear();
 			index_.clear();
 			spots_.clear();
@@ -433,8 +439,19 @@ namespace botresident {
 		// as long as a straight one in the game. `closed(cell)` = a tile to go around now.
 		template <typename Closed>
 		std::vector<Cell> findPath(const Cell &from, const Cell &to, const Closed &closed) const {
-			const auto start = index_.find(keyOf(from)), goal = index_.find(keyOf(to));
-			if (start == index_.end() || goal == index_.end() || from == to || nodes_[start->second].area != nodes_[goal->second].area) {
+			const Node* goal = at(to);
+			const Node* start = at(from);
+			if (!goal || !start || start->area != goal->area) {
+				return {};
+			}
+			return findNearest(from, closed, [&](const Cell &c) { return c == to; });
+		}
+
+		// The way to the closest tile (by walking) that `wanted` accepts; same rules as findPath.
+		template <typename Closed, typename Wanted>
+		std::vector<Cell> findNearest(const Cell &from, const Closed &closed, const Wanted &wanted) const {
+			const auto start = index_.find(keyOf(from));
+			if (start == index_.end()) {
 				return {};
 			}
 			std::unordered_map<int32_t, std::pair<int32_t, int32_t>> best; // node -> cost, previous node
@@ -445,17 +462,22 @@ namespace botresident {
 			while (!open.empty()) {
 				const auto [cost, node] = open.top();
 				open.pop();
-				if (node == goal->second) {
-					break;
-				}
 				if (cost > best[node].first) {
 					continue;
 				}
 				const Cell c = nodes_[static_cast<size_t>(node)].pos;
+				if (node != start->second && wanted(c)) {
+					std::vector<Cell> path;
+					for (int32_t n = node; n != start->second; n = best[n].second) {
+						path.push_back(nodes_[static_cast<size_t>(n)].pos);
+					}
+					std::ranges::reverse(path);
+					return path;
+				}
 				for (size_t i = 0; i < NEIGHBOURS.size(); ++i) {
 					const Cell n { c.x + NEIGHBOURS[i].x, c.y + NEIGHBOURS[i].y, c.z };
 					const auto it = index_.find(keyOf(n));
-					if (it == index_.end() || (closed(n) && !(n == to))) {
+					if (it == index_.end() || (closed(n) && !wanted(n))) {
 						continue;
 					}
 					const int32_t next = cost + (i < 4 ? 10 : 30);
@@ -465,14 +487,7 @@ namespace botresident {
 					}
 				}
 			}
-			std::vector<Cell> path;
-			if (const auto found = best.find(goal->second); found != best.end()) {
-				for (int32_t node = goal->second; node != start->second; node = best[node].second) {
-					path.push_back(nodes_[static_cast<size_t>(node)].pos);
-				}
-				std::ranges::reverse(path);
-			}
-			return path;
+			return {};
 		}
 
 		// The spots a player at `c` is close to: is this player on one of the islands?

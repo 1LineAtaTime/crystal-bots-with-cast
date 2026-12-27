@@ -1204,7 +1204,10 @@
 	   wants a higher level. 0 or 1 = off */                                          \
 	INT (BOT_LURE_DEFAULT_MIN,             "botLureDefaultMin",             2)        \
 	/* botLureMaxMs for a pack of two: how long a lone monster is towed along */      \
-	INT (BOT_LURE_PAIR_MAX_MS,             "botLurePairMaxMs",              20000)
+	INT (BOT_LURE_PAIR_MAX_MS,             "botLurePairMaxMs",              20000)    \
+	/* Residents of each starter island, in percent of the loaded bots (1-20 of  \
+	   them, on top of botPlayersOnline); 0 = none */                                 \
+	INT (BOT_ROOKSTAYERS_PCT,              "botRookstayersPct",             2)
 
 // ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table

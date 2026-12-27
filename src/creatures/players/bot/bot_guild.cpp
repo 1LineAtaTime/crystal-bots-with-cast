@@ -504,7 +504,9 @@ void BotEngine::tickGuilds(int64_t nowMs) {
 	}
 	guildApplyQueue_.clear();
 	for (const auto& b : bots_) {
-		guildApplyQueue_.push_back(b.guid);
+		if (!b.resident) {
+			guildApplyQueue_.push_back(b.guid);
+		}
 	}
 	for (const auto& [guid, _] : hibernationPool_) {
 		if (guidToIndex_.count(guid) == 0) {

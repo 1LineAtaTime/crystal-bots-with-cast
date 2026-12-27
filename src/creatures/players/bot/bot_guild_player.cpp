@@ -1172,7 +1172,7 @@ std::string BotEngine::guildPlayerVerb(BotState& b, const std::shared_ptr<Player
 std::string BotEngine::guildPlayersCommand(const std::string& sub, const std::string& args) {
 	auto findBot = [this](const std::string& n) -> BotState* {
 		for (auto& b : bots_) {
-			if (strcasecmp(b.name.c_str(), n.c_str()) == 0) {
+			if (!b.resident && strcasecmp(b.name.c_str(), n.c_str()) == 0) { // A resident joins no guild
 				return &b;
 			}
 		}

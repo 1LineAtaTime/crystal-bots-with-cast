@@ -1031,6 +1031,10 @@ botPlayersOnline = 500
 botPoolSize = 997
 botMinLevel = 8
 botMaxLevel = 1800
+-- Rookstayers: a few low-level bots that live around the NPCs of the starter islands (Rookgaard, Dawnport,
+-- Newhaven) and do nothing else. This percentage of the loaded bots PER ISLAND, 1 to 20 each, on top of
+-- botPlayersOnline (500 bots -> 10 per island). 0 = none. Restart to change it.
+botRookstayersPct = 2
 -- time-of-day population (off by default: every loaded bot stays online). On: the online bots
 -- follow botPopulationHourlyPct, 24 percentages of botPlayersOnline for hours 0..23 (server local
 -- time; each hour holds its value and its last 30 minutes ramp into the next). botPopulationMinOnline

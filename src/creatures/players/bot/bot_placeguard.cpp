@@ -118,6 +118,9 @@ bool BotEngine::isDenseSpawnPos(const Position& p) {
 
 BotEngine::PlaceWhy BotEngine::placementRefusal(const BotState* bot, const Position& p, uint8_t rules) {
 	if (p.x == 0) return PlaceWhy::NONE;
+	if (bot && bot->resident) { // Only the checked tiles of its island
+		return residentSet_.contains({ p.x, p.y, p.z }) ? PlaceWhy::NONE : PlaceWhy::DAWNPORT;
+	}
 	// Cheapest first: a level compare + bitmap, two hash lookups, a tile flag, then the cached scan.
 	if ((rules & PG_DAWNPORT) && bot && bot->cachedLevel > DAWNPORT_MAX_LEVEL && isDawnportPos(p)) {
 		return PlaceWhy::DAWNPORT;
@@ -248,7 +251,7 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 	if (!dawnportBits_.empty() && nowMs - placeGuardSweepMs_ >= PLACE_GUARD_SWEEP_MS) {
 		placeGuardSweepMs_ = nowMs;
 		for (auto& bot : bots_) {
-			if (!bot.active || bot.cachedLevel <= DAWNPORT_MAX_LEVEL) continue;
+			if (!bot.active || bot.resident || bot.cachedLevel <= DAWNPORT_MAX_LEVEL) continue;
 			const Position pos = bot.currentPos;
 			if (!isDawnportPos(pos)) continue;
 			if (s_debugPinned.count(bot.guid) || bot.deathPauseUntil > 0 || bot.aiPaused) continue;
@@ -355,7 +358,7 @@ std::string BotEngine::placeGuardCommand(const std::string& argsIn) {
 		uint32_t above = 0, atOrBelow = 0;
 		std::string list;
 		for (const auto& b : bots_) {
-			if (!b.active || !isDawnportPos(b.currentPos)) continue;
+			if (!b.active || b.resident || !isDawnportPos(b.currentPos)) continue;
 			if (b.cachedLevel > DAWNPORT_MAX_LEVEL) above++;
 			else atOrBelow++;
 			if (above + atOrBelow <= 30) {

@@ -145,6 +145,7 @@ set(BOT_ENGINE_SOURCES
     players/bot/bot_spar.cpp     # #87 sparring outside depots
     players/bot/bot_recovery.cpp # #99 fruitless-fight + death-loop rules
     players/bot/bot_runaway.cpp  # targets that run away or hide: finish, switch, fight meter
+    players/bot/bot_resident.cpp # residents of the starter islands
     players/bot/bot_stranded.cpp # #171 stranded-bot recovery, dwell-spot safety, idle monster defense
     players/bot/bot_placeguard.cpp # #32 placement guards: boss/tp rooms, no-logout, dense spawns, Dawnport
     players/bot/bot_realism.cpp  # #102 realism: bed sleep (#27), disguised rescue teleports (#104)
