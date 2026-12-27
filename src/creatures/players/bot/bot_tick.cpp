@@ -5102,6 +5102,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 				const bool strictBlocks = !s_wakeProximityOn && s_wakeProxStrict && bot.getPlayer() != nullptr;
 				if (!strictBlocks && tryStartPartyHunt(bot)) {
 					s_huntFallbackOk++;
+					s_rerollHuntFail--; // one outcome per roll: this one ends as a party, not as a failed hunt
 					s_rerollParty++; recordActOutcome(ActOutcome::Party);
 					// The initiator may have lost the leader election, so read the script off the members.
 					const auto phIt = s_botToPartyHunt.find(bot.guid);
@@ -5178,7 +5179,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 		if (uniform_random(1, 100) <= static_cast<int32_t>(cm.getNumber(BOT_TRAVEL_CITY_WALK_PCT))
 			&& tryStartCityWalk(bot)) {
 			s_rerollCityWalk++; recordActOutcome(ActOutcome::CityWalk);
-			castLog(bot, fmt::format("REROLL: City walk (roll={}, range={}-100)", roll, cumulative + 1));
+			castLog(bot, fmt::format("REROLL: City walk (roll={}, range={}-{})", roll, cumulative - wTravel + 1, cumulative));
 			return;
 		}
 
@@ -5234,8 +5235,8 @@ void BotEngine::doActivityReroll(BotState& bot) {
 				std::string destName = (nameIt != travelTownNames_.end()) ? nameIt->second
 					: fmt::format("town {}", destTownId);
 				startTravel(bot, destTownId);
-				castLog(bot, fmt::format("REROLL: Traveling to {} (roll={}, range={}-100)",
-					destName, roll, cumulative + 1));
+				castLog(bot, fmt::format("REROLL: Traveling to {} (roll={}, range={}-{})",
+					destName, roll, cumulative - wTravel + 1, cumulative));
 				return;
 			} else {
 				s_rerollTravelSame++;
