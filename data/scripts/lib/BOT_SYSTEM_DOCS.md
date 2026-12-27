@@ -695,6 +695,14 @@ print only `no persisted states found`; it now adds the summary with `here=0`).
   clamp(attacker level / bot level, 3%..50%) of the attacker's current HP, +-25%,
   capped at half of it, once per engagement (`[PVP_IGNORE_HITBACK]` in the journal).
 
+**When a flee ends** (`bot_fleecore.hpp`): when the attacker is dead, gone or without a protection-zone lock, and
+also when the bot has not had them in view (same floor, 10 tiles) for 20 s, or after 5 minutes at the latest. The lock
+alone used to keep a bot fleeing for as long as the attacker fought anybody else, retrying a path every tick. After a
+failed path the next try waits 1.5 s. After these two ends the bot does not walk back to where the fight began; a hunting
+bot goes on with its hunt. Asleep, the virtual twin ends the flee at once. Telemetry: `[FLEE_END] reason=
+out_of_view|hard_cap|asleep after= pz=`, `[FLEE_STUCK]` (only at the 5 minutes). Test hook: `/cavebot fleetest <A>;<B>`
+(both awake and pinned): B flees from A, who gets the lock.
+
 **Vigilante** — on first sight of a player-killer, a per-PKer 5% chance the bot
 decides to attack them.
 
@@ -963,7 +971,7 @@ secure mode off against a guild-war attacker (`doCombat`), who has no skull.
 `refuse via=bot reason=hold` over and over, or a raid / assist without `hit`, is a bug.
 
 **Test drivers** (`bot_pvptest.cpp`, pinned bots only) and the scenario run that uses them:
-`pvpmatrix <A>;<T>;<L>` (every hand x secure x target case against the manual), `pvpmark <A>;<B>`,
+`pvpmatrix <A>;<T>;<L>` (every hand x secure x target case against the manual), `pvpmark <A>;<B>`, `fleetest <A>;<B>`,
 `pvparena <x,y,z>;<n>`; per bot `pvphand <hand> [open]`, `pvpskull <skull>`, `pvpstep <n|e|s|w>`,
 `pvpvigilante <player>`, `pvpclear`, `pvpfrags [reset]`, `pvpwar`, `pvpparty <player>`, `pvpstate`.
 the test harness runs every fight in debug mode.
@@ -3611,6 +3619,22 @@ See `config.lua.dist` for inline comments and defaults on every key.
     on they are warnings, but only between "All N bots loaded" and the shutdown.
   - In code: `botlog::debug|info|warn|error|slow` (`src/lib/logging/bot_log.hpp`), `BotLog.*` in Lua. One bot or one tick is
     `debug`; the whole bot system, a few times per start, is `info`; something the server owner can fix is `warn`.
+- **How busy the server is, and what a player feels of it:** once a minute, both debug lines:
+  - `[DISP_BUSY] window= busy=<%> passes= longest=` (`dispatcher.cpp`): the share of the time the game thread worked instead
+    of waiting. It agrees with Windows' own count for that thread (27.4 % against 27.9 %). `longest` is the longest pass.
+    Normal play with 500 bots is 4-5 %. Above 35 % for ten minutes the fixes for crowded servers become worth it.
+  - `[STEP_LAT] window= steps= p50= p95= max=` (`step_latency.hpp`): how late the steps of REAL players are answered. A step is
+    due when its packet arrived, or when the character may move again if that is later; it is answered when the move is
+    written to the connection. No line without steps. Pushes, teleports, refused steps and the rest of a map click after
+    stairs don't count.
+- **The script memory clean-up runs in slices:** every 10 minutes a full Lua collection stopped the server for
+  0.12-0.29 s, the longest regular pause there was. `LuaEnvironment::startGarbageCycle` does the same work in slices of 2 ms, 50 ms
+  apart (`lua_garbage_cycle.hpp`). `[LUA_GC] slices= total= longest= longest_step= heap_before= heap_after=` closes each cycle; `longest_step`
+  is the longest piece LuaJIT itself cannot split.
+  Acceptance: `longest` <= 5 ms, no `[DISP_SLOW] ... Calling GC`, and `heap_after` flat over the hours.
+- **What a slow bot step did:** `[PROCBOT_SLOW]` ends with `state=` and `top=<cost bucket>:<ms>`. `[POI_PICK_SLOW] bot= pos=
+  total= static= depot= boat= npc= fish= house= shrine=` splits a destination pick of 10 ms or more, `[SCOPED_PLAN_SLOW]` is
+  the route of a planner walk. A `shrine=` of 15-30 ms is the one scan per town after a start.
 - **Debug mode:** `/cavebot reload debug,<Bot Name>` isolates that ONE bot (everything else stays
   hibernated with no tasks) and streams verbose `[BOT:DBG]`/`[BOT:EVT]` telemetry plus a live ASCII
   heartbeat grid to the server log (`journalctl -u canary` on Linux). `debug,N` takes N arbitrary
