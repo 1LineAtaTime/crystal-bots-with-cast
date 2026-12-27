@@ -25,6 +25,8 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - **Ambient roam**: bots materialise on a vetted tile just off your screen, wander nearby across floors, then hibernate back when you leave, so the world feels lived-in wherever *you* are. Ambient bots stay inside city areas by default (`botAmbientCitiesOnly`).
 - Bots nobody can see **hibernate**; they wake within 100-200 ms when a player or cast viewer arrives, and never appear on a real player's screen out of thin air.
 - **Proximity weighting** biases what hibernated bots do next toward where real players are.
+- **Rookstayers**: a few low-level bots live around the NPCs of Rookgaard, Dawnport and Newhaven, on top of your bot count
+  (`botRookstayersPct` in `config.lua`, 0 = none). They start no fights and only defend themselves.
 - **Density caps** keep a crowd from piling onto one player, in three concentric rings.
 - Human motion: mid-walk pauses, turn-in-place fidgets, mounts, per-bot outfits and personalities.
 - Bots occasionally **drop a cheap item** where they stop, leaving litter that makes areas look used.

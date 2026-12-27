@@ -2938,6 +2938,58 @@ woken, moved or changed, and no `Player` object is used. Bots that are awake at 
   every 10 minutes and only when there was a vote. `next` = when the tally is counted.
 - **Test:** `luajit tests/lua/test_vote_sim.lua` (real scripts, simulated clock, KV, schedule and config).
 
+## 11e. Residents of the starter islands
+
+"Rookstayers": a few low-level characters around the NPCs of Rookgaard, Dawnport and Newhaven. They stand near the
+NPCs and in the streets, walk from one to the other and greet an NPC now and then. They never hunt, trade, join a party,
+a guild or an event, never fight back and never leave their island. Engine side: `bot_resident.cpp`, rules without game
+headers in `bot_residentcore.hpp`; rows and loading: `bot_residents.lua`.
+
+**How many.** `botRookstayersPct` (**2**) percent of the loaded bots *per island*, 1 to 20 each, on top of
+`botPlayersOnline`: 500 bots = 10 per island, 100 = 2, 0 bots or 0 % = none. Changed at a restart. With the time of day on
+(§2) the hour's percentage applies to them too, at least one per island stays. They have their own count: `[POPULATION]`,
+the scheduler and the wake limits of the other bots do not see them.
+
+**Who.** The account `rookstayers`, found by its name. It counts as ours only while its password field holds the text
+`no-login:rookstayers` (no hash, so no login is possible); if a player owns that name there are no residents and one warning
+says so. 20 ranks per island, the rank in `player_storage` 22300001; the first N ranks are loaded. A start creates the ranks
+that are missing and sets a wrong level again, nothing is ever deleted. Levels 1-8 by rank, rank 10 is a rare 9-20 (Dawnport
+9-19). Rookgaard has no vocation, Dawnport the trial vocations from level 2, Newhaven a vocation from level 1.
+
+**Where.** `data/bot/authored/resident_spots.csv`: `island,area,x,y,z,kind,radius,facing,npc,talk`.
+- `kind`: `npc` (stands in talk range of `npc` and faces it; `talk` = `hi` greets), `temple`, `street`. `radius` 0-2: how far from
+  the spot it may stand. `area` is a label: spots of one label should reach each other, else a warning.
+- WALK: a tile within 12 tiles of a spot, walkable, no door, stairs, teleport, step script, action or unique id, no house,
+  more than 6 tiles from a hostile spawn. STAND also needs: not next to a door, stairs or something scripted, not the temple
+  tile or next to it, not a one-wide passage, not the customer's place at a counter.
+- One resident per spot and per tile. A walk never leaves the connected area. A resident on another tile (pushed,
+  teleported) steps back, or is put back when nobody looks.
+- The check runs at every start; a spot that breaks a rule is left out with a `[RESIDENT] spot ... is not used` warning.
+
+**What they wear.** `resident_equipment.csv`: `island,vocation,level_min,level_max,head,armor,legs,feet,weapon,offhand,ammo,quiver,`
+`backpack,bag[,note]`. Every row that fits island, vocation and level is a candidate, the rank picks one, so it is the same at
+every start. `quiver` = the arrows in it, `bag` = `3003;3577*2`. Without this file, or with an error in it, there are no residents.
+
+**Awake or asleep.** Woken like any bot near a player, with limits of their own: `max(2, inner limit)` within 7 tiles and
+`max(4, middle limit)` within 50, counting residents only. If its place is in somebody's view it comes walking from the
+closest tile out of sight; without such a tile it stays asleep. While a player is on the island one more walks into view every
+5-15 s until the inner limit is reached. The roam of §11b does not send mainland bots there.
+
+**Under attack.** It walks to a protection zone of its area, or stays. Health comes back slowly. After a death it is back on its
+island after a second. No death bag.
+
+**What is refused.** Party and guild invites, trades, orders by PM or party chat, and every per-bot `/cavebot` command except
+`status`, `pos`, `why`, `hibernate`, `wake`, `pin`, `debug` and the log ones.
+
+**Shown.** In the cast list: `login.php` through `bot_active_players`, the in-game list with the residents last (it is cut at 255
+names). In `players_online` and on the world map like the other bots.
+
+**Commands.** `/cavebot resident status | list [island] | check | plan <bots>`; `check` lists everybody outside of its area.
+**Log.** `[RESIDENT] ... residents loaded` at the start (info), warnings for refused spots; debug: a `60s` line per minute
+(`awake/online/loaded` per island, wakes, held, guests, moves, greets, escapes, deaths, offSet, placed, milliseconds).
+`offSet` and `placed` above 0 without anybody pushing = a bug.
+**Tests.** `tests/unit/creatures/combat/bot_resident_test.cpp`.
+
 ## 12. Command reference
 
 ### The server console (`consoleCommands`)
@@ -3117,6 +3169,7 @@ Every GM command can be typed into the server's own terminal, with or without th
 | `/cavebot dumpnav x1,y1,x2,y2,z1,z2` | dump a map region for the offline path simulator |
 | `/cavebot dumpnav world [file]` | the whole map as a sparse v3 dump (no tile materialised; runs as a job) for `botnavsim poiroutes` |
 | `/cavebot zparity [N]` / `zoracle [N]` / `zpass parity [z]` / `zstat census` / `zbench a b [N] [cold]` | z-planner self-checks. **Jobs**: they return at once, run 4 ms per bot tick, and report via `zjob` and the journal. `zparity` default 3, max 20 |
+| `/cavebot resident status` / `resident list [island]` / `resident check` | residents of the starter islands: counters; everybody with rank, level, position and what it does; those outside of their area. See §11e |
 | `/cavebot townpick` / `townpick on\|off` / `townpick x,y,z` | Town pick: status + 5-min counters; A/B switch (off = straight-line picks, back on at every engine load); the pick at a tile with the towns the reach table allows and their cached planner estimates (plans far temples synchronously, admin-style). See §3 "Which town a bot is in" |
 | `/cavebot zjob` / `zjob cancel` | the running admin job's progress, or the last result; cancel it |
 | `/cavebot roam` | ambient-roam inventory: live sessions, ledger, per-cluster counts, suppressed anchors |
@@ -3553,7 +3606,7 @@ why no derived "effective share" arithmetic is written into these tables.
 
 ### Other groups
 
-- **Population:** `botPlayersOnline`, `botPlayersShowAsOnline`
+- **Population:** `botPlayersOnline`, `botRookstayersPct` (§11e), `botPlayersShowAsOnline`
 - **Liveness / density:** `botDensityCapEnabled`, `botDensityAnchorClusterRadius`,
   `botDensityCap{Inner,Mid,Outer}Radius`, `botDensityCap{Inner,Mid,Outer}LimitPct`
 - **Ambient roam:** `botRoamEnable`, `botRoamReserveSlots`, `botRoamTargetPerCluster`,
