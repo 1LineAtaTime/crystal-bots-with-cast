@@ -9231,7 +9231,6 @@ void Player::sendFightModes() const {
 	if (client) {
 		client->sendFightModes();
 	}
-	forwardToCastViewers([](ProtocolGame* v) { v->sendFightModes(); });
 }
 
 void Player::sendNetworkMessage(NetworkMessage &message) const {
