@@ -685,7 +685,7 @@ bool BotEngine::maybeNeedPotion(BotState& bot) {
 //     they are removed silently (bot inventories are temporary: wiped and re-seeded at activation,
 //     never persisted -- the same footing as the temporary rope/shovel).
 // Closed loop: `[ITEM_DROP] 5m ...` every 5 min (always on). Acceptance: maxFlasks <= 100 and
-// maxFish <= 40 in every window with checks > 0; silent stays a small share of dropped.
+// maxFish <= 40 in every window with checks > 0; silent stays a small share of dropped; stuck = 0.
 namespace {
 constexpr uint16_t kAmbientFishIds[] = { 3578, 3580, 7158, 7159 }; // fish, northern pike, rainbow trout, green perch
 constexpr uint32_t kFishDropMinCount = 5;    // periodic slot: drop leftover fish at the feet from this many
@@ -702,6 +702,7 @@ struct ItemDropWindow {
 	uint32_t fishDropped = 0;     // put on the ground by the periodic slot
 	uint32_t fishSilent = 0;
 	uint32_t noTile = 0;          // periodic-slot evaluations with no tile and under the hard cap
+	uint32_t stuck = 0;           // items that were counted but could not be taken from the bot (must stay 0)
 	uint32_t maxFlasks = 0;       // most empties any awake bot carried at a check
 	uint32_t maxFish = 0;
 };
@@ -717,18 +718,33 @@ void flushItemDropWindow(int64_t now) {
 		return;
 	}
 	if (w.checks + w.fishWater > 0) {
-		botlog::debug("[ITEM_DROP] 5m checks={} flasks dropped={} piled={} silent={} fish water={} dropped={} silent={} noTile={} maxFlasks={} maxFish={}",
+		botlog::debug("[ITEM_DROP] 5m checks={} flasks dropped={} piled={} silent={} fish water={} dropped={} silent={} noTile={} stuck={} maxFlasks={} maxFish={}",
 			w.checks, w.flasksDropped, w.flasksPiled, w.flasksSilent, w.fishWater, w.fishDropped, w.fishSilent,
-			w.noTile, w.maxFlasks, w.maxFish);
+			w.noTile, w.stuck, w.maxFlasks, w.maxFish);
 	}
 	w = ItemDropWindow {};
 	w.startMs = now;
 }
 
-// Take `count` of `id` out of the bag and put it on `tile` (stacks of at most 100). A trashholder
-// tile (water) swallows each stack with its own effect. Returns how many left the bag.
+// `count` comes from getItemTypeCount, which also counts the equipment slots, so the removal must look
+// there too: a potion hands its empty to the first free slot, the ammunition slot for anyone without
+// arrows. With that slot left out the bot never held "enough" of the item, removeItemOfType refused
+// the whole lot and the empties piled up for good (206 and 373 flasks, live 2026-12-26).
+uint32_t removeBagItems(const std::shared_ptr<Player>& player, uint16_t id, uint32_t count) {
+	if (count == 0) {
+		return 0;
+	}
+	if (!player->removeItemOfType(id, count, -1, false)) {
+		s_itemDrop.stuck += count;
+		return 0;
+	}
+	return count;
+}
+
+// Take `count` of `id` from the bot and put it on `tile` (stacks of at most 100). A trashholder
+// tile (water) swallows each stack with its own effect. Returns how many left the bot.
 uint32_t moveBagItemsToTile(const std::shared_ptr<Player>& player, uint16_t id, uint32_t count, const std::shared_ptr<Tile>& tile) {
-	if (count == 0 || !player->removeItemOfType(id, count, -1, true)) {
+	if (removeBagItems(player, id, count) == 0) {
 		return 0;
 	}
 	uint32_t left = count;
@@ -740,10 +756,6 @@ uint32_t moveBagItemsToTile(const std::shared_ptr<Player>& player, uint16_t id, 
 		}
 	}
 	return count;
-}
-
-uint32_t removeBagItems(const std::shared_ptr<Player>& player, uint16_t id, uint32_t count) {
-	return count > 0 && player->removeItemOfType(id, count, -1, true) ? count : 0;
 }
 } // namespace
 

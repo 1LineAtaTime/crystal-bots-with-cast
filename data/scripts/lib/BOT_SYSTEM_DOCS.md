@@ -786,8 +786,9 @@ blue splash -- at the session end and whenever the bag holds a per-bot 10..25 (`
 fish=N why=session_end|bag_full`); fish that could not go back (ice fishing, an interrupted session) are dropped
 at the feet by the same periodic slot as the empties from 5. With no tile at all, a bag past 50 empties / 20 fish
 is emptied silently (bot inventories are temporary). Closed loop, always on, every 5 min: `[ITEM_DROP] 5m
-checks= flasks dropped= piled= silent= fish water= dropped= silent= noTile= maxFlasks= maxFish=`; acceptance:
-`maxFlasks <= 100` and `maxFish <= 40` in every window. A woken
+checks= flasks dropped= piled= silent= fish water= dropped= silent= noTile= stuck= maxFlasks= maxFish=`; acceptance:
+`maxFlasks <= 100` and `maxFish <= 40` in every window, `stuck = 0` (items counted but not removable: until
+2026-12-26 one empty in the ammunition slot, where a bot without arrows gets it, blocked every drop). A woken
 hibernated bot is credited the mana it would have regenerated unseen (full after
 `botWakeManaFullSec`, 180 s). Journal: `[BOT_POTION]`, `[BOT_FLASK_DROP]` (cast-watched or
 verbose bots, all with `botPotionLogAll`). `botManaPotionEnable=false` restores the old refills.
