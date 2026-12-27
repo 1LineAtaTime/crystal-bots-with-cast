@@ -1667,6 +1667,10 @@ namespace {
 	}
 }
 
+const char* BotEngine::botCostStateKeyName(uint8_t key) {
+	return key < std::size(kBotCostStateKeyNames) ? kBotCostStateKeyNames[key] : "?";
+}
+
 uint8_t BotEngine::botCostCategory(const BotState& b) {
 	static_assert(BCC_COUNT == BOTCOST_CATS);
 	if (b.deathPauseUntil > 0) return BCC_DEAD;

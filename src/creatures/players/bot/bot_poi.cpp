@@ -30,7 +30,45 @@
 // that shows up as the candidate simply never winning a roll. Shipped exactly that once.
 static std::unordered_map<uint32_t, std::array<BotPOI, 7>> s_dynamicPOIs;
 
+namespace {
+	// Where one destination pick spent its time ([POI_PICK_SLOW]). `mark` closes the block that just ran. Two clock
+	// reads per block, only for a pick, which a bot makes every few minutes.
+	class PoiPickTimer {
+	public:
+		explicit PoiPickTimer(const BotState& bot) : bot_(bot), start_(botMonoUs()), last_(start_) { }
+		PoiPickTimer(const PoiPickTimer&) = delete;
+		PoiPickTimer& operator=(const PoiPickTimer&) = delete;
+		~PoiPickTimer() {
+			const uint64_t total = botMonoUs() - start_;
+			if (total < 10000) return;
+			std::string parts;
+			for (size_t i = 0; i < count_; i++) {
+				fmt::format_to(std::back_inserter(parts), " {}={:.1f}", names_[i], us_[i] / 1000.0);
+			}
+			botlog::slow(static_cast<int64_t>(total / 1000), "[POI_PICK_SLOW] bot='{}' pos=({},{},{}) total={:.1f}{} (ms)",
+				bot_.name, bot_.currentPos.x, bot_.currentPos.y, bot_.currentPos.z, total / 1000.0, parts);
+		}
+		void mark(const char* block) {
+			const uint64_t now = botMonoUs();
+			if (count_ < std::size(us_)) {
+				names_[count_] = block;
+				us_[count_++] = now - last_;
+			}
+			last_ = now;
+		}
+
+	private:
+		const BotState& bot_;
+		uint64_t start_;
+		uint64_t last_;
+		const char* names_[8] {};
+		uint64_t us_[8] {};
+		size_t count_ = 0;
+	};
+}
+
 const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
+	PoiPickTimer timer(bot);
 	// #40: the pick's candidates and rejection reasons into the bot's `why` ring (fixed slot).
 	WhyRec* why = whyBegin(bot, WhyWhat::Poi);
 	if (why) why->chosenId = bot.townId; // a POI record's id is its town (samples index its POI list)
@@ -105,6 +143,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 	// they count as `considered` as well; before, considered was the static list only and a pick with one
 	// dynamic spot showed eligible one higher than considered.
 	const size_t staticCandidates = candidates.size();
+	timer.mark("static");
 
 	auto& dynSlots = s_dynamicPOIs[bot.guid];
 
@@ -121,6 +160,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			break;
 		}
 	}
+
+	timer.mark("depot");
 
 	// Add dynamic "boat nearby" POI — find random tile near boat position
 	auto boatPos = getTravelPosition(bot.townId).first;
@@ -143,6 +184,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			weights.push_back(proxAdjust(nearBoat, getPOIWeight(POIType::BOAT)));
 		}
 	}
+
+	timer.mark("boat");
 
 	std::string npcCandidateName; // set if an NPC slot is offered; committed only if it wins
 	bool fishCandidateClaimed = false; // WATER slot offered (and thus claimed) below
@@ -249,6 +292,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 		}
 	}
 
+	timer.mark("npc");
+
 	// ---- BOT_SUPPLY_REALISM: fishing trip ----
 	// Same shape as the NPC visit above, gated the same way: fishPct gates the ENTIRE block so at
 	// 0 nothing is sampled (uniform_random(1,100) starts at 1, so `<= 0` is unreachable), and
@@ -283,6 +328,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 		}
 	}
 
+	timer.mark("fish");
+
 	// ---- BOT_HOUSE_VISIT: go stand around in a bot-owned house ----
 	// Gated like the two above: houseVisitPct gates the ENTIRE block so at 0 nothing is sampled.
 	// #492: hibernated bots take it too (>= 98 % of rerolls are hibernated, so before this a city
@@ -311,6 +358,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			weights.push_back(proxAdjust(run.tile, getPOIWeight(POIType::HOUSE)));
 		}
 	}
+
+	timer.mark("house");
 
 	// ---- BOT_SHRINE_IDLE: go stand in front of a reward / imbuing shrine ----
 	// Gated exactly like the three above: shrineVisitPct gates the ENTIRE block so at 0 nothing is
@@ -374,6 +423,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			weights.push_back(proxAdjust(spot.stand, kindWeight));
 		}
 	}
+
+	timer.mark("shrine");
 
 	const size_t dynamicOffered = candidates.size() - staticCandidates; // 0 on the reset path below
 	if (candidates.empty()) {

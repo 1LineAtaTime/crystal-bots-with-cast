@@ -6655,8 +6655,16 @@ void BotEngine::processBot(BotState& bot) {
 			if (diag) eng.noteBotCost(*diag, guid, us, call);
 			if (us > 10000) [[unlikely]] {
 				auto it = eng.guidToIndex_.find(guid);
-				botlog::slow(static_cast<int64_t>(us / 1000), "[PROCBOT_SLOW] guid={} name={} duration={}ms",
-					guid, it != eng.guidToIndex_.end() ? eng.bots_[it->second].name : std::string("?"), us / 1000);
+				// The bucket that took most of it: where to look first.
+				size_t top = BCB_OTHER;
+				if (call) {
+					for (size_t i = 0; i < BCB_COUNT; i++) {
+						if (call->us[i] > call->us[top]) top = i;
+					}
+				}
+				botlog::slow(static_cast<int64_t>(us / 1000), "[PROCBOT_SLOW] guid={} name={} duration={}ms state={} top={}:{:.1f}ms",
+					guid, it != eng.guidToIndex_.end() ? eng.bots_[it->second].name : std::string("?"), us / 1000,
+					botCostStateKeyName(stateKey), call ? kBotCostBucketNames[top] : "off", call ? call->us[top] / 1000.0 : 0.0);
 			}
 		}
 	};
@@ -8106,8 +8114,16 @@ void BotEngine::doIdle(BotState& bot) {
 				// #410: the planner walk (an NPC visit or an admin goto): its door search / leg flood
 				// is `poi`; A* and the z-planner inside keep `path` / `zplan`.
 				BotCostScope costScope(BCB_POI);
-				return planScopedWalk(bot, bot.walkTarget,
+				const uint64_t planBegin = botMonoUs();
+				const Position planFrom = bot.currentPos;
+				const bool started = planScopedWalk(bot, bot.walkTarget,
 					(isHouseVisiting(bot.guid) || isShrineVisiting(bot.guid)) ? 0 : 3);
+				if (const uint64_t us = botMonoUs() - planBegin; us >= 10000) {
+					botlog::slow(static_cast<int64_t>(us / 1000), "[SCOPED_PLAN_SLOW] bot='{}' from=({},{},{}) to=({},{},{}) started={} total={:.1f}ms",
+						bot.name, planFrom.x, planFrom.y, planFrom.z, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z,
+						started ? 1 : 0, us / 1000.0);
+				}
+				return started;
 			}()
 			: [&] {
 				GoToDirectFirstScope directFirst; // #119: idle/POI walk -- opt in

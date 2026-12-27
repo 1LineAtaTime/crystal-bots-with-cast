@@ -22,6 +22,7 @@
 #include "server/network/message/outputmessage.hpp"
 #include "security/rsa.hpp"
 #include "game/scheduling/dispatcher.hpp"
+#include "game/scheduling/step_latency.hpp"
 #include "utils/tools.hpp"
 
 Protocol::Protocol(const Connection_ptr &initConnection) :
@@ -67,9 +68,10 @@ bool Protocol::sendRecvMessageCallback(NetworkMessage &msg) {
 	}
 
 	g_dispatcher().addEvent(
-		[&msg, protocolWeak = std::weak_ptr<Protocol>(shared_from_this())]() {
+		[&msg, receivedUs = StepLatency::nowUs(), protocolWeak = std::weak_ptr<Protocol>(shared_from_this())]() {
 			if (const auto &protocol = protocolWeak.lock()) {
 				if (const auto &protocolConnection = protocol->getConnection()) {
+					protocol->packetReceivedUs = receivedUs;
 					protocol->parsePacket(msg);
 					protocolConnection->resumeWork();
 				}

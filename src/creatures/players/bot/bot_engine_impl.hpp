@@ -12169,6 +12169,7 @@ private:
 	// #395: processBot time by the state (HUNTING: by hunt phase) the call STARTED in. Exact, per call.
 	// Keys: the 9 BotAIState values, then 9 + hunt phase (5); key 7 (HUNTING itself) stays 0.
 	static constexpr size_t BOTCOST_STATE_KEYS = 14;
+	static const char* botCostStateKeyName(uint8_t key);
 	static uint8_t botCostStateKey(const BotState& b) {
 		const auto st = static_cast<uint8_t>(b.state);
 		if (b.state == BotAIState::HUNTING) {
