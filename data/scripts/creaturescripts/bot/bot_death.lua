@@ -39,7 +39,7 @@ end
 -- the corpse, or on the death tile when there is no corpse (a PvP-zone death drops none).
 local function dropDeathBag(player, corpse, killer, mostDamageKiller)
 	local drop = BotDeathDrop
-	if not drop or not drop.enabled then
+	if not drop or not drop.enabled or BotResidents.isResident(player) then -- Nobody farms the starter islands
 		return
 	end
 	local victimName = player:getName()

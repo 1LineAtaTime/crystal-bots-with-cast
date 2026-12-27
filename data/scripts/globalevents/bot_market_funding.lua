@@ -23,7 +23,7 @@ function botMarketFunding.onStartup()
 		local botAccountId = (BOT_CONFIG and BOT_CONFIG.BOT_ACCOUNT_ID) or 65000
 
 		for _, player in pairs(BotPlayers or {}) do
-			if player and not player:isRemoved() then
+			if player and not player:isRemoved() and not BotResidents.isResident(player) then
 				player:setBankBalance(FUND_AMOUNT)
 				fundedInMemory = fundedInMemory + 1
 			end
