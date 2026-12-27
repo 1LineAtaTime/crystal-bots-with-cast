@@ -1259,6 +1259,8 @@ function BotSystem.executeReload(opts)
 			-- re-activate the force-deactivated bots in the same old engine.
 			hibernatedNames = {}
 			BotLog.error("[reload:{}] {}", source, tostring(result))
+		else
+			BotResidents.afterReload() -- Before any of them registers again
 		end
 
 		-- 4. Restart the 100ms tick loop (old cycleEvent may be stale after dlclose/dlopen)
@@ -1334,8 +1336,10 @@ function BotSystem.executeReload(opts)
 			-- Re-enable C++ population scheduler so it can manage normal active counts
 			Game.botCommand("_global", "schedule on")
 			emit("scheduler ON")
-			for guid, _ in pairs(BotPlayers or {}) do
-				activateGuids[#activateGuids + 1] = guid
+			for guid, p in pairs(BotPlayers or {}) do
+				if not BotResidents.isResident(p) then -- They log in by themselves
+					activateGuids[#activateGuids + 1] = guid
+				end
 			end
 			emit("debug mode OFF — activating ALL " .. #activateGuids .. " registered bots")
 		elseif type(debugCount) == "number" and debugCount > 0 then
@@ -1399,7 +1403,7 @@ function BotSystem.executeReload(opts)
 			-- Fill remaining slots from onlineGuids (preserves "previously online" preference)
 			for _, guid in ipairs(onlineGuids) do
 				if #activateGuids >= debugCount then break end
-				if not picked[guid] then
+				if not picked[guid] and not BotResidents.isResident((BotPlayers or {})[guid]) then
 					picked[guid] = true
 					activateGuids[#activateGuids + 1] = guid
 				end
@@ -1407,9 +1411,9 @@ function BotSystem.executeReload(opts)
 
 			-- Still not enough? Fall back to any registered bot
 			if #activateGuids < debugCount then
-				for guid, _ in pairs(BotPlayers or {}) do
+				for guid, p in pairs(BotPlayers or {}) do
 					if #activateGuids >= debugCount then break end
-					if not picked[guid] then
+					if not picked[guid] and not BotResidents.isResident(p) then
 						picked[guid] = true
 						activateGuids[#activateGuids + 1] = guid
 					end

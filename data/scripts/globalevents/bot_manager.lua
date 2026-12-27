@@ -39,8 +39,8 @@ local function writeOnlineRows(guids)
 	table.sort(guids, function(a, b) return tonumber(a) < tonumber(b) end)
 	onlineRows = table.concat(guids, ",")
 	db.botAsyncQuery(string.format(
-		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s)%s",
-		BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql(), #guids > 0 and " AND `player_id` NOT IN (" .. onlineRows .. ")" or ""))
+		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` IN (%s)%s)%s",
+		BotResidents.botAccountsSql(), BotWorldSql(), #guids > 0 and " AND `player_id` NOT IN (" .. onlineRows .. ")" or ""))
 	if #guids > 0 then
 		local rows = {}
 		for _, guid in ipairs(guids) do
@@ -282,6 +282,12 @@ function botStartup.onStartup()
 			writeOnlineRows(loadedGuids)
 		end
 		botsLoading = false
+
+		-- The residents of the starter islands, on top of these and counted by them.
+		local residentsOk, residentsErr = pcall(BotResidents.start, loadedCount)
+		if not residentsOk then
+			BotLog.error("[RESIDENT] start failed: {}", tostring(residentsErr))
+		end
 
 		addEvent(function()
 			-- Quest/access storages are set per bot right after its load (#57).
@@ -549,8 +555,8 @@ function botShutdown.onShutdown()
 
 	-- Nobody is online on a server that is down.
 	db.query(string.format(
-		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d%s)",
-		BOT_CONFIG.BOT_ACCOUNT_ID, BotWorldSql()))
+		"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` IN (%s)%s)",
+		BotResidents.botAccountsSql(), BotWorldSql()))
 	return true
 end
 
