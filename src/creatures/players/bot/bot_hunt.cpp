@@ -1587,6 +1587,9 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 		return ov->second == 0 ? 0 : static_cast<uint8_t>(std::min<int32_t>(ov->second, cap));
 	}
 	if (!script) return 0;
+	// A 1 in the data switches gathering off on this hunt: attack the first monster in range, at any
+	// level and in a party. As a pack of one the bot would hold fire until the monster is on it.
+	if (script->minMonsters == 1) return 0;
 	const int32_t authored = std::min<int32_t>(script->minMonsters, cap);
 	// A party hunt lures whatever the script says, at any level: the party IS the qualification.
 	if (bot.isPartyHuntLeader && bot.partyHuntId > 0 && lureCfg_.partyAlways) {

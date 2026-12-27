@@ -1564,6 +1564,8 @@ that comes into range, one at a time.
 
 Pack size, first match wins (`effectiveMinMonsters`, 0 = no gathering):
 
+0. **`min_monsters` = 1 in `hunt_scripts.csv`:** no gathering on this hunt, for every level and for
+   parties: the bot attacks the first monster in range. 0 means "no number of its own" (steps 1, 3).
 1. **Party hunt:** the script's `min_monsters`, else `botLurePartyDefaultMin` (3), at any level.
 2. **The hunt's own `min_monsters`** in `data/bot/authored/hunt_scripts.csv` (18 dense spawns,
    3-4), when the bot's level is at least `min_level × botLureLevelFactorPct/100` (130%).

@@ -1926,8 +1926,8 @@ botJitterWindowPct = 0
 -- ---- Lure mode + keep-distance kite-backtrack (BOT_LURE_KITE) ----
 -- LURE: a hunting bot walks its patrol HOLDING FIRE while monsters aggro and trail
 -- it, then engages the whole pack at once. The pack size is the hunt script's
--- `min_monsters` column (data/bot/authored/hunt_scripts.csv) where a hunt has its own,
--- else botLureDefaultMin. Never on quests or on the way to a hunt. Ships ON.
+-- `min_monsters` column (data/bot/authored/hunt_scripts.csv) where a hunt has its own
+-- (1 = no gathering on that hunt), else botLureDefaultMin. Never on quests or on the way to a hunt. Ships ON.
 botLureEnable = true
 -- Pack size for every hunt without a number of its own: fight only once this many monsters
 -- are after the bot. A lone monster is still fought when nothing joins it for botLurePairMaxMs,

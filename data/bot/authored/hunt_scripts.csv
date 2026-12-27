@@ -79,7 +79,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 82,Yalahar Necromancer,17,50,150,4,0,3,3,3,1,0,hunt,cloud_bot,yalahar_necromancer/waypoints.in,Yalahar,,0
 247,Ankrahmun Terramites,10,20,90,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Ankrahmun Terramites (EK).xbst,Ankrahmun,moneymaker,0
 249,Cormaya Leaf Golems,11,25,100,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Cormaya Leaf Golems (EK).xbst,Edron,,0
-256,Darashia Dragon Lords,13,100,300,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Dragon Lords (ED).xbst,Darashia,powergamer,0
+256,Darashia Dragon Lords,13,100,300,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Dragon Lords (ED).xbst,Darashia,powergamer,1
 265,Darashia Far West Rotworms,13,8,50,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Far West Rotworms (ED).xbst,Darashia,,0
 273,Darashia North Rotworms,13,8,50,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia North Rotworms (ED).xbst,Darashia,,0
 277,Darashia Northeast Rotworms,13,8,50,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Northeast Rotworms (ED).xbst,Darashia,,0
@@ -111,7 +111,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 401,Venore East Coryms,9,60,240,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore East Coryms (EK).xbst,Venore,moneymaker,0
 402,Venore Elves,9,30,90,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore Elves (EK).xbst,Venore,moneymaker,0
 403,Venore North Coryms,9,60,240,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore North Coryms (EK).xbst,Venore,moneymaker,0
-404,Venore South Coryms,9,60,240,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore South Coryms (EK).xbst,Venore,moneymaker,0
+404,Venore South Coryms,9,60,240,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore South Coryms (EK).xbst,Venore,moneymaker,1
 405,Venore Swamplings,9,8,100,8,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Venore Swamplings (EK).xbst,Venore,,0
 1207,Venore Rotworms West Close,9,9,50,15,0,3,3,3,1,0,hunt,wind_bot,hunts/[ALL VOCS] Venore Rotworms West Close 1.0.xml,Venore,,0
 1209,Carlin Coryms,6,50,150,8,0,3,3,3,1,0,hunt,wind_bot,hunts/[EK] Carlin Coryms 2.0.xml,Carlin,,0
@@ -140,7 +140,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1232,Ab'Dendriel Troll Caves 8+,5,0,50,8,0,3,3,3,1,0,hunt,wind_bot,hunts/[Knight] Ab'Dendriel Troll Caves 8+.xml,Ab'Dendriel,,0
 1233,Ankrahmun-Larvas,10,8,50,8,0,3,3,3,1,0,hunt,wind_bot,hunts/[Knight]Ankrahmun-Larvas.xml,Ankrahmun,,0
 1234,Crystal Spider hurup,16,100,350,3,0,3,3,3,1,0,hunt,wind_bot,hunts/[MAGE] Crystal Spider hurup 1.0.1.xml,Svargrond,,3
-1235,Old Water Elemental,15,50,250,3,0,3,3,3,1,0,hunt,wind_bot,hunts/[MAGE] Old Water Elemental 1.0.1.xml,Port Hope,,0
+1235,Old Water Elemental,15,50,250,3,0,3,3,3,1,0,hunt,wind_bot,hunts/[MAGE] Old Water Elemental 1.0.1.xml,Port Hope,,1
 1236,Edron - Bonebeasts Old Fortress,11,100,250,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP] Edron - Bonebeasts Old Fortress v1.0.xml,Edron,,0
 1237,Fibula Dragons,8,75,250,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP] Fibula Dragons 1.0.2.xml,Thais,,0
 1238,Kazordoon Drillworms,13,42,200,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP] Kazordoon Drillworms.xml,Darashia,,0
@@ -148,7 +148,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1240,Yalahar-Cemetery-1 (90+),17,80,240,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP]-Yalahar-Cemetery-1 (90+) 2.1.xml,Yalahar,,0
 1241,Yalahar-Mistrock High-Cyclops (50+),17,50,150,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP]-Yalahar-Mistrock High-Cyclops (50+) 2.0.xml,Yalahar,,0
 1242,Yalahar-Mistrock Low-Cyclops (35+),17,35,105,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP]-Yalahar-Mistrock Low-Cyclops (35+) 2.1.xml,Yalahar,,0
-1243,Farmine-Mines,12,50,150,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP]Farmine-Mines.xml,Farmine,,0
+1243,Farmine-Mines,12,50,150,4,0,3,3,3,1,0,hunt,wind_bot,hunts/[RP]Farmine-Mines.xml,Farmine,,1
 1244,Ankrahmun - Hydras for Paladins,10,158,350,4,0,3,3,3,1,0,hunt,wind_bot,hunts/Ankrahmun - Hydras for Paladins v1.1.xml,Ankrahmun,,0
 1245,Deepling Scout,7,100,450,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Deepling Scout v1.0.xml,Kazordoon,,0
 1246,Edron - Bog Raiders Stonehome for EKs,11,90,270,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Edron - Bog Raiders Stonehome for EKs v1.0.xml,Edron,,0
@@ -161,7 +161,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1253,Glacierside Mammoth Camp,16,41,123,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Glacierside Mammoth Camp.xml,Svargrond,,0
 1254,Gray Island - Hive Surface West,11,135,405,8,0,3,3,3,0,0,hunt,wind_bot,hunts/Gray Island - Hive Surface West v1.0.xml,Edron,,0
 1255,Insectoid Scout Greenshore v.,8,41,200,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Insectoid Scout Greenshore v.1.0.0.xml,Thais,,0
-1256,Liberty Bay - Medusae and Serpent Spawn Talahu,14,200,600,1,0,3,3,3,1,0,hunt,wind_bot,hunts/Liberty Bay - Medusae and Serpent Spawn Talahu v1.0.xml,Liberty Bay,,0
+1256,Liberty Bay - Medusae and Serpent Spawn Talahu,14,200,600,1,0,3,3,3,1,0,hunt,wind_bot,hunts/Liberty Bay - Medusae and Serpent Spawn Talahu v1.0.xml,Liberty Bay,,1
 1257,Liberty Bay - Nightstalkers,14,70,210,1,0,3,3,3,1,0,hunt,wind_bot,hunts/Liberty Bay - Nightstalkers.xml,Liberty Bay,,0
 1258,Necro House v.,9,41,200,8,0,3,3,3,1,0,hunt,wind_bot,hunts/Necro House v.1.0.0.xml,Venore,,0
 1259,New Frost Dragons,8,148,444,8,0,3,3,3,1,0,hunt,wind_bot,hunts/New Frost Dragons v1.0.0.xml,Thais,,0
