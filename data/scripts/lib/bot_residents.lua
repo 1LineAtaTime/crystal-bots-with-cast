@@ -58,7 +58,7 @@ local NAMES = {
 	{ "Vesna Kolt", F }, { "Owyn Larkspur", M }, { "Bastan Quarry", M }, { "Lorelle Skye", F }, { "Joss Underbough", M },
 	{ "Ivor Candleman", M }, { "Rhea Saltmarsh", F }, { "Jackdaw Timm", M }, { "Thorm Axewell", M }, { "Sunniva Gale", F },
 }
--- Taken in this order for a name that somebody has already.
+-- Taken in this order for a name that somebody has already. Every one is two words, see namePicker.
 local SPARE_NAMES = {
 	{ "Alden Moorcroft", M }, { "Birgit Snowfell", F }, { "Cedric Loam", M }, { "Delia Firethorn", F }, { "Eamon Tidewell", M },
 	{ "Fiora Nettle", F }, { "Gideon Ashby", M }, { "Hedda Riverstone", F }, { "Isak Greymantle", M }, { "Junia Marigold", F },
@@ -261,16 +261,28 @@ local function namePicker()
 		until not Result.next(result)
 		Result.free(result)
 	end
+	local function take(name)
+		local free = not taken[name[1]:lower()]
+		taken[name[1]:lower()] = true
+		return free and name or nil
+	end
 	return function(townIndex, rank)
-		local own = NAMES[(townIndex - 1) * RANKS + rank]
-		if own and not taken[own[1]:lower()] then
-			taken[own[1]:lower()] = true
+		local own = take(NAMES[(townIndex - 1) * RANKS + rank])
+		if own then
 			return own
 		end
 		for _, spare in ipairs(SPARE_NAMES) do
-			if not taken[spare[1]:lower()] then
-				taken[spare[1]:lower()] = true
+			if take(spare) then
 				return spare
+			end
+		end
+		-- A second world needs all of them again: first and last names of two spare ones.
+		for _, first in ipairs(SPARE_NAMES) do
+			for _, last in ipairs(SPARE_NAMES) do
+				local mixed = { first[1]:match("^%a+") .. " " .. last[1]:match("%a+$"), first[2] }
+				if take(mixed) then
+					return mixed
+				end
 			end
 		end
 	end
