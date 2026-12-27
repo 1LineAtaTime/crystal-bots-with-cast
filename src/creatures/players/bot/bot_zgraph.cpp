@@ -36,6 +36,7 @@
 // ============================================================================
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
+#include "creatures/players/bot/bot_fishcore.hpp"
 
 #include "game/movement/teleport.hpp" // Teleport::getDestPos (live-tile teleport portals)
 #include "items/items.hpp"
@@ -234,34 +235,6 @@ constexpr int32_t FISH_CAST_RANGE_Y = 5;
 // (Value lives on BotEngine in bot_engine_impl.hpp — bot_supply.cpp's portal-anchored phase
 //  needs the same ceiling, and an anonymous-namespace constant here is invisible to it.)
 
-// Every clear water tile actually castable from `stand` — within FISH_CAST_RANGE_X/Y, same floor,
-// clear LOS — not just its 8 immediate neighbours. This is what lets a bot fish from wherever it
-// is already standing rather than only the one tile touching the water, exactly like a player
-// casting a line from a dock. Cheap ground-id/item checks run over the whole box first (zCellAt —
-// never materializes); isSightClear only runs on cells that already passed that filter, and stops
-// altogether once losBudget is spent.
-void collectCastableWater(const Position& stand, std::vector<Position>& out, int32_t& losBudget) {
-	out.clear();
-	for (int32_t dy = -FISH_CAST_RANGE_Y; dy <= FISH_CAST_RANGE_Y; ++dy) {
-		for (int32_t dx = -FISH_CAST_RANGE_X; dx <= FISH_CAST_RANGE_X; ++dx) {
-			const int32_t wx = static_cast<int32_t>(stand.x) + dx;
-			const int32_t wy = static_cast<int32_t>(stand.y) + dy;
-			if (!zCellIsClearWaterAt(wx, wy, stand.z)) {
-				continue;
-			}
-			if (losBudget <= 0) {
-				return; // budget spent — keep whatever this candidate already found
-			}
-			--losBudget;
-			const Position water(static_cast<uint16_t>(wx), static_cast<uint16_t>(wy), stand.z);
-			if (!g_game().map.isSightClear(stand, water, true)) {
-				continue;
-			}
-			out.push_back(water);
-		}
-	}
-}
-
 // Conservative "a creature could stand here" check without materializing.
 // Runtime A* is the real authority; this only gates portal landings.
 bool zWalkableAt(int32_t x, int32_t y, int32_t z) {
@@ -299,7 +272,7 @@ bool zWalkableAt(int32_t x, int32_t y, int32_t z) {
 	return false;
 }
 
-// Given water already proven castable from `fallback` (collectCastableWater found it in
+// Given water already proven castable from `fallback` (findNearestStand found it in
 // `fallback`'s own throw box), search for the walkable tile genuinely CLOSEST to the water itself —
 // a bounded ring scan centred on the WATER, radius capped at max(FISH_CAST_RANGE_X,
 // FISH_CAST_RANGE_Y): nothing further out than that could ever legally cast here, so this costs
@@ -3260,7 +3233,7 @@ void BotEngine::buildHouseInteriorIndex(const std::vector<HouseCell>& cells) {
 // to touch the water to fish it, any more than a player standing on a dock does. So this ring-scans
 // WALKABLE STAND CANDIDATES outward from the bot, starting at radius 0 (the bot's own tile), and
 // for each ring of candidates — nearest first — collects every clear water tile inside ITS throw
-// box via collectCastableWater. That EXISTENCE search stops at the first candidate that has any
+// box via botfish::findNearestStand. That EXISTENCE search stops at the first candidate that has any
 // water — the ring radius r at which it stops is a hard cap on how far the bot ever walks to reach
 // water AT ALL, which is what keeps this from wandering past close water toward something further
 // out. That half of the design is UNCHANGED from the previous round.
@@ -3321,67 +3294,38 @@ bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, F
 // search itself lives on the header above rather than being duplicated here.
 bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, FishingSpot& out,
                                       int32_t& losBudget) const {
-	std::vector<Position> castable;
-	castable.reserve(16);
+	// Clear water is castable from anywhere in FISH_CAST_RANGE_X/Y with a clear line of sight, not only from the
+	// tile beside it: that is what lets a bot fish from where it already stands, like a player casting from a dock.
+	// The area is read once (bot_fishcore.hpp); only the sight checks cost more than a map read, hence losBudget.
+	const botfish::ClearWaterMap clearWater({ from.x, from.y }, maxRadius + FISH_CAST_RANGE_X, maxRadius + FISH_CAST_RANGE_Y,
+		[&from](int32_t x, int32_t y) { return zCellIsClearWaterAt(x, y, from.z); });
+	const auto at = [&from](const botfish::Cell& tile) {
+		return Position(static_cast<uint16_t>(tile.x), static_cast<uint16_t>(tile.y), from.z);
+	};
 
-	std::vector<Position> ringStands;
-	for (int32_t r = 0; r <= maxRadius; ++r) {
-		// Perimeter of the Chebyshev ring at radius r around the BOT — r=0 is `from` itself.
-		ringStands.clear();
-		for (int32_t dx = -r; dx <= r; ++dx) {
-			for (int32_t dy = -r; dy <= r; ++dy) {
-				if (std::max(std::abs(dx), std::abs(dy)) != r) {
-					continue; // interior already covered by a previous ring
-				}
-				const int32_t sx = static_cast<int32_t>(from.x) + dx;
-				const int32_t sy = static_cast<int32_t>(from.y) + dy;
-				if (zWalkableAt(sx, sy, from.z)) {
-					ringStands.emplace_back(static_cast<uint16_t>(sx), static_cast<uint16_t>(sy), from.z);
-				}
-			}
-		}
-		if (ringStands.empty()) {
-			continue;
-		}
-		// Nearest-first within the ring (Chebyshev ties the whole ring; this breaks the tie) —
-		// same discipline the old water-first version used on its ring survivors.
-		std::sort(ringStands.begin(), ringStands.end(), [&](const Position& a, const Position& b) {
-			const int32_t da = std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(from.x))
-				+ std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(from.y));
-			const int32_t db = std::abs(static_cast<int32_t>(b.x) - static_cast<int32_t>(from.x))
-				+ std::abs(static_cast<int32_t>(b.y) - static_cast<int32_t>(from.y));
-			return da < db;
-		});
-		for (const auto& stand : ringStands) {
-			collectCastableWater(stand, castable, losBudget);
-			if (!castable.empty()) {
-				// Existence proven at this ring. Anchor phase two on the water tile CLOSEST TO
-				// THIS STAND (not necessarily closest to `from` — the two coincide almost always
-				// in practice, since `stand` is itself the ring-nearest candidate to `from`, but
-				// anchoring on the stand's own distance is what keeps phase two's improvement
-				// monotonic; see zClosestStandForWater's contract).
-				Position water = castable.front();
-				int32_t bestWaterDist = botnav::zCheb(stand, water);
-				for (const auto& w : castable) {
-					const int32_t d = botnav::zCheb(stand, w);
-					if (d < bestWaterDist) {
-						bestWaterDist = d;
-						water = w;
-					}
-				}
-				out.stand = zClosestStandForWater(water, stand, losBudget);
-				out.water = water;
-				out.townId = 0; // local find — the town is whatever the bot is standing in
-				return true;
-			}
-			if (losBudget <= 0) {
-				// Materializing-probe ceiling hit with nothing found yet. Stop rather than keep
-				// ringing outward for free — the index fallback (selectFishingSpot) picks this up.
-				return false;
-			}
+	botfish::Cell found;
+	std::vector<botfish::Cell> castable;
+	if (!botfish::findNearestStand({ from.x, from.y }, maxRadius, { FISH_CAST_RANGE_X, FISH_CAST_RANGE_Y }, clearWater,
+			[&from](int32_t x, int32_t y) { return zWalkableAt(x, y, from.z); },
+			[&at](const botfish::Cell& stand, const botfish::Cell& water) { return g_game().map.isSightClear(at(stand), at(water), true); },
+			losBudget, found, castable)) {
+		return false; // no water, or the sight budget is spent: the index fallback (selectFishingSpot) picks this up
+	}
+
+	// Existence proven. Anchor phase two on the water tile CLOSEST TO THIS STAND (not necessarily closest to `from`:
+	// the two coincide almost always, since the stand is itself the candidate nearest to `from`, but anchoring on the
+	// stand's own distance is what keeps phase two's improvement monotonic; see zClosestStandForWater's contract).
+	const Position stand = at(found);
+	Position water = at(castable.front());
+	for (const auto& tile : castable) {
+		if (botnav::zCheb(stand, at(tile)) < botnav::zCheb(stand, water)) {
+			water = at(tile);
 		}
 	}
-	return false;
+	out.stand = zClosestStandForWater(water, stand, losBudget);
+	out.water = water;
+	out.townId = 0; // local find — the town is whatever the bot is standing in
+	return true;
 }
 
 bool BotEngine::loadZGraphCache() {
