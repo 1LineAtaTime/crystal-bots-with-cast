@@ -1011,8 +1011,9 @@ void BotEngine::equipResident(BotState& bot, const Resident& r, const std::share
 		if (has == wanted) {
 			return false;
 		}
-		while (!container->empty()) {
-			g_game().internalRemoveItem(container->getItemList().front());
+		const ItemDeque old = container->getItemList(); // a copy: an item that stays must not keep us here
+		for (const auto& item : old) {
+			g_game().internalRemoveItem(item);
 		}
 		for (const auto& [id, count] : wanted) {
 			g_game().internalAddItem(container, Item::CreateItem(id, count), INDEX_WHEREEVER);
