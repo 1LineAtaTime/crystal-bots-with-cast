@@ -720,6 +720,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 
 		int64_t &lastMs = lastVirtualAdvanceMs_[bot.guid];
 		int64_t per_bot_elapsed = (lastMs == 0) ? 5000 : (now - lastMs);
+		if (bot.resident && per_bot_elapsed < 1000) continue; // it only changes its place now and then
 
 		// VT_LAG: warn when a bot's advance is stale beyond threshold. Rate-limited
 		// globally so a sustained defer storm doesn't spam the log.
