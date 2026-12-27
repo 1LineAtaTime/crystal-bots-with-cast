@@ -6346,7 +6346,11 @@ void BotEngine::tick() {
 			if (bot.wakeQuietTicks > 0) {
 				bot.wakeQuietTicks--;
 			} else if (!bot.aiPaused || dyingBots_.contains(bot.guid)) {
-				if (const auto r = residents_.find(bot.guid); (r != residents_.end() && !r->second.path.empty()) || bot.tickCounter % 5 == 0) {
+				const bool fights = isFighting(bot);
+				if (fights && bot.tickCounter % TICK_FREQ_HEAL == 0) {
+					doHealing(bot);
+				}
+				if (const auto r = residents_.find(bot.guid); (r != residents_.end() && !r->second.path.empty()) || bot.tickCounter % (fights ? TICK_FREQ_COMBAT : 5) == 0) {
 					processBot(bot);
 				}
 			}
@@ -7468,7 +7472,7 @@ void BotEngine::doIdle(BotState& bot) {
 				if (dist <= 7 && bot.currentPos.z == tpos.z) {
 					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}",
 						reTarget->getName(), dist));
-					if (!botcompat::preparePvp(player, reTarget, botpvp::Intent::Focus)) {
+					if (starterIslandPeace(bot, tpos, "re_engage") || !botcompat::preparePvp(player, reTarget, botpvp::Intent::Focus)) {
 						s_reengageTarget.erase(bot.guid);
 						s_reengageUntil.erase(bot.guid);
 						return;

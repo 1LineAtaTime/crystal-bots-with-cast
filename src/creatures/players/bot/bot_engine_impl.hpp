@@ -8079,6 +8079,9 @@ private:
 		int32_t lastHealth = 0;
 		int32_t strolls = 0; // street spots left of a stroll
 		bool offSet = false; // reported as standing outside its area
+		botresident::Cell fightAt; // where a player attacked it
+		int64_t nextFoeMs = 0;
+		int64_t foeGoneMs = 0; // since when the attacker is out of sight
 	};
 	enum class ResidentAim : uint8_t {
 		Any,
@@ -8088,6 +8091,7 @@ private:
 	};
 	struct ResidentStats { // of the running minute
 		uint32_t moves = 0, greets = 0, wakes = 0, held = 0, guests = 0, placed = 0, offSet = 0, escapes = 0, deaths = 0;
+		uint32_t fights = 0, flees = 0, ignores = 0;
 		uint64_t awakeUs = 0, asleepUs = 0, passUs = 0;
 	};
 	bool isResident(uint32_t guid) const {
@@ -8114,6 +8118,16 @@ private:
 	void stayResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
 	void returnResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player);
 	void guardResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	// Attacked by a player: the decision, the fight and the flee of every other bot (bot_combat.cpp), but its own steps.
+	bool residentFight(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now);
+	void endResidentFight(BotState& bot);
+	void residentFightMove(BotState& bot, const std::shared_ptr<Creature>& target);
+	void residentFlee(BotState& bot, const std::shared_ptr<Creature>& attacker);
+	static bool isFighting(const BotState& bot) {
+		return bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING;
+	}
+	// No bot starts a fight with a player on a starter island. Asked at every place where one could.
+	bool starterIslandPeace(const BotState& bot, const Position& target, const char* site);
 	void residentDeathStep(BotState& bot, Resident& r, int64_t now);
 	void sayByeResident(BotState& bot, const std::shared_ptr<Player>& player);
 	bool bodyForResident(BotState& bot, Resident& r);
@@ -8126,7 +8140,7 @@ private:
 	void enterResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player);
 	void faceResident(BotState& bot, const Resident& r, const std::shared_ptr<Player>& player);
 	bool residentCapReached(const botresident::Cell& c, uint32_t exceptGuid) const;
-	void tickResidentPopulation(int64_t now);
+	bool tickResidentPopulation();
 	void tickResidentGuests(int64_t now);
 	void equipResident(BotState& bot, const Resident& r, const std::shared_ptr<Player>& player);
 	std::string residentReport() const;
@@ -8138,6 +8152,7 @@ private:
 	std::unordered_map<uint64_t, int64_t> residentClosed_; // tile -> until when they walk around it
 	std::array<int64_t, botresident::ISLANDS> residentGuestMs_ {};
 	int64_t residentPassMs_ = 0;
+	int64_t residentPopulationMs_ = 0;
 	int64_t residentSummaryMs_ = 0;
 	ResidentStats residentStats_;
 	struct ResidentKit {

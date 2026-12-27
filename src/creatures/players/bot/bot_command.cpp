@@ -4885,7 +4885,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			auto target = g_game().getPlayerByName(targetName);
 			if (!target) return fmt::format("Player '{}' not found or offline.", targetName);
 			if (target->getID() == player->getID()) return "Cannot PK self.";
-			if ((botcompat::expertPvpOn() && inHumanLedParty(bot)) || !botcompat::preparePvp(player, target, botpvp::Intent::Focus))
+			if ((botcompat::expertPvpOn() && inHumanLedParty(bot)) || starterIslandPeace(bot, target->getPosition(), "command")
+			    || !botcompat::preparePvp(player, target, botpvp::Intent::Focus))
 				return "PvP target refused.";
 
 			bot.pkTarget = target->getID();

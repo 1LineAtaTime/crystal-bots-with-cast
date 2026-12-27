@@ -621,6 +621,7 @@ void BotEngine::doCombat(BotState& bot) {
 
 	// Z-level pursuit: target changed floors
 	if (tpos.z != bot.currentPos.z) {
+		if (bot.resident) return; // Never leaves its floor
 		if (bot.fcState == FloorChangeState::NONE) {
 			// Cooldown: 1s between z-pursuit attempts (fast chase)
 			auto pursuitIt = s_lastZPursuitTime.find(bot.guid);
@@ -771,6 +772,10 @@ void BotEngine::doFleeing(BotState& bot) {
 	pvpCastBestHaste(bot, player);
 	if (attacker->getPosition().z == bot.currentPos.z) {
 		pvpTryPlaceWall(bot, attacker, /*fleeing=*/true);
+	}
+	if (bot.resident) { // Its own way, inside its area
+		residentFlee(bot, attacker);
+		return;
 	}
 
 	// If following a city route (flee-to-PZ or hunt return), continue
@@ -1443,6 +1448,10 @@ bool BotEngine::tryKiteBacktrack(BotState& bot, const Position& threatPos, int32
 void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& target, bool finish) {
 	auto player = bot.getPlayer();
 	if (!player) return;
+	if (bot.resident) { // Only on its own tiles
+		residentFightMove(bot, target);
+		return;
+	}
 
 	auto tpos = target->getPosition();
 	if (tpos.z != bot.currentPos.z) return; // different floor, skip
@@ -1888,6 +1897,18 @@ static void noteSpellCastResult(const BotState& bot, const ResolvedSpell& spell,
 }
 
 static std::unordered_map<uint32_t, int64_t> s_pvpSkipLogMs;
+
+bool BotEngine::starterIslandPeace(const BotState& bot, const Position& target, const char* site) {
+	if (!botresident::onStarterIsland(bot.currentPos) && !botresident::onStarterIsland(target)) {
+		return false;
+	}
+	const int64_t now = OTSYS_TIME();
+	if (auto& last = s_pvpSkipLogMs[bot.guid]; now - last >= 30000) {
+		last = now;
+		botlog::debug("[PVP_SKIP] reason=starter_island bot='{}' site={} state={}", bot.name, site, botStateName(bot.state));
+	}
+	return true;
+}
 
 bool BotEngine::humanPartyPvpBlocked(BotState& bot, const std::shared_ptr<Creature>& target, const char* site) {
 	const auto tp = target ? target->getPlayer() : nullptr;
@@ -3844,7 +3865,7 @@ bool BotEngine::pvpDanceStep(BotState& bot, const std::shared_ptr<Player>& playe
 void BotEngine::pvpReposition(BotState& bot, const std::shared_ptr<Creature>& target) {
 	auto player = bot.getPlayer();
 	if (!player || !target) return;
-	if (!pvpCfg_.enableReposition) { chaseTarget(bot, target); return; }
+	if (!pvpCfg_.enableReposition || bot.resident) { chaseTarget(bot, target); return; }
 
 	auto tpos = target->getPosition();
 	if (tpos.z != bot.currentPos.z) { chaseTarget(bot, target); return; } // z-pursuit handled upstream
@@ -4126,6 +4147,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 	// Debug-pinned bots take no self-initiated actions (#124): no raid scouting either.
 	if (s_debugPinned.count(bot.guid) > 0) return;
 	if (s_gangByGuid.count(bot.guid)) return;
+	if (starterIslandPeace(bot, bot.currentPos, "gang_jump")) return;
 	auto player = bot.getPlayer();
 	if (!player) return;
 	int64_t now = OTSYS_TIME();
@@ -4194,6 +4216,7 @@ void BotEngine::checkGangJump(BotState& bot) {
 		if (!vp) return false;
 		if (vp->getGroup() && vp->getGroup()->access) return false;
 		if (guildPvpRefused(bot, vp, "gang_victim")) return false; // #79: the scout never raids a guild ally
+		if (botresident::onStarterIsland(vp->getPosition())) return false;
 		if (minVictimLevel > 0 && static_cast<int32_t>(vp->getLevel()) < minVictimLevel) return false;
 		if (gangVictimAlreadyTargeted(c->getID())) return false; // one raid per victim at a time
 		if (gangVictimOnCooldown(vp->getGUID())) return false;   // already jumped recently (cooldown)
@@ -4667,7 +4690,7 @@ bool BotEngine::handleGangStaging(BotState& bot) {
 
 	s_gangPzSince.erase(bot.guid);
 	bot.currentPos = cur;
-	if (!botcompat::preparePvp(player, victim, botpvp::Intent::Raid)) {
+	if (starterIslandPeace(bot, victim->getPosition(), "gang_burst") || !botcompat::preparePvp(player, victim, botpvp::Intent::Raid)) {
 		leaveGang(bot.guid);
 		return false;
 	}
@@ -5672,6 +5695,7 @@ void BotEngine::exitPK(BotState& bot) {
 
 // Engage a skulled player as a vigilante (also the `pvpvigilante` test driver). False: the PvP rules refuse it.
 bool BotEngine::startVigilante(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& pker) {
+	if (starterIslandPeace(bot, pker->getPosition(), "vigilante_start")) return false;
 	if (!botcompat::preparePvp(player, pker, botpvp::Intent::Vigilante)) return false;
 	const int64_t now = OTSYS_TIME();
 	if (!botcompat::expertPvpOn()) player->setSecureMode(false);
@@ -5710,6 +5734,7 @@ void BotEngine::checkVigilante(BotState& bot) {
 	// IDLE -> PK_ATTACK mid-observation. A pinned bot that is ATTACKED still defends itself —
 	// doSelfDefense runs for every awake state and is deliberately not gated.
 	if (s_debugPinned.count(bot.guid) > 0) return;
+	if (starterIslandPeace(bot, bot.currentPos, "vigilante")) return;
 	// v4 (#31): a cake lurer with a golem on the hook starts no PvP (PK_ATTACK stops its lure ticks:
 	// v3 golem_lost cases with a GUILD_SIDE allow just before). Defending itself is not gated.
 	if (eventLureBusy(bot.guid)) return;
@@ -5853,6 +5878,7 @@ void BotEngine::checkRandomPK(BotState& bot) {
 	if (eventLureBusy(bot.guid)) return; // v4 (#31): a cake lurer with a golem on the hook starts no PvP
 	auto player = bot.getPlayer();
 	if (!player || bot.state != BotAIState::IDLE) return;
+	if (starterIslandPeace(bot, bot.currentPos, "random_pk")) return;
 
 	int64_t now = OTSYS_TIME();
 

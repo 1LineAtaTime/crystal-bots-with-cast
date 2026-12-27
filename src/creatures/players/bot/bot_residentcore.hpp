@@ -48,6 +48,20 @@ namespace botresident {
 		return false;
 	}
 
+	// The land and the caves of the three islands, with nothing of the mainland inside. No bot starts a fight with a player
+	// there. A fixed box and not the spots file: it also holds without residents, and costs nothing elsewhere.
+	template <typename Place>
+	constexpr bool onStarterIsland(const Place &p) {
+		const int32_t x = p.x;
+		const int32_t y = p.y;
+		return (x >= 31930 && x <= 32200 && y >= 32020 && y <= 32310) // Rookgaard
+			|| (x >= 31970 && x <= 32167 && y >= 31775 && y <= 31955) // Dawnport
+			|| (x >= 32500 && x <= 32640 && y >= 32395 && y <= 32540); // Newhaven
+	}
+
+	inline constexpr int32_t FIGHT_LEASH = 5; // tiles from where a fight began
+	inline constexpr int32_t FLEE_DISTANCE = 5; // at least this far from the attacker, without a protection zone
+
 	inline constexpr int32_t RANKS = 20; // residents per island in the database
 	inline constexpr int32_t RARE_RANK = 10; // the one above level 8
 	inline constexpr int32_t RARE_LEVEL_MIN = 9;

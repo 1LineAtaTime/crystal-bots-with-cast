@@ -44,6 +44,9 @@ namespace {
 	constexpr int64_t BLOCKED_MS = 3000; // waits this long for somebody in the way
 	constexpr int64_t CLOSED_MS = 10 * 60000; // walks around a thing on the way this long
 	constexpr int64_t HEAL_AFTER_MS = 10000;
+	constexpr int64_t FOE_LOOK_MS = 1000; // like an idle bot
+	constexpr int64_t FOE_GONE_MS = 5000;
+	constexpr int64_t POPULATION_EVERY_MS = 5000; // once everybody who should be is online
 	constexpr int32_t LOGINS_PER_PASS = 10;
 	const Position STAGING { 31970, 32283, 7 }; // where bots without a place are kept (bot_manager.lua)
 
@@ -226,49 +229,43 @@ std::string BotEngine::loadResidentData() {
 }
 
 bool BotEngine::takeResidentPlace(BotState& bot, Resident& r, int32_t area, ResidentAim aim, const std::function<bool(const Cell&)>& fits) {
-	struct Choice {
-		int32_t spot;
-		Cell place;
-		botresident::SpotKind kind;
-	};
-	std::vector<Choice> choices;
-	std::vector<Cell> places;
+	// Out of a fight it cannot enter a protection zone for a minute. (After a death it can.)
+	const auto player = bot.getPlayer();
+	const bool locked = player && player->isPzLocked() && bot.deathPauseUntil == 0;
 	const auto& spots = residentSet_.spots();
+	std::vector<int32_t> order;
 	for (int32_t i = 0; i < static_cast<int32_t>(spots.size()); ++i) {
 		const auto& s = spots[static_cast<size_t>(i)];
-		if (s.area < 0 || s.spot.island != r.island || (area >= 0 && s.area != area) || (aim == ResidentAim::Safe && !s.protectionZone)) {
+		if (s.area < 0 || s.spot.island != r.island || (area >= 0 && s.area != area) || (s.protectionZone ? locked : aim == ResidentAim::Safe)) {
 			continue;
 		}
+		order.push_back(i);
+	}
+	// The first one in this order with a free tile: the closest for Safe, else any, the wanted kind before the others.
+	for (size_t i = order.size(); i > 1; --i) {
+		std::swap(order[i - 1], order[static_cast<size_t>(uniform_random(0, static_cast<int32_t>(i) - 1))]);
+	}
+	if (aim == ResidentAim::Safe) {
+		std::ranges::sort(order, {}, [&, here = cellOf(bot.currentPos)](int32_t i) { return botresident::distance(spots[static_cast<size_t>(i)].spot.pos, here); });
+	} else if (aim != ResidentAim::Any) {
+		const auto kind = aim == ResidentAim::Street ? botresident::SpotKind::Street : botresident::SpotKind::Temple;
+		std::ranges::partition(order, [&](int32_t i) { return spots[static_cast<size_t>(i)].spot.kind == kind; });
+	}
+	std::vector<Cell> places;
+	for (const int32_t i : order) {
 		places.clear();
-		for (const Cell& c : s.places) {
+		for (const Cell& c : spots[static_cast<size_t>(i)].places) {
 			if (!(c == r.place) && residentSpots_.isFree(bot.guid, i, c) && (!fits || fits(c)) && isOpen(c)) {
 				places.push_back(c);
 			}
 		}
 		if (!places.empty()) {
-			choices.push_back({ i, places[static_cast<size_t>(uniform_random(0, static_cast<int32_t>(places.size()) - 1))], s.spot.kind });
+			r.place = places[static_cast<size_t>(uniform_random(0, static_cast<int32_t>(places.size()) - 1))];
+			residentSpots_.take(bot.guid, i, r.place);
+			return true;
 		}
 	}
-	if (choices.empty()) {
-		return false;
-	}
-	const auto prefer = [&](botresident::SpotKind kind) {
-		if (std::ranges::any_of(choices, [&](const Choice& c) { return c.kind == kind; })) {
-			std::erase_if(choices, [&](const Choice& c) { return c.kind != kind; });
-		}
-	};
-	if (aim == ResidentAim::Street) {
-		prefer(botresident::SpotKind::Street);
-	} else if (aim == ResidentAim::Temple) {
-		prefer(botresident::SpotKind::Temple);
-	}
-	const Cell here = cellOf(bot.currentPos);
-	const Choice& chosen = aim == ResidentAim::Safe
-		? *std::ranges::min_element(choices, {}, [&](const Choice& c) { return botresident::distance(c.place, here); })
-		: choices[static_cast<size_t>(uniform_random(0, static_cast<int32_t>(choices.size()) - 1))];
-	residentSpots_.take(bot.guid, chosen.spot, chosen.place);
-	r.place = chosen.place;
-	return true;
+	return false;
 }
 
 // Is somebody looking at the tile, or about to?
@@ -336,6 +333,7 @@ bool BotEngine::bodyForResident(BotState& bot, Resident& r) {
 	player->stopEventWalk();
 	player->setFollowCreature(nullptr);
 	player->setAttackedCreature(nullptr);
+	player->setChaseMode(false); // in a fight it takes its own steps, see residentFightMove
 	player->setDirection(static_cast<Direction>(uniform_random(DIRECTION_NORTH, DIRECTION_WEST)));
 	player->health = player->getMaxHealth();
 	player->mana = player->getMaxMana();
@@ -532,15 +530,21 @@ void BotEngine::tickResident(BotState& bot) {
 	}
 	bot.lastPos = bot.currentPos;
 	bot.currentPos = player->getPosition();
-	bot.state = BotAIState::RESIDENT;
-	syncBotLevel(bot, *player, "tick");
-	if (player->getAttackedCreature()) {
-		player->setAttackedCreature(nullptr);
+	if (!isFighting(bot)) {
+		bot.state = BotAIState::RESIDENT;
+		if (player->getAttackedCreature()) {
+			player->setAttackedCreature(nullptr);
+		}
 	}
+	syncBotLevel(bot, *player, "tick");
 	if (player->getFollowCreature()) {
 		player->setFollowCreature(nullptr);
 	}
 	tickTrade(bot); // declines a request
+	if (residentFight(bot, r, player, now)) {
+		residentStats_.awakeUs += botMonoUs() - t0;
+		return;
+	}
 	guardResident(bot, r, player, now);
 	const auto* node = residentSet_.at(cellOf(bot.currentPos));
 	if (!node || residentSet_.islandOfArea(node->area) != r.island) {
@@ -616,9 +620,10 @@ bool BotEngine::walkResident(BotState& bot, Resident& r, const std::shared_ptr<P
 	r.greetAtMs = 0;
 	r.step = 0;
 	r.blockedSinceMs = 0;
+	const bool locked = player->isPzLocked();
 	r.path = residentSet_.findPath(cellOf(player->getPosition()), r.place, [&](const Cell& c) {
 		const auto closed = residentClosed_.find(botresident::keyOf(c));
-		return (closed != residentClosed_.end() && now < closed->second) || !isOpen(c);
+		return (closed != residentClosed_.end() && now < closed->second) || !isOpen(c) || (locked && residentSet_.at(c)->protectionZone);
 	});
 	if (r.path.empty()) {
 		return false;
@@ -665,7 +670,7 @@ void BotEngine::stepResident(BotState& bot, Resident& r, const std::shared_ptr<P
 		if (r.blockedSinceMs == 0) {
 			r.blockedSinceMs = now;
 		} else if (now - r.blockedSinceMs >= BLOCKED_MS) {
-			if (const auto& tile = g_game().map.getTile(positionOf(next)); tile && tile->getCreatureCount() == 0) {
+			if (const auto& tile = g_game().map.getTile(positionOf(next)); tile && tile->getCreatureCount() == 0 && !player->isPzLocked()) {
 				residentClosed_[botresident::keyOf(next)] = now + CLOSED_MS; // a thing, not a person
 			}
 			r.path.clear();
@@ -773,8 +778,143 @@ void BotEngine::returnResident(BotState& bot, Resident& r, const std::shared_ptr
 	botlog::debug("[RESIDENT] '{}' was put back to ({},{},{})", bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 }
 
-// Health, and what to do when something is after it: into a protection zone of its area if there is one. It never
-// fights back.
+// ---- Attacked by a player ------------------------------------------------------------------------------------------
+
+// True while the fight lasts. Who started it, what it does about it, its spells and its healing: the code of every other
+// bot. Its own are the steps, which stay on the checked tiles, and that it does not follow anybody who leaves.
+bool BotEngine::residentFight(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now) {
+	const bool before = isFighting(bot);
+	const uint32_t ignoredBefore = bot.ignoredAttackerId;
+	if (!before && now < r.nextFoeMs) {
+		return false;
+	}
+	r.nextFoeMs = now + FOE_LOOK_MS;
+	doSelfDefense(bot);
+	if (!before && (isFighting(bot) || (bot.ignoredAttackerId != 0 && ignoredBefore == 0))) {
+		const bool fights = bot.state == BotAIState::COMBAT;
+		(fights ? residentStats_.fights : isFighting(bot) ? residentStats_.flees : residentStats_.ignores)++;
+		const auto foe = g_game().getCreatureByID(isFighting(bot) ? bot.attackerId : bot.ignoredAttackerId);
+		botlog::debug("[RESIDENT] '{}' (level {}) is attacked by '{}': {}", bot.name, bot.cachedLevel, foe ? foe->getName() : "?",
+			fights ? "fights" : isFighting(bot) ? "flees" : "ignores it");
+	}
+	if (!isFighting(bot)) {
+		if (before) {
+			endResidentFight(bot);
+		}
+		return false;
+	}
+	if (!before) {
+		r.fightAt = cellOf(bot.currentPos);
+		r.foeGoneMs = 0;
+		r.nextEscapeMs = 0;
+		r.path.clear();
+	}
+	const auto foe = g_game().getCreatureByID(bot.attackerId);
+	const bool inSight = foe && !foe->isRemoved() && botresident::distance(cellOf(foe->getPosition()), cellOf(bot.currentPos)) <= botflee::VIEW_RANGE
+		&& foe->getPosition().z == bot.currentPos.z;
+	if (inSight) {
+		r.foeGoneMs = 0;
+	} else if (r.foeGoneMs == 0) {
+		r.foeGoneMs = now;
+	} else if (now - r.foeGoneMs >= FOE_GONE_MS) {
+		endResidentFight(bot);
+		return false;
+	}
+	if (bot.state == BotAIState::COMBAT) {
+		doCombat(bot);
+	} else {
+		doFleeing(bot);
+	}
+	if (!isFighting(bot)) { // it ended just now
+		endResidentFight(bot);
+		return false;
+	}
+	const auto* node = residentSet_.at(cellOf(bot.currentPos));
+	if (!node || residentSet_.islandOfArea(node->area) != r.island) {
+		returnResident(bot, r, player);
+	} else if (!r.path.empty()) {
+		stepResident(bot, r, player, now);
+	}
+	return true;
+}
+
+// Back to its own life: no hunt, no way back to the depot, no loot.
+void BotEngine::endResidentFight(BotState& bot) {
+	const int64_t now = OTSYS_TIME();
+	if (isFighting(bot)) {
+		exitCombat(bot);
+	}
+	s_returnPos.erase(bot.guid);
+	s_returnStartTime.erase(bot.guid);
+	bot.state = BotAIState::RESIDENT;
+	const auto found = residents_.find(bot.guid);
+	if (found == residents_.end()) {
+		return;
+	}
+	Resident& r = found->second;
+	r.path.clear();
+	r.greetAtMs = 0;
+	r.byeAtMs = 0;
+	r.foeGoneMs = 0;
+	r.stayUntilMs = now + uniform_random(STROLL_MIN_MS, STAY_MIN_MS);
+	botlog::debug("[RESIDENT] '{}' is done with the fight at ({},{},{}) hp={}% skull={}", bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
+		bot.getPlayer() ? bot.getPlayer()->getHealth() * 100 / std::max(1, bot.getPlayer()->getMaxHealth()) : 0,
+		bot.getPlayer() ? static_cast<int>(bot.getPlayer()->getSkull()) : 0);
+	if (const auto player = bot.getPlayer(); player && !player->isRemoved() && player->isPzLocked()) {
+		sendResident(bot, r, player, ResidentAim::Any, {}); // its place may be in a protection zone
+	}
+}
+
+// Its steps in a fight: close enough to hit, on its own tiles, a few tiles from where it began.
+void BotEngine::residentFightMove(BotState& bot, const std::shared_ptr<Creature>& target) {
+	const auto player = bot.getPlayer();
+	const auto found = residents_.find(bot.guid);
+	if (!player || !target || found == residents_.end() || !player->listWalkDir.empty()) {
+		return;
+	}
+	const Cell here = cellOf(player->getPosition());
+	const Cell foe = cellOf(target->getPosition());
+	if (foe.z != here.z) {
+		return;
+	}
+	const int32_t keep = getPvpKeepDistance(getBaseVocation(bot.vocationId));
+	const botnav::HoldBand band = keep > 0 ? getHoldBand(bot, keep) : botnav::HoldBand {};
+	const auto good = [&](const Cell& c) {
+		return band.contains(botresident::distance(c, foe)) && g_game().map.isSightClear(positionOf(c), positionOf(foe), true);
+	};
+	if (good(here) && uniform_random(1, 8) != 1) {
+		return; // now and then a step to the side, like the others
+	}
+	const auto closed = [&](const Cell& c) {
+		return botresident::distance(c, found->second.fightAt) > botresident::FIGHT_LEASH || residentSet_.at(c)->protectionZone || !isOpen(c);
+	};
+	const auto way = residentSet_.findNearest(here, closed, [&](const Cell& c) { return !closed(c) && good(c); });
+	if (!way.empty() && residentStepOpen(player, way.front())) {
+		player->startAutoWalk({ getDirectionTo(positionOf(here), positionOf(way.front())) }, false);
+	}
+}
+
+// To the closest protection zone of its area. Without one, or locked out of it: away from him.
+void BotEngine::residentFlee(BotState& bot, const std::shared_ptr<Creature>& attacker) {
+	const auto player = bot.getPlayer();
+	const auto found = residents_.find(bot.guid);
+	const int64_t now = OTSYS_TIME();
+	if (!player || !attacker || found == residents_.end() || !found->second.path.empty() || now < found->second.nextEscapeMs) {
+		return;
+	}
+	Resident& r = found->second;
+	r.nextEscapeMs = now + 1500;
+	const Cell foe = cellOf(attacker->getPosition());
+	const auto away = [&](const Cell& c) {
+		return botresident::distance(c, foe) >= botresident::FLEE_DISTANCE;
+	};
+	if (sendResident(bot, r, player, ResidentAim::Safe, {}) || sendResident(bot, r, player, ResidentAim::Any, away)) {
+		residentStats_.escapes++;
+	}
+}
+
+// Health, and what to do when a monster is after it: into a protection zone of its area if there is one. It never
+// fights a monster.
 void BotEngine::guardResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now) {
 	if (now < r.nextLookMs) {
 		return;
@@ -785,18 +925,21 @@ void BotEngine::guardResident(BotState& bot, Resident& r, const std::shared_ptr<
 	} else if (player->getHealth() < player->getMaxHealth() && now - r.hurtMs >= HEAL_AFTER_MS) {
 		player->changeHealth(std::max<int32_t>(1, player->getMaxHealth() / 200));
 	}
+	if (now - r.hurtMs >= HEAL_AFTER_MS && player->getMana() < player->getMaxMana()) {
+		player->changeMana(std::max<int32_t>(1, player->getMaxMana() / 200));
+	}
 	r.lastHealth = player->getHealth();
 	const auto& tile = player->getTile();
 	if (!tile || tile->hasFlag(TILESTATE_PROTECTIONZONE) || now < r.nextEscapeMs) {
 		return;
 	}
-	bool hunted = r.hurtMs != 0 && now - r.hurtMs < 2000;
+	bool hunted = r.hurtMs != 0 && now - r.hurtMs < 2000 && bot.ignoredAttackerId == 0;
 	std::vector<Cell> monsters;
 	for (const auto& creature : Spectators().find<Creature>(bot.currentPos, false, 7, 7, 5, 5)) {
 		if (!creature || creature == player) {
 			continue;
 		}
-		hunted = hunted || creature->getAttackedCreature() == player;
+		hunted = hunted || (!creature->getPlayer() && creature->getAttackedCreature() == player);
 		if (const auto& monster = creature->getMonster(); monster && monster->isHostile()) {
 			monsters.push_back(cellOf(creature->getPosition()));
 		}
@@ -823,6 +966,9 @@ void BotEngine::virtualTickResident(BotState& bot, int64_t now) {
 	}
 	const uint64_t t0 = botMonoUs();
 	Resident& r = found->second;
+	if (isFighting(bot)) { // no way here is known; it must not wake up in a fight that is long over
+		endResidentFight(bot);
+	}
 	bot.state = BotAIState::RESIDENT;
 	bot.deathPauseUntil = 0;
 	if (r.greetAtMs != 0 || r.byeAtMs != 0 || !r.path.empty()) { // fell asleep on the way or in a talk
@@ -848,7 +994,9 @@ void BotEngine::tickResidents(int64_t now) {
 	}
 	residentPassMs_ = now + 1000;
 	const uint64_t t0 = botMonoUs();
-	tickResidentPopulation(now);
+	if (now >= residentPopulationMs_) {
+		residentPopulationMs_ = now + (tickResidentPopulation() ? 1000 : POPULATION_EVERY_MS);
+	}
 	tickResidentGuests(now);
 	std::erase_if(residentClosed_, [now](const auto& entry) { return now >= entry.second; });
 	residentStats_.passUs += botMonoUs() - t0;
@@ -862,11 +1010,12 @@ void BotEngine::tickResidents(int64_t now) {
 }
 
 // Who is online: the first ones by rank, all of them or as many as the time of day says. Their own count, so neither
-// they nor the other bots take a place from each other.
-void BotEngine::tickResidentPopulation(int64_t now) {
+// they nor the other bots take a place from each other. True = somebody still has to log in or out.
+bool BotEngine::tickResidentPopulation() {
 	if (!schedulerEnabled_) {
-		return;
+		return false;
 	}
+	bool pending = false;
 	const bool timeOfDay = g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY);
 	const int32_t hourPct = timeOfDay ? botPopulationTarget(countTotalBots()).pct : 100;
 	refreshAnchorsIfStale(1000);
@@ -884,6 +1033,7 @@ void BotEngine::tickResidentPopulation(int64_t now) {
 			const uint32_t guid = ranks[static_cast<size_t>(i)].second;
 			BotState& bot = bots_[guidToIndex_.at(guid)];
 			if (i < target) {
+				pending |= !bot.active;
 				if (!bot.active && logins < LOGINS_PER_PASS && !dyingBots_.contains(guid)) {
 					logins++;
 					activateBot(guid);
@@ -895,17 +1045,26 @@ void BotEngine::tickResidentPopulation(int64_t now) {
 			if ((!bot.active && !body) || dyingBots_.contains(guid) || s_debugPinned.contains(guid)) {
 				continue;
 			}
+			if (isFighting(bot)) {
+				continue; // when it is over
+			}
 			if (!bot.hibernated && bot.active && (residentSeen(cellOf(bot.currentPos)) || (player && player->getCastViewerCount() > 0))) {
 				continue; // not in front of anybody
 			}
+			pending = true;
 			logoutResident(bot, residents_[guid]);
 		}
 	}
+	return pending;
 }
 
 // Company for a player on the island: now and then somebody walks into view, from another corner of the area, or from
 // out of sight when it slept or stood somewhere else on the island.
 void BotEngine::tickResidentGuests(int64_t now) {
+	if (currentAnchorPts_.empty()) { // refreshed with the population then
+		return;
+	}
+	refreshAnchorsIfStale(1000);
 	for (size_t a = 0; a < currentAnchorPts_.size(); ++a) {
 		const Position anchor = currentAnchorPts_[a];
 		Island island {};
@@ -1069,8 +1228,8 @@ std::string BotEngine::residentReport() const {
 		out += fmt::format("{}={}/{}/{} ", botresident::islandName(island), awake, active, loaded);
 	}
 	const auto& st = residentStats_;
-	return out + fmt::format("(awake/online/loaded) wakes={} held={} guests={} moves={} greets={} escapes={} deaths={} offSet={} placed={} ms[awake={:.1f} asleep={:.1f} pass={:.1f}]",
-		st.wakes, st.held, st.guests, st.moves, st.greets, st.escapes, st.deaths, st.offSet, st.placed, st.awakeUs / 1000.0, st.asleepUs / 1000.0, st.passUs / 1000.0);
+	return out + fmt::format("(awake/online/loaded) wakes={} held={} guests={} moves={} greets={} escapes={} deaths={} attacked[fights={} flees={} ignores={}] offSet={} placed={} ms[awake={:.1f} asleep={:.1f} pass={:.1f}]",
+		st.wakes, st.held, st.guests, st.moves, st.greets, st.escapes, st.deaths, st.fights, st.flees, st.ignores, st.offSet, st.placed, st.awakeUs / 1000.0, st.asleepUs / 1000.0, st.passUs / 1000.0);
 }
 
 // What a resident would do for an admin is little: everything that sends a bot somewhere is refused.

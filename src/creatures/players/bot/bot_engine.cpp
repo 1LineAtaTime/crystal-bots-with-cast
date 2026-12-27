@@ -1338,6 +1338,11 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		}
 	}
 	if (!s_inPartyHibernateCascade && !hibExplicit && inViewRefusesHibernate(bot, hibPath)) return false;
+	// A resident finishes its fight first (a few seconds after the attacker has left); an operator ends it at once.
+	if (bot.resident && isFighting(bot)) {
+		if (!hibExplicit) return false;
+		endResidentFight(bot);
+	}
 	// #69: never take a bot off the map in the middle of a trade on an ambient path (its partner is
 	// within 2 tiles, so the in-view guard normally refuses first; this also covers inview off).
 	if (!s_inPartyHibernateCascade && !hibExplicit && tradeHoldsBot(guid)) return false;

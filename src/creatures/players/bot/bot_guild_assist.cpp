@@ -838,7 +838,7 @@ bool BotEngine::tickGuildAssistAlly(BotState& bot, const std::shared_ptr<Player>
 				player->listWalkDir.clear();
 				player->stopEventWalk();
 			}
-			const bool lawful = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos);
+			const bool lawful = skulled(ap) && ap->isPzLocked() && !botTileInPz(apos) && !starterIslandPeace(bot, apos, "guild_assist");
 			const bool justified = lawful && botcompat::preparePvp(player, ap, botpvp::Intent::Assist);
 			if (!justified) {
 				if (!a.holdLogged) {

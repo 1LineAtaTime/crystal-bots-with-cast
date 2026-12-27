@@ -2975,8 +2975,23 @@ every start. `quiver` = the arrows in it, `bag` = `3003;3577*2`. Without this fi
 closest tile out of sight; without such a tile it stays asleep. While a player is on the island one more walks into view every
 5-15 s until the inner limit is reached. The roam of §11b does not send mainland bots there.
 
-**Under attack.** It walks to a protection zone of its area, or stays. Health comes back slowly. After a death it is back on its
-island after a second. No death bag.
+**Attacked by a monster.** It walks to a protection zone of its area, or stays. It never fights a monster. Health and mana come
+back slowly. After a death it is back on its island after a second. No death bag.
+
+**Attacked by a player.** It decides like every other bot (fight, flee or ignore), with the same code: `doSelfDefense`,
+`doCombat`, `doFleeing`, `doHealing`, spells, hit-back limits, no skull for defending itself. `residentFight` calls them and keeps
+three things its own: the steps (`residentFightMove`: checked tiles only, at most 5 from where the fight began, never onto stairs or
+another floor), the flight (`residentFlee`: the closest protection zone of its area, else away from him inside the area; no route to
+the depot) and the end (5 s without the attacker in sight, or whatever ends the fight of another bot). Then it goes on with its day: no
+loot, no hunt. It calls no guild. In a fight it is not put to sleep and not logged out; both wait until the fight is over. An
+operator's `hibernate` ends the fight at once, and it wakes up without it.
+Who can attack one at all is up to the server: nobody on Rookgaard (no vocation) and on Dawnport (all their places are protection or
+no-PvP zone), and nobody below `protectionLevel`. What is left is Newhaven's library.
+
+**No bot starts a fight there.** `starterIslandPeace` (a fixed box per island, `botresident::onStarterIsland`) is asked by random
+PK, vigilante, gang raid (scout, victim, first strike), the return to an old PK victim, guild assist and the `pk` / `pvpvigilante`
+/ `gangtest` commands. Bots in a player's party never start one anywhere (`humanPartyPvpBlocked`), and an area spell that would hit
+a bystander is not cast (`aoeClipsBystander`). Log: `[PVP_SKIP] reason=starter_island site=...`.
 
 **What is refused.** Party and guild invites, trades, orders by PM or party chat, and every per-bot `/cavebot` command except
 `status`, `pos`, `why`, `hibernate`, `wake`, `pin`, `debug` and the log ones.
@@ -2986,7 +3001,7 @@ names). In `players_online` and on the world map like the other bots.
 
 **Commands.** `/cavebot resident status | list [island] | check | plan <bots>`; `check` lists everybody outside of its area.
 **Log.** `[RESIDENT] ... residents loaded` at the start (info), warnings for refused spots; debug: a `60s` line per minute
-(`awake/online/loaded` per island, wakes, held, guests, moves, greets, escapes, deaths, offSet, placed, milliseconds).
+(`awake/online/loaded` per island, wakes, held, guests, moves, greets, escapes, deaths, attacked, offSet, placed, milliseconds).
 `offSet` and `placed` above 0 without anybody pushing = a bug.
 **Tests.** `tests/unit/creatures/combat/bot_resident_test.cpp`.
 

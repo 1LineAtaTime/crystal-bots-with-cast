@@ -202,6 +202,16 @@ suite<"bot resident"> botResidentTest = [] {
 		expect(!set.nearIsland({ 2, 90, 7 }, ROAM_RADIUS, island));
 	};
 
+	test("the islands without fights end before the mainland") = [] {
+		for (const Cell &c : { Cell { 32097, 32219, 7 }, Cell { 32083, 32190, 10 }, Cell { 32063, 31894, 6 }, Cell { 32063, 31940, 7 }, Cell { 32555, 32499, 7 }, Cell { 32536, 32516, 8 } }) {
+			expect(onStarterIsland(c)) << c.x << c.y;
+		}
+		// Thais, Carlin, Kazordoon, Ab'Dendriel, Vega, Senja, Isle of the Kings, Liberty Bay, Meriana
+		for (const Cell &c : { Cell { 32369, 32241, 7 }, Cell { 32360, 31782, 7 }, Cell { 32649, 31925, 11 }, Cell { 32732, 31634, 7 }, Cell { 32027, 31692, 7 }, Cell { 32125, 31667, 7 }, Cell { 32190, 31957, 7 }, Cell { 32317, 32826, 7 }, Cell { 32346, 32625, 7 } }) {
+			expect(!onStarterIsland(c)) << c.x << c.y;
+		}
+	};
+
 	test("one resident per spot and per tile") = [] {
 		SpotBook book;
 		expect(book.take(1, 0, { 5, 5, 7 }));
