@@ -2985,13 +2985,14 @@ another floor), the flight (`residentFlee`: the closest protection zone of its a
 the depot) and the end (5 s without the attacker in sight, or whatever ends the fight of another bot). Then it goes on with its day: no
 loot, no hunt. It calls no guild. In a fight it is not put to sleep and not logged out; both wait until the fight is over. An
 operator's `hibernate` ends the fight at once, and it wakes up without it.
-Who can attack one at all is up to the server: nobody on Rookgaard (no vocation) and on Dawnport (all their places are protection or
-no-PvP zone), and nobody below `protectionLevel`. What is left is Newhaven's library.
+An attacker who is still PZ-locked counts as an attacker when he comes back into sight, as for every bot (expert PvP).
+Who can attack one at all is up to the server: nobody below `protectionLevel` (7) and nobody in a protection or no-PvP zone, which
+covers all places on Dawnport and the village of Newhaven. What is left is Rookgaard's streets and Newhaven's library.
 
 **No bot starts a fight there.** `starterIslandPeace` (a fixed box per island, `botresident::onStarterIsland`) is asked by random
 PK, vigilante, gang raid (scout, victim, first strike), the return to an old PK victim, guild assist and the `pk` / `pvpvigilante`
-/ `gangtest` commands. Bots in a player's party never start one anywhere (`humanPartyPvpBlocked`), and an area spell that would hit
-a bystander is not cast (`aoeClipsBystander`). Log: `[PVP_SKIP] reason=starter_island site=...`.
+/ `gangtest` commands. Bots in a player's party never start one anywhere (`humanPartyPvpBlocked`). An area spell never hurts a
+bystander: the server's expert PvP rule spares him, and where it would not, the spell is not cast (`aoeClipsBystander`). Log: `[PVP_SKIP] reason=starter_island site=...`.
 
 **What is refused.** Party and guild invites, trades, orders by PM or party chat, and every per-bot `/cavebot` command except
 `status`, `pos`, `why`, `hibernate`, `wake`, `pin`, `debug` and the log ones.
