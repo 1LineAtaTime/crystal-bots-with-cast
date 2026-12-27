@@ -2947,8 +2947,8 @@ headers in `bot_residentcore.hpp`; rows and loading: `bot_residents.lua`.
 
 **How many.** `botRookstayersPct` (**2**) percent of the loaded bots *per island*, 1 to 20 each, on top of
 `botPlayersOnline`: 500 bots = 10 per island, 100 = 2, 0 bots or 0 % = none. Changed at a restart. With the time of day on
-(§2) the hour's percentage applies to them too, at least one per island stays. They have their own count: `[POPULATION]`,
-the scheduler and the wake limits of the other bots do not see them.
+(§2) the hour's percentage applies to them too, at least one per island stays. They have their own count: the
+scheduler, the wake limits and the skull limits of the other bots do not see them (`/cavebot population` lists the islands as towns).
 
 **Who.** The account `rookstayers`, found by its name. It counts as ours only while its password field holds the text
 `no-login:rookstayers` (no hash, so no login is possible); if a player owns that name there are no residents and one warning

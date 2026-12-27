@@ -54,6 +54,12 @@ namespace {
 		return { static_cast<uint16_t>(c.x), static_cast<uint16_t>(c.y), static_cast<uint8_t>(c.z) };
 	}
 
+	// 30 s to 8 min, short stays more often than long ones (3 min on average).
+	int32_t stayFor() {
+		const double part = uniform_random(0, 1000) / 1000.0;
+		return STAY_MIN_MS + static_cast<int32_t>((STAY_MAX_MS - STAY_MIN_MS) * part * part);
+	}
+
 	// Nobody and nothing on it right now.
 	bool isOpen(const Cell& c) {
 		const auto& tile = g_game().map.getTile(positionOf(c));
@@ -369,7 +375,7 @@ bool BotEngine::activateResident(BotState& bot) {
 	syncBotLevel(bot, *player, "activate");
 	bot.townId = botresident::islandTown(r.island);
 	bot.townName = std::string(botresident::islandName(r.island));
-	r.stayUntilMs = OTSYS_TIME() + uniform_random(STAY_MIN_MS, STAY_MAX_MS);
+	r.stayUntilMs = OTSYS_TIME() + stayFor();
 	r.nextOfferMs = 0;
 	equipResident(bot, r, player);
 	botGuildOnlineSync(player, "activate");
@@ -673,7 +679,7 @@ void BotEngine::stepResident(BotState& bot, Resident& r, const std::shared_ptr<P
 void BotEngine::arriveResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, int64_t now) {
 	r.path.clear();
 	r.step = 0;
-	r.stayUntilMs = now + (r.strolls > 0 ? uniform_random(STROLL_MIN_MS, STROLL_MAX_MS) : uniform_random(STAY_MIN_MS, STAY_MAX_MS));
+	r.stayUntilMs = now + (r.strolls > 0 ? uniform_random(STROLL_MIN_MS, STROLL_MAX_MS) : stayFor());
 	r.nextTurnMs = now + uniform_random(TURN_MIN_MS, TURN_MAX_MS);
 	const int32_t i = residentSpots_.spotOf(bot.guid);
 	if (i < 0) {
@@ -695,7 +701,8 @@ void BotEngine::stayResident(BotState& bot, Resident& r, const std::shared_ptr<P
 		}
 		r.greetAtMs = 0;
 		const int32_t i = residentSpots_.spotOf(bot.guid);
-		if (const auto npc = i >= 0 ? npcAt(bot.currentPos, residentSet_.spots()[static_cast<size_t>(i)].npc) : nullptr;
+		const bool attacked = r.hurtMs != 0 && now - r.hurtMs < HEAL_AFTER_MS;
+		if (const auto npc = i >= 0 && !attacked ? npcAt(bot.currentPos, residentSet_.spots()[static_cast<size_t>(i)].npc) : nullptr;
 		    npc && botresident::distance(cellOf(npc->getPosition()), cellOf(bot.currentPos)) <= botresident::TALK_DISTANCE) {
 			botMoveFaceCreature(bot, player, npc->getPosition(), "npc");
 			greetVisitedNpc(bot, player, npc->getName());
@@ -826,7 +833,7 @@ void BotEngine::virtualTickResident(BotState& bot, int64_t now) {
 	if (now >= r.stayUntilMs || residentSpots_.spotOf(bot.guid) < 0) {
 		takeResidentPlace(bot, r, -1, ResidentAim::Any, {});
 		r.strolls = 0;
-		r.stayUntilMs = now + uniform_random(STAY_MIN_MS, STAY_MAX_MS);
+		r.stayUntilMs = now + stayFor();
 	}
 	bot.currentPos = positionOf(r.place);
 	bot.lastPos = bot.currentPos;
