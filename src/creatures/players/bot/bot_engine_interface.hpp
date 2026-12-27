@@ -8,6 +8,7 @@
 #pragma once
 
 #include "game/movement/position.hpp"
+#include "creatures/players/bot/bot_fleecore.hpp"
 
 class Player;
 class Creature;
@@ -384,6 +385,7 @@ struct BotState {
 	// Flee-to-PZ navigation
 	bool hasFleeTarget = false;     // whether we have a valid PZ flee destination
 	bool fleeDirectional = false;   // true = fallback to directional flee (no route found)
+	botflee::Watch fleeWatch;       // when this flee is over
 
 	// Death pause (bot stays active but paused at temple after dying, like a real player)
 	int64_t deathPauseUntil = 0;  // 0 = not paused, >0 = OTSYS_TIME when pause ends

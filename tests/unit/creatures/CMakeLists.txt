@@ -3,4 +3,5 @@ target_sources(crystalserver_ut PRIVATE
     combat/pvp_mode_test.cpp
     combat/bot_expert_pvp_test.cpp
     combat/bot_runaway_test.cpp
+    combat/bot_flee_test.cpp
 )

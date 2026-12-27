@@ -12,6 +12,7 @@
 //   /cavebot pvpclear <Harness char>   the same for a test character with a real client
 //   /cavebot "<bot>" pvpparty <player> joins the player's party (a pinned bot declines every normal invite)
 //   /cavebot pvpmark <A>;<B>           as if A had attacked B: attack mark and pz lock, no damage, no skull
+//   /cavebot fleetest <A>;<B>          B flees from A, who gets the pz lock as if they had just attacked
 //   /cavebot pvparena <x,y,z>;<n>      n open 15x11 areas (no protection zone, nobody there), 40+ tiles apart
 //   /cavebot "<bot>" pvpstate          hand, secure, skull, pz lock, target
 //
@@ -199,6 +200,23 @@ std::string BotEngine::pvpGlobalCommand(const std::string& command) {
 		a->addInFightTicks(true);
 		return fmt::format("pvpmark '{}' attacked '{}'", a->getName(), b->getName());
 	}
+	if (command.rfind("fleetest ", 0) == 0 && args.size() == 2) {
+		const auto a = g_game().getPlayerByName(args[0]), b = g_game().getPlayerByName(args[1]);
+		const auto it = b ? guidToIndex_.find(b->getGUID()) : guidToIndex_.end();
+		if (!a || it == guidToIndex_.end() || !a->isBotPlayer() || !s_debugPinned.count(a->getGUID()) || !s_debugPinned.count(b->getGUID())) {
+			return "fleetest: both must be awake, pinned bots";
+		}
+		a->addAttacked(b);
+		a->addInFightTicks(true);
+		BotState& bot = bots_[it->second];
+		bot.state = BotAIState::FLEEING;
+		bot.combatDecision = "flee";
+		bot.combatStartTime = bot.lastCombatProgress = OTSYS_TIME();
+		bot.attackerId = a->getID();
+		bot.hasFleeTarget = bot.fleeDirectional = false;
+		bot.fleeWatch = {};
+		return fmt::format("fleetest '{}' flees from '{}'", b->getName(), a->getName());
+	}
 	int x = 0, y = 0, z = 0;
 	if (command.rfind("pvparena ", 0) == 0 && args.size() == 2 && std::sscanf(args[0].c_str(), "%d,%d,%d", &x, &y, &z) == 3) {
 		const size_t wanted = std::clamp(std::atoi(args[1].c_str()), 1, 12);
@@ -230,7 +248,7 @@ std::string BotEngine::pvpGlobalCommand(const std::string& command) {
 		for (const auto& p : found) out += fmt::format(" {},{},{}", p.x, p.y, p.z);
 		return out;
 	}
-	return "usage: pvpmark <A>;<B> | pvparena <x,y,z>;<n>";
+	return "usage: pvpmark <A>;<B> | fleetest <A>;<B> | pvparena <x,y,z>;<n>";
 }
 
 std::string BotEngine::pvpTestCommand(BotState& bot, const std::shared_ptr<Player>& player, const std::string& command) {

@@ -441,6 +441,7 @@ void BotEngine::doSelfDefense(BotState& bot) {
 		// Avoid taking a skull when secure retaliation is unavailable (he only targets us so far).
 		bot.state = BotAIState::FLEEING;
 		bot.combatDecision = "flee";
+		bot.fleeWatch = {};
 		bot.hasFleeTarget = false;
 		bot.fleeDirectional = false;
 		bot.followingCityRoute = false;
@@ -468,6 +469,7 @@ void BotEngine::doSelfDefense(BotState& bot) {
 		} else {
 			bot.state = BotAIState::FLEEING;
 			bot.combatDecision = "flee";
+			bot.fleeWatch = {};
 			// Clean flee-to-PZ state for fresh calculation
 			bot.hasFleeTarget = false;
 			bot.fleeDirectional = false;
@@ -649,6 +651,7 @@ void BotEngine::doCombat(BotState& bot) {
 		castLog(bot, fmt::format("COMBAT->FLEE: HP {}% <= {}%", combatHpPct, pvpCfg_.fleeHpPct));
 		bot.state = BotAIState::FLEEING;
 		bot.combatDecision = "flee";
+		bot.fleeWatch = {};
 		bot.hasFleeTarget = false;
 		bot.fleeDirectional = false;
 		bot.followingCityRoute = false;
@@ -695,7 +698,7 @@ void BotEngine::doFleeing(BotState& bot) {
 		return;
 	}
 
-	// Check if attacker lost PZ-lock (PVP flag) — sole exit criterion
+	// Check if attacker lost PZ-lock (PVP flag)
 	auto fleeAttackerPlayer = attacker->getPlayer();
 	bool attackerPzLocked = fleeAttackerPlayer && fleeAttackerPlayer->isPzLocked();
 	if (!attackerPzLocked) {
@@ -714,6 +717,31 @@ void BotEngine::doFleeing(BotState& bot) {
 		return;
 	} else {
 		s_combatNoTargetSince.erase(bot.guid);
+	}
+
+	// The lock alone can last for hours (the attacker fights somebody else), so the flee has two ends of its
+	// own. A returning attacker starts a new fight.
+	const int64_t now = OTSYS_TIME();
+	const Position apos = attacker->getPosition();
+	const int32_t attackerDist = std::max(std::abs(static_cast<int32_t>(apos.x) - static_cast<int32_t>(bot.currentPos.x)),
+		std::abs(static_cast<int32_t>(apos.y) - static_cast<int32_t>(bot.currentPos.y)));
+	const auto fleeEnd = bot.fleeWatch.tick(now, apos.z == bot.currentPos.z && attackerDist <= botflee::VIEW_RANGE);
+	if (fleeEnd != botflee::End::None) {
+		const auto fleeTile = g_game().map.getTile(bot.currentPos);
+		const int inPz = fleeTile && fleeTile->hasFlag(TILESTATE_PROTECTIONZONE) ? 1 : 0;
+		if (fleeEnd == botflee::End::HardCap) {
+			botlog::debug("[FLEE_STUCK] bot='{}' attacker='{}' still fleeing after {}s pz={} dist={} pos=({},{},{})", bot.name,
+				attacker->getName(), bot.fleeWatch.elapsed(now) / 1000, inPz, attackerDist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		}
+		botlog::debug("[FLEE_END] bot='{}' attacker='{}' reason={} after={}s pz={} pos=({},{},{})", bot.name, attacker->getName(),
+			fleeEnd == botflee::End::OutOfView ? "out_of_view" : "hard_cap", bot.fleeWatch.elapsed(now) / 1000, inPz,
+			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		castLog(bot, fleeEnd == botflee::End::OutOfView ? "FLEE END: attacker out of view" : "FLEE END: long enough");
+		exitCombat(bot);
+		// The attacker is still about: don't walk back to where the fight began.
+		s_returnPos.erase(bot.guid);
+		s_returnStartTime.erase(bot.guid);
+		return;
 	}
 
 	// 30s flee timeout — extend if attacker still PVP-flagged
@@ -825,9 +853,8 @@ void BotEngine::doFleeing(BotState& bot) {
 	}
 
 	// Directional flee fallback (original behavior)
-	if (!player->listWalkDir.empty()) return;
+	if (!player->listWalkDir.empty() || !bot.fleeWatch.mayWalk(now)) return;
 
-	auto apos = attacker->getPosition();
 	if (apos.z != bot.currentPos.z) return;
 
 	int32_t dx = static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(apos.x);
@@ -840,7 +867,9 @@ void BotEngine::doFleeing(BotState& bot) {
 	fleePos.y = static_cast<uint16_t>(static_cast<int32_t>(bot.currentPos.y) + (dy * FLEE_DISTANCE / dist));
 	fleePos.z = bot.currentPos.z;
 
-	goTo(bot, fleePos);
+	if (!goTo(bot, fleePos)) {
+		bot.fleeWatch.walkFailed(now);
+	}
 }
 
 void BotEngine::doPKAttack(BotState& bot) {
@@ -5502,6 +5531,7 @@ void BotEngine::exitCombat(BotState& bot) {
 	// Clear flee-to-PZ state
 	bot.hasFleeTarget = false;
 	bot.fleeDirectional = false;
+	bot.fleeWatch = {};
 	bot.followingCityRoute = false;
 	bot.cityRouteWps.clear();
 	bot.cityRouteIdx = 0;

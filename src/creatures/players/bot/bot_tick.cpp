@@ -780,6 +780,32 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 				break;
 			default:
 				// COMBAT/PK_ATTACK/FLEEING shouldn't persist into hibernation; normalize to IDLE.
+				// Twin of exitCombat. A kept attacker id made the bot look as if it were in a fight after it woke.
+				if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING) {
+					if (bot.state == BotAIState::FLEEING) {
+						const int64_t now = OTSYS_TIME();
+						botlog::debug("[FLEE_END] bot='{}' reason=asleep after={}s side=virtual pos=({},{},{})", bot.name,
+							bot.fleeWatch.elapsed(now) / 1000, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+					}
+					bot.attackerId = 0;
+					bot.combatDecision.clear();
+					bot.combatStartTime = 0;
+					bot.lastCombatProgress = 0;
+					bot.combatStalemateCount = 0;
+					bot.hasPCPos = false;
+					bot.hasFleeTarget = false;
+					bot.fleeDirectional = false;
+					bot.fleeWatch = {};
+					bot.ignoredAttackerId = 0;
+					bot.ignoredHitBack = false;
+					bot.pvpManaSpent = 0;
+					bot.followingCityRoute = false; // the flee's own route
+					bot.cityRouteWps.clear();
+					bot.cityRouteIdx = 0;
+					bot.triedRouteSources.clear();
+					bot.lastRouteDestination.clear();
+					s_combatNoTargetSince.erase(bot.guid);
+				}
 				// #301: twin of exitCombat -- a fight that interrupted a journey resumes it.
 				if (bot.state != BotAIState::PK_ATTACK && resumeJourneyAfterFight(bot, "virtual")) {
 					break;
