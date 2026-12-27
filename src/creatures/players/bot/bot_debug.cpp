@@ -369,6 +369,8 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 			if (const auto lit = s_partyHuntLeaderGuid.find(bot.partyHuntId); bot.partyHuntId > 0 && lit != s_partyHuntLeaderGuid.end()) {
 				const auto idx = guidToIndex_.find(lit->second);
 				const auto* leader = idx != guidToIndex_.end() ? &bots_[idx->second] : nullptr;
+				// A party woken from its virtual hunt has no entry in s_partyLeaderId.
+				if (leader && leaderName == "?") leaderName = leader->name;
 				const int64_t end = leader ? leader->huntEndTime : 0;
 				const bool goingHome = leader && (leader->huntPhase == HuntPhase::LEAVING || leader->huntPhase == HuntPhase::RESUPPLYING);
 				leftStr = goingHome ? ", going home" : end > now ? fmt::format(", {} left", statusTime(end - now)) : (end > 0 ? ", time is up: finishing the round, then home" : "");
