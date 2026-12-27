@@ -3696,11 +3696,13 @@ See `config.lua.dist` for inline comments and defaults on every key.
     due when its packet arrived, or when the character may move again if that is later; it is answered when the move is
     written to the connection. No line without steps. Pushes, teleports, refused steps and the rest of a map click after
     stairs don't count.
-- **The script memory clean-up runs in slices:** every 10 minutes a full Lua collection stopped the server for
-  0.12-0.29 s, the longest regular pause there was. `LuaEnvironment::startGarbageCycle` does the same work in slices of 2 ms, 50 ms
-  apart (`lua_garbage_cycle.hpp`). `[LUA_GC] slices= total= longest= longest_step= heap_before= heap_after=` closes each cycle; `longest_step`
-  is the longest piece LuaJIT itself cannot split.
-  Acceptance: `longest` <= 5 ms, no `[DISP_SLOW] ... Calling GC`, and `heap_after` flat over the hours.
+- **The script memory clean-up runs in slices:** a full Lua collection every 10 minutes stopped the server for
+  0.12-0.29 s, the longest regular pause there was. `LuaEnvironment::checkGarbage` now looks at the heap every second and starts a
+  cycle once the scripts have made 4 MB of garbage. The cycle runs in slices of 2 ms, 50 ms apart (`lua_garbage_cycle.hpp`).
+  `[LUA_GC] window= cycles= slices= total= longest= longest_step= heap=` sums up each minute. `longest_step` is one piece LuaJIT
+  cannot split; it grows with the garbage since the last cycle, hence the 4 MB: 7-9 ms with 200 awake bots, against 27-49 ms
+  after 40 MB.
+  Acceptance: `longest` <= 12 ms after the first two minutes, no `[DISP_SLOW] ... Calling GC`, and `heap` flat over the hours.
 - **What a slow bot step did:** `[PROCBOT_SLOW]` ends with `state=` and `top=<cost bucket>:<ms>`. `[POI_PICK_SLOW] bot= pos=
   total= static= depot= boat= npc= fish= house= shrine=` splits a destination pick of 10 ms or more, `[SCOPED_PLAN_SLOW]` is
   the route of a planner walk. A `shrine=` of 15-30 ms is the one scan per town after a start.

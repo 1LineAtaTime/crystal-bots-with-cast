@@ -28,6 +28,11 @@
 namespace {
 	constexpr auto GARBAGE_SLICE_BUDGET = std::chrono::milliseconds(2);
 	constexpr uint32_t GARBAGE_SLICE_INTERVAL_MS = 50;
+	// One piece of a cycle can't be split, and it grows with the garbage since the last cycle. So the cycles follow the
+	// garbage and not the clock. Measured with 200 awake bots: 27 to 49 ms after 40 MB, 12 to 14 ms after 8 MB, 7 to 9 ms
+	// after 4 MB (then all cycles together take 2 % of the game thread; with a few awake bots far less).
+	constexpr int GARBAGE_GROWTH_KB = 4096;
+	constexpr uint32_t GARBAGE_LOG_CHECKS = 60;
 }
 
 bool LuaEnvironment::shuttingDown = false;
@@ -94,6 +99,7 @@ bool LuaEnvironment::closeState() {
 	cacheFiles.clear();
 
 	garbageCycle.reset();
+	garbageStartKb = 0;
 	lua_close(luaState);
 	luaState = nullptr;
 	return true;
@@ -188,17 +194,27 @@ void LuaEnvironment::collectGarbage() const {
 	}
 }
 
-void LuaEnvironment::startGarbageCycle() {
+void LuaEnvironment::checkGarbage() {
 	if (!luaState) {
 		return;
 	}
 
-	if (!garbageCycle.running()) {
-		garbageCycle.start(luaState);
-	} else if (garbageSliceEventId != 0) {
-		return; // the slices of the last cycle are still coming
+	if (++garbageWindow.checks >= GARBAGE_LOG_CHECKS) {
+		const auto &w = garbageWindow;
+		if (w.cycles > 0) {
+			botlog::debug("[LUA_GC] window={}s cycles={} slices={} total={:.1f}ms longest={:.1f}ms longest_step={:.1f}ms heap={}KB", w.checks, w.cycles, w.slices, w.totalUs / 1000.0, w.longestUs / 1000.0, w.longestStepUs / 1000.0, w.heapKb);
+		}
+		garbageWindow = {};
 	}
-	runGarbageSlice();
+
+	if (garbageCycle.running()) {
+		if (garbageSliceEventId == 0) {
+			runGarbageSlice(); // its next slice got lost
+		}
+	} else if (lua_gc(luaState, LUA_GCCOUNT, 0) >= garbageStartKb) {
+		garbageCycle.start(luaState);
+		runGarbageSlice();
+	}
 }
 
 void LuaEnvironment::runGarbageSlice() {
@@ -215,5 +231,11 @@ void LuaEnvironment::runGarbageSlice() {
 	}
 
 	const auto &report = garbageCycle.report();
-	botlog::debug("[LUA_GC] slices={} total={:.1f}ms longest={:.1f}ms longest_step={:.1f}ms heap_before={}KB heap_after={}KB", report.slices, report.totalUs / 1000.0, report.longestUs / 1000.0, report.longestStepUs / 1000.0, report.heapBeforeKb, report.heapAfterKb);
+	garbageStartKb = report.heapAfterKb + GARBAGE_GROWTH_KB;
+	garbageWindow.cycles++;
+	garbageWindow.slices += report.slices;
+	garbageWindow.totalUs += report.totalUs;
+	garbageWindow.longestUs = std::max(garbageWindow.longestUs, report.longestUs);
+	garbageWindow.longestStepUs = std::max(garbageWindow.longestStepUs, report.longestStepUs);
+	garbageWindow.heapKb = report.heapAfterKb;
 }
