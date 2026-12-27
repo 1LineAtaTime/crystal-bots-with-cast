@@ -5262,6 +5262,8 @@ struct LureKiteCfg {
 	int32_t levelFactorPct = 130;
 	bool partyAlways = true;
 	int32_t partyDefaultMin = 3;
+	int32_t defaultMin = 2;     // solo hunts whose script names no pack size; 0 or 1 = off
+	int32_t pairMaxMs = 20000;  // maxMs for a pack of two
 	int32_t radius = 7;         // clamped to MONSTER_SCAN_RADIUS at load
 	int32_t maxPack = 12;
 	int32_t paceDist = 6;
@@ -5280,6 +5282,7 @@ struct LureKiteCfg {
 	int32_t kiteCooldownMs = 12000;
 };
 inline LureKiteCfg lureCfg_;
+constexpr int64_t LURE_EMPTY_RESET_MS = 5000; // nothing in tow this long = the lure clock starts over
 
 enum class LurePhase : uint8_t { Off = 0, Luring = 1, Engaging = 2 };
 
@@ -5297,7 +5300,8 @@ struct LureRun {
 	// gate condition (HUNTING + PATROLLING + script + armed) is equally TRUE for a NEW
 	// hunt on a DIFFERENT script, which a virtual reroll during hibernation can produce.
 	uint32_t scriptId = 0;
-	int64_t startMs = 0;        // re-armed whenever the pack is empty
+	int64_t startMs = 0;        // re-armed while the pack stays empty (LURE_EMPTY_RESET_MS)
+	int64_t emptySinceMs = 0;   // nothing follows since then
 	int64_t paceUntilMs = 0;
 	int64_t contactSinceMs = 0; // sustained melee contact (self)
 	int64_t supportSinceMs = 0; // sustained contact on a party support
@@ -8004,8 +8008,9 @@ private:
 	bool hasNearbyReachableTargets(BotState& bot);
 
 	// --- BOT_LURE_KITE ---------------------------------------------------------
-	// Pack size this bot should gather before engaging. Script column first, party
-	// fallback second, 0 = not armed. Honours the `/cavebot <bot> lure <n>` override.
+	// Pack size this bot should gather before engaging, level gate included: the script's
+	// column, else the party's or everyone's default; 0 = not armed. Honours the
+	// `/cavebot <bot> lure <n>` override.
 	uint8_t effectiveMinMonsters(const BotState& bot, const HuntScript* script) const;
 	// Full arming test, re-evaluated EVERY tick (see the gate contract in the state
 	// block): a dissolved party or a hibernation-time script reroll must disarm on the
@@ -11452,6 +11457,9 @@ private:
 	void openNearbyCorpses(BotState& bot, const std::shared_ptr<Player>& player,
 		const std::shared_ptr<Container>& first, const Position& firstPos);
 	bool tickCorpseWalk(BotState& bot);
+	std::shared_ptr<Container> pickCorpseToWalk(BotState& bot, const std::shared_ptr<Player>& player,
+		const LootRun& run, Position& outPos);
+	bool corpseWalkPending(BotState& bot, const std::shared_ptr<Player>& player);
 	bool lootStepTo(BotState& bot, const std::shared_ptr<Player>& player, const Position& target);
 	// cancelWalk stops the queued route too. Ending the RUN is not enough: the bot keeps
 	// walking to a corpse we already gave up on, and while that route drains it also

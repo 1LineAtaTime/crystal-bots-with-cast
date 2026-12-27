@@ -1586,15 +1586,26 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 	if (ov != s_lureOverride.end()) {
 		return ov->second == 0 ? 0 : static_cast<uint8_t>(std::min<int32_t>(ov->second, cap));
 	}
-	if (script && script->minMonsters > 0) {
-		return static_cast<uint8_t>(std::min<int32_t>(script->minMonsters, cap));
-	}
-	// A party hunt lures whatever the script says. Without this fallback the "always
-	// lure for a team hunt" rule would be dead code, because every script ships 0.
+	if (!script) return 0;
+	const int32_t authored = std::min<int32_t>(script->minMonsters, cap);
+	// A party hunt lures whatever the script says, at any level: the party IS the qualification.
 	if (bot.isPartyHuntLeader && bot.partyHuntId > 0 && lureCfg_.partyAlways) {
-		return static_cast<uint8_t>(std::clamp(lureCfg_.partyDefaultMin, 1, cap));
+		return static_cast<uint8_t>(authored > 0 ? authored : std::clamp(lureCfg_.partyDefaultMin, 1, cap));
 	}
-	return 0;
+	auto player = bot.getPlayer();
+	if (!player) return 0;
+	const int64_t level = player->getLevel();
+	const int64_t levelMin = script->levelMin;
+	// The spawn's own pack (3-4) wants a bot well above the hunt's minimum level. levelMin == 0
+	// never qualifies: the ratio would be vacuous and a level-8 bot would lure a dragon spawn.
+	if (authored > 0 && levelMin > 0 && level * 100 >= levelMin * lureCfg_.levelFactorPct) {
+		return static_cast<uint8_t>(authored);
+	}
+	if (bot.isPartyHuntLeader && bot.partyHuntId > 0) return 0; // botLurePartyAlways is off
+	// Everyone else gathers botLureDefaultMin: a pair is something any bot that may hunt there
+	// can handle, so the hunt's own minimum level is enough. A pack of 1 is no gathering at all.
+	const int32_t fallback = std::min(lureCfg_.defaultMin, authored > 0 ? authored : cap);
+	return fallback > 1 && level >= levelMin ? static_cast<uint8_t>(fallback) : 0;
 }
 
 bool BotEngine::lureEligible(const BotState& bot, const HuntScript* script,
@@ -1607,17 +1618,8 @@ bool BotEngine::lureEligible(const BotState& bot, const HuntScript* script,
 	    || script->scriptCategory == "traveling") return false;
 	if (script->patrolWaypoints.empty()) return false;
 	if (huntOvertimeMs(bot, script) > 0) return false; // No new pack when the hunt time is up
-	if (effectiveMinMonsters(bot, script) == 0) return false;
-
-	// Party path skips the level gate entirely: the party IS the qualification.
-	if (bot.isPartyHuntLeader && bot.partyHuntId > 0 && lureCfg_.partyAlways) return true;
-	// A debug override is an explicit human decision; do not second-guess it on level.
-	if (s_lureOverride.count(bot.guid)) return true;
-	// levelMin == 0 can never qualify on the level path: the ratio would be vacuous and
-	// a level-8 bot would lure a dragon spawn.
-	if (script->levelMin == 0) return false;
-	return static_cast<int64_t>(player->getLevel()) * 100
-	       >= static_cast<int64_t>(script->levelMin) * lureCfg_.levelFactorPct;
+	// Pack size and level gate in one place: 0 = this bot does not gather on this hunt.
+	return effectiveMinMonsters(bot, script) > 0;
 }
 
 uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int32_t& outMaxDist,
@@ -1776,13 +1778,17 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 
 	// --- ENGAGING: fight until the screen is clear, then re-arm the lure -------------
 	if (run.phase == LurePhase::Engaging) {
+		// The walk to a body is off while luring, so the bot stays here until it has been to the
+		// bodies it wants (bounded by the loot window); else a ranged bot left most of them behind.
 		const bool clear = bot.huntTargetId == 0 && pack == 0 && supportAggro == 0
-			&& (bot.lastKillTime == 0 || now - bot.lastKillTime > 2000);
+			&& (bot.lastKillTime == 0 || now - bot.lastKillTime > 2000)
+			&& !corpseWalkPending(bot, player);
 		if (clear) {
 			run.phase = LurePhase::Luring;
 			run.startMs = now;
 			run.startWpIdx = bot.huntWaypointIdx;
 			run.peak = 0;
+			run.emptySinceMs = 0;
 			run.holdUntilMs = 0;
 			run.lastMoveMs = now;
 			run.lastMovePos = bot.currentPos;
@@ -1805,11 +1811,18 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 	const bool stalled = (now - run.lastMoveMs) > lureCfg_.blockedMs;
 
 	// An empty screen must not burn the lure clock — otherwise a long stretch of quiet
-	// patrol spends the whole budget and the bot "engages" nothing.
-	if (pack == 0) {
-		run.startMs = now;
-		run.peak = 0;
-		run.decaySinceMs = 0;
+	// patrol spends the whole budget and the bot "engages" nothing. Empty for a while, that is:
+	// one follower drops out of the census whenever it is a few tiles behind or loses its target
+	// for a moment, and a clock that restarts each time would never let the bot turn on it.
+	if (pack > 0) {
+		run.emptySinceMs = 0;
+	} else {
+		if (run.emptySinceMs == 0) run.emptySinceMs = now;
+		if (run.startMs == 0 || now - run.emptySinceMs > LURE_EMPTY_RESET_MS) {
+			run.startMs = now;
+			run.peak = 0;
+			run.decaySinceMs = 0;
+		}
 	}
 
 	// Sustained-condition timers (each is "how long has this been true").
@@ -1823,11 +1836,26 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 	const int32_t hpPct = (player && player->getMaxHealth() > 0)
 		? static_cast<int32_t>(player->getHealth() * 100 / player->getMaxHealth()) : 100;
 
+	// A weak bot does not gather: with nothing on its heels it simply attacks what it meets, as
+	// without the feature. (As a trigger this flipped engage/clear every other tick, one log line
+	// each.) Once it has a target, that is an engagement like any other: a luring bot with a target
+	// would stand still.
+	if (bot.huntTargetId > 0) {
+		forceLureEngage(bot, 2, "hp_floor");
+		return LureVerdict::Engage;
+	}
+	if (pack == 0 && supportAggro == 0 && hpPct < lureCfg_.hpFloorPct) {
+		return LureVerdict::Engage;
+	}
+
+	// A lone follower on a hunt that wants just a pair is not worth a minute of its hits.
+	const int32_t maxMs = want <= 2 ? std::min(lureCfg_.maxMs, lureCfg_.pairMaxMs) : lureCfg_.maxMs;
+
 	uint8_t trigger = 0;
 	const char* reason = nullptr;
 	if (pack >= want) {                                       trigger = 1; reason = "pack_full"; }
 	else if (hpPct < lureCfg_.hpFloorPct) {                   trigger = 2; reason = "hp_floor"; }
-	else if (now - run.startMs > lureCfg_.maxMs) {            trigger = 3; reason = "timeout"; }
+	else if (pack > 0 && now - run.startMs > maxMs) {         trigger = 3; reason = "timeout"; }
 	else if (bot.huntWaypointIdx < run.startWpIdx) {          trigger = 4; reason = "lap_wrap"; }
 	else if (stalled && pack > 0) {                           trigger = 5; reason = "blocked"; }
 	else if (run.supportSinceMs > 0
@@ -3791,6 +3819,41 @@ bool BotEngine::lootStepTo(BotState& bot, const std::shared_ptr<Player>& player,
 	return true;
 }
 
+// lastKillTime is set when the leader's TARGET dies, with no damage-attribution check,
+// so this covers party kills too; windowUntilMs extends it across corpse chains.
+static bool lootWindowOpen(const BotState& bot, const LootRun& run, int64_t now) {
+	return (bot.lastKillTime > 0 && now - bot.lastKillTime <= lootCfg_.windowMs) || now < run.windowUntilMs;
+}
+
+// The nearest reachable-looking body that is not already adjacent.
+std::shared_ptr<Container> BotEngine::pickCorpseToWalk(BotState& bot, const std::shared_ptr<Player>& player,
+                                                       const LootRun& run, Position& outPos) {
+	int32_t bestDist = std::numeric_limits<int32_t>::max();
+	std::shared_ptr<Container> best;
+	for (const auto& [weakCorpse, pos] : run.candidates) {
+		if (pos.z != bot.currentPos.z) continue;
+		const int32_t dist = lootCheb(bot.currentPos, pos);
+		if (dist <= 1 || dist >= bestDist) continue;
+		const auto& corpse = weakCorpse.lock();
+		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) continue;
+		// Cheap wall reject before we ever hand this to the pathfinder.
+		if (!g_game().map.isSightClear(bot.currentPos, pos, true)) continue;
+		best = corpse;
+		outPos = pos;
+		bestDist = dist;
+	}
+	return best;
+}
+
+// Would tickCorpseWalk still take the bot somewhere? Asked by the lure before it moves on.
+bool BotEngine::corpseWalkPending(BotState& bot, const std::shared_ptr<Player>& player) {
+	if (!lootCfg_.walk || !lootGatePasses(bot, player)) return false;
+	const auto it = s_lootRun.find(bot.guid);
+	if (it == s_lootRun.end() || !lootWindowOpen(bot, it->second, OTSYS_TIME())) return false;
+	Position pos;
+	return it->second.hasTarget || pickCorpseToWalk(bot, player, it->second, pos) != nullptr;
+}
+
 bool BotEngine::tickCorpseWalk(BotState& bot) {
 	// false disables this pass outright rather than running it in drop-everything mode,
 	// which would burn a pick+drop cycle every census for nothing.
@@ -3824,11 +3887,7 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
 		return false;
 	}
-	// lastKillTime is set when the leader's TARGET dies, with no damage-attribution check,
-	// so this covers party kills too; windowUntilMs extends it across corpse chains.
-	const bool windowOpen = (bot.lastKillTime > 0 && now - bot.lastKillTime <= lootCfg_.windowMs)
-		|| now < run.windowUntilMs;
-	if (!windowOpen) {
+	if (!lootWindowOpen(bot, run, now)) {
 		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
 		return false;
 	}
@@ -3866,22 +3925,8 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 		}
 	}
 
-	// Pick the nearest reachable-looking candidate that is not already adjacent.
-	int32_t bestDist = std::numeric_limits<int32_t>::max();
-	std::shared_ptr<Container> best;
 	Position bestPos;
-	for (const auto& [weakCorpse, pos] : run.candidates) {
-		if (pos.z != bot.currentPos.z) continue;
-		const int32_t dist = lootCheb(bot.currentPos, pos);
-		if (dist <= 1 || dist >= bestDist) continue;
-		const auto& corpse = weakCorpse.lock();
-		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) continue;
-		// Cheap wall reject before we ever hand this to the pathfinder.
-		if (!g_game().map.isSightClear(bot.currentPos, pos, true)) continue;
-		best = corpse;
-		bestPos = pos;
-		bestDist = dist;
-	}
+	const auto best = pickCorpseToWalk(bot, player, run, bestPos);
 	if (!best) return false;
 
 	run.corpse = best;

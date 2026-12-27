@@ -760,6 +760,8 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 	lureCfg_.levelFactorPct  = static_cast<int32_t>(cm.getNumber(BOT_LURE_LEVEL_FACTOR_PCT));
 	lureCfg_.partyAlways     = cm.getBoolean(BOT_LURE_PARTY_ALWAYS);
 	lureCfg_.partyDefaultMin = static_cast<int32_t>(cm.getNumber(BOT_LURE_PARTY_DEFAULT_MIN));
+	lureCfg_.defaultMin      = std::max(0, static_cast<int32_t>(cm.getNumber(BOT_LURE_DEFAULT_MIN)));
+	lureCfg_.pairMaxMs       = static_cast<int32_t>(cm.getNumber(BOT_LURE_PAIR_MAX_MS));
 	// The census reads the spectator cache, which is filled to MONSTER_SCAN_RADIUS.
 	// A larger radius would silently undercount instead of widening the net, so it is
 	// clamped HERE rather than trusted at the use site.

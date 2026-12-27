@@ -579,9 +579,9 @@
 #define BOT_LURE_KITE_CONFIG_KEYS(INT, BOOL, STR)                                    \
 	/* --- Lure --- */                                                                \
 	BOOL(BOT_LURE_ENABLE,                  "botLureEnable",                 false)    \
-	/* Level gate: arm only when level >= script min_level * this / 100. A script      \
-	   with min_level 0 can NEVER arm on the level path (only as a party hunt) —       \
-	   otherwise a level-8 bot would lure a dragon spawn. */                           \
+	/* Level gate of a script's own pack size: level >= script min_level * this / 100. \
+	   With min_level 0 that size never applies outside a party — otherwise a level-8  \
+	   bot would lure a dragon spawn. Below the gate: botLureDefaultMin. */            \
 	INT (BOT_LURE_LEVEL_FACTOR_PCT,        "botLureLevelFactorPct",         130)      \
 	/* A party hunt lures regardless of level or of the script's min_monsters. */     \
 	BOOL(BOT_LURE_PARTY_ALWAYS,            "botLurePartyAlways",            true)     \
@@ -1198,7 +1198,13 @@
 	INT (BOT_POPULATION_STEP_PER_MIN,      "botPopulationStepPerMin",       60)       \
 	/* A curve logout with a free bed of a bot-owned house within 30 tiles     \
 	   ends asleep in that bed with this chance (0..100; 0 = never) */               \
-	INT (BOT_POPULATION_BED_LOGOUT_PCT,    "botPopulationBedLogoutPct",     70)
+	INT (BOT_POPULATION_BED_LOGOUT_PCT,    "botPopulationBedLogoutPct",     70)       \
+	/* Lure (BOT_LURE_KITE_CONFIG_KEYS), here only because keys are append-only: pack  \
+	   size for a solo hunt whose script leaves min_monsters at 0, or whose own number \
+	   wants a higher level. 0 or 1 = off */                                          \
+	INT (BOT_LURE_DEFAULT_MIN,             "botLureDefaultMin",             2)        \
+	/* botLureMaxMs for a pack of two: how long a lone monster is towed along */      \
+	INT (BOT_LURE_PAIR_MAX_MS,             "botLurePairMaxMs",              20000)
 
 // ============================================================================
 // Every BOT_* table above, for code that must visit ALL bot keys regardless of where each table

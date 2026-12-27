@@ -1557,18 +1557,21 @@ latch is under 60 s old. Used once (erased on arrival), replaced by the next flo
 
 ### 6a. Lure mode — gather a pack, then kill it
 
-By default a bot stops and kills the first monster that comes into range, one at
-a time. With lure mode armed it instead walks its patrol **holding fire** while
-monsters aggro and trail it, and only turns and fights once enough have gathered.
-Then the counter resets and it goes back to luring.
+A hunting bot walks its patrol **holding fire** while monsters aggro and trail
+it, and only turns and fights once enough have gathered. Then the counter resets
+and it goes back to luring. Without it a bot stops and kills the first monster
+that comes into range, one at a time.
 
-Armed when the hunt script sets `min_monsters` in
-`data/bot/authored/hunt_scripts.csv` **and** the bot's level is at least
-`min_level × botLureLevelFactorPct/100` (130% by default) — or unconditionally
-when the bot is leading a **party hunt**, which uses `botLurePartyDefaultMin` if
-the script itself leaves the column at 0. Never for quests or `traveling`
-scripts. A party's supports need no special handling: they mirror the leader's
-attacked-creature, so while the leader holds fire, so do they.
+Pack size, first match wins (`effectiveMinMonsters`, 0 = no gathering):
+
+1. **Party hunt:** the script's `min_monsters`, else `botLurePartyDefaultMin` (3), at any level.
+2. **The hunt's own `min_monsters`** in `data/bot/authored/hunt_scripts.csv` (18 dense spawns,
+   3-4), when the bot's level is at least `min_level × botLureLevelFactorPct/100` (130%).
+3. **Every other hunt:** `botLureDefaultMin` (2; 0 or 1 = off), from the hunt's `min_level` up.
+   Until 2026-12-26 this step did not exist, so 335 of 353 hunts never gathered.
+
+Never for quests or `traveling` scripts. A party's supports need no special handling: they
+mirror the leader's attacked-creature, so while the leader holds fire, so do they.
 
 **Holding fire also switches off keep-distance.** Retreat lives inside
 `chaseTarget`, which is only reachable when the bot has a target, so a luring
@@ -1576,9 +1579,9 @@ mage does not kite — it walks. That is why there are nine ways out of a lure:
 
 | # | Trigger | Meaning |
 |---|---|---|
-| 1 | `pack_full` | reached `min_monsters` — the normal one |
-| 2 | `hp_floor` | below `botLureHpFloorPct` — the main survival valve |
-| 3 | `timeout` | `botLureMaxMs` elapsed; fight whatever gathered |
+| 1 | `pack_full` | reached the pack size — the normal one |
+| 2 | `hp_floor` | below `botLureHpFloorPct` — the main survival valve. With nothing in tow a weak bot just attacks what it meets |
+| 3 | `timeout` | `botLureMaxMs` elapsed (`botLurePairMaxMs`, 20 s, for a pack of two); fight whatever gathered. The clock starts over only after 5 s with nothing in tow |
 | 4 | `lap_wrap` | patrol wrapped past where the lure started |
 | 5 | `blocked` | no movement for `botLureBlockedMs` — something is in the way |
 | 6 | `support_*` / `member_hp` | aggro or damage landed on a party support |
@@ -1589,6 +1592,9 @@ mage does not kite — it walks. That is why there are nine ways out of a lure:
 The bot also **paces**: if the tail of the pack drifts past `botLurePaceDist` it
 stands still to let them close — but never while something is already near, since
 walking is the only spacing it has.
+
+**Loot first.** The walk to a body is off while luring, so after a fight the bot stays put until it
+has been to the bodies it wants (`corpseWalkPending`, bounded by the loot window), then lures again.
 
 **Hunt-end hold.** A lure-armed bot is luring most of the time, so the hunt clock
 usually expires mid-lure. Ending the hunt there would send the bot down its

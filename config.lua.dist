@@ -1925,12 +1925,17 @@ botJitterWindowPct = 0
 
 -- ---- Lure mode + keep-distance kite-backtrack (BOT_LURE_KITE) ----
 -- LURE: a hunting bot walks its patrol HOLDING FIRE while monsters aggro and trail
--- it, then engages the whole pack at once. Armed by the hunt script's `min_monsters`
--- column (data/bot/authored/hunt_scripts.csv) plus a level gate, OR unconditionally
--- for a party hunt. Ships ON; with a script at min_monsters=0 the only
--- thing that arms it is a party hunt.
+-- it, then engages the whole pack at once. The pack size is the hunt script's
+-- `min_monsters` column (data/bot/authored/hunt_scripts.csv) where a hunt has its own,
+-- else botLureDefaultMin. Never on quests or on the way to a hunt. Ships ON.
 botLureEnable = true
--- Arm only when the bot's level >= script min_level * this / 100.
+-- Pack size for every hunt without a number of its own: fight only once this many monsters
+-- are after the bot. A lone monster is still fought when nothing joins it for botLurePairMaxMs,
+-- when the bot gets low on health or when it is stuck. 0 or 1 = attack the first one in range.
+botLureDefaultMin = 2
+botLurePairMaxMs = 20000
+-- A hunt's own `min_monsters` needs level >= script min_level * this / 100; a bot below
+-- that uses botLureDefaultMin.
 botLureLevelFactorPct = 130
 -- A party hunt lures regardless of level and regardless of min_monsters.
 botLurePartyAlways = true
@@ -1943,7 +1948,7 @@ botLureMaxPack = 12
 -- Stand still to let the tail of the pack catch up (never while anything is close).
 botLurePaceDist = 6
 botLurePaceMaxMs = 4000
--- Absolute lure duration before engaging with whatever has gathered.
+-- Absolute lure duration before engaging with whatever has gathered (packs of 3 and more).
 botLureMaxMs = 60000
 -- Engage below this HP%. Keep-distance retreat is structurally off while luring,
 -- so this is the main survival valve — do not raise the lure timeouts without it.
