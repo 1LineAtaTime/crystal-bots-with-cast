@@ -67,6 +67,8 @@ struct RoamStats {
 	// 6 = PlaceWhy::COUNT (5 city, #71); static_assert in BotEngine::placeWhyName (bot_placeguard.cpp).
 	uint32_t stageGuard[6] {}, gatedGuard[6] {}, legGuard[6] {};
 	uint32_t recruitDawnport = 0;
+	// recruits skipped because an event run or a visit owns them while they sleep
+	uint32_t recruitBusy = 0;
 };
 RoamStats s_roamStats;
 int64_t s_lastRoamSummaryMs = 0;
@@ -590,6 +592,10 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		if (s_roam.count(b.guid) || s_roamLedger.count(b.guid)) continue;
 		if (s_rvMember.count(b.guid) || s_botToPartyHunt.count(b.guid)) continue;
 		if (s_gangByGuid.count(b.guid) || s_reclaimToInactive.count(b.guid)) continue;
+		// A sleeping bot can still be busy: its event run, house or shrine visit goes on in the virtual
+		// tick. Staging it here ends that visit as "displaced" (32 Winterlight visits in two hours).
+		if (isEventRunning(b.guid) || isHouseVisiting(b.guid) || isShrineVisiting(b.guid)
+		    || isFishing(b.guid) || isIceFishing(b.guid)) { s_roamStats.recruitBusy++; continue; }
 		if (dawnportAnchor && b.cachedLevel > DAWNPORT_MAX_LEVEL) { s_roamStats.recruitDawnport++; continue; }
 		const int32_t d = roamCheb(b.currentPos, anchor);
 		if (d > pickDist || (d == pickDist && b.lastWakeAttemptMs < pickLru)) {
@@ -866,7 +872,7 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 			|| roamSuppressedNow_ || s_roamStats.gatedKeepout || s_roamStats.evictedKeepout
 			|| anchorRefusedNow_[1] || anchorRefusedNow_[2] || anchorRefusedNow_[3]
 			|| s_roamStats.stageGuard[1] || s_roamStats.stageGuard[2] || s_roamStats.stageGuard[3] || s_roamStats.stageGuard[4]
-			|| s_roamStats.stageGuard[5] || anchorRefusedNow_[5] || s_roamStats.recruitDawnport) {
+			|| s_roamStats.stageGuard[5] || anchorRefusedNow_[5] || s_roamStats.recruitDawnport || s_roamStats.recruitBusy) {
 			botlog::debug("[BotEngine] [ROAM] active={} ledger={} injected={} legs={} arrived={} "
 				"legfail={} defend={}/{} susp={}/{} | suppressed_now={} keepout: staging={} legfail={} "
 				"evicted={} | gated: density={} staging={} region={} "
@@ -891,12 +897,12 @@ void BotEngine::tickAmbientRoam(int64_t nowMs) {
 			// a dense spawn shows here as anchor.<reason> >= 1 with injected staying flat for them.
 			botlog::debug("[BotEngine] [ROAM] guard anchor: boss={} nologout={} dense={} city={} | stage: boss={} nologout={} "
 				"dense={} dawnport={} city={} | gated: boss={} nologout={} dense={} dawnport={} city={} | leg: boss={} nologout={} dense={} "
-				"dawnport={} city={} | recruit_dawnport={}",
+				"dawnport={} city={} | recruit_dawnport={} recruit_busy={}",
 				anchorRefusedNow_[1], anchorRefusedNow_[2], anchorRefusedNow_[3], anchorRefusedNow_[5],
 				s_roamStats.stageGuard[1], s_roamStats.stageGuard[2], s_roamStats.stageGuard[3], s_roamStats.stageGuard[4], s_roamStats.stageGuard[5],
 				s_roamStats.gatedGuard[1], s_roamStats.gatedGuard[2], s_roamStats.gatedGuard[3], s_roamStats.gatedGuard[4], s_roamStats.gatedGuard[5],
 				s_roamStats.legGuard[1], s_roamStats.legGuard[2], s_roamStats.legGuard[3], s_roamStats.legGuard[4], s_roamStats.legGuard[5],
-				s_roamStats.recruitDawnport);
+				s_roamStats.recruitDawnport, s_roamStats.recruitBusy);
 			huntRepelEvaluated_ = 0;
 			huntRepelRejected_ = 0;
 			huntRepelPtsPeak_ = 0;
