@@ -33,6 +33,7 @@
 #include "creatures/players/bot/bot_audit_sink.hpp" // BOT_TEST_HARNESS Phase 2: main-binary NDJSON sink
 #include "creatures/players/bot/bot_host.hpp" // #50: executable-side allocation of Tasks and Players
 #include "creatures/players/bot/bot_chasecore.hpp" // #352 walk-list trims + hold band
+#include "creatures/players/bot/bot_runawaycore.hpp" // Targets that run away or hide
 #include "creatures/players/bot/bot_pathcore.hpp" // BOT_NAV_REALISM Phase 2: dependency-free A* kernel
 #include "creatures/players/bot/bot_yieldcore.hpp" // #166: step-aside search, shared with botnavsim
 #include "creatures/players/bot/bot_navdump.hpp" // BOT_NAV_REALISM Phase 3: offline-sim map dump format
@@ -5374,6 +5375,48 @@ inline void clearKiteRun(uint32_t guid, bool keepCooldown = true) {
 	it->second = fresh;
 }
 
+// ============================================================================
+// RUNAWAY -- a target the bot cannot hit, most often one that runs away at low health (rules in
+// bot_runawaycore.hpp, engine side in bot_runaway.cpp). `/cavebot runaway on|off|status|reset`: off = the
+// behaviour before it. The meter runs in both arms, for keep-distance hunters only.
+// ============================================================================
+inline bool s_runawayEnabled = true;
+inline std::unordered_map<uint32_t, botrunaway::Run> s_runaway;
+
+enum class ChaseBranch : uint8_t { Walking, Pause, Kite, Drift, Retreat, Corner, Clear, Hold, Approach, NoPath, Finish, Count };
+
+struct RunawayStats {
+	int64_t fightMs = 0;
+	// Pauses of 4 s and more without an attack spell: all, and those with a monster in reach meanwhile.
+	uint32_t pauses = 0, idle = 0, idle6 = 0;
+	int64_t pauseMs = 0, idleMs = 0, idleMaxMs = 0;
+	uint32_t runners = 0, runnersFast = 0, runnersLate = 0; // targets that began to flee; dead within 8 s or not
+	uint32_t stuck = 0, stuckFlee = 0;                      // dropped by the 10 s health rule
+	uint32_t finishes = 0, finishKills = 0, switches = 0, pingpong = 0, kills = 0;
+	uint32_t noSight = 0, noOption = 0, areaNoSight = 0, kites = 0;
+	int64_t hurt = 0, xp = 0;
+	std::array<uint32_t, static_cast<size_t>(botrunaway::Finish::Count)> finish {};
+	std::array<uint32_t, static_cast<size_t>(ChaseBranch::Count)> chase {};
+};
+inline std::array<RunawayStats, 2> s_runawayStats; // [off, on] since the engine start or `runaway reset`
+inline RunawayStats& runawayStats() { return s_runawayStats[s_runawayEnabled ? 1 : 0]; }
+
+struct FightMeter {
+	int64_t tickMs = 0;
+	int64_t targetMs = 0;  // last tick with a target
+	int64_t sinceMs = 0;   // last attack spell, or the start of the fight
+	int64_t reachMs = 0;   // of that, with a monster in reach (counted after the first second)
+	int64_t scanMs = 0;
+	bool reach = false;
+	bool noted = false;    // this pause is in the log
+	int32_t hp = 0;
+	uint64_t xp = 0;
+	uint32_t runner = 0;
+	std::vector<std::pair<uint32_t, int64_t>> runners; // still alive: id, since when it flees
+};
+inline std::unordered_map<uint32_t, FightMeter> s_fightMeter;
+inline std::unordered_map<uint32_t, int64_t> s_lastAttackCast; // guid -> last attack spell or rune that went out
+
 // Per-HUNT hygiene: run state only. The `/cavebot <bot> lure <n>` override deliberately
 // SURVIVES — it is a "make this bot lure so I can watch it" switch, and a bot rerolls
 // hunts every 20-40 minutes, so clearing it here silently disarmed the test bot on its
@@ -5381,12 +5424,15 @@ inline void clearKiteRun(uint32_t guid, bool keepCooldown = true) {
 inline void clearLureKiteState(uint32_t guid) {
 	clearLureRun(guid);
 	clearKiteRun(guid, /*keepCooldown=*/false);
+	s_runaway.erase(guid);
+	s_fightMeter.erase(guid);
 }
 
 // Full teardown, including the debug override. Bot is leaving the engine entirely.
 inline void clearLureKiteStateFull(uint32_t guid) {
 	clearLureKiteState(guid);
 	s_lureOverride.erase(guid);
+	s_lastAttackCast.erase(guid);
 }
 
 struct PartyAssemblyCfg {
@@ -7613,7 +7659,8 @@ private:
 	void doCombat(BotState& bot);
 	void doFleeing(BotState& bot);
 	void doPKAttack(BotState& bot);
-	void chaseTarget(BotState& bot, const std::shared_ptr<Creature>& target);
+	// finish: step after a target that runs away instead of keeping distance.
+	void chaseTarget(BotState& bot, const std::shared_ptr<Creature>& target, bool finish = false);
 
 	// Spectator cache (Gesior b_possible_targets pattern, 2026-05-27).
 	// Refreshes bot.cachedPlayerIds + bot.cachedMonsterIds at most every 600ms (3 ticks).
@@ -8006,6 +8053,21 @@ private:
 	bool navigateToHuntWaypoint(BotState& bot);
 	void scanAndAttackMonster(BotState& bot);
 	bool hasNearbyReachableTargets(BotState& bot);
+	// Everything the target scan asks of a monster, except that it can be walked to.
+	bool isHuntPrey(BotState& bot, const std::shared_ptr<Player>& player, const HuntScript& script,
+		const std::shared_ptr<Creature>& creature, const char* kind);
+
+	// --- RUNAWAY (bot_runaway.cpp) -----------------------------------------
+	// A single-target attack reaches `target` now or as soon as the shared cooldown ends.
+	bool canHitNow(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);
+	std::shared_ptr<Creature> preyInReach(BotState& bot, const std::shared_ptr<Player>& player, uint32_t exceptId);
+	// Once a tick with a target: returns the target to fight (another one after a switch).
+	std::shared_ptr<Creature> runawayTick(BotState& bot, const std::shared_ptr<Player>& player,
+		const std::shared_ptr<Creature>& target, bool& finish);
+	void noteRunawayKill(BotState& bot);
+	void tickFightMeter(BotState& bot, const std::shared_ptr<Player>& player);
+	static std::string runawayCommand(const std::string& arg);
+	static std::string runawayReport(bool on);
 
 	// --- BOT_LURE_KITE ---------------------------------------------------------
 	// Pack size this bot should gather before engaging, level gate included: the script's

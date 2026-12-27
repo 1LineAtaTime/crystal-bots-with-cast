@@ -1635,10 +1635,10 @@ the threat's keep-distance band is rejected.
 
 Two behaviours are deliberately unavailable: kiting cannot start at patrol
 waypoint 0 or at the lap boundary, because the already-walked stretch there
-belongs to the previous lap. And while kiting, both target-abandonment checks in
-`scanAndAttackMonster` are suppressed (damage is legitimately slow, and the
-reachability probe runs from the fleeing position) — `botKiteCooldownMs`, armed
-only on give-up exits, is what stops that suppression from being re-armed forever.
+belongs to the previous lap. And while kiting, the reachability check in
+`scanAndAttackMonster` is suppressed (it would run from the fleeing position) and the 10 s
+health check gets twice the time — `botKiteCooldownMs`, armed only on give-up
+exits, is what stops that from being re-armed forever.
 
 A kite run belongs to the patrol it began on. `beginHuntPhase` closes any run
 still active when the phase leaves PATROLLING, and `endKiteBacktrack` writes its cursor
@@ -1646,6 +1646,31 @@ back only while the bot is still HUNTING / PATROLLING on the same script; otherw
 keeps the current index and logs `[KITE_STALE]`. Before this, a kite that outlived the
 patrol wrote its patrol index into LEAVING (`LEAVING wp 60/16`) and the return leg ended
 at once on the wrong floor (hunt 23).
+
+### 6b1. A target that runs away or hides
+
+Many monsters run away at low health. A ranged bot kept such a target, backed off from the others, and cast nothing
+for up to 10 s: every attack, area spells included, waited for sight of that one monster. The rules since (constants in
+`bot_runawaycore.hpp`, engine side in `bot_runaway.cpp`; only bots that keep distance):
+
+- **Area spells and runes** go out whether or not the bot sees its target (`castSpell`; a player target and a monk's
+  target still need sight).
+- **A monster that runs away is no threat:** the bot does not back off from it, and may stand next to it.
+- **Finish:** the bot steps after its running target until it can hit it again. Only on patrol, not while kiting, with
+  60 % health, at most one other monster too close, the target within 7 tiles and the waypoint within 12. It ends after
+  4 s without hurting it, or 12 s in all.
+- **Switch:** a target that has been out of sight or reach for 1.5 s is swapped for a monster the bot can hit from where it
+  stands, also while kiting. "Reach" is the weapon's or vocation's, or that of a longer spell or sudden death that is
+  ready. A glimpse of it (under 1 s, and not hurt) does not start the 1.5 s over. At most one switch in 3 s, unless the
+  target died; the one left behind is the last choice for 5 s.
+- **Health does not fall for 10 s** (20 s while kiting and for 5 s after): the target is left alone for 7 s, not for the rest of the lap. A
+  monster that healed starts from its new health.
+
+`/cavebot runaway on|off|status|reset`: off = the behaviour before, for a comparison on one server. The counters run
+in both arms: `idlePct` is the share of fight time in pauses of 4 s and more without an attack spell while a monster was in
+reach (3.9 % before, none since; the 4 s after the strongest area spells, which block every attack spell, do not
+count), `fast`/`late` the running targets that died within 8 s or not. Log: `[RUNAWAY] 60s` (totals), `finish`, `switch`,
+`idle` (one line per pause: what the bot saw at that moment). Test driver: `/cavebot <bot> testmonster <name>;<health %>;<x>,<y>,<z>`.
 
 ### 6b2. Endgame party survival
 

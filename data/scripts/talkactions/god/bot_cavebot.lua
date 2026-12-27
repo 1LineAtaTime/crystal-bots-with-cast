@@ -663,6 +663,8 @@ function cavebotCmd.onSay(player, words, param)
 			-- #166, registered in the same commit as the engine commands: `gangtest <victim>;<a>;<b>`
 			-- forces a raid, `botyield on|off|status` toggles the bot-to-bot yield at runtime.
 			gangtest = true, botyield = true,
+			-- `runaway on|off|status|reset`, monsters that run away or hide from a ranged bot.
+			runaway = true,
 			-- #277: `partypos status|force <sec>|probe <bot>|x,y,z` (registered with the engine command).
 			partypos = true,
 			-- #255, registered in the same commit as the engine command: `wakeproximity off|on|status`

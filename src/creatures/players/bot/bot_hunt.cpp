@@ -1637,6 +1637,8 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 
 	const uint32_t myCreatureId = player->getID();
 	const uint32_t myPartyHunt = bot.partyHuntId;
+	const auto rwIt = s_runaway.find(bot.guid);
+	const int64_t now = OTSYS_TIME();
 
 	refreshSpectatorCacheIfStale(bot);
 	uint8_t count = 0;
@@ -1659,6 +1661,8 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 
 		if (attacked->getID() == myCreatureId) {
 			if (dist > lureCfg_.radius) continue;
+			// A monster the bot just gave up on is not worth standing still for.
+			if (rwIt != s_runaway.end() && botrunaway::isBenched(rwIt->second, mid, now)) continue;
 			// Name filter mirrors scanAndAttackMonster so "worth gathering" and "worth
 			// attacking" cannot disagree. Empty targetNames = attack-all, and we are
 			// PATROLLING + non-quest + non-traveling by lureEligible.
@@ -2444,10 +2448,52 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 	return true;
 }
 
+bool BotEngine::isHuntPrey(BotState& bot, const std::shared_ptr<Player>& player, const HuntScript& script,
+	const std::shared_ptr<Creature>& creature, const char* kind) {
+	const uint32_t cid = creature->getID();
+	if (bot.huntIgnoredMonsters.count(cid)) return false;
+	if (const auto it = s_runaway.find(bot.guid); it != s_runaway.end()
+	    && botrunaway::isBenched(it->second, cid, OTSYS_TIME())) return false;
+	// A type this bot died to twice, or fought fruitlessly, in the last 30 min.
+	if (!s_avoidType.empty() && isCreatureTypeAvoided(bot.guid, creature->getName())) return false;
+
+	// PERF_INVESTIGATION_2026-05-24 Tier 1-C: swap per-creature std::transform
+	// lowercase + == compare for strcasecmp. The target list is pre-lowered at
+	// script load time (bot_engine.cpp:11091), so we don't need to lowercase
+	// the live name — strcasecmp handles case-insensitive compare in one pass
+	// with no allocation. Prior profile showed asLowerCaseString 28.66%,
+	// tolower 27.62% in samples where hunt scan dominated.
+	// Empty targetNames means "attack all monsters" — only honored during PATROLLING,
+	// not for quests, and not for traveling-category scripts (Fix #7 — see findThreatCentroid).
+	bool nameMatch = false;
+	if (script.targetNames.empty()) {
+		nameMatch = bot.huntPhase == HuntPhase::PATROLLING && !script.isQuest
+			&& script.scriptCategory != "traveling";
+	} else {
+		const char* name = creature->getName().c_str();
+		for (const auto& targetName : script.targetNames) {
+			if (strcasecmp(name, targetName.c_str()) == 0) {
+				nameMatch = true;
+				break;
+			}
+		}
+	}
+	if (!nameMatch) return false;
+	// Target choice: a monster inside a learned danger zone is left alone unless it is
+	// already attacking this bot (then it is a fight, not a choice).
+	if (dangerAvoids(bot, script.id, creature->getPosition()) && creature->getAttackedCreature().get() != player.get()) {
+		dangerAvoidTarget_++;
+		return false;
+	}
+	// #8: never pick a monster nothing this bot carries or casts can damage.
+	return botCanHurt(bot, player, creature, kind);
+}
+
 void BotEngine::scanAndAttackMonster(BotState& bot) {
 	BotCostScope costScope(BCB_TARGET); // #395
 	auto player = bot.getPlayer();
 	if (!player) return;
+	tickFightMeter(bot, player);
 
 	// If we have a current target, check if still valid
 	if (bot.huntTargetId > 0) {
@@ -2455,6 +2501,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 		if (!target || target->isRemoved() || target->getHealth() <= 0) {
 			// Target dead — count kill
 			bot.huntKillCount++;
+			noteRunawayKill(bot);
 			fightProgressKill(bot.guid); // #99: a kill is progress
 			bot.lastKillTime = OTSYS_TIME();
 			// BOT_CORPSE_LOOT: force a census on the very next tick. This is what bounds
@@ -2565,6 +2612,10 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			return;
 		}
 
+		// A target that runs away or hides is followed, or changed for one the bot can hit.
+		bool finish = false;
+		target = runawayTick(bot, player, target, finish);
+
 		// Re-set attacked creature each tick so engine auto-attacks keep firing
 		// But suppress during z-change grace period (server blocks attacks after floor change)
 		{
@@ -2585,7 +2636,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 
 		// Attack and chase
 		castSpell(bot, target);
-		chaseTarget(bot, target);
+		chaseTarget(bot, target, finish);
 
 		// --- Check 1: Pathfinding reachability ("There is no way.") ---
 		// BOT_LURE_KITE: suppressed mid-kite. The probe runs from the bot's CURRENT
@@ -2657,6 +2708,8 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 				// HP decreased — update tracking
 				lastHp = currentTargetHp;
 				lastDecreaseTime = now;
+			} else if (s_runawayEnabled) {
+				lastHp = currentTargetHp; // It healed, so the next hit counts again
 			}
 			// Don't count z-change grace period against HP timeout
 			{
@@ -2669,14 +2722,23 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			// while the bot is repositioning between 2-step bursts, so the 10s
 			// no-HP-decrease rule would abandon a perfectly valid target purely for
 			// being kited. Bounded by the kite's own timeouts + give-up cooldown.
-			if (botIsKiting(bot.guid)) {
-				lastDecreaseTime = now;
-			}
+			// Twice the time instead of no limit; a kite could hold a target it never hit for its
+			// whole length.
+			int64_t stuckMs = HUNT_HP_STUCK_TIMEOUT * 1000;
+			const bool kiting = botIsKiting(bot.guid);
+			if (s_runawayEnabled) stuckMs = botrunaway::stuckLimit(s_runaway[bot.guid], stuckMs, kiting, now);
+			else if (kiting) lastDecreaseTime = now;
 			// Check if 10 seconds passed with no HP decrease while actively attacking
-			if (now - lastDecreaseTime > HUNT_HP_STUCK_TIMEOUT * 1000 && bot.lastCombatProgress > 0) {
+			if (now - lastDecreaseTime > stuckMs && bot.lastCombatProgress > 0) {
 				castLogError(bot, fmt::format("CHASE_FAIL: {} (id={}) HP stuck at {} for {}s, abandoning",
-					target->getName(), bot.huntTargetId, currentTargetHp, HUNT_HP_STUCK_TIMEOUT));
-				bot.huntIgnoredMonsters.insert(bot.huntTargetId);
+					target->getName(), bot.huntTargetId, currentTargetHp, stuckMs / 1000));
+				const auto monster = target->getMonster();
+				runawayStats().stuck++;
+				if (monster && monster->isFleeing()) runawayStats().stuckFlee++;
+				// Leave it alone for a few seconds, not for the rest of the lap. The scan asks for a
+				// walkable path anyway, so one that cannot be reached is not picked again.
+				if (s_runawayEnabled) botrunaway::bench(s_runaway[bot.guid], bot.huntTargetId, now);
+				else bot.huntIgnoredMonsters.insert(bot.huntTargetId);
 				bot.huntTargetId = 0;
 				bot.huntChaseFailCount = 0;
 				s_targetHpTracker.erase(bot.guid);
@@ -2714,7 +2776,9 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 
 	std::shared_ptr<Creature> bestTarget;
 	int32_t bestDist = 999;
-	bool bestIsSafe = false; // whether bestTarget is already at safe distance
+	int32_t bestRank = -1; // keep-distance bots: 2 = not the one just switched away from, 1 = at safe distance
+	const auto rwIt = s_runaway.find(bot.guid);
+	const int64_t scanNow = OTSYS_TIME();
 
 	for (uint32_t mid : bot.cachedMonsterIds) {
 		auto creature = g_game().getCreatureByID(mid);
@@ -2722,42 +2786,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 		auto cpos = creature->getPosition();
 		if (cpos.z != bot.currentPos.z) continue;
 
-		uint32_t cid = creature->getID();
-		if (bot.huntIgnoredMonsters.count(cid)) continue;
-		// #99: a type this bot died to twice, or fought fruitlessly, in the last 30 min.
-		if (!s_avoidType.empty() && isCreatureTypeAvoided(bot.guid, creature->getName())) continue;
-
-		// PERF_INVESTIGATION_2026-05-24 Tier 1-C: swap per-creature std::transform
-		// lowercase + == compare for strcasecmp. The target list is pre-lowered at
-		// script load time (bot_engine.cpp:11091), so we don't need to lowercase
-		// the live name — strcasecmp handles case-insensitive compare in one pass
-		// with no allocation. Prior profile showed asLowerCaseString 28.66%,
-		// tolower 27.62% in samples where hunt scan dominated.
-		// Empty targetNames means "attack all monsters" — only honored during PATROLLING,
-		// not for quests, and not for traveling-category scripts (Fix #7 — see findThreatCentroid).
-		const char* monsterNameC = creature->getName().c_str();
-
-		bool nameMatch = false;
-		if (script->targetNames.empty()) {
-			nameMatch = (bot.huntPhase == HuntPhase::PATROLLING && !script->isQuest
-			             && script->scriptCategory != "traveling");
-		} else {
-			for (const auto& targetName : script->targetNames) {
-				if (strcasecmp(monsterNameC, targetName.c_str()) == 0) {
-					nameMatch = true;
-					break;
-				}
-			}
-		}
-		if (!nameMatch) continue;
-		// #96 target choice: a monster inside a learned danger zone is left alone unless it is
-		// already attacking this bot (then it is a fight, not a choice).
-		if (dangerAvoids(bot, script->id, cpos) && creature->getAttackedCreature().get() != player.get()) {
-			dangerAvoidTarget_++;
-			continue;
-		}
-		// #8: never pick a monster nothing this bot carries or casts can damage (before the A* below).
-		if (!botCanHurt(bot, player, creature, "scan")) continue;
+		if (!isHuntPrey(bot, player, *script, creature, "scan")) continue; // before the A* below
 
 		// Verify monster is reachable: walkable path + LOS from destination
 		// clearSight=true ensures FrozenPathingConditionCall checks isSightClear(testPos, targetPos)
@@ -2786,11 +2815,10 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 		// When keepDistance active, prefer targets already at safe distance
 		// to avoid picking melee-range monsters that force immediate retreat
 		if (keepDist > 0) {
-			bool isSafe = (dist >= keepDist && dist <= attackRange);
-			if (isSafe && !bestIsSafe) {
-				bestTarget = creature; bestDist = dist; bestIsSafe = true;
-			} else if (isSafe == bestIsSafe && dist < bestDist) {
-				bestTarget = creature; bestDist = dist; bestIsSafe = isSafe;
+			const bool dropped = rwIt != s_runaway.end() && botrunaway::isDropped(rwIt->second, mid, scanNow);
+			const int32_t rank = (dropped ? 0 : 2) + (dist >= keepDist && dist <= attackRange ? 1 : 0);
+			if (rank > bestRank || (rank == bestRank && dist < bestDist)) {
+				bestTarget = creature; bestDist = dist; bestRank = rank;
 			}
 		} else {
 			if (dist < bestDist) {
@@ -2848,6 +2876,8 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 		auto mpos = creature->getPosition();
 		if (mpos.z != bot.currentPos.z) continue;
 		if (bot.huntIgnoredMonsters.count(creature->getID())) continue;
+		if (const auto rw = s_runaway.find(bot.guid); rw != s_runaway.end()
+		    && botrunaway::isBenched(rw->second, mid, OTSYS_TIME())) continue; // as the scan
 
 		// Name match.
 		// Empty targetNames means "attack all monsters" — only honored during PATROLLING,

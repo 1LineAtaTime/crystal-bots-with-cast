@@ -706,13 +706,23 @@ std::string BotEngine::learningBotCommand(BotState& bot, const std::shared_ptr<P
 		return fmt::format("Bot '{}' health set to {}/{}.", botName, player->getHealth(), player->getMaxHealth());
 	}
 	if (command.rfind("testmonster ", 0) == 0) {
-		const std::string name = command.substr(12);
+		// `testmonster <name>[;<health %>[;<x>,<y>,<z>]]` (a wounded one, on a given tile)
+		std::string name = command.substr(12);
+		int hpPct = 100, tx = 0, ty = 0, tz = 0;
+		if (const auto semi = name.find(';'); semi != std::string::npos) {
+			std::sscanf(name.c_str() + semi, ";%d;%d,%d,%d", &hpPct, &tx, &ty, &tz);
+			name.resize(semi);
+		}
+		const Position at = tx > 0 ? Position(tx, ty, tz) : player->getPosition();
 		auto monster = Monster::createMonster(name);
 		if (!monster) {
 			return fmt::format("No monster type '{}'.", name);
 		}
-		if (!g_game().placeCreature(monster, player->getPosition(), true, false)) {
+		if (!g_game().placeCreature(monster, at, true, false)) {
 			return fmt::format("Could not place '{}' near bot '{}'.", name, botName);
+		}
+		if (hpPct > 0 && hpPct < 100) {
+			monster->changeHealth(monster->getMaxHealth() * hpPct / 100 - monster->getHealth());
 		}
 		return fmt::format("Spawned '{}' next to bot '{}' at ({},{},{}).", name, botName, monster->getPosition().x, monster->getPosition().y, monster->getPosition().z);
 	}

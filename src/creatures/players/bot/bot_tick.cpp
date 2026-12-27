@@ -5740,6 +5740,8 @@ void BotEngine::tick() {
 			}
 			s_chase60sTicks = s_chase60sTrims = s_chase60sOldEnd = s_chase60sOldHold = s_chase60sFarHold = 0;
 			s_chase60sNoPath = s_chase60sYield = s_chase60sHazard = 0;
+			// Totals of the arm in use since the engine start (/cavebot runaway status has both).
+			if (runawayStats().fightMs > 0) botlog::debug("[RUNAWAY] 60s {}", runawayReport(s_runawayEnabled));
 			// #267: found paths round a bot. taken30 is the acceptance signal (~0 with the hold on).
 			if (s_detour60sChecks > 0) {
 				botlog::debug("[BOT_DETOUR] 60s checks={} probes={} botDetours={} held={} mutual={} taken={} taken30={} maxExtra={} hold={}",

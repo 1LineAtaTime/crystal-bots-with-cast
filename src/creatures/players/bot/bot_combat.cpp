@@ -1262,6 +1262,7 @@ bool BotEngine::tryKiteBacktrack(BotState& bot, const Position& threatPos, int32
 		run.cursor = bot.huntWaypointIdx - 1;
 		run.dir = -1;
 		run.startMs = now;
+		runawayStats().kites++;
 		castLog(bot, fmt::format("KITE: enter window wp {}..{} (cursor {})",
 			run.minIdx, run.anchorIdx, run.cursor));
 	}
@@ -1410,7 +1411,7 @@ bool BotEngine::tryKiteBacktrack(BotState& bot, const Position& threatPos, int32
 	return true;
 }
 
-void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& target) {
+void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& target, bool finish) {
 	auto player = bot.getPlayer();
 	if (!player) return;
 
@@ -1423,6 +1424,15 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 
 	int32_t dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(tpos.x)),
 							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(tpos.y)));
+
+	// Which branch a hunter's tick took.
+	const auto note = [&](ChaseBranch b) {
+		if (target->getID() == bot.huntTargetId) runawayStats().chase[static_cast<size_t>(b)]++;
+	};
+	const auto flees = [](const std::shared_ptr<Creature>& c) {
+		const auto m = s_runawayEnabled ? c->getMonster() : nullptr;
+		return m && m->isFleeing();
+	};
 
 	// === KEEP-DISTANCE: UNIFIED KITING ===
 	// Three phases: (1) Retreat from ANY nearby monster too close,
@@ -1441,11 +1451,40 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 		}
 
 		// Don't interrupt active walking — let current steps complete
-		if (!player->listWalkDir.empty()) return;
+		if (!player->listWalkDir.empty()) {
+			note(ChaseBranch::Walking);
+			return;
+		}
+
+		// Step after a target that runs away until it can be hit again.
+		if (finish) {
+			s_retreatUntil.erase(bot.guid);
+			FindPathParams fpp;
+			fpp.fullPathSearch = true;
+			fpp.clearSight = true;
+			fpp.allowDiagonal = true;
+			fpp.keepDistance = true;
+			fpp.maxSearchDist = 2 * botrunaway::FINISH_RADIUS;
+			fpp.minTargetDist = 1;
+			fpp.maxTargetDist = band.hi;
+			std::vector<Direction> dirList;
+			if (g_game().map.getPathMatching(player, tpos, dirList, FrozenPathingConditionCall(tpos), fpp)) {
+				trimChasePath(dirList, 3);
+				if (!dirList.empty() && !hasRetreatHazardInPath(bot.currentPos, dirList)) {
+					botStartAutoWalk(bot, player, dirList);
+					bot.lastCombatProgress = OTSYS_TIME();
+					note(ChaseBranch::Finish);
+					return;
+				}
+			}
+			// No way to it: keep distance as usual until the switch.
+			botrunaway::endFinish(s_runaway[bot.guid]);
+		}
 
 		// After a retreat burst, pause 1 tick to allow spell casting
 		auto retreatIt = s_retreatUntil.find(bot.guid);
 		if (retreatIt != s_retreatUntil.end() && OTSYS_TIME() < retreatIt->second) {
+			note(ChaseBranch::Pause);
 			return; // cooldown active — stay put, let spells fire
 		}
 		s_retreatUntil.erase(bot.guid);
@@ -1460,6 +1499,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 		for (uint32_t mid : bot.cachedMonsterIds) {
 			auto creature = g_game().getCreatureByID(mid);
 			if (!creature || creature->isRemoved() || creature->getHealth() <= 0) continue;
+			if (flees(creature)) continue; // It does not come closer
 			auto cpos = creature->getPosition();
 			if (cpos.z != bot.currentPos.z) continue;
 			int32_t d = std::max(
@@ -1486,7 +1526,10 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			// threat", the kite toward "back along the trail", and alternating between
 			// them is how the bot would end up never reaching a cursor waypoint at all.
 			if (botIsKiting(bot.guid)) {
-				if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) return;
+				if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) {
+					note(ChaseBranch::Kite);
+					return;
+				}
 				// Kite just ended (gave up); fall through to the stock retreat below.
 			}
 
@@ -1505,7 +1548,11 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 						// BOT_LURE_KITE: drifted too far to retreat further, which used to
 						// mean "stand here and take it". Running back along the waypoints
 						// already walked is both an escape and a way back onto the route.
-						if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) return;
+						if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) {
+							note(ChaseBranch::Kite);
+							return;
+						}
+						note(ChaseBranch::Drift);
 						if (bot.tickCounter % 30 == 0) {
 							castLog(bot, fmt::format("KEEPDIST: Too far from waypoint ({}), not retreating", wpDist));
 						}
@@ -1530,6 +1577,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 				const size_t stepsToTake = trimChasePath(dirList, 2);
 				if (!hasRetreatHazardInPath(bot.currentPos, dirList)) {
 				botStartAutoWalk(bot, player,dirList);
+				note(ChaseBranch::Retreat);
 				bot.lastCombatProgress = OTSYS_TIME();
 				s_retreatUntil[bot.guid] = OTSYS_TIME() + static_cast<int64_t>(stepsToTake) * 300LL + 300LL;
 				if (bot.tickCounter % 10 == 0) {
@@ -1546,6 +1594,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			Direction retreatDir;
 			if (getRetreatStep(bot, nearestThreatPos, retreatDir)) {
 				botStartAutoWalk(bot, player,{retreatDir});
+				note(ChaseBranch::Retreat);
 				bot.lastCombatProgress = OTSYS_TIME();
 				s_retreatUntil[bot.guid] = OTSYS_TIME() + 600LL;
 				return;
@@ -1553,9 +1602,13 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			// Cornered: A* found no retreat and no single step helps. Before accepting
 			// the position, try running back along the patrol waypoints already walked —
 			// that ground is known-walkable and leads away from the spawn.
-			if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) return;
+			if (tryKiteBacktrack(bot, nearestThreatPos, keepDist)) {
+				note(ChaseBranch::Kite);
+				return;
+			}
 
 			// Cornered — accept position, keep attacking
+			note(ChaseBranch::Corner);
 			return;
 		}
 
@@ -1567,6 +1620,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			if (++kr.clearTicks >= 3) {
 				endKiteBacktrack(bot, /*gaveUp=*/false, "threat_clear");
 			} else {
+				note(ChaseBranch::Clear);
 				return; // hold position this tick rather than starting a fresh approach
 			}
 		}
@@ -1574,9 +1628,12 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 		// === PHASE 2: Deadband check — in safe band with LOS, stay put ===
 		bool hasLOS = g_game().map.isSightClear(bot.currentPos, tpos, true);
 		noteHoldBand(dist, hasLOS, band, getHitReach(bot, player), keepDist, oldMax);
-		if (band.contains(dist) && hasLOS) {
+		// Next to a target that runs away is fine; stepping back to the band would lose it.
+		const bool fleeingTarget = flees(target);
+		if (hasLOS && (band.contains(dist) || (fleeingTarget && dist <= band.hi))) {
 			s_inRangeSince.erase(bot.guid);
 			s_inRangeAttackSnapshot.erase(bot.guid);
+			note(ChaseBranch::Hold);
 			return;
 		}
 
@@ -1590,8 +1647,9 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			fpp.allowDiagonal = true;
 			fpp.keepDistance = true;
 			fpp.maxSearchDist = PATH_MAX_DIST;
-			fpp.minTargetDist = band.lo;
+			fpp.minTargetDist = fleeingTarget ? 1 : band.lo;
 			fpp.maxTargetDist = band.hi;
+			note(ChaseBranch::Approach);
 
 			std::vector<Direction> dirList;
 			if (g_game().map.getPathMatching(player, tpos, dirList,
@@ -1639,6 +1697,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 				}
 			}
 			s_chase60sNoPath++;
+			note(ChaseBranch::NoPath);
 		}
 		return; // keepDist > 0 always returns here, never falls through to melee code
 	}
@@ -1843,6 +1902,31 @@ bool isSkipWatchedSingle(const ResolvedSpell& s) {
 }
 } // namespace
 
+// Can a single-target attack reach `target`? A spell of its own longer range counts only while that
+// spell is ready; the short cooldown all attacks share does not matter here.
+bool BotEngine::canHitNow(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target) {
+	const Position tpos = target->getPosition();
+	if (tpos.z != bot.currentPos.z || !g_game().map.isSightClear(bot.currentPos, tpos, true)) return false;
+	const int32_t dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(tpos.x)),
+	                              std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(tpos.y)));
+	if (dist <= getHitReach(bot, player)) return true;
+
+	const uint8_t baseVoc = getBaseVocation(bot.vocationId);
+	const int32_t level = player->getLevel();
+	for (const auto& spell : resolvedSingleSpells_[baseVoc]) {
+		if (spell.range < dist || spell.isDot || static_cast<int32_t>(spell.level) > level) continue;
+		if (spell.level > 0 && spell.level < 10 && level >= 10) continue;
+		if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell.spellId) || spellBenched(bot, spell)) continue;
+		if (getElementResistance(target, spell.combatType) < 50) return true;
+	}
+	if (dist > RUNE_RANGE || resolvedSdRune_.runeId == 0 || (baseVoc != 1 && baseVoc != 2)) return false;
+	const auto sd = g_spells().getRuneSpell(resolvedSdRune_.runeId);
+	return findRuneInBackpack(player, resolvedSdRune_.runeId)
+		&& (!sd || (level >= static_cast<int32_t>(sd->getLevel()) && player->getMagicLevel() >= sd->getMagicLevel()
+		            && !player->hasCondition(CONDITION_SPELLCOOLDOWN, sd->getSpellId())))
+		&& getElementResistance(target, resolvedSdRune_.combatType) < 50;
+}
+
 void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target) {
 	auto player = bot.getPlayer();
 	if (!player || !target) return;
@@ -1921,12 +2005,18 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 
 	auto tpos = target->getPosition();
 	if (tpos.z != bot.currentPos.z) return;
-	if (!g_game().map.isSightClear(bot.currentPos, tpos, true)) return;
+	const uint8_t baseVoc = getBaseVocation(bot.vocationId);
+	const bool targetIsPlayer = target->getPlayer() != nullptr;
+	const bool huntTarget = !targetIsPlayer && target->getID() == bot.huntTargetId;
+	// A monster behind a corner stops the attacks aimed at it, not the area ones on the others.
+	const bool sight = g_game().map.isSightClear(bot.currentPos, tpos, true);
+	if (!sight) {
+		if (huntTarget) runawayStats().noSight++;
+		if (!s_runawayEnabled || targetIsPlayer || baseVoc == BOT_BASE_VOC_MONK || getEffectiveKeepDistance(bot) <= 0) return;
+	}
 
 	int32_t level = player->getLevel();
 	int32_t mlevel = player->getMagicLevel();
-	uint8_t baseVoc = getBaseVocation(bot.vocationId);
-	bool targetIsPlayer = target->getPlayer() != nullptr;
 
 	// #358: a needTarget area spell (Divine Grenade) is aimed at the attacked creature. A PvE caster
 	// attacks this target anyway (the single-spell path below sets it right before casting).
@@ -2029,7 +2119,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 
 	// --- Option 3: Single-target spells ---
 	double singleScore = 0;
-	const ResolvedSpell* singleSpell = selectAttackSpell(bot, target, &singleScore);
+	const ResolvedSpell* singleSpell = sight ? selectAttackSpell(bot, target, &singleScore) : nullptr;
 	if (singleSpell && singleScore > bestScore) {
 		bestScore = singleScore;
 		bestType = SINGLE_SPELL;
@@ -2037,7 +2127,8 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 	}
 
 	// --- Option 4: SD rune ---
-	if (canUseRunes && resolvedSdRune_.runeId > 0 && (baseVoc == 1 || baseVoc == 2)) {
+	const bool sdPossible = sight && resolvedSdRune_.runeId > 0 && (baseVoc == 1 || baseVoc == 2);
+	if (canUseRunes && sdPossible) {
 		auto sdItem = findRuneInBackpack(player, resolvedSdRune_.runeId);
 		if (sdItem) {
 			auto sdSpell = g_spells().getRuneSpell(resolvedSdRune_.runeId);
@@ -2096,7 +2187,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 			const std::string aoeWords = bestType == AOE_SPELL && winnerAoeSpell ? winnerAoeSpell->words : std::string("rune");
 			if (winnerSingleSpell) {
 				bestType = SINGLE_SPELL;
-			} else if (resolvedSdRune_.runeId > 0 && (baseVoc == 1 || baseVoc == 2) && findRuneInBackpack(player, resolvedSdRune_.runeId)) {
+			} else if (sdPossible && findRuneInBackpack(player, resolvedSdRune_.runeId)) {
 				bestType = SD_RUNE;
 			} else {
 				bestType = NONE;
@@ -2110,9 +2201,11 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 	// Execute the winning option
 	// ================================================================
 	if (bestType == NONE) {
+		if (huntTarget && sight) runawayStats().noOption++;
 		reportWatchedSkips("no_option", nullptr, 0);
 		return;
 	}
+	if (huntTarget && !sight) runawayStats().areaNoSight++;
 	bool singleCast = false; // #378: the single-target winner went out (directly or as an AoE fallback)
 
 	switch (bestType) {
@@ -2137,7 +2230,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 					bestType = SINGLE_SPELL;
 					goto castSingleSpell;
 				}
-				if (resolvedSdRune_.runeId > 0 && (baseVoc == 1 || baseVoc == 2) && findRuneInBackpack(player, resolvedSdRune_.runeId)) {
+				if (sdPossible && findRuneInBackpack(player, resolvedSdRune_.runeId)) {
 					logAoeFallback(bot, aoeWords, "sd", targetIsPlayer, "castAoe");
 					bestType = SD_RUNE;
 					goto castSdRune;
@@ -2247,6 +2340,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 			if (result == TALKACTION_BREAK) {
 				singleCast = true;
 				bot.lastCombatProgress = OTSYS_TIME();
+				s_lastAttackCast[bot.guid] = OTSYS_TIME();
 				if (targetIsPlayer) {
 					bot.lastPvpAttackTime = OTSYS_TIME();
 				}
@@ -2753,6 +2847,7 @@ static Position aoeOrigin(const Position& me, const std::shared_ptr<Player>& sel
 	                             std::abs(static_cast<int32_t>(tp.y) - static_cast<int32_t>(me.y))) > 4) {
 		return {};
 	}
+	if (!g_game().map.isSightClear(me, tp, true)) return {}; // The server refuses it
 	return tp;
 }
 
@@ -3412,6 +3507,7 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 		int64_t now = OTSYS_TIME();
 		bot.lastAttackTime = now;
 		bot.lastCombatProgress = now;
+		s_lastAttackCast[bot.guid] = now;
 		if (hitPlayer) bot.lastPvpAttackTime = now;
 
 		// Broadcast spell words visually
@@ -3560,6 +3656,7 @@ bool BotEngine::executeRune(BotState& bot, const std::shared_ptr<Item>& runeItem
 		int64_t now = OTSYS_TIME();
 		bot.lastAttackTime = now;
 		bot.lastCombatProgress = now;
+		s_lastAttackCast[bot.guid] = now;
 	}
 
 	return success;
