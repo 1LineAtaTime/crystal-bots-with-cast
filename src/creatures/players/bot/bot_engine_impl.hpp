@@ -8121,6 +8121,10 @@ private:
 	bool residentStepOpen(const std::shared_ptr<Player>& player, const botresident::Cell& to) const;
 	bool residentSeen(const botresident::Cell& c) const;
 	std::vector<botresident::Cell> hiddenWay(const botresident::Cell& place) const;
+	bool planEntrance(Resident& r) const;
+	bool fetchResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, const std::function<bool(const botresident::Cell&)>& fits);
+	void enterResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player);
+	void faceResident(BotState& bot, const Resident& r, const std::shared_ptr<Player>& player);
 	bool residentCapReached(const botresident::Cell& c, uint32_t exceptGuid) const;
 	void tickResidentPopulation(int64_t now);
 	void tickResidentGuests(int64_t now);

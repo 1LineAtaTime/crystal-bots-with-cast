@@ -5673,7 +5673,7 @@ void BotEngine::tick() {
 			std::string examples;
 			int nEx = 0;
 			for (const auto& b : bots_) {
-				if (!b.active || b.currentPos.x == 0) continue;
+				if (!b.active || b.resident || b.currentPos.x == 0) continue;
 				const uint32_t nearTown = findNearestTown(b.currentPos);
 				if (nearTown == 0) continue;
 				checked++;

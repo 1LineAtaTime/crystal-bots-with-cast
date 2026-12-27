@@ -333,24 +333,14 @@ bool BotEngine::bodyForResident(BotState& bot, Resident& r) {
 	player->setDirection(static_cast<Direction>(uniform_random(DIRECTION_NORTH, DIRECTION_WEST)));
 	player->health = player->getMaxHealth();
 	player->mana = player->getMaxMana();
-	const Cell start = r.path.empty() ? r.place : r.path.front();
-	if (!r.path.empty()) {
-		r.path.erase(r.path.begin());
-	}
-	r.step = 0;
-	BOT_TELEPORT(player, positionOf(start), false);
+	enterResident(bot, r, player);
 
-	bot.currentPos = player->getPosition();
-	bot.lastPos = bot.currentPos;
 	bot.active = true;
 	bot.state = BotAIState::RESIDENT;
 	bot.wakeQuietTicks = static_cast<uint8_t>(uniform_random(1, 3));
 	bot.deathPauseUntil = 0;
 	r.lastHealth = player->getHealth();
 	r.hurtMs = 0;
-	r.greetAtMs = 0;
-	r.byeAtMs = 0;
-	r.blockedSinceMs = 0;
 	r.nextTurnMs = OTSYS_TIME() + uniform_random(TURN_MIN_MS, TURN_MAX_MS);
 	player->loginPosition = bot.currentPos;
 	enableBotCastBroadcast(bot.guid, player);
@@ -424,13 +414,9 @@ bool BotEngine::wakeResident(BotState& bot, bool asked) {
 			residentStats_.held++;
 			return false;
 		}
-		// Somebody who has just arrived has not looked yet: it was simply there.
-		if (s_inViewGuardOn && !currentAnchorPts_.empty() && inViewOf(positionOf(r.place), WAKE_VISIBLE_MARGIN).stale) {
-			r.path = hiddenWay(r.place);
-			if (r.path.empty()) {
-				residentStats_.held++;
-				return false;
-			}
+		if (!planEntrance(r)) {
+			residentStats_.held++;
+			return false;
 		}
 	}
 	if (!bodyForResident(bot, r)) {
@@ -454,6 +440,66 @@ std::vector<Cell> BotEngine::hiddenWay(const Cell& place) const {
 		way.push_back(place);
 	}
 	return way;
+}
+
+// How it gets to its place without popping up in front of anybody. Somebody who has just arrived has not looked yet, so
+// it was simply there; for everybody else it comes walking from out of sight. False = no such way.
+bool BotEngine::planEntrance(Resident& r) const {
+	r.path.clear();
+	if (s_inViewGuardOn && !currentAnchorPts_.empty() && inViewOf(positionOf(r.place), WAKE_VISIBLE_MARGIN).stale) {
+		r.path = hiddenWay(r.place);
+		return !r.path.empty();
+	}
+	return true;
+}
+
+// An awake one that nobody sees goes to a place it cannot reach on foot, another floor for example.
+bool BotEngine::fetchResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player, const std::function<bool(const Cell&)>& fits) {
+	const Cell before = r.place;
+	const int32_t spotBefore = residentSpots_.spotOf(bot.guid);
+	if (residentSeen(cellOf(bot.currentPos)) || !takeResidentPlace(bot, r, -1, ResidentAim::Any, fits)) {
+		return false;
+	}
+	if (!planEntrance(r)) {
+		residentSpots_.take(bot.guid, spotBefore, before);
+		r.place = before;
+		return false;
+	}
+	enterResident(bot, r, player);
+	return true;
+}
+
+// Puts its body on its place, or on the start of its way there.
+void BotEngine::enterResident(BotState& bot, Resident& r, const std::shared_ptr<Player>& player) {
+	const Cell start = r.path.empty() ? r.place : r.path.front();
+	if (!r.path.empty()) {
+		r.path.erase(r.path.begin());
+	}
+	r.step = 0;
+	r.greetAtMs = 0;
+	r.byeAtMs = 0;
+	r.blockedSinceMs = 0;
+	BOT_TELEPORT(player, positionOf(start), false);
+	bot.currentPos = player->getPosition();
+	bot.lastPos = bot.currentPos;
+	if (r.path.empty()) {
+		faceResident(bot, r, player);
+	}
+}
+
+// Towards its NPC, or the way its spot faces.
+void BotEngine::faceResident(BotState& bot, const Resident& r, const std::shared_ptr<Player>& player) {
+	const int32_t i = residentSpots_.spotOf(bot.guid);
+	if (i < 0) {
+		return;
+	}
+	const auto& s = residentSet_.spots()[static_cast<size_t>(i)];
+	if (s.spot.kind == botresident::SpotKind::Npc) {
+		const auto npc = npcAt(positionOf(r.place), s.npc);
+		botMoveFaceCreature(bot, player, npc ? npc->getPosition() : positionOf(s.npc), "npc");
+	} else if (s.spot.facing >= 0) {
+		botTurn(player, static_cast<Direction>(s.spot.facing));
+	}
 }
 
 // ---- Awake ---------------------------------------------------------------------------------------------------------
@@ -633,14 +679,9 @@ void BotEngine::arriveResident(BotState& bot, Resident& r, const std::shared_ptr
 	if (i < 0) {
 		return;
 	}
-	const auto& s = residentSet_.spots()[static_cast<size_t>(i)];
-	if (s.spot.kind == botresident::SpotKind::Npc) {
-		botMoveFaceCreature(bot, player, positionOf(s.npc), "npc");
-		if (s.spot.talk == botresident::Talk::Hi) {
-			r.greetAtMs = now + uniform_random(600, 1800);
-		}
-	} else if (s.spot.facing >= 0) {
-		botTurn(player, static_cast<Direction>(s.spot.facing));
+	faceResident(bot, r, player);
+	if (residentSet_.spots()[static_cast<size_t>(i)].spot.talk == botresident::Talk::Hi) {
+		r.greetAtMs = now + uniform_random(600, 1800);
 	}
 }
 
@@ -855,8 +896,8 @@ void BotEngine::tickResidentPopulation(int64_t now) {
 	}
 }
 
-// Company for a player on the island: now and then somebody walks into view, from another corner of the area or
-// awake from out of sight.
+// Company for a player on the island: now and then somebody walks into view, from another corner of the area, or from
+// out of sight when it slept or stood somewhere else on the island.
 void BotEngine::tickResidentGuests(int64_t now) {
 	for (size_t a = 0; a < currentAnchorPts_.size(); ++a) {
 		const Position anchor = currentAnchorPts_[a];
@@ -921,6 +962,12 @@ void BotEngine::tickResidentGuests(int64_t now) {
 					break;
 				}
 			}
+		}
+		for (size_t i = 0; i < std::min<size_t>(awake.size(), 3) && !sent; ++i) {
+			BotState& bot = bots_[guidToIndex_.at(awake[i])];
+			const auto player = bot.getPlayer();
+			sent = player && !player->isRemoved() && player->getCastViewerCount() == 0 && !s_debugPinned.contains(bot.guid)
+				&& fetchResident(bot, residents_[awake[i]], player, inView);
 		}
 		residentStats_.guests += sent ? 1 : 0;
 	}
