@@ -246,9 +246,9 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 				until = hit->second.until;
 			} else if (bot.hasDepotTarget) {
 				poiStr = "depot locker";
-			} else {
-				poiStr = "unknown";
 			}
+			// Just standing about: no place to name but the town.
+			const std::string where = poiStr.empty() ? fmt::format("in {}", bot.townName.empty() ? "town" : bot.townName) : fmt::format("at {}", poiStr);
 			if (until <= now) {
 				if (const auto lk = s_depotLockerRerollTime.find(bot.guid); lk != s_depotLockerRerollTime.end()) {
 					until = lk->second;
@@ -258,9 +258,9 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 				until = bot.nextRerollTime;
 			}
 			if (until > now) {
-				return fmt::format("DWELLING at {} -- {} left{}", poiStr, statusTime(until - now), pauseAnnotation);
+				return fmt::format("DWELLING {} -- {} left{}", where, statusTime(until - now), pauseAnnotation);
 			}
-			return fmt::format("DWELLING at {}{}", poiStr, pauseAnnotation);
+			return fmt::format("DWELLING {}{}", where, pauseAnnotation);
 		}
 		case BotAIState::HUNTING: {
 			// Clear idle tracking
