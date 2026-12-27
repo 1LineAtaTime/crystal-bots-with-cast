@@ -19,6 +19,7 @@
 
 #include "creatures/combat/combat.hpp"
 #include "declarations.hpp"
+#include "lua/scripts/lua_garbage_cycle.hpp"
 #include "lua/scripts/luascript.hpp"
 #include "items/weapons/weapons.hpp"
 
@@ -58,13 +59,21 @@ public:
 		return shuttingDown;
 	}
 
+	// Everything at once. Stops the server for as long as it takes: only for the shutdown.
 	void collectGarbage() const;
+
+	// The same work in slices of a few milliseconds, spread over the next seconds.
+	void startGarbageCycle();
 
 private:
 	void executeTimerEvent(uint32_t eventIndex);
+	void runGarbageSlice();
 
 	std::unordered_map<uint32_t, LuaTimerEventDesc> timerEvents;
 	uint32_t lastEventTimerId = 1;
+
+	LuaGarbageCycle garbageCycle;
+	uint64_t garbageSliceEventId = 0;
 
 	phmap::flat_hash_map<uint32_t, std::unique_ptr<AreaCombat>> areaMap;
 	phmap::flat_hash_map<LuaScriptInterface*, std::vector<uint32_t>> areaIdMap;

@@ -21,7 +21,14 @@
 #include "lua/functions/lua_functions_loader.hpp"
 #include "lua/scripts/script_environment.hpp"
 #include "lua/global/lua_timer_event_descr.hpp"
+#include "game/scheduling/dispatcher.hpp"
 #include "lib/di/container.hpp"
+#include "lib/logging/bot_log.hpp"
+
+namespace {
+	constexpr auto GARBAGE_SLICE_BUDGET = std::chrono::milliseconds(2);
+	constexpr uint32_t GARBAGE_SLICE_INTERVAL_MS = 50;
+}
 
 bool LuaEnvironment::shuttingDown = false;
 
@@ -86,6 +93,7 @@ bool LuaEnvironment::closeState() {
 	timerEvents.clear();
 	cacheFiles.clear();
 
+	garbageCycle.reset();
 	lua_close(luaState);
 	luaState = nullptr;
 	return true;
@@ -178,4 +186,34 @@ void LuaEnvironment::collectGarbage() const {
 
 		collecting = false;
 	}
+}
+
+void LuaEnvironment::startGarbageCycle() {
+	if (!luaState) {
+		return;
+	}
+
+	if (!garbageCycle.running()) {
+		garbageCycle.start(luaState);
+	} else if (garbageSliceEventId != 0) {
+		return; // the slices of the last cycle are still coming
+	}
+	runGarbageSlice();
+}
+
+void LuaEnvironment::runGarbageSlice() {
+	garbageSliceEventId = 0;
+	if (!luaState || !garbageCycle.running()) {
+		return;
+	}
+
+	if (!garbageCycle.runSlice(luaState, GARBAGE_SLICE_BUDGET)) {
+		garbageSliceEventId = g_dispatcher().scheduleEvent(
+			GARBAGE_SLICE_INTERVAL_MS, [] { g_luaEnvironment().runGarbageSlice(); }, "LuaEnvironment::runGarbageSlice"
+		);
+		return;
+	}
+
+	const auto &report = garbageCycle.report();
+	botlog::debug("[LUA_GC] slices={} total={:.1f}ms longest={:.1f}ms longest_step={:.1f}ms heap_before={}KB heap_after={}KB", report.slices, report.totalUs / 1000.0, report.longestUs / 1000.0, report.longestStepUs / 1000.0, report.heapBeforeKb, report.heapAfterKb);
 }
