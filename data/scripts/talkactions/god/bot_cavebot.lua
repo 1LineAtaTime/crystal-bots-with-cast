@@ -698,6 +698,8 @@ function cavebotCmd.onSay(player, words, param)
 			-- `event [status|on|off|force <cake|halloween> [min]|unforce|spawn pumpkin|sites]`. The per-bot
 			-- `/cavebot "<bot>" event join|leave|status` goes through the bot-name path below.
 			event = true,
+			-- `loglevel [trace|debug|info|warning|error|off]`: what the bots print until the next config reload.
+			loglevel = true,
 		}
 		if navHead and navGlobals[navHead] then
 			local result = cavebotCall("_global", param)
