@@ -229,13 +229,12 @@ std::string BotEngine::seasonHuntCommand(const std::string& arg) {
 	(void)arg;
 	std::string scripts;
 	for (const auto &[id, p] : s_sh.portalOf) {
-		const char* holder = "";
-		uint32_t guid = 0;
+		std::string holder;
 		if (const auto a = activeHunts_.find(id); a != activeHunts_.end()) {
-			guid = a->second;
-			holder = " held";
+			const auto bot = guidToIndex_.find(a->second);
+			holder = " held by " + (bot != guidToIndex_.end() ? bots_[bot->second].name : std::to_string(a->second));
 		}
-		scripts += fmt::format(" {}:{}{}{}", id, portalName(p), p == s_sh.open ? "(open)" : "(closed)", guid ? fmt::format("{} by {}", holder, guid) : std::string());
+		scripts += fmt::format(" {}:{}{}{}", id, portalName(p), p == s_sh.open ? "(open)" : "(closed)", holder);
 	}
 	const auto &t = s_sh.total;
 	return fmt::format("seasonhunt nightmare: kv={} active={} portal={} name='{}' | scripts:{} | since boot: picks open={} closed={}, enter portal={} bridge={}, "

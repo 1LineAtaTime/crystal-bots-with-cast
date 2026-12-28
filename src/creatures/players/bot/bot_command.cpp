@@ -352,9 +352,38 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		}
 		return fmt::format("leader={} members={}", leader, out.empty() ? std::string("none") : out);
 	};
+	// `resolve <typed text>`, sent by bot_cavebot.lua: which bot is named at its start, in any case and with or
+	// without quotes, and what follows: "<name>\n<rest>". No bot: "\n" and up to ten bots whose name has the first word.
+	if (command.rfind("resolve ", 0) == 0) {
+		std::string text = command.substr(8);
+		const bool quoted = text.starts_with('"');
+		if (quoted) {
+			text.erase(0, 1);
+		}
+		const std::string lowered = asLowerCaseString(text);
+		const std::string end = quoted ? "\"" : " ";
+		const std::string word = lowered.substr(0, lowered.find_first_of(" \""));
+		const BotState* found = nullptr;
+		std::string similar;
+		int similarCount = 0;
+		for (const auto& bot : bots_) {
+			const std::string name = asLowerCaseString(bot.name);
+			if (lowered.starts_with(name) && (lowered.size() == name.size() || lowered.compare(name.size(), 1, end) == 0)
+				&& (!found || bot.name.size() > found->name.size())) {
+				found = &bot;
+			} else if (word.size() >= 3 && name.find(word) != std::string::npos && similarCount++ < 10) {
+				similar += "\n" + bot.name;
+			}
+		}
+		if (!found) {
+			return "\n" + similar;
+		}
+		std::string rest = text.size() > found->name.size() ? text.substr(found->name.size() + 1) : "";
+		trimString(rest);
+		return found->name + "\n" + rest;
+	}
+
 	// ---- BOT_TEST_HARNESS Phase 2: `/cavebot audit ...` (global; any botName, incl. "_global") ----
-	// Registered in the Lua talkaction's navGlobals allowlist in the SAME commit (bot_cavebot.lua),
-	// for the reason recorded there: route/fishspots shipped engine-only and answered "not found".
 	if (command.size() >= 5 && (command.size() == 5 || command[5] == ' ')) {
 		std::string head = command.substr(0, 5);
 		std::ranges::transform(head, head.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -1276,11 +1305,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			if (wantTown != 0 && townId != wantTown) {
 				continue;
 			}
-			std::string townName = "?";
-			if (auto town = g_game().map.towns.getTown(townId)) {
-				townName = town->getName();
-			}
-			out += fmt::format("  town {} ({}): {} spot(s)\n", townId, townName, spots.size());
+			out += fmt::format("  town {}: {} spot(s)\n", townLabel(townId), spots.size());
 			const size_t show = wantTown != 0 ? std::min<size_t>(spots.size(), 12) : std::min<size_t>(spots.size(), 2);
 			for (size_t i = 0; i < show; ++i) {
 				out += fmt::format("    stand ({},{},{})  water ({},{},{})\n",
@@ -1329,7 +1354,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			if (townId >= 0 && static_cast<int>(tid) != townId) {
 				continue;
 			}
-			out += fmt::format("  town {:>2}  shops[{}]: {}\n", tid, t.shops.size(),
+			out += fmt::format("  town {}  shops[{}]: {}\n", townLabel(tid), t.shops.size(),
 				t.shops.empty() ? std::string("(none -- shop rolls fall back to depot)")
 				                : fmt::format("{}", fmt::join(t.shops, ", ")));
 			out += fmt::format("           other[{}]: {}\n", t.others.size(),
@@ -1561,7 +1586,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		std::string out = fmt::format("[NPC_APPROACH] '{}' — {} instance(s)\n", npcName, it->second.size());
 		for (const auto& a : it->second) {
 			out += fmt::format("  npc=({},{},{}) town={} tiles={}:",
-				a.npcPos.x, a.npcPos.y, a.npcPos.z, a.townId, a.approachTiles.size());
+				a.npcPos.x, a.npcPos.y, a.npcPos.z, townLabel(a.townId), a.approachTiles.size());
 			for (const auto& t : a.approachTiles) {
 				out += fmt::format(" ({},{},{})", t.x, t.y, t.z);
 			}
@@ -2140,7 +2165,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			}
 			out += fmt::format("Assembly #{} kind={} leader='{}' anchor=({},{},{}) town={} ageMs={}\n",
 				id, a.kind == RvKind::HUMAN_LED ? "human" : "bot", leaderName,
-				a.anchor.x, a.anchor.y, a.anchor.z, a.anchorTownId, nowMs - a.startedMs);
+				a.anchor.x, a.anchor.y, a.anchor.z, townLabel(a.anchorTownId), nowMs - a.startedMs);
 			for (const auto& m : a.members) {
 				auto it = guidToIndex_.find(m.guid);
 				const char* ph = m.phase == RvPhase::FINISHING ? "FINISHING"
@@ -2175,10 +2200,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			std::string scriptName = "?";
 			if (leaderIt != s_partyHuntLeaderGuid.end()) {
 				auto lidx = guidToIndex_.find(leaderIt->second);
-				if (lidx != guidToIndex_.end()) {
-					auto p = bots_[lidx->second].getPlayer();
-					if (p) leaderName = p->getName();
-				}
+				if (lidx != guidToIndex_.end()) leaderName = bots_[lidx->second].name;
 			}
 			if (scriptIt != s_partyHuntScript.end()) {
 				for (const auto& s : huntScripts_) {
@@ -2195,12 +2217,11 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 				auto midx = guidToIndex_.find(mguid);
 				if (midx != guidToIndex_.end()) {
 					auto& mb = bots_[midx->second];
-					auto mp = mb.getPlayer();
 					static const char* roleNames[] = {"none","TANK","HEALER","DPS_MAGE","DPS_RANGED","MONK"};
 					const char* role = mb.partyRole < 6 ? roleNames[mb.partyRole] : "?";
-					result += fmt::format("    {} (guid={}) role={} state={} pos=({},{},{})\n",
-						mp ? mp->getName() : "?", mguid, role, botStateName(mb.state),
-						mb.currentPos.x, mb.currentPos.y, mb.currentPos.z);
+					result += fmt::format("    {} (guid={}) level {} {} role={} state={}{} pos=({},{},{})\n",
+						mb.name, mguid, mb.cachedLevel, vocShortName(getBaseVocation(mb.vocationId)), role, botStateName(mb.state),
+						mb.hibernated ? " asleep" : "", mb.currentPos.x, mb.currentPos.y, mb.currentPos.z);
 				}
 			}
 		}
@@ -2211,14 +2232,14 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command.size() > 10 && command.substr(0, 10) == "partystop ") {
 		std::string targetName = command.substr(10);
 		for (auto& bot : bots_) {
-			auto p = bot.getPlayer();
-			if (p && p->getName() == targetName) {
+			if (strcasecmp(bot.name.c_str(), targetName.c_str()) == 0) {
 				if (bot.partyHuntId == 0) {
-					return fmt::format("Bot '{}' is not in a party hunt.", targetName);
+					return fmt::format("Bot '{}' is not in a party hunt.", bot.name);
 				}
 				uint32_t phId = bot.partyHuntId;
+				const std::string name = bot.name;
 				dissolvePartyHunt(phId, "admin_stop");
-				return fmt::format("Dissolved party hunt #{} for bot '{}'.", phId, targetName);
+				return fmt::format("Dissolved party hunt #{} for bot '{}'.", phId, name);
 			}
 		}
 		return fmt::format("Bot '{}' not found.", targetName);
@@ -2247,6 +2268,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			}
 		}
 		std::map<std::string, std::set<uint32_t>> hunters; // group -> distinct holders
+		std::map<std::string, std::string> names; // group -> the bots there
 		for (const auto& b : bots_) {
 			if (b.huntScriptId == 0) {
 				continue;
@@ -2256,6 +2278,8 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 				continue;
 			}
 			hunters[it->second->spawnGroup].insert(b.partyHuntId != 0 ? b.partyHuntId | 0x80000000u : b.guid);
+			auto& there = names[it->second->spawnGroup];
+			there += (there.empty() ? "" : ", ") + b.name;
 		}
 		size_t merged = 0, multiHeld = 0, held = 0;
 		std::string lines;
@@ -2271,41 +2295,75 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			for (const auto* s : members) {
 				lines += fmt::format(" {}'{}'", s->id, s->name);
 			}
-			lines += "\n";
+			lines += h > 0 ? " -> " + names[key] + "\n" : "\n";
 		}
 		return fmt::format("[SPAWN_GROUPS] groups={} merged={} held={} multiHeld={}\n{}", groups.size(), merged, held, multiHeld, lines);
 	}
 
-	// ---- whohunts <search>: Show which bot has a hunt script reserved ----
-	if (command.substr(0, 8) == "whohunts") {
-		std::string search = command.length() > 9 ? command.substr(9) : "";
-		// Lowercase the search term
-		std::transform(search.begin(), search.end(), search.begin(), ::tolower);
+	// ---- spawns [search]: the hunts and where their round starts. The search is an id or a part of the name.
+	// /botspawn (bot_spawn.lua) reads these lines. ----
+	if (command == "spawns" || command.rfind("spawns ", 0) == 0) {
+		const std::string search = asLowerCaseString(command.length() > 7 ? command.substr(7) : "");
+		std::map<uint32_t, const HuntScript*> found; // by id
+		for (const auto& script : huntScripts_) {
+			if (!script.patrolWaypoints.empty() && script.patrolWaypoints.front().pos.x != 0
+				&& (asLowerCaseString(script.name).find(search) != std::string::npos || std::to_string(script.id) == search)) {
+				found.emplace(script.id, &script);
+			}
+		}
+		std::string lines;
+		for (const auto& [id, script] : found) {
+			const Position& at = script->patrolWaypoints.front().pos;
+			lines += fmt::format("  script {} '{}' (town {}, level {}{}) at {},{},{}\n", id, script->name, townLabel(script->townId), script->levelMin,
+				script->levelMax > 0 ? fmt::format("-{}", script->levelMax) : "+", at.x, at.y, at.z);
+		}
+		return found.empty() ? fmt::format("No hunt matches '{}'.", search) : fmt::format("{} hunt(s):\n{}", found.size(), lines);
+	}
 
+	// ---- whohunts [search]: who hunts where. The search is a part of a hunt's or a bot's name ----
+	if (command == "whohunts" || command.rfind("whohunts ", 0) == 0) {
+		const std::string search = asLowerCaseString(command.length() > 9 ? command.substr(9) : "");
+		const auto matchesSearch = [&search](const std::string& name) {
+			return asLowerCaseString(name).find(search) != std::string::npos;
+		};
+		// From the bot's own record, which a sleeping bot keeps; it has no Player in the game.
+		const auto describe = [this](const BotState& bot) {
+			return fmt::format("level {} {}, {}", bot.cachedLevel, vocShortName(getBaseVocation(bot.vocationId)), bot.hibernated ? "asleep" : "awake");
+		};
+
+		std::map<uint32_t, uint32_t> reserved(activeHunts_.begin(), activeHunts_.end()); // by hunt id
 		std::string result;
 		int matches = 0;
-		for (const auto& [scriptId, botGuid] : activeHunts_) {
-			// Find script name
-			std::string scriptName;
-			for (const auto& s : huntScripts_) {
-				if (s.id == scriptId) { scriptName = s.name; break; }
-			}
-			// Filter by search term if provided
-			if (!search.empty()) {
-				std::string nameLower = scriptName;
-				std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
-				if (nameLower.find(search) == std::string::npos) continue;
-			}
-			// Find bot name
-			std::string botPlayerName = "?";
-			for (const auto& bot : bots_) {
-				if (bot.guid == botGuid) {
-					auto p = bot.getPlayer();
-					if (p) botPlayerName = p->getName();
-					break;
+		for (const auto& [scriptId, botGuid] : reserved) {
+			const auto script = std::ranges::find_if(huntScripts_, [id = scriptId](const auto& s) { return s.id == id; });
+			const std::string scriptName = script != huntScripts_.end() ? script->name : "";
+			bool wanted = matchesSearch(scriptName);
+			std::string holder = "?";
+			std::string details;
+			if (const auto it = guidToIndex_.find(botGuid); it != guidToIndex_.end()) {
+				const auto& bot = bots_[it->second];
+				holder = bot.name;
+				wanted = wanted || matchesSearch(bot.name);
+				details = fmt::format(" {}, {}, {} kills", describe(bot), huntPhaseName(bot.huntPhase), bot.huntKillCount);
+				if (const auto party = s_partyHuntMembers.find(bot.partyHuntId); bot.partyHuntId != 0 && party != s_partyHuntMembers.end()) {
+					std::string others;
+					for (const uint32_t guid : party->second) {
+						const auto member = guidToIndex_.find(guid);
+						if (guid == botGuid || member == guidToIndex_.end()) {
+							continue;
+						}
+						const auto& other = bots_[member->second];
+						wanted = wanted || matchesSearch(other.name);
+						others += fmt::format("{}{} ({})", others.empty() ? "" : ", ", other.name, describe(other));
+					}
+					details += others.empty() ? "" : ", party with " + others;
 				}
 			}
-			result += fmt::format("  script {} '{}' -> {} (guid={})\n", scriptId, scriptName, botPlayerName, botGuid);
+			if (!wanted) {
+				continue;
+			}
+			// scripts may read "(guid=<number>)"
+			result += fmt::format("  script {} '{}' -> {} (guid={}){}\n", scriptId, scriptName, holder, botGuid, details);
 			matches++;
 		}
 		// Quests hold no reservation (they are shared under a cooldown), so activeHunts_ says
@@ -2314,18 +2372,14 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		int questMatches = 0;
 		for (const auto& s : huntScripts_) {
 			if (!(s.isQuest || s.scriptCategory == "quest")) continue;
-			if (!search.empty()) {
-				std::string nameLower = s.name;
-				std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
-				if (nameLower.find(search) == std::string::npos) continue;
-			}
+			bool wanted = matchesSearch(s.name);
 			std::string runners;
 			for (const auto& b : bots_) {
 				if (b.huntScriptId != s.id) continue;
-				if (!runners.empty()) runners += ", ";
-				auto p = b.getPlayer();
-				runners += p ? p->getName() : fmt::format("guid={}(hibernated)", b.guid);
+				wanted = wanted || matchesSearch(b.name);
+				runners += fmt::format("{}{} ({})", runners.empty() ? "" : ", ", b.name, describe(b));
 			}
+			if (!wanted) continue;
 			auto cdIt = s_questLastStart.find(s.id);
 			const int64_t sinceSec = cdIt == s_questLastStart.end()
 				? -1 : (OTSYS_TIME() - cdIt->second) / 1000;
@@ -2338,7 +2392,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		}
 
 		if (matches == 0 && questMatches == 0) {
-			return search.empty() ? "No active hunt reservations." : fmt::format("No active hunts matching '{}'.", search);
+			return search.empty() ? "No active hunt reservations." : fmt::format("No hunt or hunting bot matches '{}'.", search);
 		}
 		return fmt::format("Active hunts ({} reserved, {} quests):\n{}", matches, questMatches, result);
 	}
@@ -5003,21 +5057,7 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 			return result;
 		}
 
-		return fmt::format("Unknown command: '{}'. Available per-bot: status, pos, info, stop, resume, "
-			"active [x,y,z], inactive, hibernate, wake, "
-			"hunt [name|id], endhunt, debug_kills <N>, partyhunt [scriptId], advstone [chest|dummy [wepId]|wp], "
-			"house [houseId], houseinfo [houseId|near], "
-			"travel <city> [wp#], goto x,y,z, teleport x,y,z, navigate <poi>, sequence <pois>, poi, routes, "
-			"stairs up|down, step <dir>, scan [radius], pk <name>, "
-			"use x,y,z, tileinfo x,y,z, scandoors [radius], placeitem <id> <x,y,z>, removeitem <id> <x,y,z>, "
-			"log on|off, verbose on|off, debug on|off|status|grid on|off|events on|off|snapshot <ms>, "
-			"probe on|off|status, probe teleport x,y,z. "
-			"Global (no botname): reload [debug,N|debug off], datadump <tag>, routewp|routeadd|routedel, huntwp|huntadd|huntdel, "
-			"hunttarget|targetadd|targetdel, poi|poiadd|poidel|poiupdate, whohunts [search], "
-			"perfstat, perfphases, perfreset, probe list|clear, hibernateall, "
-			"partyinfo, partystop <name>, schedule on|off|status, debugisolate on|off|status, simulate route|hunt|poi, "
-			"botyield on|off|status|detour on|off, wakeproximity on|off [strict] [minutes]|status, inview on|off|status, wakez on|off|status, proxcam on|off|cap N|window S|status.",
-			command);
+		return fmt::format("Unknown command: '{}'. \"/cavebot help\" lists all commands.", command);
 	}
 
 	return fmt::format("Bot '{}' not found.", botName);

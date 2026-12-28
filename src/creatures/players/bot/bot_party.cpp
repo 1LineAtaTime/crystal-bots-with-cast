@@ -2363,7 +2363,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				if (holderIt != guidToIndex_.end()) {
 					auto& holderBot = bots_[holderIt->second];
 					botlog::debug("[BotEngine] PARTYHUNT: Force-clearing script {} from '{}' (guid={})",
-						script.id, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
+						script.id, holderBot.name, holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
 					holderBot.hasWalkTarget = false;
@@ -2388,7 +2388,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				if (holderIt != guidToIndex_.end()) {
 					auto& holderBot = bots_[holderIt->second];
 					botlog::debug("[BotEngine] PARTYHUNT: Force-clearing spawnGroup '{}' from '{}' (guid={})",
-						script.spawnGroup, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
+						script.spawnGroup, holderBot.name, holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
 					holderBot.hasWalkTarget = false;

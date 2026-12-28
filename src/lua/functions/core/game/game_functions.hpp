@@ -122,6 +122,7 @@ private:
 	static int luaGameBotInParty(lua_State* L);
 	static int luaGameBotIsActive(lua_State* L);
 	static int luaGameSetConsoleCommands(lua_State* L);
+	static int luaGameSetConsoleHelp(lua_State* L);
 	static int luaGameBotSaveStates(lua_State* L);
 	static int luaGameBotRestoreStates(lua_State* L);
 	static int luaGameGetOnlineBotGuids(lua_State* L);

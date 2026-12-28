@@ -65,6 +65,7 @@ void PlayerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Player", "resetOldCharms", PlayerFunctions::luaPlayerResetOldCharms);
 	Lua::registerMethod(L, "Player", "isPlayer", PlayerFunctions::luaPlayerIsPlayer);
 	Lua::registerMethod(L, "Player", "isBotPlayer", PlayerFunctions::luaPlayerIsBotPlayer);
+	Lua::registerMethod(L, "Player", "isServerConsole", PlayerFunctions::luaPlayerIsServerConsole);
 	Lua::registerMethod(L, "Player", "setBotPlayer", PlayerFunctions::luaPlayerSetBotPlayer);
 
 	Lua::registerMethod(L, "Player", "isCastBroadcasting", PlayerFunctions::luaPlayerIsCastBroadcasting);
@@ -878,6 +879,13 @@ int PlayerFunctions::luaPlayerGetSpellAimPosition(lua_State* L) {
 	} else {
 		lua_pushnil(L);
 	}
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerIsServerConsole(lua_State* L) {
+	// player:isServerConsole()
+	const auto &player = Lua::getUserdataShared<Player>(L, 1);
+	Lua::pushBoolean(L, player && player->isServerConsole());
 	return 1;
 }
 

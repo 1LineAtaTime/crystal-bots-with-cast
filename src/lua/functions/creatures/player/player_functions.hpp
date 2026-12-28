@@ -40,6 +40,7 @@ class PlayerFunctions {
 	static int luaPlayerResetOldCharms(lua_State* L);
 	static int luaPlayerIsPlayer(lua_State* L);
 	static int luaPlayerIsBotPlayer(lua_State* L);
+	static int luaPlayerIsServerConsole(lua_State* L);
 	static int luaPlayerSetBotPlayer(lua_State* L);
 
 	static int luaPlayerIsCastBroadcasting(lua_State* L);

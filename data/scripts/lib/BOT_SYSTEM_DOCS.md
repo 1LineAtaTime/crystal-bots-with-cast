@@ -3040,12 +3040,19 @@ names). In `players_online` and on the world map like the other bots.
 ### The server console (`consoleCommands`)
 
 Every GM command can be typed into the server's own terminal, with or without the slash: `save`, `/ban Name,3,reason`,
-`cavebot status`. The answer appears there. `help` lists the commands. Besides them: `online`, `shutdown [minutes|cancel]`
-(warns the players, saves, stops) and `log bots [level]`.
+`cavebot status`. The answer appears there. Besides them: `online`, `shutdown [minutes|cancel]` (warns the players, saves,
+stops) and `log bots [level]`.
+
+- **Help.** `help` lists every command in groups with its arguments, `help <command>` shows one, and a command sent
+  without the arguments it needs answers with its usage line. `cavebot` alone lists all its subcommands, `cavebot <word>`
+  the ones with that text in their name; a mistyped command names the nearest ones. In the game `/cavebot` shows a short version,
+  because the client keeps only 100 lines. The texts are in `data/scripts/lib/console_help.lua` (GM commands) and
+  `data/scripts/lib/cavebot_commands.lua` (`/cavebot`). A new command has to be added
+  to one of them.
 
 - The sender is a stand-in admin without a character, so commands about "me" or "here" (`/i`, `/m`, `/goto`, `/pos`, ...)
   answer `needs a character in the game`. `data/scripts/lib/console_commands.lua` holds that list; **a new command has to
-  be added there**, or the console refuses it.
+  be added there** and to `console_help.lua`, or the console refuses it.
 - `consoleCommands`: `"auto"` (default) reads only a real terminal, `"on"` also a pipe or a file, `"off"` nothing. It opens
   no network port. Every command and its answer is in the log (`[Console]`).
 - The command being typed stays on the last line while the log runs above it (up key: earlier commands). After a
@@ -3063,9 +3070,9 @@ Every GM command can be typed into the server's own terminal, with or without th
 
 | Command | Purpose |
 |---|---|
-| `/cavebot active` | list currently active bots |
-| `/cavebot population` | per-town bot count broken down by state |
-| `/cavebot proximity` | proximity-weighting telemetry |
+| `/cavebot population` | bots per town and state, and the proximity weighting |
+| `/cavebot whohunts [hunt or bot name]` | who hunts where: name, level, vocation, phase, kills and party, also for sleeping bots |
+| `/cavebot spawns [hunt name\|id]` | the hunts with town, level and the first place of the round; `/botspawn <id\|name>` teleports a GOD there |
 | `/cavebot trade [status\|on\|off\|table <id,id,...> [bots]]` | Trade window: counters, runtime kill switch, per-bot buy/sell price table (§8a) |
 | `/cavebot trade chat\|router\|scamcall on\|off` | Runtime switches (reset to config.lua at engine load) (§8b, §8c) |
 | `/cavebot trade deliver <bot>;<player>;<wtb\|wts>;<item>;<count>` / `trade pm <bot>;<player>;<text>` / `trade deliveries` / `trade pairs\|pairreset <bot>;<player>` | Delivery test hooks: start a delivery without the router, the player's PM to that bot, deliveries in flight, the `botTradePairLimit` counter (§8d) |
@@ -3444,9 +3451,9 @@ usable completion test.
 
 > **This path bypasses the talkaction's Lua allowlist**, which the in-game `/cavebot` goes through.
 > A global subcommand can therefore work perfectly here while being unreachable in game — exactly
-> how `/cavebot route` shipped broken. When adding a global subcommand to the engine, also add it
-> to `navGlobals` in `data/scripts/talkactions/god/bot_cavebot.lua`, and verify it **in game**, not
-> only through the queue.
+> how `/cavebot route` shipped broken. When adding a subcommand to the engine, also add it
+> to `data/scripts/lib/cavebot_commands.lua` (the help and the allowlist in one),
+> and verify it **in game**, not only through the queue.
 
 #### Driving a bot from Cast Chat (cast operator)
 

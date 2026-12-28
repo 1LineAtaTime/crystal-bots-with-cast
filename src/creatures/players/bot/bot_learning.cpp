@@ -593,8 +593,9 @@ std::string BotEngine::dangerCommand(const std::string& args) {
 		std::string out = fmt::format("[DANGER] zones={} scripts={}\n", dangerZones_.size(), dangerSummary_.size());
 		const int64_t now = unixNow();
 		for (const auto& z : dangerZones_) {
-			out += fmt::format("  script={} center=({},{},{}) r={} score={} deaths={} near={} minParty={} ttl={}h party_only={}\n",
-				z.scriptId, z.center.x, z.center.y, z.center.z, z.radius, z.score, z.deaths, z.nearDeaths, z.minParty,
+			const auto script = std::ranges::find(huntScripts_, z.scriptId, &HuntScript::id);
+			out += fmt::format("  script={} '{}' center=({},{},{}) r={} score={} deaths={} near={} minParty={} ttl={}h party_only={}\n",
+				z.scriptId, script != huntScripts_.end() ? script->name : "?", z.center.x, z.center.y, z.center.z, z.radius, z.score, z.deaths, z.nearDeaths, z.minParty,
 				(z.expiresAtS - now) / 3600, dangerWantsParty(z.scriptId) ? 1 : 0);
 		}
 		return out;

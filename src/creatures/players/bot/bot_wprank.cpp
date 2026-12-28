@@ -486,11 +486,11 @@ std::string BotEngine::wpRankCommand(const std::string& args) {
 		out += '\n';
 		if (wprKind(s.key) == WPR_HUNT) {
 			const HuntScript* sc = findScript(wprHuntId(s.key));
-			out += fmt::format("#{} hunt={} phase={} wp={}/{} at=({},{},{}) type={}", i + 1, wprHuntId(s.key),
+			out += fmt::format("#{} hunt={} '{}' phase={} wp={}/{} at=({},{},{}) type={}", i + 1, wprHuntId(s.key), sc ? sc->name : "?",
 				wprPhaseName(wprPhase(s.key)), wprHuntIdx(s.key) + 1, phaseSize(sc, wprPhase(s.key)), s.x, s.y, s.z,
 				typeName(s.type));
 		} else {
-			out += fmt::format("#{} route town={} at=({},{},{}) type={}", i + 1, s.town, s.x, s.y, s.z, typeName(s.type));
+			out += fmt::format("#{} route town={} at=({},{},{}) type={}", i + 1, townLabel(s.town), s.x, s.y, s.z, typeName(s.type));
 		}
 		out += fmt::format(" fail={}% visits={} pass={} stuck={} skip={} offfloor={} tp={} fc={} door={} vpass={}",
 			picks[i].permille / 10, picks[i].visits, s.pass, s.ev[0], s.ev[1], s.ev[2], s.ev[3], s.ev[4], s.ev[5], s.vpass);

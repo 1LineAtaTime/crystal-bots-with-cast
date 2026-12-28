@@ -2951,6 +2951,12 @@ inline std::string getHuntScriptName(const BotState& bot, const std::vector<Hunt
 	return "";
 }
 
+// "13 (Darashia)", for the answers of /cavebot
+inline std::string townLabel(uint32_t townId) {
+	const auto town = g_game().map.towns.getTown(townId);
+	return fmt::format("{} ({})", townId, town ? town->getName() : "?");
+}
+
 inline const char* waypointTypeName(WaypointType t) {
 	switch (t) {
 		case WaypointType::NODE: return "node";

@@ -643,6 +643,9 @@ public:
 	void setServerConsole() {
 		serverConsole = true;
 	}
+	bool isServerConsole() const {
+		return serverConsole;
+	}
 	bool isBotPlayer() const {
 		return botPlayer;
 	}

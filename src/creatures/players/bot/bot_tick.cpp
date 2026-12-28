@@ -3986,10 +3986,10 @@ std::string BotEngine::townPickCommand(const std::string& arg) {
 					}
 				}
 			}
-			allowedList += fmt::format(" {}@{}:{}", id, d, v);
+			allowedList += fmt::format(" {}@{}:{}", townLabel(id), d, v);
 		}
 		std::string out = fmt::format("[TOWN_PICK] at=({},{},{}) comp={} straight={} chosen={} why={} est={} | table allows (id@dist:planEst):{}",
-			px, py, pz, comp, straight, chosen, why, est, allowedList.empty() ? " none" : allowedList);
+			px, py, pz, comp, townLabel(straight), townLabel(chosen), why, est, allowedList.empty() ? " none" : allowedList);
 		// Round 6: `townpick x,y,z route [town]` lists the admin plan's hops to the chosen (or given) town's
 		// anchor, with each portal's kind and jump (a teleport's jump is why an estimate can undercut the
 		// straight-line distance).
@@ -6185,7 +6185,7 @@ void BotEngine::tick() {
 			if (!b.pendingNavDest.empty() && !b.hasWalkTarget && !b.followingCityRoute) idlePendingNoWalk++;
 			if (b.fcState != FloorChangeState::NONE) idleFc++;
 			if (idleDiag < 5) {
-				std::string name = p ? p->getName() : "?";
+				const std::string& name = b.name;
 				int walkQ = p ? static_cast<int>(p->listWalkDir.size()) : 0;
 				botlog::debug("[BotEngine] IDLE_DIAG: {} town={} z={} walkZ={} huntCD={}s rerollCD={}s hasWalk={} route={} walkQ={} depot={} fc={}",
 					name, b.townId, b.currentPos.z,

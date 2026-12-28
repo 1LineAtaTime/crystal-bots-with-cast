@@ -1,7 +1,8 @@
 -- Which commands the server's own console may run (config.lua: consoleCommands, src/server/server_console.hpp).
 --
 -- The console has no character: no position, inventory, look or house. A command that is about its sender's own
--- character cannot work there. A new command has to be added here, or the console refuses it.
+-- character cannot work there. A new command has to be added here, or the console refuses it, and to
+-- console_help.lua, which has its arguments and what it does.
 --
 --   true    works without a character
 --   false   needs a character in the game

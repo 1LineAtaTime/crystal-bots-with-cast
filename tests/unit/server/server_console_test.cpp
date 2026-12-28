@@ -60,4 +60,26 @@ suite<"server_console"> serverConsoleTest = [] {
 		expect(not command.works("reset bewitched"));
 		expect(command.works("reset undead_jester"));
 	};
+
+	test("arguments in brackets can be left out") = [] {
+		const auto needed = [](const std::string &arguments) {
+			return ServerConsole::HelpEntry { "/word", arguments, "" }.neededArguments();
+		};
+		expect(needed("") == 0_i);
+		expect(needed("[minutes]") == 0_i);
+		expect(needed("<player>") == 1_i);
+		expect(needed("<player>, <amount>, [reason]") == 2_i);
+		expect(needed("list|points[,player]|shop,<player>") == 1_i);
+		expect(needed("<hour>[:minute]") == 1_i);
+	};
+
+	test("similar words") = [] {
+		const std::vector<std::string> words { "/botspawn", "/botvotes", "/cavebot", "/kick", "help" };
+		using Words = std::vector<std::string>;
+		expect(ServerConsole::similarWords("/botsvotes", words) == Words { "/botvotes" });
+		expect(ServerConsole::similarWords("bot", words) == Words { "/botspawn", "/botvotes", "/cavebot" });
+		expect(ServerConsole::similarWords("kcik", words) == Words { "/kick" });
+		expect(ServerConsole::similarWords("/x", words).empty());
+		expect(ServerConsole::similarWords("something", words).empty());
+	};
 };

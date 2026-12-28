@@ -608,7 +608,7 @@ std::string BotEngine::describeShrines(const std::string& arg) {
 	uint32_t haveReward = 0, haveImbuing = 0;
 	for (uint32_t townId : towns) {
 		const ShrineMemo& memo = shrineMemoForTown(townId);
-		out += fmt::format("  town {:>3}: ", townId);
+		out += fmt::format("  town {}: ", townLabel(townId));
 		for (int32_t k = 0; k < 2; k++) {
 			const char* label = (k == 0) ? "reward" : "imbuing";
 			if (!memo.found[k]) {

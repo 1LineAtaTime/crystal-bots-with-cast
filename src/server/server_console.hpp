@@ -56,18 +56,40 @@ public:
 	};
 	using Commands = phmap::flat_hash_map<std::string, Command>;
 
-	// Replaces the whole list (called again by /reload scripts).
+	// From data/scripts/lib/console_help.lua: what "help" shows for a command.
+	struct HelpEntry {
+		std::string word;
+		std::string arguments; // "<player>, <amount>, [reason]": the ones in [] can be left out
+		std::string text;
+
+		int neededArguments() const;
+	};
+	struct HelpGroup {
+		std::string title;
+		std::vector<HelpEntry> entries;
+	};
+	using Help = std::vector<HelpGroup>;
+
+	// Both replace the whole list (called again by /reload scripts).
 	void setCommands(Commands &&commands);
+	void setHelp(Help &&groups);
+
+	// The words that contain what was typed, or else those with at most two wrong letters.
+	static std::vector<std::string> similarWords(const std::string &typed, const std::vector<std::string> &words);
 
 private:
 	void runTalkAction(const std::string &line);
-	void help(const std::string &word) const;
+	void help(const std::vector<std::string> &args);
+	void printUnknown(const std::string &typed) const;
+	const HelpEntry* findHelp(const std::string &word) const;
+	std::string usage(const std::string &word) const;
 	void online() const;
 	void log(const std::vector<std::string> &args) const;
 	void shutdown(const std::vector<std::string> &args);
 	void shutdownStep(uint32_t minutesLeft);
 
 	Commands m_commands;
+	Help m_help;
 	uint64_t m_shutdownEvent = 0;
 };
 

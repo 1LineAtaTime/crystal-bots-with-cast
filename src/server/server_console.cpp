@@ -163,6 +163,36 @@ namespace {
 	}
 #endif
 
+	// The commands of this file, with the same layout as data/scripts/lib/console_help.lua
+	const std::vector<ServerConsole::HelpEntry> OWN_COMMANDS {
+		{ "help", "[command]", "lists all commands, or explains one" },
+		{ "online", "", "lists the players in the game and counts the bots that are awake" },
+		{ "shutdown", "[minutes|cancel]", "saves and stops the server, now or later" },
+		{ "log", "bots [trace|debug|info|warning|error|off]", "how much the bots write into the log" },
+	};
+
+	int countArguments(const std::string &text) {
+		return text.find_first_not_of(" ,") == std::string::npos ? 0 : static_cast<int>(std::ranges::count(text, ',')) + 1;
+	}
+
+	std::string describe(const ServerConsole::HelpEntry &entry) {
+		return fmt::format("{}{}{} - {}", entry.word, entry.arguments.empty() ? "" : " ", entry.arguments, entry.text);
+	}
+
+	// Rows of words, 100 letters wide.
+	void printWords(std::vector<std::string> words) {
+		std::ranges::sort(words);
+		std::string row;
+		for (const auto &word : words) {
+			if (row.size() + word.size() > 100) {
+				ServerConsole::print(row);
+				row.clear();
+			}
+			row += (row.empty() ? "  " : " ") + word;
+		}
+		ServerConsole::print(row);
+	}
+
 	std::string firstWord(const std::string &line) {
 		return line.substr(0, line.find_first_of(" \t"));
 	}
@@ -266,13 +296,17 @@ void ServerConsole::execute(const std::string &text) {
 	}
 
 	print("> " + line);
-	const auto word = asLowerCaseString(firstWord(line));
+	auto word = asLowerCaseString(firstWord(line));
 	auto args = explodeString(line, " ");
 	std::erase_if(args, [](const std::string &arg) { return arg.empty(); });
 	args.erase(args.begin());
 
+	// "/help" and "help" are the same.
+	if (word.size() > 1 && word.front() == '/' && !findTalkAction(word)) {
+		word.erase(0, 1);
+	}
 	if (word == "help" || word == "?") {
-		help(args.empty() ? "" : args.front());
+		help(args);
 	} else if (word == "online") {
 		online();
 	} else if (word == "shutdown") {
@@ -285,12 +319,8 @@ void ServerConsole::execute(const std::string &text) {
 }
 
 bool ServerConsole::Command::works(const std::string &param) const {
-	const auto count = [](const std::string &text) {
-		return text.find_first_not_of(" ,") == std::string::npos ? 0 : static_cast<int>(std::ranges::count(text, ',')) + 1;
-	};
-
 	if (byFirstArgument.empty()) {
-		return minArguments != NEVER && count(param) >= minArguments;
+		return minArguments != NEVER && countArguments(param) >= minArguments;
 	}
 
 	const auto lowered = asLowerCaseString(param);
@@ -308,11 +338,114 @@ bool ServerConsole::Command::works(const std::string &param) const {
 	if (it == byFirstArgument.end()) {
 		return true;
 	}
-	return it->second != NEVER && 1 + count(lowered.substr(restStart)) >= it->second;
+	return it->second != NEVER && 1 + countArguments(lowered.substr(restStart)) >= it->second;
+}
+
+int ServerConsole::HelpEntry::neededArguments() const {
+	int needed = 0;
+	for (size_t start = 0; start < arguments.size() && arguments[start] != '[';) {
+		++needed;
+		const auto comma = arguments.find(", ", start);
+		start = comma == std::string::npos ? comma : comma + 2;
+	}
+	return needed;
 }
 
 void ServerConsole::setCommands(Commands &&commands) {
 	m_commands = std::move(commands);
+}
+
+void ServerConsole::setHelp(Help &&groups) {
+	m_help = std::move(groups);
+}
+
+std::vector<std::string> ServerConsole::similarWords(const std::string &typed, const std::vector<std::string> &words) {
+	const auto bare = [](const std::string &word) { return word.substr(std::min(word.find_first_not_of("/!"), word.size())); };
+	const auto wrongLetters = [](const std::string &a, const std::string &b) {
+		std::vector<size_t> row(b.size() + 1);
+		std::iota(row.begin(), row.end(), 0);
+		for (size_t i = 1; i <= a.size(); ++i) {
+			size_t diagonal = std::exchange(row[0], i);
+			for (size_t j = 1; j <= b.size(); ++j) {
+				const size_t replaced = diagonal + (a[i - 1] == b[j - 1] ? 0 : 1);
+				diagonal = std::exchange(row[j], std::min({ row[j] + 1, row[j - 1] + 1, replaced }));
+			}
+		}
+		return row.back();
+	};
+
+	const auto wanted = bare(typed);
+	std::vector<std::string> containing;
+	std::vector<std::string> mistyped;
+	for (const auto &word : words) {
+		if (wanted.size() >= 2 && bare(word).find(wanted) != std::string::npos) {
+			containing.emplace_back(word);
+		} else if (wanted.size() >= 4 && wrongLetters(wanted, bare(word)) <= 2) {
+			mistyped.emplace_back(word);
+		}
+	}
+	return containing.empty() ? mistyped : containing;
+}
+
+const ServerConsole::HelpEntry* ServerConsole::findHelp(const std::string &word) const {
+	for (const auto &group : m_help) {
+		if (const auto it = std::ranges::find(group.entries, word, &HelpEntry::word); it != group.entries.end()) {
+			return &*it;
+		}
+	}
+	const auto own = std::ranges::find(OWN_COMMANDS, word, &HelpEntry::word);
+	return own != OWN_COMMANDS.end() ? &*own : nullptr;
+}
+
+// "/kick <player> - logs the player out", and what of it needs a character in the game.
+std::string ServerConsole::usage(const std::string &word) const {
+	const auto* entry = findHelp(word);
+	const auto line = entry ? describe(*entry) : word;
+	if (std::ranges::contains(OWN_COMMANDS, word, &HelpEntry::word)) {
+		return line;
+	}
+	const auto it = m_commands.find(word);
+	if (it == m_commands.end()) {
+		return line + " (only in the game)";
+	}
+
+	const auto &[minArguments, byFirstArgument] = it->second;
+	if (byFirstArgument.empty()) {
+		if (minArguments == Command::NEVER) {
+			return line + " (only in the game)";
+		}
+		return minArguments > 0 && (!entry || entry->neededArguments() < minArguments) ? fmt::format("{} (here with at least {} argument{})", line, minArguments, minArguments == 1 ? "" : "s") : line;
+	}
+
+	const auto others = byFirstArgument.find("*");
+	const bool onlyListed = others != byFirstArgument.end() && others->second == Command::NEVER;
+	std::vector<std::string> listed;
+	for (const auto &[argument, needed] : byFirstArgument) {
+		if (argument != "*" && (needed != Command::NEVER) == onlyListed) {
+			listed.emplace_back(argument);
+		}
+	}
+	std::ranges::sort(listed);
+	if (listed.empty()) {
+		return line;
+	}
+	if (listed.size() > 10) {
+		return line + " (some of it only in the game)";
+	}
+	return fmt::format("{} ({}: {})", line, onlyListed ? "here only" : "only in the game", fmt::join(listed, ", "));
+}
+
+void ServerConsole::printUnknown(const std::string &typed) const {
+	std::vector<std::string> words;
+	for (const auto &group : m_help) {
+		std::ranges::transform(group.entries, std::back_inserter(words), &HelpEntry::word);
+	}
+	std::ranges::transform(OWN_COMMANDS, std::back_inserter(words), &HelpEntry::word);
+	const auto similar = similarWords(typed, words);
+	print(fmt::format("There is no command \"{}\". \"help\" lists them.{}", typed, similar.empty() ? "" : " Similar:"));
+	for (const auto &word : similar) {
+		print("  " + usage(word));
+	}
 }
 
 void ServerConsole::runTalkAction(const std::string &line) {
@@ -327,7 +460,7 @@ void ServerConsole::runTalkAction(const std::string &line) {
 		}
 	}
 	if (!talkAction) {
-		print(fmt::format("There is no command \"{}\". \"help\" lists them.", typed));
+		printUnknown(typed);
 		return;
 	}
 
@@ -339,8 +472,13 @@ void ServerConsole::runTalkAction(const std::string &line) {
 	}
 	auto param = line.substr(typed.size());
 	trimString(param);
+	if (const auto* entry = findHelp(word); entry && countArguments(param) < entry->neededArguments()) {
+		print("Usage: " + usage(word));
+		return;
+	}
 	if (!it->second.works(param)) {
 		print(fmt::format("{} needs a character in the game.", param.empty() ? word : word + " " + param));
+		print("Usage: " + usage(word));
 		return;
 	}
 
@@ -352,39 +490,71 @@ void ServerConsole::runTalkAction(const std::string &line) {
 	}
 }
 
-void ServerConsole::help(const std::string &word) const {
-	if (!word.empty()) {
+void ServerConsole::help(const std::vector<std::string> &args) {
+	if (!args.empty()) {
+		const auto typed = asLowerCaseString(args.front());
 		for (const std::string prefix : { "", "/", "!" }) {
-			if (const auto talkAction = findTalkAction(prefix + word)) {
-				const auto it = m_commands.find(prefix + word);
-				const auto &description = talkAction->getDescription();
-				print(fmt::format("{}{}{}", prefix + word, description.empty() ? "" : ": " + description, it == m_commands.end() || it->second.minArguments == Command::NEVER ? " (needs a character in the game)" : ""));
-				return;
+			const auto word = prefix + typed;
+			const auto talkAction = findTalkAction(word);
+			if (!talkAction && !std::ranges::contains(OWN_COMMANDS, word, &HelpEntry::word)) {
+				continue;
 			}
+			const bool described = findHelp(word) || talkAction->getDescription().empty();
+			print(usage(word) + (described ? "" : ": " + talkAction->getDescription()));
+			if (word == "/cavebot") { // has a help of its own
+				runTalkAction(fmt::format("/cavebot help {}", fmt::join(args.begin() + 1, args.end(), " ")));
+			}
+			return;
 		}
-		print(fmt::format("There is no command \"{}\".", word));
+		printUnknown(typed);
 		return;
 	}
 
-	std::vector<std::string> words;
-	for (const auto &[command, rule] : m_commands) {
-		if (rule.minArguments != Command::NEVER && findTalkAction(command)) {
-			words.emplace_back(command);
+	print("In this window:");
+	for (const auto &entry : OWN_COMMANDS) {
+		print("  " + describe(entry));
+	}
+	print("GM commands, with or without the slash. What is in [] can be left out.");
+
+	std::vector<std::string> inGame;
+	phmap::flat_hash_set<std::string> shown;
+	for (const auto &group : m_help) {
+		std::vector<std::string> lines;
+		for (const auto &entry : group.entries) {
+			const auto it = m_commands.find(entry.word);
+			if (!findTalkAction(entry.word)) {
+				continue;
+			}
+			shown.emplace(entry.word);
+			if (it == m_commands.end() || (it->second.minArguments == Command::NEVER && it->second.byFirstArgument.empty())) {
+				inGame.emplace_back(entry.word);
+			} else {
+				lines.emplace_back("  " + usage(entry.word));
+			}
+		}
+		if (!lines.empty()) {
+			print(group.title + ":");
+			std::ranges::for_each(lines, print);
 		}
 	}
-	std::ranges::sort(words);
-	print("help [command], online, shutdown [minutes|cancel], log bots [trace|debug|info|warning|error|off]");
-	print("GM commands, with or without the slash:");
-	std::string row;
-	for (const auto &command : words) {
-		if (row.size() + command.size() > 100) {
-			print(row);
-			row.clear();
+
+	std::vector<std::string> players;
+	for (const auto &[words, talkAction] : g_talkActions().getTalkActionsMap()) {
+		for (auto word : explodeString(words, ",")) {
+			trimString(word);
+			if (!shown.contains(word)) {
+				players.emplace_back(word);
+			}
 		}
-		row += (row.empty() ? "  " : " ") + command;
 	}
-	print(row);
-	print("The others need a character in the game.");
+	if (!inGame.empty()) {
+		print("Only in the game, because they need a character (\"help <command>\" explains them):");
+		printWords(std::move(inGame));
+	}
+	if (!players.empty()) {
+		print("Only in the game, for all players:");
+		printWords(std::move(players));
+	}
 }
 
 void ServerConsole::online() const {
@@ -403,7 +573,7 @@ void ServerConsole::online() const {
 
 void ServerConsole::log(const std::vector<std::string> &args) const {
 	if (args.empty() || asLowerCaseString(args.front()) != "bots") {
-		print("log bots [trace|debug|info|warning|error|off]");
+		print("Usage: " + usage("log"));
 		return;
 	}
 	if (args.size() > 1 && !botlog::setLevel(args[1])) {
@@ -429,7 +599,7 @@ void ServerConsole::shutdown(const std::vector<std::string> &args) {
 	uint32_t minutes = 0;
 	const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), minutes);
 	if (error != std::errc() || end != argument.data() + argument.size() || minutes > 24 * 60) {
-		print("shutdown [minutes|cancel], at most 1440 minutes");
+		print("Usage: " + usage("shutdown") + ", at most in 1440 minutes");
 		return;
 	}
 	if (planned) {

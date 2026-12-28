@@ -153,6 +153,7 @@ void GameFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Game", "botInParty", GameFunctions::luaGameBotInParty);
 	Lua::registerMethod(L, "Game", "botIsActive", GameFunctions::luaGameBotIsActive);
 	Lua::registerMethod(L, "Game", "setConsoleCommands", GameFunctions::luaGameSetConsoleCommands);
+	Lua::registerMethod(L, "Game", "setConsoleHelp", GameFunctions::luaGameSetConsoleHelp);
 	Lua::registerMethod(L, "Game", "botSaveStates", GameFunctions::luaGameBotSaveStates);
 	Lua::registerMethod(L, "Game", "botRestoreStates", GameFunctions::luaGameBotRestoreStates);
 	Lua::registerMethod(L, "Game", "getOnlineBotGuids", GameFunctions::luaGameGetOnlineBotGuids);
@@ -2178,5 +2179,34 @@ int GameFunctions::luaGameSetConsoleCommands(lua_State* L) {
 		lua_pop(L, 1);
 	}
 	g_serverConsole().setCommands(std::move(commands));
+	return 0;
+}
+
+int GameFunctions::luaGameSetConsoleHelp(lua_State* L) {
+	// Game.setConsoleHelp(groups): see data/scripts/lib/console_help.lua
+	luaL_checktype(L, 1, LUA_TTABLE);
+	const auto text = [L](int index) {
+		lua_rawgeti(L, -1, index);
+		auto value = Lua::getString(L, -1);
+		lua_pop(L, 1);
+		return value;
+	};
+	ServerConsole::Help groups;
+	for (int i = 1; lua_rawgeti(L, 1, i), lua_istable(L, -1); ++i) {
+		groups.push_back({ text(1), {} });
+		lua_rawgeti(L, -1, 2);
+		for (int j = 1; lua_istable(L, -1); ++j) {
+			lua_rawgeti(L, -1, j);
+			if (!lua_istable(L, -1)) {
+				lua_pop(L, 1);
+				break;
+			}
+			groups.back().entries.push_back({ text(1), text(2), text(3) });
+			lua_pop(L, 1);
+		}
+		lua_pop(L, 2);
+	}
+	lua_pop(L, 1);
+	g_serverConsole().setHelp(std::move(groups));
 	return 0;
 }
