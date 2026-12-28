@@ -1917,10 +1917,14 @@ bool BotEngine::humanPartyPvpBlocked(BotState& bot, const std::shared_ptr<Creatu
 	if (!self) return false;
 	const auto party = self->getParty();
 	const auto leader = party ? party->getLeader() : nullptr;
-	// Defence is allowed: the target is attacking this bot, the leader or a partner.
+	// Defence is allowed: the target is attacking this bot, the leader or a partner. On a starter island only
+	// this bot, or it would open a skull on somebody who defends himself against its leader.
 	if (const auto at = tp->getAttackedCreature()) {
-		if (at == self || (leader && at == leader)) return false;
-		if (const auto ap = at->getPlayer(); ap && self->isPartner(ap)) return false;
+		if (at == self) return false;
+		if (!botresident::onStarterIsland(bot.currentPos) && !botresident::onStarterIsland(tp->getPosition())) {
+			if (leader && at == leader) return false;
+			if (const auto ap = at->getPlayer(); ap && self->isPartner(ap)) return false;
+		}
 	}
 	if (bot.attackerId != 0 && bot.attackerId == tp->getID()) return false;
 	const int64_t now = OTSYS_TIME();

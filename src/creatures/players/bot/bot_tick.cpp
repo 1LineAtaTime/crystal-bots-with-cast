@@ -6349,6 +6349,7 @@ void BotEngine::tick() {
 			} else if (!bot.aiPaused || dyingBots_.contains(bot.guid)) {
 				const bool fights = isFighting(bot);
 				if (fights && bot.tickCounter % TICK_FREQ_HEAL == 0) {
+					maybeNeedPotion(bot);
 					doHealing(bot);
 				}
 				if (const auto r = residents_.find(bot.guid); (r != residents_.end() && !r->second.path.empty()) || bot.tickCounter % (fights ? TICK_FREQ_COMBAT : 5) == 0) {

@@ -2942,7 +2942,7 @@ woken, moved or changed, and no `Player` object is used. Bots that are awake at 
 
 "Rookstayers": a few low-level characters around the NPCs of Rookgaard, Dawnport and Newhaven. They stand near the
 NPCs and in the streets, walk from one to the other and greet an NPC now and then. They never hunt, trade, join a party,
-a guild or an event, never fight back and never leave their island. Engine side: `bot_resident.cpp`, rules without game
+a guild or an event, never start a fight and never leave their island. Engine side: `bot_resident.cpp`, rules without game
 headers in `bot_residentcore.hpp`; rows and loading: `bot_residents.lua`.
 
 **How many.** `botRookstayersPct` (**2**) percent of the loaded bots *per island*, 1 to 20 each, on top of
@@ -2979,7 +2979,7 @@ closest tile out of sight; without such a tile it stays asleep. While a player i
 back slowly. After a death it is back on its island after a second. No death bag.
 
 **Attacked by a player.** It decides like every other bot (fight, flee or ignore), with the same code: `doSelfDefense`,
-`doCombat`, `doFleeing`, `doHealing`, spells, hit-back limits, no skull for defending itself. `residentFight` calls them and keeps
+`doCombat`, `doFleeing`, `doHealing`, spells, potions (with a vocation), hit-back limits, no skull for defending itself. `residentFight` calls them and keeps
 three things its own: the steps (`residentFightMove`: checked tiles only, at most 5 from where the fight began, never onto stairs or
 another floor), the flight (`residentFlee`: the closest protection zone of its area, else away from him inside the area; no route to
 the depot) and the end (5 s without the attacker in sight, or whatever ends the fight of another bot). Then it goes on with its day: no
@@ -2991,7 +2991,8 @@ covers all places on Dawnport and the village of Newhaven. What is left is Rookg
 
 **No bot starts a fight there.** `starterIslandPeace` (a fixed box per island, `botresident::onStarterIsland`) is asked by random
 PK, vigilante, gang raid (scout, victim, first strike), the return to an old PK victim, guild assist and the `pk` / `pvpvigilante`
-/ `gangtest` commands. Bots in a player's party never start one anywhere (`humanPartyPvpBlocked`). An area spell never hurts a
+/ `gangtest` commands. Bots in a player's party never start one anywhere (`humanPartyPvpBlocked`); here they do not help
+the leader or a partner against a player either, each fights only who attacks it. An area spell never hurts a
 bystander: the server's expert PvP rule spares him, and where it would not, the spell is not cast (`aoeClipsBystander`). Log: `[PVP_SKIP] reason=starter_island site=...`.
 
 **What is refused.** Party and guild invites, trades, orders by PM or party chat, and every per-bot `/cavebot` command except

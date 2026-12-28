@@ -47,7 +47,7 @@ namespace {
 	constexpr int64_t FOE_LOOK_MS = 1000; // like an idle bot
 	constexpr int64_t FOE_GONE_MS = 5000;
 	constexpr int64_t POPULATION_EVERY_MS = 5000; // once everybody who should be is online
-	constexpr int32_t LOGINS_PER_PASS = 10;
+	constexpr int32_t LOGINS_PER_PASS = 4; // and island
 	const Position STAGING { 31970, 32283, 7 }; // where bots without a place are kept (bot_manager.lua)
 
 	Cell cellOf(const Position& p) {
@@ -1019,8 +1019,8 @@ bool BotEngine::tickResidentPopulation() {
 	const bool timeOfDay = g_configManager().getBoolean(BOT_POPULATION_TIME_OF_DAY);
 	const int32_t hourPct = timeOfDay ? botPopulationTarget(countTotalBots()).pct : 100;
 	refreshAnchorsIfStale(1000);
-	int32_t logins = 0;
 	for (const Island island : botresident::ALL_ISLANDS) {
+		int32_t logins = 0;
 		std::vector<std::pair<int32_t, uint32_t>> ranks;
 		for (const auto& [guid, r] : residents_) {
 			if (r.island == island && r.rank > 0) {
@@ -1034,9 +1034,8 @@ bool BotEngine::tickResidentPopulation() {
 			BotState& bot = bots_[guidToIndex_.at(guid)];
 			if (i < target) {
 				pending |= !bot.active;
-				if (!bot.active && logins < LOGINS_PER_PASS && !dyingBots_.contains(guid)) {
-					logins++;
-					activateBot(guid);
+				if (!bot.active && logins < LOGINS_PER_PASS && !dyingBots_.contains(guid) && activateBot(guid)) {
+					logins++; // one that cannot log in takes no place from the others
 				}
 				continue;
 			}
@@ -1250,6 +1249,9 @@ std::string BotEngine::residentCommand(const std::string& args) {
 	const std::string rest = space == std::string::npos ? std::string() : args.substr(space + 1);
 	// From bot_residents.lua, before it loads the first one: whose characters are residents.
 	if (sub == "account") {
+		if (!residents_.empty()) {
+			return "they are here already, on their spots: the files are read at the start and after a reload";
+		}
 		residentAccountId_ = static_cast<uint32_t>(std::max(0, std::atoi(rest.c_str())));
 		if (residentAccountId_ == 0) {
 			return "usage: resident account <id>";

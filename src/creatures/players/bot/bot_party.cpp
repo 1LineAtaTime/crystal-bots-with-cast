@@ -1417,7 +1417,11 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	// rune refused - a knight would flail uselessly. Flip it to match the current target,
 	// exactly as the gang / vigilante / random-PK paths already do before they engage.
 	// exitPartyMode restores the pre-party value from s_partyPrevSecureMode.
-	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature>& tgt) {
+	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature>& wanted) {
+		// On a starter island a player it may not fight stays off limits for its weapon too, not only for its
+		// spells (castSpell) and from the next tick on ("party_target" below).
+		const bool offLimits = botresident::onStarterIsland(bot.currentPos) && humanPartyPvpBlocked(bot, wanted, "party_mirror");
+		const auto tgt = offLimits ? nullptr : wanted;
 		if (botcompat::expertPvpOn()) {
 			botcompat::preparePvp(player, tgt, botpvp::Intent::Defence);
 			return;
