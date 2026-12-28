@@ -1559,7 +1559,9 @@ floor-change flags give the direction; a teleport, or a tile that goes both ways
   and waited out the 30 s timeout next to the stair (also hunt 17, Svargrond).
 - *A route that ends with a `node` on a stair* takes it only when the bot goes on that way
   (`WaypointFollowConfig::continuesAt`; a hunt's travel_to passes the patrol's first waypoint). Without a
-  continuation it stops beside the stair. A last `stand` is stepped onto as before.
+  continuation it stops beside the stair. A last `stand` is stepped onto as before. Either one is done as soon
+  as the bot stands on the floor it goes on (cast line `Z-REDIRECT ... already at destination`), however it
+  got there; the patrol entry takes over from that spot.
 
 An offline scan of all routes found about 900 waypoint/floor
 pairs whose same-x,y stair leads away.

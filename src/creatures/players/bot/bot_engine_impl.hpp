@@ -9914,6 +9914,7 @@ private:
 		bool cyclicRoute = false;
 		// Where the bot goes on after the route's LAST waypoint (travel_to: the patrol's first one).
 		// Decides whether a last NODE on a stair is stepped onto; null = not known, it is walked up to.
+		// A last waypoint on a stair (NODE or STAND) is done once the bot stands on this position's floor.
 		const Position* continuesAt = nullptr;
 	};
 	// #228: an authored route's waypoint the walker cannot reach. Called on a failed search: resume at the
