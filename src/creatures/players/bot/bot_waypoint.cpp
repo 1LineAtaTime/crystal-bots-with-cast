@@ -1710,15 +1710,19 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 				//       (wp.x,wp.y,wp.z±1); the landing tile has no FC flag. Grace-FC arrival
 				//       missed it because lastPos was 2+ tiles back (multi-step walk in one tick).
 				// In both cases the transition is done — advance directly.
+				// The last waypoint's "next" is where the bot goes on. Two steps in one tick at the end of
+				// 2078's travel_to (z4 -> z3) hid the arrival, and the redirect took the stair down and up again.
 				size_t nextIdx = waypointIdx + 1;
-				if (nextIdx < waypoints.size() && waypoints[nextIdx].pos.z == bot.currentPos.z) {
+				const Position* nextPos = nextIdx < waypoints.size() ? &waypoints[nextIdx].pos
+					: (config.cyclicRoute ? nullptr : config.continuesAt);
+				if (nextPos && nextPos->z == bot.currentPos.z) {
 					if (!player->listWalkDir.empty()) {
 						player->listWalkDir.clear();
 						player->stopEventWalk();
 					}
 					castLog(bot, fmt::format("{}: Z-REDIRECT wp {}/{}: bot already at destination z={} (next wp z={} matches), advancing",
 						config.logPrefix, waypointIdx + 1, waypoints.size(),
-						bot.currentPos.z, waypoints[nextIdx].pos.z));
+						bot.currentPos.z, nextPos->z));
 					wpRankFollow(bot, config.logPrefix, waypoints, waypointIdx, WpRankEv::PASS); // #6
 					waypointIdx++;
 					skipCount = 0;
