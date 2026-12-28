@@ -5912,6 +5912,7 @@ inline constexpr uint8_t OSC_P2_RETURNS = 4;  // A B A B A B   = 3 periods
 inline constexpr uint8_t OSC_P3_RETURNS = 6;  // A B C A B C A B C = 3 periods
 inline constexpr int64_t OSC_GAP_MS = 10000;  // no tile change for this long -> new episode
 inline constexpr uint8_t OSC_SKIP_REPEATS = 3;         // Same two tiles, same waypoint -> skip the waypoint
+inline constexpr int64_t OSC_SKIP_MIN_MS = 20000;      // but not before the re-plan had this long to work
 inline constexpr int64_t OSC_SKIP_WINDOW_MS = 600000;  // all of them within this time
 struct OscStats {
 	uint32_t moves = 0, detect = 0, p2 = 0, p3 = 0, fc = 0, excluded = 0, skip = 0;

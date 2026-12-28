@@ -2267,6 +2267,9 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			// point, so 9 searches answer one question 9 times. Keep the ranked lane tile and the centre.
 			const int tries = dist > CHUNK_DIST + 1 ? std::min(count, 2) : count;
 			for (int i = 0; i < tries; i++) {
+				if (fcWalkTo && candidates[i] == wp) {
+					continue; // Walked up to, never onto -- goTo(.., 0) would step on the stair
+				}
 				auto candidateTile = g_game().map.getTile(candidates[i]);
 				if (candidateTile && !candidateTile->hasFlag(TILESTATE_BLOCKPATH)) {
 					if (goTo(bot, candidates[i], 0)) {

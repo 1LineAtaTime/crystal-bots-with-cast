@@ -729,7 +729,8 @@ void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>
 	const int period = o.osc2 >= OSC_P2_RETURNS ? 2 : (o.osc3 >= OSC_P3_RETURNS ? 3 : 0);
 	if (period == 0) return;
 	// Dropping the walk does not help when the ROUTE sends the bot back (hunt 2078: 25 detections in
-	// 27 minutes on wp 1). The third detection of the same two tiles at the same waypoint skips the waypoint.
+	// 27 minutes on wp 1). The third detection of the same two tiles at the same waypoint, 20 s after
+	// the first at the earliest, skips the waypoint.
 	if (period == 2 && oscillationSkipWaypoint(bot, player, o, idx)) return;
 	if (o.fired) {
 		o.osc2 = o.osc3 = 0; // counted above, logged once per episode
@@ -793,19 +794,23 @@ bool BotEngine::oscillationSkipWaypoint(BotState& bot, const std::shared_ptr<Pla
 		o.pairRepeats = 0;
 		o.pairSinceMs = now;
 	}
-	if (++o.pairRepeats < OSC_SKIP_REPEATS) return false;
+	if (o.pairRepeats < 250) o.pairRepeats++;
+	if (o.pairRepeats < OSC_SKIP_REPEATS || now - o.pairSinceMs < OSC_SKIP_MIN_MS) return false;
 	const Position pa = oscUnpack(a), pb = oscUnpack(b);
 	botlog::debug("[OSC] skip guid={} name='{}' x{} in {}s tiles=({},{},{}) ({},{},{}) hunt={} phase={} {} {} -> {}",
 		bot.guid, bot.name, o.pairRepeats, (now - o.pairSinceMs) / 1000, pa.x, pa.y, pa.z, pb.x, pb.y, pb.z,
 		bot.huntScriptId, huntPhaseName(bot.huntPhase), route ? "route" : "wp", idx, idx + 1);
 	castLogError(bot, fmt::format("OSC: same two tiles {} times at waypoint {}, skipping it", o.pairRepeats, idx + 1));
 	s_osc60s.skip++;
+	wpRankCursor(bot, WpRankEv::SKIP); // #6
 	if (player && !player->listWalkDir.empty()) {
 		player->listWalkDir.clear();
 		player->stopEventWalk();
 	}
 	if (bot.fcState != FloorChangeState::NONE) resetFloorChange(bot);
 	(route ? bot.cityRouteIdx : bot.huntWaypointIdx)++; // like every skip in followWaypoints; past the end = route done
+	if (hunt) bot.huntWaypointSkipCount = 0;
+	bot.pathFailCount = 0;
 	o = OscTrack {};
 	return true;
 }

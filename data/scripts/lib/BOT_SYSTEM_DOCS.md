@@ -886,7 +886,8 @@ Runs only when the tile changed. `[OSC] 60s moves= excluded= detect= skip=` coun
 `detect` under 1 per 1000 `moves`.
 **Repeat = skip.** Dropping the walk does not help when the route itself sends the bot back (hunt
 2078: 25 detections in 27 minutes at patrol wp 1). The third period-2 detection of the same two tiles at
-the same waypoint (same script, phase and route/script cursor) within 10 minutes skips that waypoint:
+the same waypoint (same script, phase and route/script cursor) within 10 minutes, and at least 20 s after
+the first one, skips that waypoint (a SKIP in `[WP_RANK]` too):
 `[OSC] skip ... x3 in Ns ... wp i -> i+1`, `skip=` in the counter line. A skip is a symptom: look at the
 waypoint, do not raise the limit.
 
