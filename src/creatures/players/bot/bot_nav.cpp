@@ -1408,6 +1408,7 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		cfg.trackMovementProgress = true;
 		cfg.zChangeGraceMs = 500;
 		cfg.wideSearchOnFail = true; // planner leg: escalate a failed waypoint walk once
+		cfg.stepOntoTeleports = false;
 		const size_t zLegSize = leg.wps.size();
 		const size_t zLegIdxBefore = leg.idx;
 		auto res = followWaypoints(bot, leg.wps, leg.idx, leg.skipCount, cfg);
@@ -1653,7 +1654,9 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 		case botnav::ZPortalKind::ROPE_SPOT:   wt = WaypointType::ROPE; break;
 		case botnav::ZPortalKind::HOLE:        wt = WaypointType::HOLE; break;
 		case botnav::ZPortalKind::STAIRS:      wt = WaypointType::STAIRS_UP; break;
-		case botnav::ZPortalKind::TELEPORT:    wt = WaypointType::TELEPORT; break;
+		// Walked up to; the floor-change code then steps onto it. A TELEPORT waypoint is a jump to the
+		// given place, from any distance.
+		case botnav::ZPortalKind::TELEPORT:    wt = WaypointType::NODE; break;
 		case botnav::ZPortalKind::SEWER:
 			wt = WaypointType::USE_WITH;
 			extra = fmt::format("tile_item:{}", SEWER_ITEM_ID);
@@ -1672,7 +1675,7 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 		default: wt = WaypointType::STAND; break;
 	}
 	Waypoint terminal(hop.pos, wt, itemId, extra);
-	terminal.isWalkOnFc = isWalkOnFcTile(hop.pos);
+	terminal.isWalkOnFc = hop.kind != botnav::ZPortalKind::TELEPORT && isWalkOnFcTile(hop.pos);
 	plan.wps.push_back(terminal);
 
 	castLog(bot, fmt::format("ZLEG: built leg to {} ({},{},{}) — {} door(s)",

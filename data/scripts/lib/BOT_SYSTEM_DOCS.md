@@ -3939,6 +3939,10 @@ See `config.lua.dist` for inline comments and defaults on every key.
   fight=Ns credited_total=Ns cap=Ns episodes= phase_age=Ns` per fight; the timeout line reads
   `Phase timeout (300s, +Ns combat credit)` plus `[LEAVING_COMBAT] ... timeout`. TRAVEL_TO is
   unchanged.
+- **Planner legs to a map teleport:** the leg (`ZLEG`) is walked up to the teleport and the floor-change code steps
+  onto it (`FC_STEP`, then `PLANNED HOP OK`). It used to end in a TELEPORT waypoint, which is a jump from any distance, and a
+  teleport that stays on its floor (the force field at 32965,32596,7 into the Forbidden Lands) counted as failed because the
+  floor had not changed: three tries, then blacklisted. `cameOutOfTeleport` now recognises the landing.
 - **Planner-leg chunks along the walk-step field:** a planner leg (`PLEG`, both `ZLEG`s)
   keeps a walk-step field rooted at its current waypoint for its stuck clock. When goTo has to
   chunk a walk toward that waypoint, it aims the chunk 12 steps down the field (a tile on a

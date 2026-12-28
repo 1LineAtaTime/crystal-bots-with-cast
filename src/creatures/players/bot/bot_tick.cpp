@@ -6878,6 +6878,14 @@ void BotEngine::processBot(BotState& bot) {
 				}
 			}
 
+			// Out of the map teleport that the floor-change code just stepped onto. That code judges the hop
+			// later on this tick, and the route that needed it goes on from here.
+			if (!expectedRouteTP && bot.fcState != FloorChangeState::NONE) {
+				const auto planned = s_plannedFc.find(bot.guid);
+				expectedRouteTP = planned != s_plannedFc.end() && planned->second.portal.kind == botnav::ZPortalKind::TELEPORT
+					&& bot.currentPos.z == planned->second.portal.landing.z && isAtPosition(bot.currentPos, planned->second.portal.landing, 1);
+			}
+
 			// BOT_TELEPORT_TILE_SAFETY Phase 2a + shrine bridge. This is the one place per bot
 			// per tick where a real position jump is already detected and classified, so both
 			// repairs ride it for free:
@@ -8618,6 +8626,18 @@ bool BotEngine::fcGiveUpOnPlannedTrans(BotState& bot, const ZTransition& trans, 
 	return true;
 }
 
+// True once the bot has come out of a teleport that stays on its floor, such as the force field in the
+// palisade of the Forbidden Lands: it stands at the landing, and nearer to it than to the teleport.
+static bool cameOutOfTeleport(const Position& at, const botnav::ZPortal& portal) {
+	if (portal.kind != botnav::ZPortalKind::TELEPORT || portal.landing.z != portal.pos.z || at.z != portal.pos.z) {
+		return false;
+	}
+	const auto distance = [&at](const Position& to) {
+		return std::max(std::abs(static_cast<int32_t>(at.x) - static_cast<int32_t>(to.x)), std::abs(static_cast<int32_t>(at.y) - static_cast<int32_t>(to.y)));
+	};
+	return distance(portal.landing) <= 1 && distance(portal.landing) < distance(portal.pos);
+}
+
 void BotEngine::resetFloorChange(BotState& bot) {
 	bot.fcState = FloorChangeState::NONE;
 	bot.fcTransitions.clear();
@@ -9544,7 +9564,8 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					// arrival test requires currentPos.z to already differ, so calling it again
 					// here would never match and we would fall through to the legacy scan on the
 					// wrong floor. VERIFYING is the only place success is judged.
-					if (bot.currentPos.z != hop.pos.z) {
+					if (bot.currentPos.z != hop.pos.z || cameOutOfTeleport(bot.currentPos, hop)) {
+						bot.fcPreZ = hop.pos.z;
 						// The leg is done: close it AND its clocks (#118). Erasing only the leg
 						// left s_routeWpTimer/s_routeProgress behind, and the next route at the
 						// same waypoint index inherited them as an instant "stuck" skip.
@@ -9598,6 +9619,10 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					// one search per bot per 15 s after a miss (2 s after a hit) and at most 2 per
 					// tick across all bots, the rest deferred. Live cost: "[WIDE] 60s".
 					cfg.wideSearchOnFail = true;
+					cfg.stepOntoTeleports = false;
+					// A leg to a teleport ends next to it, and the step onto it is still to come.
+					const bool stepNext = hop.kind == botnav::ZPortalKind::TELEPORT && bot.fcTransIdx < bot.fcTransitions.size()
+						&& bot.fcTransitions[bot.fcTransIdx].pos == hop.pos;
 					auto res = followWaypoints(bot, leg.wps, leg.idx, leg.skipCount, cfg);
 					if (leg.idx >= leg.wps.size()
 					    && (leg.wps.empty() || !res.lastReachedIndex || *res.lastReachedIndex != leg.wps.size() - 1)) {
@@ -9643,7 +9668,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 						s_zLegPlan.erase(bot.guid);
 						s_routeWpTimer.erase(bot.guid); // leg closed with its clocks (#118)
 						s_routeProgress.erase(bot.guid);
-						bot.fcState = FloorChangeState::VERIFYING;
+						bot.fcState = stepNext ? FloorChangeState::STEPPING_ON : FloorChangeState::VERIFYING;
 					}
 					return;
 				}
@@ -9935,7 +9960,11 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			// Update position
 			bot.currentPos = player->getPosition();
 
-			if (bot.currentPos.z != bot.fcPreZ) {
+			const auto plannedHop = s_plannedFc.find(bot.guid);
+			const bool sameFloorTeleport = plannedHop != s_plannedFc.end() && bot.fcTransIdx < bot.fcTransitions.size()
+				&& bot.fcTransitions[bot.fcTransIdx].pos == plannedHop->second.portal.pos
+				&& cameOutOfTeleport(bot.currentPos, plannedHop->second.portal);
+			if (bot.currentPos.z != bot.fcPreZ || sameFloorTeleport) {
 				// #230: a z change far from the stair being stepped is a RELOCATION (boat, death respawn,
 				// party regroup teleport, rescue) that landed while this FC was still in flight -- not the
 				// bot taking a wrong stair. Soak 2026-11-24: all 11 [FC_UNPLANNED] were this, 40-1573 tiles

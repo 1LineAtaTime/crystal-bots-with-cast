@@ -2073,8 +2073,8 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 		// same-floor jump (1281 travel_from wp 27: 8 tiles) is below the tick's posDiff>10 jump detector,
 		// and walk-on arrival needs a z change. [WP_TELEPORT_STEP] per step.
 		{
-			const bool tpStepRow = waypoint.type == WaypointType::NODE
-				|| (waypoint.type == WaypointType::STAND && config.enableTeleportStand);
+			const bool tpStepRow = config.stepOntoTeleports
+				&& (waypoint.type == WaypointType::NODE || (waypoint.type == WaypointType::STAND && config.enableTeleportStand));
 			const auto tpTile = tpStepRow ? g_game().map.getTile(wp) : nullptr;
 			if (tpTile && tpTile->hasFlag(TILESTATE_TELEPORT) && wp.z == bot.currentPos.z) {
 				if (dist <= 1) {

@@ -9898,6 +9898,9 @@ private:
 		bool trackMovementProgress = false;
 		bool enableLookaheadSkip = false;
 		bool enableTeleportStand = false;
+		// False on planner legs (both ZLEGs). They end next to a teleport, and the floor-change code steps
+		// onto it: the step in followWaypoints resets the floor change, which would free the very leg it follows.
+		bool stepOntoTeleports = true;
 		int32_t zChangeGraceMs = 500;
 		std::string logPrefix = "WP";
 		// Planner legs (PLEG, both ZLEGs). When a waypoint's ordinary chunked walk fails, escalate to the
