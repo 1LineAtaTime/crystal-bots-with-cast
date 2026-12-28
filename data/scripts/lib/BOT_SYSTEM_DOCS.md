@@ -2163,7 +2163,11 @@ travel_to,npc_travel,33176,31764,6,,npc=Captain Seahorse;say=cormaya;to=33288:31
   that ends on a ride as ending at `to`.
 
 Hunts using it: **31** (Edron boat to Cormaya, the steamship Cormaya <-> Farmine both ways, the boat
-Cormaya -> Edron back) and **62** (Captain Haba Svargrond <-> the open sea).
+Cormaya -> Edron back), **62** (Captain Haba Svargrond <-> the open sea), **1500** (Old Adall and Lorek from Port Hope to the Darama pass, The Blind Prophet
+into the Forbidden Lands).
+
+**One travel_to = one way.** Hunts 1500 and 1221 had two ways one after the other in their travel_to, so the bot
+walked almost to the end, jumped back to town and walked again.
 
 **Town travel keywords.** Town travel used to ask the captain for the destination town's NAME,
 which most captains do not serve (round 9: 28 of 33 `npcMoved=0`; Rathleton is `oramond` to every

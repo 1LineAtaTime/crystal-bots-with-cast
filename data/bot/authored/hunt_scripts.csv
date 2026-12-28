@@ -230,7 +230,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 1441,Darashia Minotaurs,13,20,75,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Minotaurs (EK).xbst,Darashia,,3
 1459,Darashia Wyrms,13,175,350,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Darashia Wyrms (RP).xbst,Darashia,moneymaker,0
 1464,Edron Bog Raiders,11,80,240,12,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Edron Bog Raiders (RP).xbst,Edron,,0
-1500,Forbidden Lands Behemoths,15,180,540,7,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Forbidden Lands Behemoths (RP).xbst,Port Hope,powergamer,0
+1500,Forbidden Lands Behemoths,15,180,540,7,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Forbidden Lands Behemoths (RP).xbst,Port Hope,powergamer,1
 1502,Formorgar Crystal Spiders,16,80,350,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Formorgar Crystal Spiders (EK).xbst,Svargrond,moneymaker,0
 1511,Kha'Zeel Scarab Lair,13,80,240,15,0,3,3,3,1,0,hunt,tibia_bot,waypoints/Kha'zeel Scarab Lair (RP).xbst,Darashia,,0
 1535,North Port Hope,15,25,100,11,0,3,3,3,1,0,hunt,tibia_bot,waypoints/North Port Hope (EK).xbst,Port Hope,,3
