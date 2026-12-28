@@ -1133,6 +1133,9 @@ void BotEngine::doHuntTravel(BotState& bot) {
 	{
 		WaypointFollowConfig config;
 		config.logPrefix = "TRAVEL_TO";
+		if (!script->patrolWaypoints.empty()) {
+			config.continuesAt = &script->patrolWaypoints.front().pos;
+		}
 		config.globalTimeoutMs = 0; // handled by HUNT_TRAVEL_MAX_MS above
 		config.perWpStuckMs = 30000;
 		config.zChangeGraceMs = 500;

@@ -882,8 +882,13 @@ tiles 3 times, without reaching a further waypoint/route index, logs `[OSC] dete
 episode (tiles, state, goal) and drops its walk and any floor change in progress, so the walk is
 re-planned (the z-planner's anti-ping-pong memory stays). Fights, kiting, corpse looting,
 fishing, IDLE/DWELLING (roam, house training, shrines, sparring) and PARTY are never counted.
-Runs only when the tile changed. `[OSC] 60s moves= excluded= detect=` counter line; acceptance:
+Runs only when the tile changed. `[OSC] 60s moves= excluded= detect= skip=` counter line; acceptance:
 `detect` under 1 per 1000 `moves`.
+**Repeat = skip.** Dropping the walk does not help when the route itself sends the bot back (hunt
+2078: 25 detections in 27 minutes at patrol wp 1). The third period-2 detection of the same two tiles at
+the same waypoint (same script, phase and route/script cursor) within 10 minutes skips that waypoint:
+`[OSC] skip ... x3 in Ns ... wp i -> i+1`, `skip=` in the counter line. A skip is a symptom: look at the
+waypoint, do not raise the limit.
 
 **Sparring** (`bot_spar.cpp`, `botSpar*`) — two awake bots of a similar level
 (`botSparLevelBandPct`) within 12 sqm of a depot POI form a real party (partners never skull
@@ -1541,6 +1546,22 @@ it as IDLE and could pick a new hunt on top of the old reservation).
 `[DEATH_RESUME] bot= guid= hunt= phase=<before> -> abort|prepare|resupply|keep why=death_loop|
 died_preparing|died_resupplying|respawned_at_temple|party town= died_at=` (live, once per death of a
 hunting bot) and `[DEATH_RESUME] ... side=virtual chill_end -> <state>` (hibernated chill end).
+
+**Stairs and the waypoint's floor.** Three rules of the walker for walk-on stairs/holes (the tile's
+floor-change flags give the direction; a teleport, or a tile that goes both ways, keeps the older rules):
+- *Another floor than the waypoint's:* Z-REDIRECT walks to the floor-change tile with the waypoint's x,y on
+  the bot's own floor only when it leads TOWARDS the waypoint's floor (towers of consecutive stairs: Oramond
+  Glooth Tower, the Edron depot-boat route). If it leads away, the off-floor recovery plans the way:
+  `[Z_REDIRECT_AWAY] ... stair leads up|down -> recovery`, once per waypoint. Before, hunt 2078 (patrol wp 1 =
+  a stair on z3, bot on z4) walked down to z5 and up again for the whole hunt.
+- *A `node` on a stair the route takes* is stepped onto like a `stand`; the 9-tile pick took a neighbour tile
+  and waited out the 30 s timeout next to the stair (also hunt 17, Svargrond).
+- *A route that ends with a `node` on a stair* takes it only when the bot goes on that way
+  (`WaypointFollowConfig::continuesAt`; a hunt's travel_to passes the patrol's first waypoint). Without a
+  continuation it stops beside the stair. A last `stand` is stepped onto as before.
+
+An offline scan of all routes found about 900 waypoint/floor
+pairs whose same-x,y stair leads away.
 
 **PK with a hunt.** A hunting bot can be in PK_ATTACK (a gang raid member, a PK re-engage).
 `exitPK` now resumes the hunt the way `exitCombat` does (state HUNTING, same phase) instead of IDLE with

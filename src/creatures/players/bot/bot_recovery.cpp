@@ -727,7 +727,14 @@ void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>
 	if (o.n < 3) o.n++;
 
 	const int period = o.osc2 >= OSC_P2_RETURNS ? 2 : (o.osc3 >= OSC_P3_RETURNS ? 3 : 0);
-	if (period == 0 || o.fired) return;
+	if (period == 0) return;
+	// Dropping the walk does not help when the ROUTE sends the bot back (hunt 2078: 25 detections in
+	// 27 minutes on wp 1). The third detection of the same two tiles at the same waypoint skips the waypoint.
+	if (period == 2 && oscillationSkipWaypoint(bot, player, o, idx)) return;
+	if (o.fired) {
+		o.osc2 = o.osc3 = 0; // counted above, logged once per episode
+		return;
+	}
 	o.fired = true;
 	s_osc60s.detect++;
 	if (period == 2) {
@@ -770,6 +777,39 @@ void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>
 	o.osc2 = o.osc3 = 0; // `fired` stays set: no repeat until progress or a new episode
 }
 
+bool BotEngine::oscillationSkipWaypoint(BotState& bot, const std::shared_ptr<Player>& player, OscTrack& o, size_t idx) {
+	const bool route = bot.followingCityRoute && !bot.cityRouteWps.empty();
+	const bool hunt = !bot.followingCityRoute && bot.state == BotAIState::HUNTING
+		&& (bot.huntPhase == HuntPhase::TRAVEL_TO || bot.huntPhase == HuntPhase::PATROLLING || bot.huntPhase == HuntPhase::LEAVING);
+	if (!route && !hunt) return false;
+	const int64_t now = OTSYS_TIME();
+	const uint64_t a = std::min(o.ring[0], o.ring[1]), b = std::max(o.ring[0], o.ring[1]);
+	const uint32_t ctx = (static_cast<uint32_t>(bot.huntScriptId) << 4) | (static_cast<uint32_t>(bot.huntPhase) << 1) | (route ? 1u : 0u);
+	if (o.pairA != a || o.pairB != b || o.pairIdx != idx || o.pairCtx != ctx || now - o.pairSinceMs > OSC_SKIP_WINDOW_MS) {
+		o.pairA = a;
+		o.pairB = b;
+		o.pairIdx = idx;
+		o.pairCtx = ctx;
+		o.pairRepeats = 0;
+		o.pairSinceMs = now;
+	}
+	if (++o.pairRepeats < OSC_SKIP_REPEATS) return false;
+	const Position pa = oscUnpack(a), pb = oscUnpack(b);
+	botlog::debug("[OSC] skip guid={} name='{}' x{} in {}s tiles=({},{},{}) ({},{},{}) hunt={} phase={} {} {} -> {}",
+		bot.guid, bot.name, o.pairRepeats, (now - o.pairSinceMs) / 1000, pa.x, pa.y, pa.z, pb.x, pb.y, pb.z,
+		bot.huntScriptId, huntPhaseName(bot.huntPhase), route ? "route" : "wp", idx, idx + 1);
+	castLogError(bot, fmt::format("OSC: same two tiles {} times at waypoint {}, skipping it", o.pairRepeats, idx + 1));
+	s_osc60s.skip++;
+	if (player && !player->listWalkDir.empty()) {
+		player->listWalkDir.clear();
+		player->stopEventWalk();
+	}
+	if (bot.fcState != FloorChangeState::NONE) resetFloorChange(bot);
+	(route ? bot.cityRouteIdx : bot.huntWaypointIdx)++; // like every skip in followWaypoints; past the end = route done
+	o = OscTrack {};
+	return true;
+}
+
 void BotEngine::emitRecoveryStatsIfDue(int64_t nowMs) {
 	if (s_recovery60sLastMs == 0) {
 		s_recovery60sLastMs = nowMs;
@@ -786,8 +826,8 @@ void BotEngine::emitRecoveryStatsIfDue(int64_t nowMs) {
 	// #100 acceptance: detect stays rare (< 1 per 1000 counted moves); a stair flip-flop is caught
 	// within 3 periods (returns=4 for period 2, 6 for period 3 on its detect line).
 	const auto& os = s_osc60s;
-	botlog::debug("[OSC] 60s moves={} excluded={} detect={} p2={} p3={} fc={} tracked={}",
-		os.moves, os.excluded, os.detect, os.p2, os.p3, os.fc, s_osc.size());
+	botlog::debug("[OSC] 60s moves={} excluded={} detect={} p2={} p3={} fc={} skip={} tracked={}",
+		os.moves, os.excluded, os.detect, os.p2, os.p3, os.fc, os.skip, s_osc.size());
 	// #8 acceptance: excluded > 0 only from scripts listing a target some vocation cannot hurt (54 and
 	// 1616 for a melee bot without an elemental weapon); boxed stays ~0 once the filter is in.
 	auto& ih = s_immuneHunt60s;

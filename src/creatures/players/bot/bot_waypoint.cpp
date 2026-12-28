@@ -114,6 +114,7 @@ namespace {
 	// #310 (minor): the Z-REDIRECT demotion to the off-floor recovery runs on every call at its waypoint;
 	// [WP_NAVFAIL] oracle= counts it once per waypoint, like the verdicts it sits beside.
 	std::unordered_map<uint32_t, WpNavFail> s_wpOracleDemoted;
+	std::unordered_map<uint32_t, WpNavFail> s_wpRedirectAway; // [Z_REDIRECT_AWAY] logs once per waypoint
 
 	bool wpNavFailMatches(const WpNavFail& f, const std::vector<Waypoint>& wps, size_t idx, const Position& wp) {
 		return f.list == wps.data() && f.idx == idx && f.wp == wp;
@@ -211,33 +212,52 @@ namespace {
 		return false;
 	}
 
+	// Which way the floor-change tile at `p` leads: -1 up, +1 down, 0 = a teleport, both ways, an
+	// unknown flag or no floor change here (the caller keeps its own rule then).
+	int fcTileDirection(const Position& p) {
+		const auto tile = g_game().map.getTile(p);
+		if (!tile || tile->hasFlag(TILESTATE_TELEPORT) || !tile->hasFlag(TILESTATE_FLOORCHANGE)) {
+			return 0;
+		}
+		const bool down = tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN);
+		const bool up = tile->hasFlag(static_cast<uint32_t>(TILESTATE_FLOORCHANGE) & ~static_cast<uint32_t>(TILESTATE_FLOORCHANGE_DOWN));
+		return down == up ? 0 : (down ? 1 : -1);
+	}
+
 	// #299: a waypoint on a walk-on floor-change tile is stepped ONTO (maxDist 0, arrival = the floor
 	// changed). True when that floor change leads away from the route: the next waypoint is on this
 	// same floor, or on a floor the other way. Hunt 80's patrol stands 15 and 28 sit on
 	// (32745,31292,10), the stair UP to z9, between z10/z11 waypoints: every lap went up to z9 and came
 	// back by WP_OFFFLOOR hops, and the off-floor resume then skipped half the lap. `botnavsim fcdir`
 	// lists 207 + 64 such waypoints in the authored data. Teleports keep the old behaviour (their
-	// destination is not a floor direction), and so does the route's last waypoint.
-	bool wpFcLeadsAway(const std::vector<Waypoint>& wps, size_t idx, bool cyclic) {
+	// destination is not a floor direction).
+	//
+	// A route that ENDS on a stair. A last NODE used to stop next to it anyway (the 9-tile pick) and
+	// wait out the 30 s timeout there. Now it is judged by where the bot goes on (`after`): 2078's travel_to
+	// climbs to its patrol's floor, 1259's and 2071's way home stops beside the stair. A last STAND, and every
+	// planner leg (its last waypoint is the portal, never a NODE), is stepped onto as before.
+	bool wpFcLeadsAway(const std::vector<Waypoint>& wps, size_t idx, bool cyclic, const Position* after) {
 		const size_t n = wps.size();
-		if (idx >= n || (idx + 1 >= n && !cyclic) || n < 2) {
+		if (idx >= n) {
+			return false;
+		}
+		const bool last = idx + 1 >= n && !cyclic;
+		if (last ? wps[idx].type != WaypointType::NODE : n < 2) {
 			return false;
 		}
 		const Position& p = wps[idx].pos;
-		const Position& next = wps[idx + 1 < n ? idx + 1 : 0].pos;
-		const auto tile = g_game().map.getTile(p);
-		if (!tile || tile->hasFlag(TILESTATE_TELEPORT) || !tile->hasFlag(TILESTATE_FLOORCHANGE)) {
-			return false;
+		if (last && !after) {
+			return fcTileDirection(p) != 0;
 		}
-		const bool down = tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN);
-		const bool up = tile->hasFlag(static_cast<uint32_t>(TILESTATE_FLOORCHANGE) & ~static_cast<uint32_t>(TILESTATE_FLOORCHANGE_DOWN));
-		if (down == up) {
+		const Position& next = last ? *after : wps[idx + 1 < n ? idx + 1 : 0].pos;
+		const int dir = fcTileDirection(p);
+		if (dir == 0) {
 			return false; // both (or neither, a flag we do not know): leave it to the route
 		}
 		if (next.z == p.z) {
 			return true;
 		}
-		return down ? next.z < p.z : next.z > p.z;
+		return dir > 0 ? next.z < p.z : next.z > p.z;
 	}
 }
 
@@ -958,7 +978,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 			// else, or dig sand that opened) is walk-on now even though it was a pile at load.
 			// #299: not a walk-on FC whose floor change leads away from the route (walked to, never onto).
 			if (waypointIdx < waypoints.size()
-			    && ((waypoints[waypointIdx].isWalkOnFc && !wpFcLeadsAway(waypoints, waypointIdx, config.cyclicRoute))
+			    && ((waypoints[waypointIdx].isWalkOnFc && !wpFcLeadsAway(waypoints, waypointIdx, config.cyclicRoute, config.continuesAt))
 			        || waypoints[waypointIdx].type == WaypointType::HOLE)) {
 				auto& graceWp = waypoints[waypointIdx];
 				auto& gwp = graceWp.pos;
@@ -1246,7 +1266,7 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 		bool walkOnFc = waypoint.isWalkOnFc;
 		// #299: a walk-on FC waypoint whose floor change leads away from the route is walked TO (arrival
 		// 1, like a node), never stepped onto -- see wpFcLeadsAway.
-		const bool fcWalkTo = walkOnFc && wpFcLeadsAway(waypoints, waypointIdx, config.cyclicRoute);
+		const bool fcWalkTo = walkOnFc && wpFcLeadsAway(waypoints, waypointIdx, config.cyclicRoute, config.continuesAt);
 		if (fcWalkTo) {
 			walkOnFc = false;
 		}
@@ -1705,6 +1725,23 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 					bot.pathFailCount = 0;
 					return result;
 				}
+				// The stair at the waypoint's x,y on THIS floor may lead away from the waypoint's floor.
+				// Hunt 2078: patrol wp 1 (33028,31164,3), bot on z4, and (33028,31164,4) is the top of the
+				// stair from z5 -- down, up from z5, down again, for the whole hunt (one of
+				// 900 such waypoint/floor pairs). Never walked to; the off-floor recovery plans the real way.
+				if (hasFc) {
+					const int fcDir = fcTileDirection(sameZTarget);
+					if (fcDir != 0 && (fcDir > 0) != (wp.z > bot.currentPos.z)) {
+						hasFc = false;
+						auto& seen = s_wpRedirectAway[bot.guid];
+						if (!wpNavFailMatches(seen, waypoints, waypointIdx, wp)) {
+							seen = { waypoints.data(), waypointIdx, wp, 0 };
+							botlog::debug("[Z_REDIRECT_AWAY] bot='{}' hunt={} route={} wp {}/{} ({},{},{}) at=({},{},{}) stair leads {} -> recovery",
+								bot.name, bot.huntScriptId, config.logPrefix, waypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z,
+								bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, fcDir > 0 ? "down" : "up");
+						}
+					}
+				}
 				// #248: the FC tile under the waypoint is in another component of this floor: the search below
 				// cannot reach it (Bachi Dawnborn, 1388 travel_to wp 16: 10 failed 16-17 ms searches, then
 				// the skip). It is handled like a waypoint with no FC tile here -- the off-floor recovery.
@@ -2130,7 +2167,13 @@ BotEngine::WaypointFollowResult BotEngine::followWaypoints(
 		// NODE waypoints: pick a tile from the 9-sqm area (center + 8 adjacent).
 		bool navOk = false;
 		const uint64_t searchT0 = botMonoUs(); // #248: a failed attempt's cost, search + recovery
-		if (waypoint.type == WaypointType::NODE) {
+		// A NODE on a stair the route takes completes only by the floor change (walkOnFc), so the tile
+		// itself is the target, as for a STAND. The 9-tile pick below took a neighbour (the lane tile, or any of
+		// them while the stair tile reads BLOCKPATH) and called that a success on every tick: the bot stood next
+		// to the stair until the 30 s timeout (2078 travel_to wp 58), then started its patrol a floor too low.
+		// A teleport tile keeps the pick: it is stepped onto above, from next to it.
+		const bool nodeOnStair = waypoint.type == WaypointType::NODE && walkOnFc && fcTileDirection(wp) != 0;
+		if (waypoint.type == WaypointType::NODE && !nodeOnStair) {
 			Position candidates[9];
 			int count = 0;
 			for (int32_t dx = -1; dx <= 1; dx++) {

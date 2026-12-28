@@ -5900,14 +5900,21 @@ struct OscTrack {
 	size_t bestIdx = 0;         // furthest waypoint / route index of the episode: beyond = progress
 	uint8_t n = 0;
 	uint8_t osc2 = 0, osc3 = 0;
-	bool fired = false;         // once per episode
+	bool fired = false;         // logged once per episode
+	uint64_t pairA = 0, pairB = 0; // The two tiles of the last period-2 detection ...
+	size_t pairIdx = SIZE_MAX;     // ... its waypoint / route index ...
+	uint32_t pairCtx = 0;          // ... and script + phase: how often in a row, since when
+	uint8_t pairRepeats = 0;
+	int64_t pairSinceMs = 0;
 };
 inline std::unordered_map<uint32_t, OscTrack> s_osc;
 inline constexpr uint8_t OSC_P2_RETURNS = 4;  // A B A B A B   = 3 periods
 inline constexpr uint8_t OSC_P3_RETURNS = 6;  // A B C A B C A B C = 3 periods
 inline constexpr int64_t OSC_GAP_MS = 10000;  // no tile change for this long -> new episode
+inline constexpr uint8_t OSC_SKIP_REPEATS = 3;         // Same two tiles, same waypoint -> skip the waypoint
+inline constexpr int64_t OSC_SKIP_WINDOW_MS = 600000;  // all of them within this time
 struct OscStats {
-	uint32_t moves = 0, detect = 0, p2 = 0, p3 = 0, fc = 0, excluded = 0;
+	uint32_t moves = 0, detect = 0, p2 = 0, p3 = 0, fc = 0, excluded = 0, skip = 0;
 };
 inline OscStats s_osc60s;
 inline int64_t s_recovery60sLastMs = 0;
@@ -9904,6 +9911,9 @@ private:
 		// within the next WP_RESUME_CYCLIC_WINDOW waypoints only: right after a lap wrap the lap's own
 		// tail is the nearest, and resuming there would wrap again forever.
 		bool cyclicRoute = false;
+		// Where the bot goes on after the route's LAST waypoint (travel_to: the patrol's first one).
+		// Decides whether a last NODE on a stair is stepped onto; null = not known, it is walked up to.
+		const Position* continuesAt = nullptr;
 	};
 	// #228: an authored route's waypoint the walker cannot reach. Called on a failed search: resume at the
 	// waypoint the bot can WALK to soonest (step field, no skipping past an action/floor-change
@@ -10978,6 +10988,7 @@ private:
 	bool resupplyStallTick(BotState& bot, const std::shared_ptr<Player>& player); // true = consumed (fallback ran)
 	void virtualResupplyStallTick(BotState& bot);
 	void oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>& player);
+	bool oscillationSkipWaypoint(BotState& bot, const std::shared_ptr<Player>& player, OscTrack& o, size_t idx);
 	void emitRecoveryStatsIfDue(int64_t nowMs);
 
 	// #364 A: guids whose persisted row activateBot applied. Its DELETE goes through the bot DB worker,
