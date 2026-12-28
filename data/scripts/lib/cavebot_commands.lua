@@ -151,6 +151,7 @@ CavebotCommands = {
 		},
 		{ id = "tests", title = "Tests and measurements", scope = "all", tests = true,
 			{ "runaway", "on|off|status|reset", "following monsters that run away" },
+			{ "teamloot", "on|off|status|reset", "every bot of a team hunt opens corpses, not only the leader" },
 			{ "botyield", "on|off|status|detour on|off|party on|off", "bots stepping aside for each other" },
 			{ "inview", "on|off|status|travel on|off|tpscan [x,y,z [radius]]|test phase|landing|at <x,y,z> <bot>", "bots never appear on a player's screen" },
 			{ "wakez", "on|off|status", "waking bots by floor" },

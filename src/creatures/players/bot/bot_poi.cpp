@@ -798,6 +798,7 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 	// BOT_CORPSE_LOOT — same 5s cadence, so `/cavebot _global reloadconfig` retunes live.
 	lootCfg_.enable        = cm.getBoolean(BOT_LOOT_OPEN_ENABLE);
 	lootCfg_.walk          = cm.getBoolean(BOT_LOOT_WALK);
+	lootCfg_.team          = cm.getBoolean(BOT_LOOT_TEAM);
 	lootCfg_.publicCleanup = cm.getBoolean(BOT_LOOT_PUBLIC_CLEANUP);
 	lootCfg_.radius        = static_cast<int32_t>(cm.getNumber(BOT_LOOT_RADIUS));
 	lootCfg_.windowMs      = static_cast<int32_t>(cm.getNumber(BOT_LOOT_WINDOW_MS));

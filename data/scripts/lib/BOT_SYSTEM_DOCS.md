@@ -812,6 +812,29 @@ the 9 tiles around it, at most 30 (`LOOT_NEARBY_MAX`): the "loot nearby corpses"
 here have through `Game::playerLootAllCorpses`. Journal (debug): `[LOOT_NEARBY] bot= corpses=`; `/cavebot lootstats`
 shows `sweeps=` and `mostAtOnce=`.
 
+**Team hunts** -- in a team hunt of bots only, every bot opens bodies, not just the leader. `tickTeamLoot`
+(`bot_partyloot.cpp`; who goes where: `bot_partylootcore.hpp`) keeps one list of bodies per team and runs once per
+engine step, before the bots' own turns:
+
+- **In passing:** whoever stands beside a body opens it with every other one around it (loot nearby, above), in fights
+  too. No bot waits or turns round for that.
+- **Walking:** the closest free bot goes, never two to the same body. The leader counts as one tile further away. A
+  body beside one that somebody already walks to waits for that walk. Limits: `botLootRadius`, 8 tiles from the
+  leader (`LEASH`), `botLootMaxWalkMs`; a body two bots could not reach is left alone.
+- **In a fight, or while the leader gathers monsters:** only the druid and the sorcerer walk, at most 3 tiles, to a body
+  with no monster within 2 tiles, with no monster on them, and with 3 s between two walks. The paladin and the monk
+  open in passing. "Fight" lasts as long as a monster within 7 tiles and in sight attacks a member; one that the
+  leader gave up on does not count.
+- **Always first:** a retreat, floor changes, staying close to the leader, and healing: the healer stays within 7 tiles
+  and in sight of the leader, does not walk while a member is below 70 % health, and rests 3 s after turning back.
+- **Between two fights** the leader stands still while bots are on their way, at most 4 s (`Hold`), then goes on.
+
+Teams with a real player, solo hunts and sleeping teams are unchanged. `botLootTeam = false` = only the leader opens
+bodies. `/cavebot teamloot on|off|status|reset` does the same at run time, but keeps counting, for a comparison on one
+server. Journal (debug): `[PARTY_LOOT] 60s arm= teamMin= bodies= opened= left= avgMs= p90Ms= by[...] ends[...]`: `avgMs`
+and `p90Ms` = from the body to its opening, `left` = nobody of the team within 10 tiles any more, `ends` = why walks
+ended. `sameBody` must stay 0. In a cast: `PARTY_LOOT: going to the body at ...`.
+
 **Exiva chase** (every PK, not only raids) — once the target is off screen the bot
 stops reading its position: it casts the real `exiva "name"`, turns the bearing into a direction
 and walks 4–10 steps (a couple more legs on the same bearing while the 12 s per-bot cooldown
@@ -1629,6 +1652,7 @@ walking is the only spacing it has.
 
 **Loot first.** The walk to a body is off while luring, so after a fight the bot stays put until it
 has been to the bodies it wants (`corpseWalkPending`, bounded by the loot window), then lures again.
+In a team of bots it waits for the walks of the whole team instead (Team hunts).
 
 **Hunt-end hold.** A lure-armed bot is luring most of the time, so the hunt clock
 usually expires mid-lure. Ending the hunt there would send the bot down its

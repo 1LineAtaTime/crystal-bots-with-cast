@@ -425,6 +425,9 @@
 	   mean "run the walk pass but drop every run", which would burn a pick+drop      \
 	   cycle every census with nothing to show for it. */                             \
 	BOOL(BOT_LOOT_WALK,                    "botLootWalk",                   true)     \
+	/* In a team hunt of bots only, every bot opens bodies, the closest free     \
+	   one each. false = only the leader does. */                                      \
+	BOOL(BOT_LOOT_TEAM,                    "botLootTeam",                   true)     \
 	/* Per-corpse walk budget. Deliberately short: goTo costs up to 3 A* searches on  \
 	   failure and an unreachable target fails EVERY tick, which is the exact shape   \
 	   of the 5733ms dispatcher stall documented at bot_nav.cpp:488-505. */           \

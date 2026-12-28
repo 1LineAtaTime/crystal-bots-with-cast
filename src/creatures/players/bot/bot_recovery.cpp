@@ -688,6 +688,7 @@ void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>
 	bool excluded = bot.deathPauseUntil > 0 || botIsKiting(bot.guid) || isFishing(bot.guid);
 	if (!excluded) {
 		if (const auto lt = s_lootRun.find(bot.guid); lt != s_lootRun.end() && lt->second.hasTarget) excluded = true;
+		if (teamLootWalking(bot.guid)) excluded = true;
 	}
 	if (excluded) {
 		s_osc60s.excluded++;

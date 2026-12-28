@@ -2954,10 +2954,12 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 		leaderGuid = leaderIt->second;
 	}
 
+	dropTeamLoot(partyHuntId);
 	for (uint32_t guid : members) {
 		// BOT_LURE_KITE: every member, leader included. A support never passes through
 		// exitPartyHuntMode on this path, so this is its only hygiene point.
 		clearLureKiteState(guid);
+		clearLootState(guid);
 		if (guid == leaderGuid) continue; // handle leader separately
 		// BOT_PARTY_CAP (ratchet insurance): erase BEFORE the guidToIndex_ guard. A guid missing
 		// from the index would otherwise strand its entry forever, and s_botToPartyHunt.size() is
@@ -3045,6 +3047,7 @@ void BotEngine::exitPartyHuntMode(BotState& bot, bool sendHome, const char* reas
 	// so leaving one can demote a bot from "always lures" to "not eligible". The
 	// per-tick gate would catch it anyway; clearing here keeps the telemetry honest.
 	clearLureKiteState(bot.guid);
+	clearLootState(bot.guid);
 
 	// If this bot is the leader, dissolve the whole party
 	if (bot.isPartyHuntLeader) {
@@ -3690,6 +3693,7 @@ void BotEngine::doPartyHuntDpsRanged(BotState& bot, BotState* leaderBot) {
 bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
 	if (!player || !leaderBot) return false;
+	if (teamLootWalking(bot.guid)) return false;
 
 	// Don't evaluate AoE right after z-change (grace period)
 	auto zGraceIt = s_lastZChangeTime.find(bot.guid);
@@ -4778,6 +4782,11 @@ struct PartyRetreatRun {
 };
 static std::unordered_map<uint32_t /*leaderGuid*/, PartyRetreatRun> s_partyRetreat;
 
+bool BotEngine::partyRetreating(uint32_t leaderGuid) {
+	const auto it = s_partyRetreat.find(leaderGuid);
+	return it != s_partyRetreat.end() && it->second.untilMs > OTSYS_TIME();
+}
+
 bool BotEngine::tickPartyRetreat(BotState& bot, const HuntScript* script) {
 	if (!bot.isPartyHuntLeader || bot.partyHuntId == 0 || !script) {
 		return false;
@@ -5526,6 +5535,9 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			}
 		}
 	}
+
+	// On its way to a body, or waiting beside it (at most 4 s, never far from the leader).
+	if (teamLootWalking(bot.guid)) return;
 
 	// If EK has a target (combat), use chaseTarget-like positioning with keepDistance
 	auto leaderTarget = leader->getAttackedCreature();

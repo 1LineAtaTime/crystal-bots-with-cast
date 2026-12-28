@@ -5463,6 +5463,11 @@ void BotEngine::tick() {
 			emitPtrailSummaryIfDue(trailNowMs);
 			emitRecoveryStatsIfDue(trailNowMs); // #98 [RESUP_STALL] + #100 [OSC] 60 s counters
 		}
+		{
+			constexpr auto TEAM_LOOT = static_cast<size_t>(BotTickPhase::TeamLoot);
+			BotPhaseTimer _pt(botPerf_.phase[TEAM_LOOT], perf_phaseUs[TEAM_LOOT]);
+			tickTeamLoot(trailNowMs);
+		}
 
 		// BOT_PARTY_INVITE_RENDEZVOUS. Both are free at steady state: the invite poll returns on
 		// an O(1) presence gate plus its own cadence check, and the assembly supervisor returns
@@ -5775,6 +5780,7 @@ void BotEngine::tick() {
 			s_chase60sNoPath = s_chase60sYield = s_chase60sHazard = 0;
 			// Totals of the arm in use since the engine start (/cavebot runaway status has both).
 			if (runawayStats().fightMs > 0) botlog::debug("[RUNAWAY] 60s {}", runawayReport(s_runawayEnabled));
+			logTeamLoot();
 			// #267: found paths round a bot. taken30 is the acceptance signal (~0 with the hold on).
 			if (s_detour60sChecks > 0) {
 				botlog::debug("[BOT_DETOUR] 60s checks={} probes={} botDetours={} held={} mutual={} taken={} taken30={} maxExtra={} hold={}",

@@ -508,6 +508,10 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command == "runaway" || command.rfind("runaway ", 0) == 0) {
 		return runawayCommand(command.size() > 8 ? command.substr(8) : std::string("status"));
 	}
+	// Team hunts of bots only, everybody opens the bodies. off = only the leader does, as before.
+	if (command == "teamloot" || command.rfind("teamloot ", 0) == 0) {
+		return teamLootCommand(command.size() > 9 ? command.substr(9) : std::string("status"));
+	}
 	// #101: per-bot cost watchdog. `botcost [status]` = counters + last window line; `botcost act on|off` =
 	// runtime switch for relocate / rotate out (default off; resets to off at every engine load). #395:
 	// `botcost buckets on|off` = A/B switch for the per-call cost buckets (default on; resets at engine load).

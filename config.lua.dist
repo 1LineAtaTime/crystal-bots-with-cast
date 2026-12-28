@@ -1165,9 +1165,9 @@ botRoamRegionBudget = 2048
 botRoamMaxFailStreak = 3
 
 -- ---- Corpse opening while hunting (BOT_CORPSE_LOOT) ----
--- A hunting bot (solo, or the leader of a bot-only party hunt) opens the corpses of monsters it
--- killed, so the client's "this corpse can be looted" highlight goes away. It does NOT take the
--- loot -- the corpse keeps every item and any player can still loot it normally.
+-- A hunting bot (alone, or in a team of bots only) opens the corpses of monsters it killed, so the
+-- client's "this corpse can be looted" highlight goes away. It does NOT take the loot -- the corpse
+-- keeps every item and any player can still loot it normally.
 --
 -- Why it matters more than it looks: Item::setID strips CORPSEOWNER on every decay stage while
 -- the highlight flag survives, so 746 of 802 monster corpse types become highlighted for EVERY
@@ -1185,6 +1185,9 @@ botLootWindowMs = 20000
 botLootScanMs = 750
 -- false = never detour; only open corpses that are already adjacent. Cheapest possible mode.
 botLootWalk = true
+-- In a team hunt of bots only, every bot opens corpses: those beside it in passing, and the closest
+-- free bot walks to the others. false = only the team's leader opens them.
+botLootTeam = true
 -- Per-corpse walk budget. Keep short: an unreachable corpse costs pathfinding every tick.
 botLootMaxWalkMs = 4000
 -- Human pause before the corpse opens, so corpses do not unsparkle the instant they drop.

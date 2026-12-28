@@ -1241,12 +1241,13 @@ struct BotPerfHist {
 enum class BotTickPhase : uint8_t {
 	LivenessCfg = 0, StaleParties, LeaderTrails, PartyInvites, PartyAssembly, AmbientRoam,
 	PendingReplies, PopulationMgmt, AnchorsRefresh, VirtualTick, BotLoop, FlushNavEvents,
+	TeamLoot, // runs right after LeaderTrails; last here because the others are used by number
 	COUNT
 };
 inline constexpr const char* kBotTickPhaseNames[] = {
 	"liveness_cfg", "stale_parties", "leader_trails", "party_invites", "party_assembly",
 	"ambient_roam", "pending_replies", "population_mgmt", "anchors_refresh", "virtual_tick",
-	"bot_loop", "flush_nav_events"
+	"bot_loop", "flush_nav_events", "team_loot"
 };
 static_assert(std::size(kBotTickPhaseNames) == static_cast<size_t>(BotTickPhase::COUNT),
 	"phase name table must track BotTickPhase");
@@ -5174,6 +5175,7 @@ inline constexpr int64_t LOOT_OBS_CACHE_MS = 500;
 struct CorpseLootCfg {
 	bool enable = false;
 	bool walk = true;
+	bool team = true; // In a team hunt of bots everybody opens bodies (bot_partyloot.cpp)
 	bool publicCleanup = true;
 	int32_t radius = 7;
 	int32_t windowMs = 20000;
@@ -5237,6 +5239,27 @@ struct CorpseLootStats {
 inline CorpseLootStats s_lootStats;
 // "Loot nearby corpses" of the official quick loot opens at most this many at once.
 inline constexpr size_t LOOT_NEARBY_MAX = 30;
+
+// Calls fn(corpse, pos) for every body that lies within `radius` tiles of `center`, on its floor.
+template <typename Fn>
+void eachCorpseNear(const Position& center, int32_t radius, Fn&& fn) {
+	for (int32_t ox = -radius; ox <= radius; ox++) {
+		const int32_t px = static_cast<int32_t>(center.x) + ox;
+		if (px < 0 || px > 65535) continue;
+		for (int32_t oy = -radius; oy <= radius; oy++) {
+			const int32_t py = static_cast<int32_t>(center.y) + oy;
+			if (py < 0 || py > 65535) continue;
+			const Position pos(static_cast<uint16_t>(px), static_cast<uint16_t>(py), center.z);
+			const auto& tile = g_game().map.getTile(pos);
+			const auto* items = tile ? tile->getItemList() : nullptr;
+			if (!items) continue;
+			for (const auto& item : *items) {
+				const auto& corpse = item ? item->getContainer() : nullptr;
+				if (corpse && corpse->isCorpse()) fn(corpse, pos);
+			}
+		}
+	}
+}
 
 // ============================================================================
 // BOT_LURE_KITE — two hunt-combat behaviours, one config table, one state block.
@@ -11649,7 +11672,7 @@ private:
 	void tickCorpseCensus(BotState& bot);
 	bool tickCorpseOpenAdjacent(BotState& bot);
 	void openNearbyCorpses(BotState& bot, const std::shared_ptr<Player>& player,
-		const std::shared_ptr<Container>& first, const Position& firstPos);
+		const std::shared_ptr<Container>& first, const Position& firstPos, const Position& me);
 	bool tickCorpseWalk(BotState& bot);
 	std::shared_ptr<Container> pickCorpseToWalk(BotState& bot, const std::shared_ptr<Player>& player,
 		const LootRun& run, Position& outPos);
@@ -11661,6 +11684,28 @@ private:
 	// like we do). Arrival is the one ending that must NOT cancel.
 	void endLootRun(BotState& bot, bool blacklist, bool cancelWalk = true);
 	void clearLootState(uint32_t guid);
+
+	// In a team hunt of bots only, everybody opens the bodies (bot_partyloot.cpp).
+	struct TeamLootPass;
+	void tickTeamLoot(int64_t now);
+	void tickTeamLootOf(uint32_t partyHuntId, uint32_t leaderGuid, int64_t now);
+	void teamLootCensus(TeamLootPass& pass);
+	void teamLootPassing(TeamLootPass& pass);
+	void teamLootLookRound(TeamLootPass& pass);
+	void teamLootWalks(TeamLootPass& pass);
+	void teamLootShare(TeamLootPass& pass);
+	void endTeamLootWalk(BotState& bot, uint8_t why);
+	bool teamLootActive(const BotState& leader) const; // the team opens bodies, not the leader's own passes
+	bool teamLootHolds(const BotState& leader) const;  // the leader stands still for it
+	bool teamLootWalking(uint32_t guid) const;         // the bot goes to a body, or waits beside it
+	bool teamLootClaimed(const BotState& bot, const std::shared_ptr<Container>& corpse) const;
+	void teamLootOpened(const BotState& bot, const std::shared_ptr<Container>& corpse);
+	void dropTeamLootWalk(uint32_t guid);
+	void dropTeamLoot(uint32_t partyHuntId);
+	std::string teamLootReport(bool on) const;
+	void logTeamLoot() const;
+	std::string teamLootCommand(const std::string& arg);
+	static bool partyRetreating(uint32_t leaderGuid); // The team falls back (bot_party.cpp)
 
 	// BOT_CHAT_LIVENESS_V2: chat template corpus, loaded from
 	// data/bot_chat/phrases.json at engine init / reload. Categories: idle,

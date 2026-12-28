@@ -2057,13 +2057,17 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 		scanAndAttackMonster(bot);
 	}
 
+	// In a team of bots everybody opens bodies; tickTeamLoot did that before this bot's turn.
+	const bool teamLoots = teamLootActive(bot);
+	if (teamLoots && teamLootHolds(bot)) return;
+
 	// BOT_CORPSE_LOOT: the census and the adjacent open run on EVERY tick, combat
 	// included, and deliberately ABOVE the target gate. CORPSEOWNER survives only ~10s
 	// (Item::setID strips it on the first decay stage), and in a dense spawn
 	// huntTargetId is set almost continuously — so a claim captured only between fights
 	// would never happen for a ranged bot and every one of its kills would leak a
 	// publicly-highlighted corpse. Neither call walks or pathfinds.
-	tickCorpseCensus(bot);
+	if (!teamLoots) tickCorpseCensus(bot);
 	// The adjacent pass OWNS the tick while it is opening or waiting out its open pause.
 	// Discarding this return value was the whole bug: the pause returned false, the tick
 	// fell through to followWaypoints, and the bot walked off the very corpse it was
@@ -2072,7 +2076,7 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// back-and-forth seen on cast with no monsters alive. Safe to return here: combat
 	// (scanAndAttackMonster, chase included) already ran above, and everything below is
 	// movement that the pause must suppress for at most botLootDelayMaxMs.
-	if (tickCorpseOpenAdjacent(bot)) return;
+	if (!teamLoots && tickCorpseOpenAdjacent(bot)) return;
 
 	// The walk pass runs above the target gate only so it can drop a live run promptly
 	// when combat starts; it refuses to walk while huntTargetId is set.
@@ -2082,7 +2086,7 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// pack. The census and the adjacent open above keep running on purpose: the census
 	// is what claims the PREVIOUS engagement's corpses inside the ~10s CORPSEOWNER
 	// window, and skipping it would leak them for nothing.
-	if (!luring && tickCorpseWalk(bot)) return;
+	if (!teamLoots && !luring && tickCorpseWalk(bot)) return;
 
 	// Pace: the tail of the pack is drifting toward the edge of the screen, so stand
 	// still and let it close. Returns here rather than falling through to the waypoint
@@ -3509,6 +3513,7 @@ static int32_t lootCheb(const Position& a, const Position& b) {
 
 void BotEngine::clearLootState(uint32_t guid) {
 	s_lootRun.erase(guid);
+	dropTeamLootWalk(guid);
 }
 
 // Shared preamble for census / adjacent / walk. Kept as one function so the
@@ -3594,6 +3599,7 @@ bool BotEngine::botMayOpenCorpse(BotState& bot, const std::shared_ptr<Player>& p
 	for (const auto& w : run.claimed) {
 		if (w.lock() == corpse) return true;
 	}
+	if (teamLootClaimed(bot, corpse)) return true;
 	if (!lootCfg_.publicCleanup) return false;
 	// Ownerless corpses are lootable by anyone, so opening one is what a passing real
 	// player does — but not in front of a human who may be coming back for it.
@@ -3640,6 +3646,7 @@ void BotEngine::openCorpse(BotState& bot, const std::shared_ptr<Container>& corp
 	}
 	castLog(bot, fmt::format("LOOT: opened corpse {} at ({},{},{}) mode={}",
 		corpse->getID(), at.x, at.y, at.z, mode));
+	teamLootOpened(bot, corpse);
 }
 
 // Ends the active WALK run. `blacklist` distinguishes "this corpse defeated us" from
@@ -3696,61 +3703,34 @@ void BotEngine::tickCorpseCensus(BotState& bot) {
 	// 7 = the client viewport. The corpse lands on the MONSTER's tile, not near the bot,
 	// so anything tighter silently skips most mage/paladin kills.
 	const int32_t radius = std::clamp(lootCfg_.radius, 1, 12);
-	const Position& me = bot.currentPos;
-	for (int32_t ox = -radius; ox <= radius; ox++) {
-		const int32_t px = static_cast<int32_t>(me.x) + ox;
-		if (px < 0 || px > 65535) continue;
-		for (int32_t oy = -radius; oy <= radius; oy++) {
-			const int32_t py = static_cast<int32_t>(me.y) + oy;
-			if (py < 0 || py > 65535) continue;
-			const Position pos(static_cast<uint16_t>(px), static_cast<uint16_t>(py), me.z);
-			const auto& tile = g_game().map.getTile(pos);
-			if (!tile) continue;
-			const auto* items = tile->getItemList();
-			if (!items || items->empty()) continue;
-			for (const auto& item : *items) {
-				const auto& corpse = item ? item->getContainer() : nullptr;
-				if (!corpse || !corpse->isCorpse()) continue;
-				// Claim FIRST, filter second: the claim is the whole reason this pass runs
-				// during combat, and it is only possible while CORPSEOWNER still exists.
-				if (lootOwnerIsOurs(player, corpse->getCorpseOwner()) && !isPlayerCorpseId(corpse->getID())) {
-					bool known = false;
-					for (const auto& w : run.claimed) {
-						if (w.lock() == corpse) { known = true; break; }
-					}
-					if (!known) {
-						if (run.claimed.size() >= LOOT_CLAIM_CAP) run.claimed.erase(run.claimed.begin());
-						run.claimed.emplace_back(corpse);
-						s_lootStats.claimed++;
-					}
-				}
-				if (!botMayOpenCorpse(bot, player, corpse)) continue;
-				run.candidates.emplace_back(corpse, pos);
+	eachCorpseNear(bot.currentPos, radius, [&](const std::shared_ptr<Container>& corpse, const Position& pos) {
+		// Claim FIRST, filter second: the claim is the whole reason this pass runs
+		// during combat, and it is only possible while CORPSEOWNER still exists.
+		if (lootOwnerIsOurs(player, corpse->getCorpseOwner()) && !isPlayerCorpseId(corpse->getID())) {
+			bool known = false;
+			for (const auto& w : run.claimed) {
+				if (w.lock() == corpse) { known = true; break; }
+			}
+			if (!known) {
+				if (run.claimed.size() >= LOOT_CLAIM_CAP) run.claimed.erase(run.claimed.begin());
+				run.claimed.emplace_back(corpse);
+				s_lootStats.claimed++;
 			}
 		}
-	}
+		if (botMayOpenCorpse(bot, player, corpse)) run.candidates.emplace_back(corpse, pos);
+	});
 }
 
 // One action opens every corpse the bot may open on its own tile and the 8 around it, like the
 // quick loot of the official client and Game::playerLootAllCorpses. `first` is the one it waited for.
 void BotEngine::openNearbyCorpses(BotState& bot, const std::shared_ptr<Player>& player,
-	const std::shared_ptr<Container>& first, const Position& firstPos) {
+	const std::shared_ptr<Container>& first, const Position& firstPos, const Position& me) {
 	std::vector<std::pair<std::shared_ptr<Container>, Position>> corpses { { first, firstPos } };
-	const Position& me = bot.currentPos;
-	for (int32_t dx = -1; dx <= 1; dx++) {
-		for (int32_t dy = -1; dy <= 1; dy++) {
-			const Position pos(static_cast<uint16_t>(me.x + dx), static_cast<uint16_t>(me.y + dy), me.z);
-			const auto& tile = g_game().map.getTile(pos);
-			const auto* items = tile ? tile->getItemList() : nullptr;
-			if (!items) continue;
-			for (const auto& item : *items) {
-				const auto& corpse = item ? item->getContainer() : nullptr;
-				if (corpse && corpse != first && corpses.size() < LOOT_NEARBY_MAX && botMayOpenCorpse(bot, player, corpse)) {
-					corpses.emplace_back(corpse, pos);
-				}
-			}
+	eachCorpseNear(me, 1, [&](const std::shared_ptr<Container>& corpse, const Position& pos) {
+		if (corpse != first && corpses.size() < LOOT_NEARBY_MAX && botMayOpenCorpse(bot, player, corpse)) {
+			corpses.emplace_back(corpse, pos);
 		}
-	}
+	});
 	for (const auto& [corpse, pos] : corpses) {
 		openCorpse(bot, corpse, pos, "adj");
 	}
@@ -3777,7 +3757,7 @@ bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
 			// Still waiting: HOLD the tick. Returning false here is what let the patrol
 			// walk the bot away mid-pause.
 			if (now < run.adjOpenAtMs) return true;
-			openNearbyCorpses(bot, player, pending, run.adjPendingPos);
+			openNearbyCorpses(bot, player, pending, run.adjPendingPos, bot.currentPos);
 			run.adjPending.reset();
 			return true;
 		}
@@ -3883,6 +3863,7 @@ std::shared_ptr<Container> BotEngine::pickCorpseToWalk(BotState& bot, const std:
 
 // Would tickCorpseWalk still take the bot somewhere? Asked by the lure before it moves on.
 bool BotEngine::corpseWalkPending(BotState& bot, const std::shared_ptr<Player>& player) {
+	if (teamLootActive(bot)) return teamLootHolds(bot);
 	if (!lootCfg_.walk || !lootGatePasses(bot, player)) return false;
 	const auto it = s_lootRun.find(bot.guid);
 	if (it == s_lootRun.end() || !lootWindowOpen(bot, it->second, OTSYS_TIME())) return false;
