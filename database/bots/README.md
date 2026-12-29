@@ -99,6 +99,7 @@ run by themselves at the next server start.
 | `92_bot_pool_expert_pvp.sql` | v2026.12.18 | `bot_pool_retired` (the server also creates it at startup), `player_kills.weight` (Expert PvP, = migration 71) and `db_version` 71 |
 | `93_first_start.sql` | v2026.12.18 | the same marks as part `33_first_start`. A server that was started before has them already, then it changes nothing |
 | `94_bounty_task_columns.sql` | v2026.12.18 | `player_bounty_tasks`: reroll tokens and talisman levels up to 255 (= migration 72) and `db_version` 72 |
+| `95_bot_account_password.sql` | v2026.12.18 | the account that owns the bots had a public password; now no password matches it. A password you chose is kept |
 
 ## Schema and `db_version`
 
