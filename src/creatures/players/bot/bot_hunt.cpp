@@ -3534,17 +3534,14 @@ bool BotEngine::lootGatePasses(BotState& bot, const std::shared_ptr<Player>& pla
 	// A human in the party is using the highlight as their own loot marker. Note this is
 	// belt-and-braces: party-hunt supports and human-led members carry BotAIState::PARTY
 	// and never reach doHuntPatrol at all.
-	if (const auto& party = player->getParty()) {
-		auto isReal = [](const std::shared_ptr<Player>& p) { return p && !p->isBotPlayer(); };
-		if (isReal(party->getLeader())) return false;
-		for (const auto& m : party->getMembers()) {
-			if (isReal(m)) return false;
-		}
-		for (const auto& i : party->getInvitees()) {
-			if (isReal(i)) return false;
-		}
-	}
-	return true;
+	return !realPlayerInParty(player);
+}
+
+bool BotEngine::realPlayerInParty(const std::shared_ptr<Player>& player) {
+	const auto& party = player->getParty();
+	if (!party) return false;
+	const auto isReal = [](const std::shared_ptr<Player>& p) { return p && !p->isBotPlayer(); };
+	return isReal(party->getLeader()) || std::ranges::any_of(party->getMembers(), isReal) || std::ranges::any_of(party->getInvitees(), isReal);
 }
 
 // Mirrors Player::canOpenCorpse / Party::canOpenCorpse, restricted to bots. We cannot
@@ -3552,10 +3549,11 @@ bool BotEngine::lootGatePasses(BotState& bot, const std::shared_ptr<Player>& pla
 bool BotEngine::lootOwnerIsOurs(const std::shared_ptr<Player>& player, uint32_t ownerId) {
 	if (ownerId == 0 || !player) return false;
 	if (ownerId == player->getID()) return true;
-	const auto& party = player->getParty();
-	if (!party) return false;
 	const auto& ownerCreature = g_game().getCreatureByID(ownerId);
 	const auto& ownerPlayer = ownerCreature ? ownerCreature->getPlayer() : nullptr;
+	if (ownerPlayer && areBossRaidMates(player->getGUID(), ownerPlayer->getGUID())) return true;
+	const auto& party = player->getParty();
+	if (!party) return false;
 	return ownerPlayer && ownerPlayer->isBotPlayer() && ownerPlayer->getParty() == party;
 }
 
@@ -3599,7 +3597,7 @@ bool BotEngine::botMayOpenCorpse(BotState& bot, const std::shared_ptr<Player>& p
 	for (const auto& w : run.claimed) {
 		if (w.lock() == corpse) return true;
 	}
-	if (teamLootClaimed(bot, corpse)) return true;
+	if (teamLootClaimed(bot, corpse) || raidLootClaimed(bot.guid, corpse)) return true;
 	if (!lootCfg_.publicCleanup) return false;
 	// Ownerless corpses are lootable by anyone, so opening one is what a passing real
 	// player does — but not in front of a human who may be coming back for it.

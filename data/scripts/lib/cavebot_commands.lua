@@ -31,6 +31,7 @@ CavebotCommands = {
 			{ "trade", "[status|on|off|table <item ids> [bots]]", "trading with players and the prices bots ask" },
 			{ "lfg", "[status|on|off|hear <player>;<text>|parse <text>]", "bots answering party searches in the World Chat" },
 			{ "event", "[status|on|off|force <event> [minutes]|unforce|spawn pumpkin|sites]", "bots at seasonal events" },
+			{ "raid", "[status|members|start [1,2,3|4,5,6|deep] [weakest] [again]|hold <minutes> [deep]|home|stop|on|off|sweep|trace <bot>]", "the daily boss raids of about 38 bots: warzones 1-3 and 4-6 (deep)" },
 			{ "roam", "", "bots strolling near players: who, where and why not" },
 			{ "lootstats", "", "corpses opened and items taken" },
 			{ "realism", "", "bots sleeping in beds and hidden rescues" },

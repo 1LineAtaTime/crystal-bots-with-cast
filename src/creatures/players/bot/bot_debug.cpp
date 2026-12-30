@@ -201,6 +201,11 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 		}
 	}
 
+	if (const std::string raid = raidStatusText(bot.guid); !raid.empty()) {
+		s_idleStartTime.erase(bot.guid);
+		return raid + pauseAnnotation;
+	}
+
 	switch (bot.state) {
 		case BotAIState::IDLE: {
 			std::string town = bot.townName.empty() ? "unknown" : bot.townName;

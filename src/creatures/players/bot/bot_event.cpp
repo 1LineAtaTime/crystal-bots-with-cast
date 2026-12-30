@@ -1612,6 +1612,7 @@ namespace {
 	std::vector<Position> s_furyAvoid; // the live Fury gate tile (crystal #88), merged with the Orcsoberfest tiles
 	std::vector<Position> s_odAvoid;
 	std::vector<Position> s_lcsAvoid; // #68: Last Creep Standing's eight teleporters while the stage map is loaded
+	std::vector<Position> s_raidAvoid; // The pads of the warzones while a boss raid runs
 	inline uint64_t odTileKey(const Position &p) {
 		return (static_cast<uint64_t>(p.x) << 24) | (static_cast<uint64_t>(p.y) << 8) | p.z;
 	}
@@ -1619,6 +1620,7 @@ namespace {
 		std::vector<Position> all = s_furyAvoid;
 		all.insert(all.end(), s_odAvoid.begin(), s_odAvoid.end());
 		all.insert(all.end(), s_lcsAvoid.begin(), s_lcsAvoid.end());
+		all.insert(all.end(), s_raidAvoid.begin(), s_raidAvoid.end());
 		Tile::setBotAvoidStepTiles(std::move(all));
 	}
 	bool tileHasItemId(const Position &pos, uint16_t id) {
@@ -2890,6 +2892,11 @@ bool BotEngine::eventHoldsPzRune(const BotState &bot, uint16_t runeId) {
 		                bot.currentPos.z, s_guards.pzRuneSkips);
 	}
 	return true;
+}
+
+void botSetRaidAvoidTiles(std::vector<Position> tiles) {
+	s_raidAvoid = std::move(tiles);
+	applyBotAvoidTiles();
 }
 
 void BotEngine::noteEventDefendResume(BotState &bot) {
@@ -4170,6 +4177,53 @@ void BotEngine::eventStopAttack(BotState &bot, const std::shared_ptr<Player> &pl
 	bot.huntTargetId = 0;
 }
 
+namespace {
+	struct EventTurn {
+		int64_t struckAt = 0, restUntil = 0;
+	};
+	std::unordered_map<uint32_t, EventTurn> s_evTurns; // guid -> its last attack and the turns it lets pass after it
+	uint64_t s_evTurnsSkipped = 0;
+	std::string s_evEfficiencyText;
+	std::map<std::string, int32_t> s_evEfficiency;
+
+	int32_t eventEfficiency(EventId ev) {
+		if (const std::string &text = g_configManager().getString(BOT_EVENT_EFFICIENCY_PCT); text != s_evEfficiencyText) {
+			s_evEfficiencyText = text;
+			std::vector<std::string> bad;
+			s_evEfficiency = botefficiency::parse(text, bad);
+			for (const auto &[name, pct] : s_evEfficiency) {
+				bool known = false;
+				for (int i = 0; i < static_cast<int>(EventId::COUNT) && !known; ++i) {
+					known = name == botevent::eventName(static_cast<EventId>(i));
+				}
+				if (!known) {
+					bad.push_back(name);
+				}
+			}
+			for (const auto &entry : bad) {
+				botlog::warn("[EVENT] botEventEfficiencyPct: '{}' is not an event with a percentage, ignored", entry);
+			}
+		}
+		const auto it = s_evEfficiency.find(botevent::eventName(ev));
+		return it == s_evEfficiency.end() ? botefficiency::FULL : it->second;
+	}
+	/** False while the bot lets a turn pass. Rolled once after each attack, so it does not depend on the tick rate. */
+	bool eventMayStrike(const BotState &bot, EventId ev, int64_t now) {
+		const int32_t pct = eventEfficiency(ev);
+		if (pct >= botefficiency::FULL) {
+			return true;
+		}
+		auto &turn = s_evTurns[bot.guid];
+		if (turn.struckAt != bot.lastAttackTime) {
+			turn.struckAt = bot.lastAttackTime;
+			const int32_t n = botefficiency::skipped(pct, [] { return static_cast<int32_t>(uniform_random(1, 100)); });
+			turn.restUntil = n > 0 ? bot.lastAttackTime + 2000 * (n + 1) : 0;
+			s_evTurnsSkipped += static_cast<uint64_t>(n);
+		}
+		return now >= turn.restUntil;
+	}
+}
+
 bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const std::shared_ptr<Creature> &target) {
 	if (!player || !target) {
 		return false;
@@ -4186,7 +4240,9 @@ bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<
 	if (player->getAttackedCreature() != target) {
 		player->setAttackedCreature(target);
 	}
-	castSpell(bot, target);
+	if (eventMayStrike(bot, run.ev, OTSYS_TIME())) {
+		castSpell(bot, target);
+	}
 	chaseTarget(bot, target);
 	return true;
 }
@@ -8854,7 +8910,9 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (player->getFollowCreature()) {
 						player->setFollowCreature(nullptr);
 					}
-					castSpell(bot, foe);
+					if (eventMayStrike(bot, run.ev, now)) {
+						castSpell(bot, foe);
+					}
 				} else {
 					eventAttack(bot, run, player, foe);
 				}
@@ -14084,8 +14142,8 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   s_ev.wlKvFound ? 1 : 0, s_ev.wlKvActive ? 1 : 0, s_ev.wlEndTs, s_ev.wlBoat ? 1 : 0, s_ev.wlBoatBack ? 1 : 0, s_ev.wlLive, wv[0], wv[3],
 			                   wv[4], wv[6], wv[7], wlClosedLoopStr());
 		}
-		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
-		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach);
+		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={} turnsSkipped={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
+		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach, s_evTurnsSkipped);
 		for (const auto &[k, v] : s_ev.endReasons) {
 			out += fmt::format(" {}={}", k, v);
 		}

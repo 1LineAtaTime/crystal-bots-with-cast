@@ -82,6 +82,7 @@
 #include "creatures/interactions/chat.hpp"
 #include "game/scheduling/dispatcher.hpp"
 #include "creatures/players/bot/bot_core_compat.hpp" // the ONE place core API drift lives (Canary vs Crystal)
+#include "creatures/players/bot/bot_efficiency.hpp" // Turns the bots of an event or raid let pass
 #include "creatures/players/bot/bot_eventcore.hpp" // seasonal event strategies: dependency-free kernel
 #include <numeric>  // std::iota (PERF_INVESTIGATION_2026-05-24 Phase B union-find)
 #include <fstream>
@@ -149,7 +150,10 @@ static const char* aoeAreaTypeName(AoeAreaType t) {
 // Returns the element resistance percentage for a creature against a combat type.
 // 0 = neutral, 100 = immune, -10 = 10% weakness, 50 = 50% reduction.
 // For non-monsters (players), returns 0 (no element resistance).
+// While a raid member strikes in the Dangerous Depths, fire counts as useless: it heals half of what lives there.
+inline bool s_raidNoFire = false;
 static int32_t getElementResistance(const std::shared_ptr<Creature>& creature, CombatType_t combatType) {
+	if (s_raidNoFire && combatType == COMBAT_FIREDAMAGE) return 100;
 	if (creature->isImmune(combatType)) return 100;
 	auto monster = creature->getMonster();
 	if (monster) {
@@ -196,6 +200,8 @@ bool botEvalSpellFormula(const std::string& expr, const std::unordered_map<std::
 // (params such as `exura sio "name"` stripped) and, at most once per 10 min, logs
 // `[SPELL_CASTS] window=<s> total=<n> <VOC>:<words>=<n> ...` -- the coverage acceptance signal.
 TalkActionResult_t botSaySpell(const std::shared_ptr<Player>& player, std::string& words);
+// Pads and portals of the boss raid that bots walk round (merged with the event tiles, bot_event.cpp).
+void botSetRaidAvoidTiles(std::vector<Position> tiles);
 
 // #378: a spell the engine knows and could have cast was not cast this time, and why. Rate-limited per
 // (spell, why) across all bots: botSpellSkipDue counts the skip and returns the count to print (> 0) when
@@ -8039,6 +8045,7 @@ private:
 		const std::shared_ptr<Creature>& target) override;
 	void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) override;
 	bool areRaidMates(uint32_t guidA, uint32_t guidB) const override;
+	bool areBossRaidMates(uint32_t guidA, uint32_t guidB) const override;
 	void flushBotPvpHits(int64_t now);
 	bool isAssistFighting(uint32_t guid) const {
 		const auto it = assistAllies_.find(guid);
@@ -9723,6 +9730,28 @@ private:
 	std::string houseExitSummary60s();
 	std::string describeHouseExit(const BotState& bot, const std::string& arg) const;
 	bool isEventRunning(uint32_t guid) const { return eventRuns_.count(guid) != 0; }
+	// Boss raids (bot_boss.cpp): about 38 bots do warzones 1-3 as one group once a day.
+	friend struct RaidOps;
+	bool isRaidMember(uint32_t guid) const; // called for the raid, from the call until it is on its way home
+	bool isRaidInside(uint32_t guid) const; // from the Gnomebase on: the raid owns its tick
+	// A run drives this bot (a seasonal event or a boss raid): no reroll, no errand, no recruiting.
+	bool ownedByRun(uint32_t guid) const { return isEventRunning(guid) || isRaidMember(guid); }
+	void raidTick(int64_t nowMs);
+	bool tickRaid(BotState& bot, const std::shared_ptr<Player>& player); // true = it owned the tick
+	bool virtualTickRaid(BotState& bot);
+	bool raidRefusesHibernate(const BotState& bot, std::string_view path) const;
+	void raidOnHibernate(BotState& bot);
+	void raidNoteDeath(BotState& bot);
+	std::string raidStatusText(uint32_t guid) const;
+	std::string raidCommand(const std::string& arg);
+	// The queued steps of a body (protected in Creature; this class is its friend, RaidOps is not).
+	static bool raidWalks(const Player& body) { return !body.listWalkDir.empty(); }
+	static void raidDropSteps(Player& body) {
+		if (!body.listWalkDir.empty()) {
+			body.listWalkDir.clear();
+			body.stopEventWalk();
+		}
+	}
 	// v3 (#31): a cake lurer with a golem on the hook never gives way to the bot-yield system (bot_event.cpp).
 	bool eventHoldsPlace(uint32_t guid) const;
 	bool eventLureBusy(uint32_t guid) const; // v4 (#31): a cake lurer has a golem on the hook (no counter side effect)
@@ -11699,6 +11728,8 @@ private:
 	bool teamLootHolds(const BotState& leader) const;  // the leader stands still for it
 	bool teamLootWalking(uint32_t guid) const;         // the bot goes to a body, or waits beside it
 	bool teamLootClaimed(const BotState& bot, const std::shared_ptr<Container>& corpse) const;
+	static bool realPlayerInParty(const std::shared_ptr<Player>& player); // as leader, member or invited
+	bool raidLootClaimed(uint32_t guid, const std::shared_ptr<Container>& corpse) const; // bot_boss.cpp
 	void teamLootOpened(const BotState& bot, const std::shared_ptr<Container>& corpse);
 	void dropTeamLootWalk(uint32_t guid);
 	void dropTeamLoot(uint32_t partyHuntId);

@@ -104,7 +104,8 @@ void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& p
 	// State allowlist + hard safety gates. Pausing is town/travel flavor only.
 	const bool stateAllowsPause = (bot.state == BotAIState::IDLE
 	                               || bot.state == BotAIState::DWELLING
-	                               || bot.state == BotAIState::TRAVELING);
+	                               || bot.state == BotAIState::TRAVELING)
+		&& !isRaidInside(bot.guid); // No strolling in a boss raid (it is IDLE there)
 	const bool unsafe = !stateAllowsPause
 	                    || bot.attackerId != 0 || bot.huntTargetId != 0
 	                    || bot.fcState != FloorChangeState::NONE;

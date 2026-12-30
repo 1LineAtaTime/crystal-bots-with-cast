@@ -3059,6 +3059,74 @@ names). In `players_online` and on the world map like the other bots.
 `offSet` and `placed` above 0 without anybody pushing = a bug.
 **Tests.** `tests/unit/creatures/combat/bot_resident_test.cpp`.
 
+## 11f. Boss raids: the warzones
+
+Twice a day about 38 bots do three warzones as one group: 1, 2 and 3 of Bigfoot's Burden (Deathstrike, Gnomevil, Abyssador), and later
+4, 5 and 6 of the Dangerous Depths (the Baron, the Count, the Duke). One raid runs at a time. Rules without
+game headers: `bot_bosscore.hpp` (director, strategies per vocation and boss), `bot_crowdcore.hpp` (walking as a group),
+`bot_bosswarzones.hpp` and `bot_bossdeep.hpp` (places of the two raids); engine side: `bot_boss.cpp`.
+The quest scripts of the server stay as they are: the bots use the same pads, crystal, wall, dirt and chests as a player.
+
+**Settings** (`config.lua`, section "BOSS RAIDS"): `botRaidEnable`, `botWarzoneTime` (`"19:30"`, or `"off"`), `botWarzoneMinBots` (30),
+`botWarzoneMaxBots` (38), `botWarzoneMinLevel` (100), `botWarzoneTankMinLevel` (350, the main tank; the highest free knight is taken). The second raid has its own `botDeepWarzoneTime` (`"21:30"`), `botDeepWarzoneMinLevel` (250)
+and `botDeepWarzoneTankMinLevel` (450); the numbers of bots are shared.
+
+**A run.** Call (free bots of all cities) -> each one walks to the gnome entrance closest to its city -> meeting in Gnomebase Alpha -> per
+warzone: pad, cave, mechanic, portal, boss, back -> reward chests -> everybody leaves through the pad of its own city and rolls its next
+task. At most once in 20 hours of real time. Too few bots: again after 30 minutes, three times at most. A server that was down at the time
+starts the raid 10-20 minutes after it is up. Nothing resumes after a restart; bots left inside are sent home.
+
+**Roles.** Main tank, 3 blockers (knights), 2 monks, 8 healers (druids), 12 mages (sorcerers), 12 paladins, scaled to the number of bots. Every
+role has its own list of rules per boss, separately for moving, helping and attacking, so a bot can do all three in one moment. The tank
+taunts, two healers in turn keep it alive, the others watch the bots near them.
+- **Cave:** formation round the tank, one tile per bot, close enough to hit what the tank holds.
+- **Warzone 1:** one bot uses the crystal, the group waits at the portal.
+- **Warzone 2:** the Infected Weeper is kept at the wall and nobody hurts it; bots stand on the free tiles round it, so its parasites can only
+  appear next to the wall, and are killed there. Three of them open it.
+- **Warzone 3:** only the tank steps on the dirt; Versperoth is surrounded, its portal is open for a minute.
+- **Boss rooms:** fixed places: tank on the far side, nobody between boss and tank or behind the tank, everybody else in reach.
+
+**Warzones 4, 5 and 6.** Way: pad of the own city, Gnomebase, pad to Kazordoon, Gnome Deep Hub. Bots of Kazordoon walk straight to the
+hub's teleport, and at the end they are home when they step out of it. The group forms up in the hub in front of the entrance.
+- **Geode:** the boss room opens with 30 crystal fragments and stays open for 8 seconds. The march halts at the big crystal and everybody uses it
+  in turn; at the geode the pieces are thrown beside it and two bots put them in, one each per second. The last piece waits until
+  90 % stand ready. Fragments left over go along to the next warzone and are taken away at the end of the raid.
+- **Dangers:** a lava hole of the Baron and the glowing pipes of the Count show 2-3 seconds before where it will burn. Whoever stands there
+  leaves at once, past everything else (`dodge`), also on the way out.
+- **The Baron:** Organic Matter and Aggressive Matter first, then Lavas; only the tank stands within 4 tiles of him.
+- **The Count:** Ember Beasts first; slimes are held and never attacked, because their death heals him.
+- **The Duke:** Fiery Hearts first; nobody hits him while he is empowered.
+- **No fire** in the whole raid (spells, runes, wands): most of what lives there heals from it.
+- **Magic shield:** above 40 % mana, when health is at 50 % or below, or below 1600 points, because one strike can take 1500.
+- **Back:** through the exit of the boss room beside the geode, and from there as a group, like on the way in.
+- The server's own locks stay: a geode takes no fragments for 30 minutes after it was full, and a bot can enter each boss room once in
+  10 hours. Bots that cannot are not called.
+
+**Walking (`Crowd`).** Bots inside one raid can walk through each other in every PvP mode (`areBossRaidMates`, like bots of one party), because
+otherwise the ones who wait wall the others in. They do it only when they must: a member steps on a tile where nobody stands and nobody else is
+about to step; it waits a moment, goes round, and squeezes through only if there is no other way.
+The steps are chosen one by one, so a member gets a turn every tick inside and within 10 tiles of its entrance (`s_evFastTickUntil`); with the usual two
+turns a second it needed half a second per tile.
+
+**Timing.** Every member has its own reaction time and pace, so they do not all attack in the same moment.
+**Bodies.** Members open the bodies they pass: the nearest bot takes a body, and only one near its own place in the group. Not while a real
+player is in the party. The `end` line counts them (`bodies=opened/seen`).
+**Efficiency.** `botWarzoneEfficiencyPct`, `botDeepWarzoneEfficiencyPct` (10-100) and per event `botEventEfficiencyPct`. Below 100 a bot lets that
+share of its turns pass (attack spell, rune, support spell); one that is close to dying is always healed. `skipped=` in the `end` line and
+`turnsSkipped=` in `/cavebot event status` count the turns.
+
+**Ownership.** From the pad of the city until the pad home the raid moves the bot: no hunt, no flight, no hibernation, no trades, no party or guild
+calls. A real player inside is healed like a member if he has no skull. Secure mode stays on, so area spells never hurt anybody.
+
+**Commands.** `/cavebot raid status | members | start [1,2,3 | 4,5,6 | deep] [weakest] [again] | hold <minutes> [deep] | home | stop | on | off | sweep | trace <bot>`.
+`weakest` calls the lowest levels that are allowed; `again` takes the 10-hour lock of warzones 4-6 off the called bots (for tests).
+**Log.** `[RAID]`: call, every phase, the boss, deaths and one `end` line at info; every 30 s at debug: who is where, `stacked=` (bots standing on another
+one), `shared=` (the same while walking), `near=` (percent close to the tank), `hitting=`. In the `end` line `mostIn100ms=` is the largest number of
+attacks in the same tenth of a second, `squeezed=` steps through somebody; warzones 4-6 add `splinters=` (tries at a crystal that gave nothing) and `fed=`. Bugs: `stuck=`, `padFails=` or `takenOutAtTheEnd=` above 0, `stacked=` above 1.
+**Tests.** The decision core has no game headers, so complete runs can be played without a server.
+
+---
+
 ## 12. Command reference
 
 ### The server console (`consoleCommands`)
@@ -3720,6 +3788,7 @@ why no derived "effective share" arithmetic is written into these tables.
 - **Simulated votes:** `botVotesEnable`, `botVotes{Oramond,Colours,Bewitched,Lullaby,Vintage,Anniversary}Chance` (percent
   per minute, decimals allowed, 0 = off), `botVotesOramond{Topics,Shortcut,Dungeon,Boss,Raid}`, `botVotesColoursWizards`
   (shares, `"name=number,..."`) — see §11d
+- **Boss raids:** `botRaidEnable`, `botWarzoneTime`, `botWarzone{Min,Max}Bots`, `botWarzoneMinLevel`, `botWarzoneTankMinLevel`, `botDeepWarzoneTime`, `botDeepWarzoneMinLevel`, `botDeepWarzoneTankMinLevel` — see §11f
 - **Telemetry:** `botTelemetryEnabled` (default **off** — see §14)
 
 > All bot configuration lives in `config.lua`. There is deliberately no second config file or

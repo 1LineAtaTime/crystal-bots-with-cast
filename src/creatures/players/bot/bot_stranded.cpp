@@ -328,7 +328,9 @@ bool BotEngine::tickIdleDefense(BotState& bot) {
 			// Stampede, 42 Winterlight). The hibernated twin has no idle defense, and its reroll already
 			// returns on isEventRunning before recoverStrandedBot (doActivityReroll).
 			if (bot.state != BotAIState::TRAVELING) {
-				if (isEventRunning(bot.guid)) {
+				if (isRaidMember(bot.guid)) {
+					// It walks on to the raid's entrance pad
+				} else if (isEventRunning(bot.guid)) {
 					noteEventDefendResume(bot);
 				} else if (recoverStrandedBot(bot, "defend_kill")) {
 					s_idleDefend.erase(bot.guid);
@@ -358,7 +360,7 @@ bool BotEngine::tickIdleDefense(BotState& bot) {
 			sp.targetId = 0;
 			sp.cooldownUntil = now + IDLE_DEFEND_SPARE_COOLDOWN_MS;
 			const bool standing = bot.state == BotAIState::DWELLING || (bot.state == BotAIState::IDLE && !bot.hasWalkTarget);
-			const bool walked = standing && !isEventRunning(bot.guid) && avoidUnsafeDwell(bot, "spare");
+			const bool walked = standing && !ownedByRun(bot.guid) && avoidUnsafeDwell(bot, "spare");
 			botlog::debug("[IDLE_DEFEND] spare bot='{}' guid={} state={} target='{}' id={} dist={} pos=({},{},{}) action={}",
 				bot.name, bot.guid, botStateName(bot.state), target->getName(), target->getID(),
 				cheb(target->getPosition(), bot.currentPos), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,

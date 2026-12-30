@@ -1281,6 +1281,12 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		return eventCommand(sp == std::string::npos ? "" : command.substr(sp + 1));
 	}
 
+	// ---- raid: boss raids of about 38 bots, warzones 1-3 (bot_boss.cpp) ----
+	if (command == "raid" || command.rfind("raid ", 0) == 0) {
+		const size_t sp = command.find(' ');
+		return raidCommand(sp == std::string::npos ? "" : command.substr(sp + 1));
+	}
+
 	if (command == "shrines" || command.rfind("shrines ", 0) == 0) {
 		const size_t sp = command.find(' ');
 		return describeShrines(sp == std::string::npos ? "" : command.substr(sp + 1));

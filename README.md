@@ -70,6 +70,13 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
   towards the shared goals of Bewitched, Demon's Lullaby, the Autumn Vintage and the Tibia Anniversary. Every chance
   is a `botVotes*` setting in `config.lua`; `/botvotes status` shows the counts.
 
+**Boss raids** *(new)*
+- Once a day about 38 bots do **warzones 1, 2 and 3** as one group, and later the same day **warzones 4, 5 and 6**. They come
+  from different cities through the gnome entrances, clear the way behind the main tank, kill the three bosses and go home.
+- Every vocation has its own part in each fight: who holds the boss, who heals, who shoots from the rows behind.
+- Time of day, group size, lowest levels and how well they fight (in percent) are in the "BOSS RAIDS" section of `config.lua`.
+  Watch one in the cast: the server window names the main tank when a raid is called.
+
 **Navigation**
 - True **multi-floor routing** over a portal graph: stairs, ladders, ropes, holes, levitate chains and teleporters.
 - **Door-aware planner**: doors are waypoints, and a bot walks to a far blocking door and opens it.
@@ -457,12 +464,13 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 
 Spectate: log in with account name **`@cast`** and pick a character.
 
-**Gamemaster**: `/event list`, `/event info|start|stop|clear <id>`, `/event date <yyyy-mm-dd>`, and the `/cavebot`
+**Gamemaster**: `/event list`, `/event info|start|stop|clear <id>`, `/event date <yyyy-mm-dd>`,
+`/cavebot raid status|start|stop|on|off` (boss raids), and the `/cavebot`
 admin surface. Full command list: [BOT_SYSTEM_DOCS.md §12](data/scripts/lib/BOT_SYSTEM_DOCS.md).
 
 ### Configuration (`config.lua`)
 
-All **358** `bot*` keys live in `config.lua`: there is deliberately no second
+All **388** `bot*` keys live in `config.lua`: there is deliberately no second
 config file and no override layer. Changing a **value** is hot
 (`/cavebot _global reloadconfig`); adding or renaming a key needs a rebuild.
 

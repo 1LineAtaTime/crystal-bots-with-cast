@@ -2,6 +2,7 @@
 
 #include "creatures/creature.hpp"
 #include "creatures/players/player.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
 #include "game/game.hpp"
 #include "lib/logging/bot_log.hpp"
 #include "utils/tools.hpp"
@@ -55,6 +56,7 @@ namespace expertpvp {
 		const auto attackerPlayer = attacker->getPlayer();
 		const auto targetPlayer = target->getPlayer();
 		if (!attackerPlayer || !targetPlayer || attackerPlayer == targetPlayer || attackerPlayer->isPartner(targetPlayer) // party area spells spare each other all the time
+		    || (isBotEngineReady() && g_botEngine().areBossRaidMates(attackerPlayer->getGUID(), targetPlayer->getGUID())) // and so does a boss raid
 		    || !expertPvpPairDue('r', attackerPlayer->getGUID(), targetPlayer->getGUID())) {
 			return result;
 		}

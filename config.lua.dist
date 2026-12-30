@@ -829,6 +829,7 @@ OTCRFeatures = {
 --   F. Bot wake density caps + player-proximity weighting
 --   G. Bot market acceptance
 --   H. Bot liveness pack (dwell, identity, idle micro-actions, walk pause, chat)
+--   I. Boss raids (warzones)
 --
 -- ############################################################################
 
@@ -1436,6 +1437,14 @@ botEventPerformMinSec = 600
 botEventPerformMaxSec = 1500
 -- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
 botEventRetreatHpPct = 35
+-- How well the bots of each event fight, in percent (10 to 100). 100 = they use every turn. 80 = they let one turn in five
+-- pass: no attack spell, rune or support spell then, until their next turn. Their own healing is never skipped.
+-- An event that is missing here has 100, and one without fights stays as it is. The warzones have their own settings (section I).
+botEventEfficiencyPct = "cake=100, halloween=100, full_moon=100, stampede=100, fury_gates=100, lightbearer=100, grynch=100, santa=100, "
+	.. "winterlight=100, orcs_island=100, orcs_schnitzel=100, orcs_feeding=100, devo_incarnation=100, devo_reward=100, "
+	.. "nim_heist=100, lcs_round=100, pd_scum=100, pd_crew=100, orcs_games=100, orcs_feast=100, devo_girl=100, "
+	.. "devo_lair=100, spring_nests=100, anni_pinata=100, anni_rags=100, bew_cauldron=100, vintage_cellar=100, "
+	.. "colours_tag=100, lullaby_infant=100"
 -- Crowded event spots: a bot blocked on the way to its spot (the Bewitched cauldron, a Spring nest, a piñata) by
 -- somebody the server will not let it walk through (a red-fist tank, a PvP opponent) rolls this chance once per blocker.
 -- On a hit it pushes him one tile aside, as a player would: the stock drag (pushDelay, adjacency, nobody pushed out of
@@ -2001,6 +2010,37 @@ botAuditMaxMb = 32
 -- Per-watched-bot snapshot cadence, and whole-population aggregate cadence.
 botAuditProbeMs = 500
 botAuditCensusSec = 10
+
+
+-- ============================================================================
+-- I. BOSS RAIDS — a group of bots does the warzones once a day
+-- ============================================================================
+-- The bots come from different cities through the gnome entrances, clear warzone 1, 2 and 3 of Bigfoot's Burden one after
+-- the other, kill Deathstrike, Gnomevil and Abyssador, open the reward chests and go home through the same pads. Later on the
+-- day a second group does warzone 4, 5 and 6 (Dangerous Depths): the Baron, the Count and the Duke.
+-- In the game: `/cavebot raid status|start|stop|on|off`. A change here needs a restart.
+
+botRaidEnable = true                   -- false = no boss raids at all
+
+-- When: local time, "HH:MM", or "off". If the server was down at that time, they go 10 to 20 minutes after its next start.
+botWarzoneTime = "19:30"
+-- How many: at least botWarzoneMinBots free bots, otherwise they try again half an hour later (up to three times).
+botWarzoneMinBots = 30
+botWarzoneMaxBots = 38
+-- Who: the lowest level of a member, and of the knight that holds the bosses (the main tank).
+botWarzoneMinLevel = 100
+botWarzoneTankMinLevel = 350
+
+-- Warzones 4, 5 and 6: their own time ("off" = never) and levels, these bosses hit harder. The number of bots is the same.
+botDeepWarzoneTime = "21:30"
+botDeepWarzoneMinLevel = 250
+botDeepWarzoneTankMinLevel = 450
+
+-- How well the group fights, in percent (10 to 100), for warzones 1-3 and for 4-6. 100 = every bot uses every turn. 80 = each
+-- bot lets one turn in five pass: no attack spell, rune or support spell then. Whoever is close to dying is always healed.
+-- The lower it is, the longer a raid takes, and it can fail: a boss room closes after a while.
+botWarzoneEfficiencyPct = 100
+botDeepWarzoneEfficiencyPct = 100
 
 
 -- ############################################################################

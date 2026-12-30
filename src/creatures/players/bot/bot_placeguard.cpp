@@ -167,7 +167,7 @@ bool BotEngine::ambientCityRuleApplies(const BotState& bot) const {
 	if (bot.isQuestBot || bot.advStoneActive) return false;
 	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
 	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid) || s_rvMember.count(bot.guid) || s_gangByGuid.count(bot.guid)) return false;
-	if (isEventRunning(bot.guid)) return false;
+	if (ownedByRun(bot.guid)) return false;
 	return true;
 }
 
@@ -256,7 +256,7 @@ void BotEngine::tickPlaceGuard(int64_t nowMs) {
 			if (!isDawnportPos(pos)) continue;
 			if (s_debugPinned.count(bot.guid) || bot.deathPauseUntil > 0 || bot.aiPaused) continue;
 			if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid) || s_gangByGuid.count(bot.guid)
-				|| isEventRunning(bot.guid) || pendingRescues_.count(bot.guid)) {
+				|| ownedByRun(bot.guid) || pendingRescues_.count(bot.guid)) {
 				placeGuardCount(PlacePath::SWEEP, PlaceWhy::DAWNPORT); // counted, retried next sweep
 				continue;
 			}

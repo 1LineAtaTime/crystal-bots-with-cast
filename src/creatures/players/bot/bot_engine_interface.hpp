@@ -597,4 +597,6 @@ public:
 	virtual void onBotPvpHit(const std::shared_ptr<Player>& self, const std::shared_ptr<Player>& target, int32_t points) = 0;
 	// Both bots are members of the same gang raid (they are not in a party, but fight as a team).
 	virtual bool areRaidMates(uint32_t guidA, uint32_t guidB) const = 0;
+	// Both bots are inside the same boss raid: they walk through each other without Expert PvP too.
+	virtual bool areBossRaidMates(uint32_t guidA, uint32_t guidB) const = 0;
 };

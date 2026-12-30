@@ -1518,6 +1518,11 @@ WalkthroughRule Player::walkthroughRule(const std::shared_ptr<Creature> &creatur
 				const auto &partyTileGround = playerTile ? playerTile->getGround() : nullptr;
 				return !partyTileGround || partyTileGround->hasWalkStack() ? WalkthroughRule::YES : WalkthroughRule::NO;
 			}
+			// So can the bots of one boss raid: without Expert PvP the ones who wait would wall the others in.
+			if (isBotEngineReady() && g_botEngine().areBossRaidMates(getGUID(), player->getGUID())) {
+				const auto &raidTileGround = playerTile ? playerTile->getGround() : nullptr;
+				return raidTileGround && raidTileGround->hasWalkStack() ? WalkthroughRule::YES : WalkthroughRule::NO;
+			}
 		}
 
 		// TinRulera: active PvP opponents block each other.

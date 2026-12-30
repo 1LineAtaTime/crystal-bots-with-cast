@@ -172,7 +172,7 @@ bool BotEngine::roamSessionInvariantsHold(BotState& bot, const RoamRun& run) con
 	// recruitable — and roam would walk it off the tile it reserved, mid-visit, with the run and
 	// the claim still standing.
 	if (isShrineVisiting(bot.guid)) return false;
-	if (isEventRunning(bot.guid)) return false; // a seasonal event run owns the bot (bot_event.cpp)
+	if (ownedByRun(bot.guid)) return false; // a seasonal event run or a boss raid owns the bot
 	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
 	(void)run;
 	return true;
@@ -594,7 +594,7 @@ bool BotEngine::injectRoamBot(size_t clusterIdx, int64_t nowMs) {
 		if (s_gangByGuid.count(b.guid) || s_reclaimToInactive.count(b.guid)) continue;
 		// A sleeping bot can still be busy: its event run, house or shrine visit goes on in the virtual
 		// tick. Staging it here ends that visit as "displaced" (32 Winterlight visits in two hours).
-		if (isEventRunning(b.guid) || isHouseVisiting(b.guid) || isShrineVisiting(b.guid)
+		if (ownedByRun(b.guid) || isHouseVisiting(b.guid) || isShrineVisiting(b.guid)
 		    || isFishing(b.guid) || isIceFishing(b.guid)) { s_roamStats.recruitBusy++; continue; }
 		if (dawnportAnchor && b.cachedLevel > DAWNPORT_MAX_LEVEL) { s_roamStats.recruitDawnport++; continue; }
 		const int32_t d = roamCheb(b.currentPos, anchor);

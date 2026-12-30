@@ -2447,7 +2447,7 @@ bool BotEngine::botCanGiveWay(const BotState& b, int64_t now) const {
 		return false;
 	}
 	// #31: a cake lurer dragging a golem stays put: one step aside and the golem turns to someone else.
-	if (eventHoldsPlace(b.guid)) {
+	if (eventHoldsPlace(b.guid) || isRaidInside(b.guid)) { // Nor somebody at its place in a boss raid
 		return false;
 	}
 	// A pinned bot stays where a test put it -- unless it is walking a commanded walk itself (#267:

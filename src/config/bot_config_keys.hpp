@@ -1231,6 +1231,31 @@
 	#define BOT_RANDOM_PK_LEVEL_KEY(INT) INT (BOT_RANDOM_PK_MIN_VICTIM_LEVEL, "botRandomPkMinVictimLevel", 50)
 #endif
 
+// ============================================================================
+// Boss raids (bot_boss.cpp): once a day about 38 bots do warzones 1, 2 and 3 as one group, and later warzones 4, 5 and 6.
+// Expanded at the very END of ConfigKey_t: no ordinal moves. Read by the engine only. FULL rebuild.
+// ============================================================================
+#define BOT_RAID_CONFIG_KEYS(INT, BOOL, STR)                                         \
+	/* master switch (runtime: /cavebot raid on|off) */                              \
+	BOOL(BOT_RAID_ENABLE,                  "botRaidEnable",                 true)     \
+	/* local time of the daily warzones; server down then = 10-20 min after its start */ \
+	STR (BOT_WARZONE_TIME,                 "botWarzoneTime",                "19:30")  \
+	/* no raid with fewer bots; that many are called */                              \
+	INT (BOT_WARZONE_MIN_BOTS,             "botWarzoneMinBots",             30)       \
+	INT (BOT_WARZONE_MAX_BOTS,             "botWarzoneMaxBots",             38)       \
+	INT (BOT_WARZONE_MIN_LEVEL,            "botWarzoneMinLevel",            100)      \
+	/* the knight that holds the bosses */                                           \
+	INT (BOT_WARZONE_TANK_MIN_LEVEL,       "botWarzoneTankMinLevel",        350)      \
+	/* the second raid of the day: warzones 4, 5 and 6; the numbers of bots are the same */ \
+	STR (BOT_DEEP_WARZONE_TIME,            "botDeepWarzoneTime",            "21:30")  \
+	INT (BOT_DEEP_WARZONE_MIN_LEVEL,       "botDeepWarzoneMinLevel",        250)      \
+	INT (BOT_DEEP_WARZONE_TANK_MIN_LEVEL,  "botDeepWarzoneTankMinLevel",    450)      \
+	/* Percent of their turns (attack spells, runes, support spells) the bots use, 10-100 */ \
+	INT (BOT_WARZONE_EFFICIENCY_PCT,       "botWarzoneEfficiencyPct",       100)      \
+	INT (BOT_DEEP_WARZONE_EFFICIENCY_PCT,  "botDeepWarzoneEfficiencyPct",   100)      \
+	/* The same for the seasonal events, "name=percent, ..."; an event that is missing has 100 */ \
+	STR (BOT_EVENT_EFFICIENCY_PCT,         "botEventEfficiencyPct",         "")
+
 #define BOT_ALL_CONFIG_KEY_TABLES(INT, BOOL, STR)    \
 	BOT_NAV_REALISM_CONFIG_KEYS(INT, BOOL, STR)         \
 	BOT_ACTIVITY_CONFIG_KEYS(INT, BOOL, STR)            \
@@ -1255,4 +1280,5 @@
 	BOT_CHAT_CORPUS_CONFIG_KEYS(INT, BOOL, STR)          \
 	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)                \
 	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)               \
-	BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)
+	BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)           \
+	BOT_RAID_CONFIG_KEYS(INT, BOOL, STR)

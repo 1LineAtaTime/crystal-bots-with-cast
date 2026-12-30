@@ -767,6 +767,9 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		// leaves on timers; legs in flight fall through to the TRAVELING / HUNTING twins below.
 		if (!eventRuns_.empty() && virtualTickEventRun(bot)) continue;
 
+		// Twin: a member of a boss raid that is asleep on its way there (a timer of raidTick).
+		if (virtualTickRaid(bot)) continue;
+
 		switch (bot.state) {
 			case BotAIState::IDLE:
 				virtualAdvanceIdle(bot, per_bot_elapsed);
@@ -3057,6 +3060,7 @@ void BotEngine::pauseBotForDeath(uint32_t guid) {
 	// A seasonal event run ends with the death (the bot respawns at its temple, far from the site).
 	// Before preDeathState is saved, so the resume does not restore an event leg's HUNTING state.
 	if (!eventRuns_.empty() && isEventRunning(guid)) endEventRun(bot, "death", true);
+	raidNoteDeath(bot); // Out of the raid, for the same reason
 
 	// Save current state so we can resume after the pause
 	bot.preDeathState = bot.state;
@@ -4735,7 +4739,7 @@ bool BotEngine::checkIdleStuck(BotState& bot) {
 	// start when the run ends. Before, the watch kept counting through the run and fired in the very
 	// tick a run ended (IDLE_STUCK idleSec=966-1021 right after an `abort`), forcing a reroll that
 	// re-joined the same event at once (scale wave 2026-12-15: 20/15/16 per arm).
-	if (isEventRunning(bot.guid)) {
+	if (ownedByRun(bot.guid)) {
 		w.sinceMs = now;
 		return false;
 	}
@@ -4743,7 +4747,7 @@ bool BotEngine::checkIdleStuck(BotState& bot) {
 
 	// Legitimate long holders: not stuck. Re-evaluated every tick, logged never.
 	if (s_debugPinned.count(bot.guid) || s_rvMember.count(bot.guid) || isRoamingActive(bot.guid)
-	    || isEventRunning(bot.guid) // an event run holds IDLE between actions (bot_event.cpp)
+	    || ownedByRun(bot.guid) // an event run or a boss raid holds IDLE between actions
 	    || bot.stopCooldownUntil > now
 	    || (bot.isPartyHuntLeader && bot.partyHuntId > 0 && assemblyActiveForPartyHunt(bot.partyHuntId))) {
 		return false;
@@ -4833,7 +4837,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	if (isRoamingActive(bot.guid)) return;
 	// Seasonal events (bot_event.cpp): a bot on an event run is driven by tickEventRun /
 	// virtualTickEventRun until LEAVE ends the run; the strategy's multiplier switches the roll off.
-	if (isEventRunning(bot.guid)) return;
+	if (ownedByRun(bot.guid)) return;
 	// ...and neither must a BOT_LED leader that is HOLDING at the anchor while its members
 	// converge. It sits IDLE with a reserved huntScriptId, which is exactly what the stale-
 	// state branch below erases from activeHunts_ before sending it somewhere else.
@@ -5575,6 +5579,8 @@ void BotEngine::tick() {
 	inViewRollAndLog(OTSYS_TIME());
 	// Seasonal events: world-state refresh (3 s) + the [EVENT] 60s summary.
 	eventTick(OTSYS_TIME());
+	// Boss raids: the daily call, the wakes at the entrances, the director (every 250 ms while one runs).
+	raidTick(OTSYS_TIME());
 	// #67: Mini World Change portal hunts (Nightmare Isles): portal scan + the [MWC_HUNT] 60s line.
 	seasonHuntTick(OTSYS_TIME());
 	static int64_t s_lastProximityLog = 0;
@@ -7253,6 +7259,11 @@ void BotEngine::processBot(BotState& bot) {
 		return;
 	}
 
+	// A boss raid owns its members from the Gnomebase on (before self-defense: nobody leaves the group for a fight).
+	if (tickRaid(bot, player)) {
+		return;
+	}
+
 	// Adventurer's Stone trip — fully takes over the AI tick. Placed AFTER handleFloorChange
 	// so stairs_up/stairs_down mid-trip still work, but BEFORE doSelfDefense and state
 	// dispatch — bot doesn't fight back during a trip; if killed, pauseBotForDeath cleanup
@@ -8270,7 +8281,7 @@ void BotEngine::doIdle(BotState& bot) {
 				bot.consecutivePOIFails++;
 				// An event run walks its own goals (bot_event.cpp): its give-ups are the run's to judge,
 				// never a recovery teleport home (scale run 1: two cake eaters ported off the isle).
-				if (bot.consecutivePOIFails >= STUCK_THRESHOLD && !isEventRunning(bot.guid)) {
+				if (bot.consecutivePOIFails >= STUCK_THRESHOLD && !ownedByRun(bot.guid)) {
 					if (!pzLocked) {
 						if (!findNearestRecoveryRoute(bot)) {
 							castLogError(bot, "IDLE: Too many fails, teleporting to temple");

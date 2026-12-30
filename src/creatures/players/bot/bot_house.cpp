@@ -1591,7 +1591,7 @@ void BotEngine::houseExitGuard(BotState& bot, const char* why, bool force, bool 
 			&& (bot.hasWalkTarget || !bot.pendingNavDest.empty() || bot.followingCityRoute
 		        || s_plannerWalk.count(bot.guid) > 0 || bot.state == BotAIState::HUNTING
 		        || bot.state == BotAIState::TRAVELING);
-		if (st.at != from || !wantsToMove || isHouseVisiting(bot.guid) || isEventRunning(bot.guid)) {
+		if (st.at != from || !wantsToMove || isHouseVisiting(bot.guid) || ownedByRun(bot.guid)) {
 			st.at = from;
 			st.since = now;
 		} else if (now - st.since >= HOUSE_EXIT_STILL_MS) {

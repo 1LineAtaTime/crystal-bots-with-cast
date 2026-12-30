@@ -935,6 +935,7 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 	if (!bot.active) return false;
 	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
 	if (assistHoldsBot(guid, "deactivate")) return false; // #80 round 13: an assist ally is not logged out
+	if (isRaidMember(guid)) return false; // Nor a member of a boss raid
 	audClearFirstActPending(guid); // #125 review
 
 	// BOT_PARTY_LEAK_FIX: last exit before the Player handle goes. deactivateBot had NO party
@@ -1310,6 +1311,8 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 	// screen) or an operator's `/cavebot <bot> hibernate`. Every other path -- the Lua hysteresis, roam,
 	// hibernateall, a party cascade -- is held, bounded by the ally's phase caps.
 	if (hibPathSv != "admin" && hibPathSv != "guild_assist" && assistHoldsBot(guid, hibPathSv)) return false;
+	// A member of a boss raid stays awake from the entrance pad until it is home.
+	if (const auto raidIt = guidToIndex_.find(guid); raidIt != guidToIndex_.end() && raidRefusesHibernate(bots_[raidIt->second], hibPathSv)) return false;
 	// #276: `pin on` promises "no auto tasks, no hibernation". Until this guard only the Lua loop's
 	// BotDebugPinned table (set by `reload debug,...`, never by `pin on`) exempted a pinned bot, so a
 	// bot pinned by name was hibernated by the 30 s hysteresis the moment no anchor was near. Every
@@ -1707,6 +1710,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		leaveGang(bot.guid, "hibernate");
 		hibernateShrineVisit(bot);
 		hibernateEventRun(bot); // seasonal event run -> its virtual twin (bot_event.cpp)
+		raidOnHibernate(bot); // On the way to a boss raid -> a timer
 		bot.followingCityRoute = false;
 		bot.cityRouteWps.clear();
 		bot.cityRouteIdx = 0;
@@ -3893,6 +3897,7 @@ void BotEngine::doPopulationManagement() {
 				if (s_debugPinned.count(bots_[i].guid) > 0) continue;
 				// #80 round 13: nor a guild-assist ally (logged as a hold; another bot is picked instead).
 				if (!assistAllies_.empty() && assistHoldsBot(bots_[i].guid, "population")) continue;
+				if (isRaidMember(bots_[i].guid)) continue;
 				// #275: a lowered target logs bots out; never one somebody is looking at.
 				if (s_inViewGuardOn && !bots_[i].hibernated && !currentAnchorPts_.empty()
 				    && wouldBeSeenByAnchor(bots_[i].currentPos, WAKE_VISIBLE_MARGIN)) {
@@ -4028,7 +4033,7 @@ void BotEngine::doTimeOfDayPopulation(int64_t now) {
 		// state (forcefield storage, house run, ...) is gone: re-activations stood on the Adventurer's
 		// Guild forcefield with no stone storage (adventurers_guild.lua error) before this check.
 		if (bot.advStoneActive || isOnAdvStoneIsland(bot.currentPos) || bot.partyHuntId != 0 || isHouseVisiting(bot.guid)
-		    || isShrineVisiting(bot.guid) || isEventRunning(bot.guid) || isFishing(bot.guid)) {
+		    || isShrineVisiting(bot.guid) || ownedByRun(bot.guid) || isFishing(bot.guid)) {
 			continue;
 		}
 		// Nor an ambient roamer. It is staged just off a player's screen, so the in-view guard
