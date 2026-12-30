@@ -140,6 +140,8 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - `deployment/otclient_mods/client_calendarfix/`: a CrystalOTC add-on (copy it into the
   client's `mods` folder) that draws event windows crossing New Year, and next year's windows,
   on the right calendar pages.
+- Spell words can be orange (`emoteSpells = true`, off by default) and still be hidden with the client's
+  *Show Spells* options. `deployment/client/fix_spelltext.py` makes CrystalOTC support both.
 
 **Engine & operations**
 - The bot engine is a **modular C++ shared library**: ~121k lines in 43 translation units compiled into one `libbot_engine.so` (linked statically into `crystalserver.exe` on Windows).

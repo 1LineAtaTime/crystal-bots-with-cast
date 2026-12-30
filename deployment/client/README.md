@@ -71,3 +71,15 @@ The client's event calendar drops every event that crosses New Year (Christmas, 
 Solstice, New Year) and draws next year's events on this year's pages. Copy
 `deployment/otclient_mods/client_calendarfix/` into the client's `mods` folder to fix it (details in
 that folder's `README.md`; the portable package includes it).
+
+## 6. Spell words
+
+CrystalOTC saves its options *Show Spells* and *Show Spells of Others*, but does not use them, and it draws
+spell words in yellow whatever the server says. This repairs both, with Python 3 and the client closed:
+
+```
+python deployment/client/fix_spelltext.py <client>/modules/game_console/console.lua
+```
+
+The options then hide the words in the game window (the chat keeps them), and `emoteSpells = true` in
+`config.lua` makes them orange (default `false`: yellow).
