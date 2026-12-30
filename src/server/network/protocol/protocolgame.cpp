@@ -887,6 +887,7 @@ void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingS
 		opcodeMessage.addByte(0x00);
 		opcodeMessage.add<uint16_t>(0x00);
 		writeToOutputBuffer(opcodeMessage);
+		sendOrangeSpellWords();
 	}
 
 	g_logger().debug("Player logging in in version '{}' and oldProtocol '{}'", getVersion(), oldProtocol);
@@ -1139,6 +1140,7 @@ void ProtocolGame::botCameraLogin(const std::string &characterName, OperatingSys
 		opcodeMessage.addByte(0x00);
 		opcodeMessage.add<uint16_t>(0x00);
 		writeToOutputBuffer(opcodeMessage);
+		sendOrangeSpellWords();
 	}
 
 	auto foundPlayer = g_game().getPlayerByName(characterName);
@@ -11208,6 +11210,21 @@ void ProtocolGame::parseExtendedOpcode(NetworkMessage &msg) {
 
 	// process additional opcodes via lua script event
 	g_game().parsePlayerExtendedOpcode(player->getID(), opcode, buffer);
+}
+
+// emoteSpells: spell words always go out as TALKTYPE_SPELL_USE, so the client still knows that they are a spell and its
+// "show spells" options work. The color is the client's job: this asks an OTClient for orange.
+void ProtocolGame::sendOrangeSpellWords() {
+	if (!isOTC || !g_configManager().getBoolean(EMOTE_SPELLS)) {
+		return;
+	}
+
+	static constexpr uint8_t ORANGE_SPELL_WORDS_OPCODE = 121;
+	NetworkMessage msg;
+	msg.addByte(0x32);
+	msg.addByte(ORANGE_SPELL_WORDS_OPCODE);
+	msg.addString("1");
+	writeToOutputBuffer(msg);
 }
 
 // OTCv8

@@ -603,6 +603,10 @@ combatChainSkillFormulaWandsAndRods = 1.0
 
 -- Spells
 toggleLearnSpells = false
+-- NOTE: emoteSpells = true shows the words of a spell in orange in the game window, false in yellow like normal speech
+-- The "Show Spells" options of the client keep working either way. A change counts from the next login.
+-- CrystalOTC needs deployment/client/fix_spelltext.py for the orange and for its options.
+-- Other OTClients draw spell words in orange by themselves; the official client always draws them in yellow.
 emoteSpells = false
 spellNameInsteadOfWords = false
 
