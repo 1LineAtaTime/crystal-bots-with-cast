@@ -40,13 +40,13 @@ This is a concise operator/user reference. For day-to-day setup see the repo
   startup, drawn evenly across the level/vocation/town spread. Range **0 → the pool
   size** (`botPoolSize`). Set `0` to disable bots entirely.
 - **The pool itself follows config.lua:** `botPoolSize` (default **997**),
-  `botMinLevel` (**8**, at least 8) and `botMaxLevel` (**1800**, at most 5000). Change them and
-  restart; `BotStartup` reconciles the DB before any bot loads
+  `botMinLevel` (**8**, at least 8) and `botMaxLevel` (**1300**, at most 5000; the shipped database
+  is seeded with 1800). Change them and restart; `BotStartup` reconciles the DB before any bot loads
   (`data/scripts/lib/bot_pool.lua`, journal `[BOT_POOL]`):
   - **Unchanged config writes nothing.** The applied value sits in `bot_startup_config`
     (`pool_config` = `size:min:max`); a match logs `[BOT_POOL] unchanged`. The first boot
-    without a stored value adopts the pool as it is when the config is the default (only the
-    value is stored), so an existing install never changes.
+    without a stored value adopts the pool as it is when the config is the seeded 997:8:1800 (only
+    the value is stored); any other config, `config.lua.dist`'s 1300 included, is applied once.
   - **Levels:** the shape of the shipped pool (`generate.py` `LEVEL_TIERS`, 997 slots, levels
     8-1800; the DB matches it exactly) is scaled to `botPoolSize` slots and into
     [`botMinLevel`, `botMaxLevel`]. Bots are ranked by (level, id) and take the slot at their
@@ -2598,7 +2598,9 @@ A real player's World Chat line such as **"looking for ed, ms"**, "lf ek for hun
   band rows at **900** (soul war / primal / sanguine set) and **1300** (same, with the grand
   sanguine weapon and, for the sorcerer, the arcanomancer regalia); monks are authored
   as bands up to 900 (grand sanguine claws).
-- **Level shape.** The 997 bots run level 8-1800: 50 at 8-99, 610 at 100-899, 310 at
+- **Level shape.** The seeded pool (before `botMinLevel`/`botMaxLevel` scale it: with the
+  shipped maximum of 1300, 82 at 8-99, 692 at 100-799, 223 at 800-1300) runs level 8-1800: 50 at
+  8-99, 610 at 100-899, 310 at
   900-1699 and 27 at 1700-1800, each band split roughly evenly over the five vocations
   (`tools/bot_population_generator/generate.py` `LEVEL_TIERS`, applied in place by
   the `28_bot_level_redistribution_1800` part of `database/bots/crystal_bots.sql`). Skills and magic level stay a flat 100

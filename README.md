@@ -125,8 +125,8 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Bots idle at **reward and imbuing shrines**, including shrines standing inside houses.
 
 **Population** *(new)*
-- **Bot pool from `config.lua`**: `botPoolSize`, `botMinLevel` and `botMaxLevel` (997, 8 and 1800,
-  the shipped pool). At startup the server reconciles the bot characters with them: a smaller
+- **Bot pool from `config.lua`**: `botPoolSize`, `botMinLevel` and `botMaxLevel` (997, 8 and 1300;
+  the shipped database goes up to 1800 and is scaled down at the first start). At startup the server reconciles the bot characters with them: a smaller
   pool retires bots (kept in the database with their items and houses, never loaded), a bigger
   one brings retired bots back first and then creates new ones (unique names, vocations and towns
   kept balanced), and a new level range re-levels the pool. Unchanged values write nothing.
@@ -433,7 +433,7 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 ## Bots at a glance
 
 - **How many:** `botPlayersOnline` in `config.lua` (default `500`, capped at the pool). The pool
-  itself is `botPoolSize` (default `997`) with levels `botMinLevel`-`botMaxLevel` (`8`-`1800`);
+  itself is `botPoolSize` (default `997`) with levels `botMinLevel`-`botMaxLevel` (`8`-`1300`);
   `botPopulationTimeOfDay = true` makes the online count follow the hour of the day.
 - **What they do:** idle/wander, walk to POIs (depot/temple/shops/NPCs), hunt,
   travel by boat, chat (observer-gated banter + trade ads + keyword replies),
@@ -478,7 +478,7 @@ config file and no override layer. Changing a **value** is hot
 botPlayersOnline       = 500    -- how many bots load at startup (0 disables)
 botPoolSize            = 997    -- bot characters in the database (reconciled at startup)
 botMinLevel            = 8      -- level range of the pool
-botMaxLevel            = 1800
+botMaxLevel            = 1300
 botPopulationTimeOfDay = false  -- online count follows botPopulationHourlyPct (24 values)
 botPlayersShowAsOnline = true   -- count bots in the online list
 botDensityCapEnabled   = true   -- cap how many bots wake around a player

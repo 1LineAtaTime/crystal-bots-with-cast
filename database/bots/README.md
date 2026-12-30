@@ -127,8 +127,8 @@ run by themselves at the next server start.
 - **The pool itself** (how many bot characters, their level range) follows `botPoolSize` /
   `botMinLevel` / `botMaxLevel` in `config.lua`: the server reconciles it at startup
   (`data/scripts/lib/bot_pool.lua`; it retires bots on a shrink, restores or creates bots on a
-  grow, and re-levels on a range change). The defaults (997, 8, 1800) are the seeded pool and
-  change nothing. Retired bots are listed in `bot_pool_retired` and keep their items and houses.
+  grow, and re-levels on a range change). The seeded pool is (997, 8, 1800); `config.lua.dist` sets
+  a maximum of 1300, so the first start of a new world scales the levels down once. Retired bots are listed in `bot_pool_retired` and keep their items and houses.
 - To regenerate the bot population at a different size/name-set, see
   `tools/bot_population_generator/` (a maintainer tool: it writes the numbered parts of the
   development repository, which are merged into `crystal_bots.sql` for a release).

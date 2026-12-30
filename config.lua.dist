@@ -1028,10 +1028,12 @@ botPlayersOnline = 500
 -- bigger one brings retired bots back first, then creates new ones (unique names, vocation and town
 -- kept balanced). The level shape of the shipped pool is scaled into [botMinLevel, botMaxLevel];
 -- HP/mana/cap/experience follow the level and gear follows at the next login. Unchanged values
--- write nothing. The defaults (997, 8, 1800) are the shipped pool. botMinLevel >= 8, botMaxLevel <= 5000.
+-- write nothing. The shipped database is seeded with (997, 8, 1800), so a new world moves its bots into the
+-- range below once, at its first start. Bot guilds follow by themselves (a bot that no longer fits its
+-- guild's level range is replaced). botMinLevel >= 8, botMaxLevel <= 5000.
 botPoolSize = 997
 botMinLevel = 8
-botMaxLevel = 1800
+botMaxLevel = 1300
 -- Rookstayers: a few low-level bots that live around the NPCs of the starter islands (Rookgaard, Dawnport,
 -- Newhaven) and do nothing else. This percentage of the loaded bots PER ISLAND, 1 to 20 each, on top of
 -- botPlayersOnline (500 bots -> 10 per island). 0 = none. Restart to change it.
