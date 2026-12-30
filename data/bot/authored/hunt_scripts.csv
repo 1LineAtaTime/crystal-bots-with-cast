@@ -256,7 +256,7 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2082,Issavi Surface,22,500,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Issavi_Surface.cfg,Issavi,,0
 2083,Issavi Sphynx Caves,22,500,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Issavi_sphynx_caves.cfg,Issavi,,4
 2084,Cobra Bastion,10,450,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Cobra_Bastion.cfg,Ankrahmun,,0
-2085,Falcons,12,550,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Falcons.cfg,Farmine,,4
+2085,Falcons,12,550,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Falcons.cfg,Farmine,,3
 2086,Gold Tokens,10,650,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Gold_Tokens.cfg,Ankrahmun,,0
 2087,Library,6,1800,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Library.cfg,Carlin,,0
 2088,Ferumbras Seals,13,1300,9999,15,0,3,3,3,1,0,hunt,manual,cfg/Ferumbras_Seals.cfg,Darashia,,0
@@ -271,9 +271,9 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2097,warzone 8,7,600,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_8.cfg,Kazordoon,,0
 2098,warzone 9,7,600,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_9.cfg,Kazordoon,,0
 2099,gnomprona prehemoth north,7,1100,0,15,0,3,3,3,0,0,hunt,manual,cfg/gnomprona_prehemoth_north.cfg,Kazordoon,,0
-2100,warzone 7 north,7,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_north.cfg,Kazordoon,,0
-2101,warzone 7 south,7,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_south.cfg,Kazordoon,,0
-2102,warzone 7 lower,7,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_lower.cfg,Kazordoon,,0
+2100,warzone 7 north,7,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_north.cfg,Kazordoon,,0
+2101,warzone 7 south,7,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_south.cfg,Kazordoon,,0
+2102,warzone 7 lower,7,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/warzone_7_lower.cfg,Kazordoon,,0
 2103,soulwar rotten north,17,2500,0,15,0,3,3,3,1,0,hunt,manual,cfg/soulwar_rotten_north.cfg,Yalahar,,0
 2104,soulwar rotten south,17,2500,0,15,0,3,3,3,1,0,hunt,manual,cfg/soulwar_rotten_south.cfg,Yalahar,,0
 2105,soulwar lost souls north,17,2500,0,15,0,3,3,3,1,0,hunt,manual,cfg/soulwar_lost_souls_north.cfg,Yalahar,,0
@@ -282,13 +282,13 @@ id,name,town_id,min_level,max_level,vocation_mask,keep_distance_ek,keep_distance
 2108,kilmaresh bashmu west,22,800,0,15,0,3,3,3,1,0,hunt,manual,cfg/kilmaresh_bashmu_west.cfg,Issavi,,0
 2109,kilmaresh bashmu east,22,800,0,15,0,3,3,3,1,0,hunt,manual,cfg/kilmaresh_bashmu_east.cfg,Issavi,,0
 2110,ferumbras seals lower,13,1000,0,15,0,3,3,3,1,0,hunt,manual,cfg/ferumbras_seals_lower.cfg,Darashia,,0
-2111,cobra bastion 2,10,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/cobra_bastion_2.cfg,Ankrahmun,,0
-2112,cobra bastion 4,10,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/cobra_bastion_4.cfg,Ankrahmun,,0
+2111,cobra bastion 2,10,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/cobra_bastion_2.cfg,Ankrahmun,,0
+2112,cobra bastion 4,10,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/cobra_bastion_4.cfg,Ankrahmun,,0
 2113,dragolisk 3,8,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/dragolisk_3.cfg,Thais,,0
 2114,library energetic,6,1300,0,15,0,3,3,3,1,0,hunt,manual,cfg/library_energetic.cfg,Carlin,,0
 2115,roshamuul east north,21,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/roshamuul_east_north.cfg,Roshamuul,,0
 2116,roshamuul east south,21,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/roshamuul_east_south.cfg,Roshamuul,,0
-2117,falcon bastion 7,12,900,0,15,0,3,3,3,1,0,hunt,manual,cfg/falcon_bastion_7.cfg,Farmine,,0
+2117,falcon bastion 7,12,700,0,15,0,3,3,3,1,0,hunt,manual,cfg/falcon_bastion_7.cfg,Farmine,,0
 2118,gnomprona prehemoth southwest,7,2100,0,15,0,3,3,3,1,0,hunt,manual,cfg/gnomprona_prehemoth_southwest.cfg,Kazordoon,,0
 2119,gnomprona prehemoth southeast,7,2100,0,15,0,3,3,3,1,0,hunt,manual,cfg/gnomprona_prehemoth_southeast.cfg,Kazordoon,,0
 2120,gnomprona east 1,7,2100,0,15,0,3,3,3,1,0,hunt,manual,cfg/gnomprona_east_1.cfg,Kazordoon,,0
