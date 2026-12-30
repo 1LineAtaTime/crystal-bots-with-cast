@@ -1673,16 +1673,29 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 	auto bpItem = player->getInventoryItem(CONST_SLOT_BACKPACK);
 	if (bpItem) {
 		auto bpContainer = bpItem->getContainer();
-		if (bpContainer && bpContainer->empty()) {
+		// The runes and the training weapons lie in a bag of their own, so the backpack itself keeps room for loot and
+		// rewards. A kept backpack from before has them loose; what it already holds stays where it is.
+		std::shared_ptr<Container> gearBag;
+		if (bpContainer) {
+			if (bpContainer->empty()) {
+				const auto bag = Item::CreateItem(2854, 1);
+				if (bag && g_game().internalAddItem(bpContainer, bag, INDEX_WHEREEVER) == RETURNVALUE_NOERROR) {
+					gearBag = bag->getContainer();
+				}
+			} else {
+				gearBag = botGearBag(bpContainer);
+			}
+		}
+		const auto stow = [&](const std::shared_ptr<Item>& item) {
+			return item && ((gearBag && g_game().internalAddItem(gearBag, item, INDEX_WHEREEVER) == RETURNVALUE_NOERROR)
+				|| g_game().internalAddItem(bpContainer, item, INDEX_WHEREEVER) == RETURNVALUE_NOERROR);
+		};
+		if (bpContainer && (gearBag ? gearBag->empty() : bpContainer->empty())) {
 			// Add 1 of each rune — charges never consumed for bots (isBotPlayer check in spells.cpp)
 			// 3180 = magic wall rune (BOT_PVP_REALISM: level 32 + ML 9 gate enforced at cast time).
 			// 3165 = paralyze rune (gang-PK: ED-only, level 54 + ML 18, fired at a fleeing victim).
-			static const uint16_t runeIds[] = {3161, 3191, 3155, 3180, 3165}; // avalanche, great fireball, sudden death, magic wall, paralyze
-			for (uint16_t runeId : runeIds) {
-				auto rune = Item::CreateItem(runeId, 1);
-				if (rune) {
-					g_game().internalAddItem(bpContainer, rune, INDEX_WHEREEVER);
-				}
+			for (const uint16_t runeId : kSeededRuneIds) {
+				stow(Item::CreateItem(runeId, 1));
 			}
 			botlog::debug("[BotEngine] Added runes (ava/gfb/sd/mwall/para) to backpack for '{}'", player->getName());
 		}
@@ -1691,10 +1704,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 		// skipped by the empty() guard above — top them up so every bot has a paralyze rune
 		// for the gang-PK ED behavior. Per-id check mirrors the Lasting Exercise pattern.
 		if (bpContainer && g_game().findItemOfType(player, 3165, true, -1) == nullptr) {
-			auto para = Item::CreateItem(3165, 1);
-			if (para) {
-				g_game().internalAddItem(bpContainer, para, INDEX_WHEREEVER);
-			}
+			stow(Item::CreateItem(3165, 1));
 		}
 
 		// Lasting Exercise weapons for Adv Stone Mode 2 dwell. Per-id idempotent so we
@@ -1707,7 +1717,7 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 				auto weapon = Item::CreateItem(weaponId, 1);
 				if (!weapon) continue;
 				weapon->setAttribute(ItemAttribute_t::CHARGES, static_cast<int64_t>(kLastingExerciseCharges));
-				if (g_game().internalAddItem(bpContainer, weapon, INDEX_WHEREEVER) == RETURNVALUE_NOERROR) {
+				if (stow(weapon)) {
 					++added;
 				}
 			}
@@ -1719,19 +1729,17 @@ void BotEngine::equipBot(BotState& bot, bool preserveBackpack) {
 		// ---- BOT_SUPPLY_REALISM: nested supply bag ----
 		//
 		// Why NESTED and not just more items at top level: the main backpack (2854) holds exactly
-		// 20 (items.xml containersize), and this bot already carries 13 seeded items (5 runes +
-		// 8 Lasting Exercise weapons). Seven more would fill it exactly, leaving nothing for what
-		// the new behaviours PRODUCE — and an overflowing addItem falls through to
+		// 20 (items.xml containersize), and an overflowing addItem falls through to
 		// internalAddItem(tile, ..., FLAG_NOLIMIT), which bypasses the client stack cap and piles
-		// items on one sqm forever. The bag costs 1 top-level slot and frees six for output.
+		// items on one sqm forever. With the gear bag above (5 runes + 8 Lasting Exercise
+		// weapons) the two bags are all a fresh backpack holds: 18 slots stay free for what the
+		// bots PRODUCE, loot or get as a reward.
 		//
 		// It holds INPUTS ONLY. Pre-seeding output stacks in here would be inert: queryDestination
 		// (player.cpp) dequeues the MAIN backpack first, scans only its direct item list, and
 		// takes its free-slot fallback before the nested bag is ever reached — so produced items
-		// land at top level regardless. What actually prevents litter is spare slots, and the
-		// arithmetic works out: sorcerer/druid conjured runes stack onto the five rune stacks
-		// already at top level (zero new slots), leaving fish, flasks and paladin ammo — 3-4
-		// types against 6 free, each then stacking to 100.
+		// land at top level regardless. What actually prevents litter is spare slots: conjured
+		// runes, fish, flasks and paladin ammo are 4-5 types, each then stacking to 100.
 		//
 		// No idempotency guard by id: this whole block runs after the unconditional backpack
 		// wipe. Do NOT "fix" that with findItemOfType(player, 2854, ...) — it would match the

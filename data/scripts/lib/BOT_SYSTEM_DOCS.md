@@ -647,10 +647,13 @@ conscripting an inactive bot) -- NOT on a wake from the pool and NOT on the relo
 - equipment slots head/armor/legs/feet/weapon/shield/backpack (+ monk amulet): an item whose id differs from
   the `equipment.csv` row for the bot's level/vocation is replaced; a matching one is kept;
 - ring: the active dwarven ring 3099; quiver: 100 diamond arrows when empty;
-- **the main backpack is destroyed with everything in it** and re-seeded: 5 runes (avalanche, great
-  fireball, sudden death, magic wall, paralyze; charges never consumed), 8 Lasting Exercise weapons (14400
-  charges), and a nested supply bag (fishing rod, worm, blank rune, every bot food, two potions for the
-  vocation/level, the signature conjure);
+- **the main backpack is destroyed with everything in it** and re-seeded with two bags, so 18 of its 20 slots
+  stay free for loot and rewards: the gear bag with 5 runes (avalanche, great fireball, sudden death,
+  magic wall, paralyze; charges never consumed) and 8 Lasting Exercise weapons (14400 charges), and the supply
+  bag (fishing rod, worm, blank rune, every bot food, two potions for the vocation/level, the signature
+  conjure). `findRuneInBackpack` looks for those five runes in the inner bags too, for any other rune only in the
+  backpack itself. A kept backpack from before keeps its runes and weapons loose. Shovel, rope and pick are not
+  carried: a bot uses a temporary one;
 - untouched: ammo slot, depot / inbox / stash.
 The saves keep a bot's state (bag, bank, experience) across hibernate/wake, deactivate and shutdown;
 a later activation then re-seeds the bag, by design, so goods a bot bought or looted are gone after it.

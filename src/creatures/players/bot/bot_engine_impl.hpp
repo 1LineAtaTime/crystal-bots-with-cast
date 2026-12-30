@@ -1555,6 +1555,22 @@ namespace {
 	};
 	constexpr uint16_t kLastingExerciseCharges = 14400;
 
+	// One of each in every bot's gear bag: avalanche, great fireball, sudden death, magic wall, paralyze.
+	constexpr uint16_t kSeededRuneIds[] = { 3161, 3191, 3155, 3180, 3165 };
+
+	/** The bag inside a bot's backpack that holds its runes or training weapons; none in an old backpack. */
+	inline std::shared_ptr<Container> botGearBag(const std::shared_ptr<Container>& backpack) {
+		for (const auto& item : backpack->getItemList()) {
+			const auto& bag = item ? item->getContainer() : nullptr;
+			if (bag && std::ranges::any_of(bag->getItemList(), [](const std::shared_ptr<Item>& i) {
+					return i && (std::ranges::find(kSeededRuneIds, i->getID()) != std::end(kSeededRuneIds) || std::ranges::find(kLastingExerciseIds, i->getID()) != std::end(kLastingExerciseIds));
+				})) {
+				return bag;
+			}
+		}
+		return nullptr;
+	}
+
 	inline bool isMeleeExerciseWeapon(uint16_t id) {
 		return id == 35285 || id == 35286 || id == 35287 || id == 44067 || id == 50295;
 	}

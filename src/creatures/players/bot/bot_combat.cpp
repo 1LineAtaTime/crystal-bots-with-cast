@@ -3615,6 +3615,15 @@ std::shared_ptr<Item> BotEngine::findRuneInBackpack(const std::shared_ptr<Player
 			return item;
 		}
 	}
+	// The seeded runes lie in the bags inside it. Any other rune in there is a supply, not a weapon.
+	if (std::ranges::find(kSeededRuneIds, runeItemId) == std::end(kSeededRuneIds)) return nullptr;
+	for (const auto& inner : container->getItemList()) {
+		const auto& bag = inner ? inner->getContainer() : nullptr;
+		if (!bag) continue;
+		for (const auto& item : bag->getItemList()) {
+			if (item && item->getID() == runeItemId) return item;
+		}
+	}
 	return nullptr;
 }
 
