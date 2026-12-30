@@ -362,8 +362,10 @@ local function kv(player)
 	return player:kv():scoped("discovery")
 end
 
+-- Bots have seen the whole world: they are never sent to look for viewpoints, and nothing is stored for them. Which
+-- subarea they are in still counts (music, place names).
 local function isCompleted(player, subId)
-	return kv(player):get("done-" .. subId) == true
+	return player:isBotPlayer() or kv(player):get("done-" .. subId) == true
 end
 
 local function serializePois(pois)
@@ -762,7 +764,7 @@ discoveryLogin:type("login")
 
 function discoveryLogin.onLogin(player)
 	local store = kv(player)
-	if store:get("geom-version") ~= GEOMETRY_VERSION then
+	if not player:isBotPlayer() and store:get("geom-version") ~= GEOMETRY_VERSION then
 		for _, def in ipairs(SUBAREA_LIST) do
 			store:set("pois-" .. def.id, "")
 		end
