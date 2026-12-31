@@ -3187,7 +3187,7 @@ stops) and `log bots [level]`.
   the ones with that text in their name; a mistyped command names the nearest ones. In the game `/cavebot` shows a short version,
   because the client keeps only 100 lines. The texts are in `data/scripts/lib/console_help.lua` (GM commands) and
   `data/scripts/lib/cavebot_commands.lua` (`/cavebot`). A new command has to be added
-  to one of them.
+  to one of them, and a `/cavebot` command also to the tables below.
 
 - The sender is a stand-in admin without a character, so commands about "me" or "here" (`/i`, `/m`, `/goto`, `/pos`, ...)
   answer `needs a character in the game`. `data/scripts/lib/console_commands.lua` holds that list; **a new command has to
@@ -3233,6 +3233,21 @@ stops) and `log bots [level]`.
 | `/cavebot proxcam on\|off\|cap N\|window S\|status` | cast-camera budget for proximity weighting (default on, cap 20 bots, window 600 s; resets at engine load); `status` lists each camera's drawn bots and window time left |
 | `/cavebot botcost [status]` / `botcost act on\|off` | per-bot cost watchdog (see §14): counters plus the last 60 s window line. `act` = runtime switch for relocate / rotate out, default `off`, back to `off` at every engine load |
 | `/cavebot hibernateall` | hibernate every awake bot (a clean floor before a test-scope run), **except** bots on any real player's or cast viewer's screen and cast-watched bots: they would vanish in front of someone. Reply/journal: `[PROBE] hibernateall hibernated N bot(s), skipped M visible`. The `hibernate_all` test command (`Game.botHibernateAllEligible`) is the same call |
+| `/cavebot activity` | what bots choose to do: the configured chances and the real ones |
+| `/cavebot guilds [rel <bot>;<bot>] \| assist on\|off\|status \| players on\|off\|status` | bot guilds, their alliances and helping each other (§5a, §5b, §5c) |
+| `/cavebot lfg [status\|on\|off\|hear <player>;<text>\|parse <text>]` | bots answering party searches in the World Chat (§8d) |
+| `/cavebot event [status\|on\|off\|force <event> [minutes]\|unforce\|spawn pumpkin\|sites]` | bots at seasonal events (`botEvent*` in config.lua) |
+| `/cavebot raid [status\|members\|start [1,2,3\|4,5,6\|deep] [weakest] [again]\|hold <minutes> [deep]\|home\|stop\|on\|off\|sweep\|trace <bot>]` | the daily boss raids of about 38 bots: warzones 1-3 and 4-6 (deep) (§11f) |
+| `/cavebot efficiency [status\|reset\|set hunt\|team\|teamplayer\|pvp <percent>\|off]` | how many of their turns bots use in fights, with the share of used turns, health and deaths (§11g) |
+| `/cavebot lootstats` | corpses opened and items taken (§5) |
+| `/cavebot realism` | bots sleeping in beds and hidden rescues |
+| `/cavebot shrines [town id]` | imbuing and reward shrines the bots know |
+| `/cavebot keepawake on [minutes]\|off\|status` | wakes all bots and keeps them awake (heavy load) |
+| `/cavebot reloadconfig` | reads config.lua again, for the settings that are not only read at the start |
+| `/cavebot loglevel [trace\|debug\|info\|warning\|error\|off]` | how much the bots write into the log |
+| `/cavebot posflush [status\|on\|off\|now\|dump [number]]` | saving the positions of sleeping bots (§4b) |
+| `/cavebot audit on\|off\|status\|config\|flush\|watch <bot>\|unwatch <bot>\|kinds <list>\|mark <text>` | a record of everything the bots decide |
+| `/cavebot datadump <name>` | writes the loaded hunts, routes and places into files |
 
 > **Party placement:** `chooseSafePartyFollowPos` answers "no position" (x == 0) when nothing safe and
 > free is within 5 tiles; it never returns the unvetted centre. Party callers use `choosePartyPlacement`:
@@ -3367,12 +3382,14 @@ stops) and `log bots [level]`.
 | `/cavebot intown x,y,z` | why a tile counts as in-town (or not) — prints each rule's own verdict |
 | `/cavebot roamanchor x,y,z` / `roamanchor off` | synthetic anchor, so roam is drivable with nobody logged in |
 | `/cavebot wprank [hunt <id>\|route <town>\|reset\|dump]` | per-waypoint ranking: authored hunt / route rows by live stuck / skip / off-floor / teleport / FC / door failures against passes (see §6d); `dump` = CSV for the offline simulator |
+| `/cavebot levelgate [x,y,z]` | rooms behind level doors (§14) |
+| `/cavebot arrive [town id]` | where bots go after arriving by boat |
+| `/cavebot splice <town id> [from to]` | short cuts in the routes of a town (§11c) |
 
 **Hunts, parties, claims**
 
 | Command | Purpose |
 |---|---|
-| `/cavebot whohunts [search]` | which bot holds which hunt-script reservation |
 | `/cavebot partyinfo` | active bot-party info |
 | `/cavebot partystop <name>` | dissolve one bot's party hunt |
 | `/cavebot claims` / `listclaims` | active player spawn-claims |
@@ -3380,6 +3397,12 @@ stops) and `log bots [level]`.
 | `/cavebot claim [name]` | claim a spawn. **Always** flags you as hunting, even when no spawn matches |
 | `/cavebot release` / `unclaim` | release your claim **and** clear the hunting flag |
 | `/cavebot simulate route\|hunt\|poi …` | dry-run a route/hunt/POI without a live bot |
+| `/cavebot spawngroups` | hunts that share a spawn, and how many bots are there |
+| `/cavebot danger list\|add\|clear\|check` | places where bots died and that they avoid |
+| `/cavebot seasonhunt` | the Nightmare Isle hunts: which portal is open and who went in |
+| `/cavebot invites` | party invitations that bots are answering |
+| `/cavebot assemblies` | parties that are still gathering |
+| `/cavebot party <vocations: ek,ed,ms,rp,em>\|leave` | bots join your party, or leave it |
 
 **Data editing** (DB-backed waypoint/POI tables)
 
@@ -3392,6 +3415,27 @@ stops) and `log bots [level]`.
 
 > House claiming is **not** a `/cavebot` subcommand — it moved to the standalone `/house`
 > talkaction (`data/scripts/talkactions/player/bot_house.lua`).
+
+**Tests and measurements**
+
+| Command | Purpose |
+|---|---|
+| `/cavebot runaway on\|off\|status\|reset` | following monsters that run away, and its counters (§6b1) |
+| `/cavebot teamloot on\|off\|status\|reset` | every bot of a team hunt opens corpses, not only the leader (§5) |
+| `/cavebot botyield on\|off\|status\|detour on\|off\|party on\|off` | bots stepping aside for each other |
+| `/cavebot placeguard [status\|dawnport\|at <x,y,z> [level]\|rebuild]` | places bots may not be put on (§11b-1) |
+| `/cavebot partypos status\|force <seconds>\|probe <bot>\|<x,y,z>` | finding a free place beside the leader (see Party placement above) |
+| `/cavebot perfstat` | times of the bot loop |
+| `/cavebot perfphases` | times of each part of the bot loop |
+| `/cavebot perfreset` | starts a new measurement |
+| `/cavebot probe list\|clear` | bots that count as watched |
+| `/cavebot zkernel [adj\|ref]` | which planner is used |
+| `/cavebot gangtest <victim>;<bot>[;<bot>...]` | bots attack someone together (§5) |
+| `/cavebot pvpmatrix <attacker>;<target>;<ally>` | checks the PvP rules with three pinned bots (§5y) |
+| `/cavebot pvpmark <attacker>;<target>` | as if the first had attacked the second |
+| `/cavebot pvpclear <test character>` | removes its marks and skull |
+| `/cavebot fleetest <attacker>;<bot>` | the second bot flees from the first (§5) |
+| `/cavebot pvparena <x,y,z>;<number>` | finds open places for PvP tests |
 
 ### `zplan` vs `route`
 
@@ -3452,6 +3496,14 @@ Quote names containing spaces: `/cavebot "Aldric Abunce" status`.
 | `/cavebot <name> roam status` | this bot's roam session — phase, leg, destination, home, fail streak |
 | `/cavebot <name> roam end` | end its roam session (releases it back to normal AI) |
 | `/cavebot <name> roamregion` | the reachable region roam would use from this bot's nearest anchor |
+| `/cavebot <name> gear [refresh]` | what it wears; refresh equips it again |
+| `/cavebot <name> loot` | the corpse it is at |
+| `/cavebot <name> storages` | its quest storages |
+| `/cavebot <name> monk` | harmony, serene and virtue of a monk (§5x) |
+| `/cavebot <name> fishinfo` | its fishing trip |
+| `/cavebot <name> seen` | creatures its cast should show |
+| `/cavebot <name> houseinfo [house id\|near]` | what the house it is in, or another one, has inside (§10) |
+| `/cavebot <name> houseexit [house id]` | how it gets out of the house (§10) |
 
 **Movement**
 
@@ -3481,6 +3533,9 @@ Quote names containing spaces: `/cavebot "Aldric Abunce" status`.
 | `/cavebot <name> debug_kills <N>` | per-bot hunt kill limit (0 = time-based only) |
 | `/cavebot <name> partyhunt [scriptId]` | force an EK bot to start a party hunt |
 | `/cavebot <name> advstone [chest\|dummy [wepId]\|wp]` | manually start an Adventurer's Stone trip |
+| `/cavebot <name> disbandparty` | ends its party |
+| `/cavebot <name> invitebot <bot name>` | invites another bot into its party |
+| `/cavebot <name> lure [number\|off]` | how many monsters it gathers before it fights (§6a) |
 
 **Forced behaviours** (skip the random roll + pacing gates, so a behaviour can be exercised on
 demand — everything that would make the action *illegal* still applies, and the reason comes back
@@ -3488,6 +3543,11 @@ in the reply rather than failing silently)
 
 | Command | Purpose |
 |---|---|
+| `/cavebot <name> house [house id]` | visits a house |
+| `/cavebot <name> bed [house id]\|status\|wake\|timer <seconds>` | sleeps in a bed (§10) |
+| `/cavebot <name> shrine [reward\|imbuing]` | visits a shrine |
+| `/cavebot <name> event join cake\|halloween\|full_moon\|stampede\|fury_gates\|lightbearer\|grynch\|santa\|winterlight \| leave \| status` | goes to a seasonal event |
+| `/cavebot <name> spar <bot name>\|stop` | practises fighting with another bot (§5) |
 | `/cavebot <name> eat` | force one food-eating attempt |
 | `/cavebot <name> potion [health]` | force a potion drink (defaults to mana) |
 | `/cavebot <name> rune` | force one rune conjure |
@@ -3518,10 +3578,39 @@ in the reply rather than failing silently)
 | `/cavebot <name> debug grid on\|off` | ASCII surroundings grid |
 | `/cavebot <name> debug events on\|off` | `[BOT:EVT]` event log |
 | `/cavebot <name> debug snapshot <ms>` | snapshot interval |
+| `/cavebot <name> log on\|off` | the same as verbose |
+| `/cavebot <name> roamcast on\|off\|status` | messages about its stroll in the cast |
 
 > `verbose on` is usually the right tool, **not** `reload debug,<name>`: it puts one bot's
 > `PLAN:`/`PLEG:`/`ZLEG:`/`IDLE-NAV:`/`FC_VERIFY:` lines into the journal without despawning the
 > other 499 or requiring a restart to undo.
+
+**Tests with one bot**
+
+| Command | Purpose |
+|---|---|
+| `/cavebot <name> probe on\|off\|status\|watch on\|off\|teleport <x,y,z>` | counts as watched by a player |
+| `/cavebot <name> huntabort <hunt id> [times]` | starts a hunt and breaks it off |
+| `/cavebot <name> huntpatrol <hunt id>` | starts a hunt at its first waypoint |
+| `/cavebot <name> partytest <vocations> [min,max] [teleport]` | gathers a party as if it were a player |
+| `/cavebot <name> rescue` | is brought to the temple |
+| `/cavebot <name> mwall <x,y,z>` | throws a magic wall |
+| `/cavebot <name> monkdrill <drill>` | practises monk spells |
+| `/cavebot <name> setlevel <level>` | changes its level |
+| `/cavebot <name> aipause on\|off` | freezes it |
+| `/cavebot <name> testhp <hitpoints>` | sets its health |
+| `/cavebot <name> testmonster <monster>[;<health %>[;<x,y,z>]]` | puts a monster beside it |
+| `/cavebot <name> testdie` | dies |
+| `/cavebot <name> efficiency <percent>\|off` | how many of its turns it uses in fights; a test number for this bot only, until the restart (§11g) |
+| `/cavebot <name> pvphand dove\|white\|yellow\|red [secure\|open]` | its PvP mode, while aipause is on (§5y) |
+| `/cavebot <name> pvpskull none\|white\|red\|black` | gives it a skull |
+| `/cavebot <name> pvpstep n\|e\|s\|w` | takes one step by the PvP rules |
+| `/cavebot <name> pvpclear` | removes its marks and skull |
+| `/cavebot <name> pvpstate` | its PvP mode, skull and target |
+| `/cavebot <name> pvpwar` | loads the wars of its guild again |
+| `/cavebot <name> pvpfrags [reset]` | its unjustified kills |
+| `/cavebot <name> pvpparty <player>` | joins the party of this player |
+| `/cavebot <name> pvpvigilante <player>` | goes after this player as if after a player killer |
 
 #### Pin and teleport semantics
 
@@ -3836,6 +3925,8 @@ why no derived "effective share" arithmetic is written into these tables.
   per minute, decimals allowed, 0 = off), `botVotesOramond{Topics,Shortcut,Dungeon,Boss,Raid}`, `botVotesColoursWizards`
   (shares, `"name=number,..."`) — see §11d
 - **Boss raids:** `botRaidEnable`, `botWarzoneTime`, `botWarzone{Min,Max}Bots`, `botWarzoneMinLevel`, `botWarzoneTankMinLevel`, `botDeepWarzoneTime`, `botDeepWarzoneMinLevel`, `botDeepWarzoneTankMinLevel` — see §11f
+- **Efficiency:** `botHuntEfficiencyPct`, `botTeamHuntEfficiencyPct`, `botTeamHuntWithPlayerEfficiencyPct`, `botPvpEfficiencyPct`,
+  `botEventEfficiencyPct`, `botWarzoneEfficiencyPct`, `botDeepWarzoneEfficiencyPct` (all 100 by default) — see §11g
 - **Telemetry:** `botTelemetryEnabled` (default **off** — see §14)
 
 > All bot configuration lives in `config.lua`. There is deliberately no second config file or
