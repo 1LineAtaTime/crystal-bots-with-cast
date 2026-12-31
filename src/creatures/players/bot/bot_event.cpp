@@ -4178,21 +4178,16 @@ void BotEngine::eventStopAttack(BotState &bot, const std::shared_ptr<Player> &pl
 }
 
 namespace {
-	struct EventTurn {
-		int64_t struckAt = 0, restUntil = 0;
-	};
-	std::unordered_map<uint32_t, EventTurn> s_evTurns; // guid -> its last attack and the turns it lets pass after it
-	uint64_t s_evTurnsSkipped = 0;
 	std::string s_evEfficiencyText;
 	std::map<std::string, int32_t> s_evEfficiency;
 
-	int32_t eventEfficiency(EventId ev) {
+	const std::map<std::string, int32_t> &eventEfficiencies() {
 		if (const std::string &text = g_configManager().getString(BOT_EVENT_EFFICIENCY_PCT); text != s_evEfficiencyText) {
 			s_evEfficiencyText = text;
 			std::vector<std::string> bad;
 			s_evEfficiency = botefficiency::parse(text, bad);
 			for (const auto &[name, pct] : s_evEfficiency) {
-				bool known = false;
+				bool known = name == "all";
 				for (int i = 0; i < static_cast<int>(EventId::COUNT) && !known; ++i) {
 					known = name == botevent::eventName(static_cast<EventId>(i));
 				}
@@ -4203,25 +4198,40 @@ namespace {
 			for (const auto &entry : bad) {
 				botlog::warn("[EVENT] botEventEfficiencyPct: '{}' is not an event with a percentage, ignored", entry);
 			}
+			// An older config.lua names every event, and a named one does not follow all=
+			if (const auto all = s_evEfficiency.find("all"); all != s_evEfficiency.end()) {
+				std::string own;
+				for (const auto &[name, pct] : s_evEfficiency) {
+					own += pct != all->second ? fmt::format(" {}={}", name, pct) : "";
+				}
+				if (!own.empty()) {
+					botlog::warn("[EVENT] botEventEfficiencyPct: all={}, but these events have a number of their own and keep it:{}", all->second, own);
+				}
+			}
 		}
-		const auto it = s_evEfficiency.find(botevent::eventName(ev));
-		return it == s_evEfficiency.end() ? botefficiency::FULL : it->second;
+		return s_evEfficiency;
 	}
-	/** False while the bot lets a turn pass. Rolled once after each attack, so it does not depend on the tick rate. */
-	bool eventMayStrike(const BotState &bot, EventId ev, int64_t now) {
-		const int32_t pct = eventEfficiency(ev);
-		if (pct >= botefficiency::FULL) {
-			return true;
-		}
-		auto &turn = s_evTurns[bot.guid];
-		if (turn.struckAt != bot.lastAttackTime) {
-			turn.struckAt = bot.lastAttackTime;
-			const int32_t n = botefficiency::skipped(pct, [] { return static_cast<int32_t>(uniform_random(1, 100)); });
-			turn.restUntil = n > 0 ? bot.lastAttackTime + 2000 * (n + 1) : 0;
-			s_evTurnsSkipped += static_cast<uint64_t>(n);
-		}
-		return now >= turn.restUntil;
+	int32_t eventEfficiency(EventId ev) {
+		return botefficiency::of(eventEfficiencies(), botevent::eventName(ev));
 	}
+}
+
+int32_t BotEngine::eventEfficiencyOf(uint32_t guid) const {
+	const auto it = eventRuns_.find(guid);
+	return it == eventRuns_.end() ? 0 : eventEfficiency(it->second.ev);
+}
+bool BotEngine::eventBelowFull() {
+	return std::ranges::any_of(eventEfficiencies(), [](const auto &e) { return e.second < botefficiency::FULL; });
+}
+std::string BotEngine::eventEfficiencyText() {
+	const auto &list = eventEfficiencies();
+	std::string out = fmt::format("all={}", botefficiency::of(list, "all"));
+	for (const auto &[name, pct] : list) {
+		if (name != "all" && pct != botefficiency::of(list, "all")) {
+			out += fmt::format(", {}={}", name, pct);
+		}
+	}
+	return out;
 }
 
 bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<Player> &player, const std::shared_ptr<Creature> &target) {
@@ -4240,9 +4250,7 @@ bool BotEngine::eventAttack(BotState &bot, EventRun &run, const std::shared_ptr<
 	if (player->getAttackedCreature() != target) {
 		player->setAttackedCreature(target);
 	}
-	if (eventMayStrike(bot, run.ev, OTSYS_TIME())) {
-		castSpell(bot, target);
-	}
+	castSpell(bot, target);
 	chaseTarget(bot, target);
 	return true;
 }
@@ -8910,9 +8918,7 @@ bool BotEngine::eventOdPerform(BotState &bot, EventRun &run, const std::shared_p
 					if (player->getFollowCreature()) {
 						player->setFollowCreature(nullptr);
 					}
-					if (eventMayStrike(bot, run.ev, now)) {
-						castSpell(bot, foe);
-					}
+					castSpell(bot, foe);
 				} else {
 					eventAttack(bot, run, player, foe);
 				}
@@ -14143,7 +14149,7 @@ std::string BotEngine::eventCommand(const std::string &argIn) {
 			                   wv[4], wv[6], wv[7], wlClosedLoopStr());
 		}
 		out += fmt::format("  totals: bites={} biteMiss={} golemKills={} looted={} delivered={} cakeUnreachable={} turnsSkipped={}\n  end reasons:", s_ev.bites, s_ev.biteMiss,
-		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach, s_evTurnsSkipped);
+		                   s_ev.kills, s_ev.looted, s_ev.delivered, s_ev.cakeUnreach, eventTurnsLost());
 		for (const auto &[k, v] : s_ev.endReasons) {
 			out += fmt::format(" {}={}", k, v);
 		}

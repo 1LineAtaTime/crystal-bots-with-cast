@@ -3116,9 +3116,7 @@ turns a second it needed half a second per tile.
 **Timing.** Every member has its own reaction time and pace, so they do not all attack in the same moment.
 **Bodies.** Members open the bodies they pass: the nearest bot takes a body, and only one near its own place in the group. Not while a real
 player is in the party. The `end` line counts them (`bodies=opened/seen`).
-**Efficiency.** `botWarzoneEfficiencyPct`, `botDeepWarzoneEfficiencyPct` (10-100) and per event `botEventEfficiencyPct`. Below 100 a bot lets that
-share of its turns pass (attack spell, rune, support spell); one that is close to dying is always healed. `skipped=` in the `end` line and
-`turnsSkipped=` in `/cavebot event status` count the turns.
+**Efficiency.** `botWarzoneEfficiencyPct`, `botDeepWarzoneEfficiencyPct` (10-100), see §11g. `skipped=` in the `end` line counts the turns.
 
 **Ownership.** From the pad of the city until the pad home the raid moves the bot: no hunt, no flight, no hibernation, no trades, no party or guild
 calls. A real player inside is healed like a member if he has no skull. Secure mode stays on, so area spells never hurt anybody.
@@ -3131,6 +3129,50 @@ attacks in the same tenth of a second, `squeezed=` steps through somebody; warzo
 **Tests.** The decision core has no game headers, so complete runs can be played without a server.
 
 ---
+
+## 11g. Efficiency: how many of their turns bots use
+
+One number per area; every bot of the area uses that percentage of its turns. 100 = always, and then nothing is rolled or stored.
+
+| Area | Setting | Range |
+|---|---|---|
+| alone against monsters, residents too | `botHuntEfficiencyPct` | 50-100 |
+| team of bots only | `botTeamHuntEfficiencyPct` | 50-100 |
+| team with a real player as leader or member (an open invitation does not count) | `botTeamHuntWithPlayerEfficiencyPct` | 50-100 |
+| against players | `botPvpEfficiencyPct` | 50-100 |
+| seasonal events | `botEventEfficiencyPct`, `"all=80, cake=100"` | 10-100 |
+| warzones | `botWarzoneEfficiencyPct`, `botDeepWarzoneEfficiencyPct` | 10-100 |
+
+A bot belongs to the first that fits: raid, event, PvP, team with a player, team, alone.
+
+**The turn.** Where an action is about to go out, the code asks `mayAct(bot, kind, foe)` (`bot_efficiency.cpp`, kernel `bot_efficiency.hpp`). The first wish
+of a turn rolls; the answer stands until the turn is over, however often it is asked. Attack and taunt 2 s; heal, potion and magic shield 1 s. Healing
+itself and healing others is one turn. There is no limit on lost turns in a row. `turnLost(bot, kind)` only looks; used early to save the choice of a spell.
+
+**Always yes:** out of a fight (`isInFight`), sparring, a player's "heal me" order, haste, buffs, focus and virtue spells, magic walls, equipment, food,
+looting, walking, quest and event tasks. The weapon keeps hitting.
+
+**A new place where bots attack, heal, drink, shield or taunt must ask too**, right before the action.
+
+**A lost turn is not a fault:** `chaseTarget` does not walk a ranged bot into melee for it, the hunt's 10 s without damage get 2 s more per lost attack turn, and
+the pause meter of `runaway` leaves it out.
+
+**Measuring.** `/cavebot efficiency` and `[EFFICIENCY]` (debug, every 10 min while some number is below 100): per area and percentage the attack casts per fight
+minute, seconds below 50 % and 25 % health per fight minute, lowest health, deaths, targets given up, forced melee approaches; per area the turns used.
+For tests: `/cavebot efficiency set <area> <percent>`, `/cavebot <bot> efficiency <percent>`, both until the restart.
+
+**Measured (2026-12-30),** 285 awake bots for 22 minutes, a third of them at each number:
+
+| Area | Number | Fight minutes | Attack casts per minute | Seconds below half health per minute | Deaths |
+|---|---|---|---|---|---|
+| alone | 100 | 430 | 28.6 | 0.0 | 2 |
+| alone | 70 | 580 | 19.2 | 0.3 | 8 |
+| alone | 50 | 358 | 13.2 | 0.8 | 14 |
+| team of bots | 100 | 172 | 25.7 | 0.0 | 0 |
+| team of bots | 70 | 83 | 17.1 | 0.2 | 0 |
+| team of bots | 50 | 193 | 11.3 | 0.3 | 6 |
+
+A raid on warzones 1-3 at 80: three bosses dead after 29 minutes, 38 bots, no deaths, 80 % of the turns used.
 
 ## 12. Command reference
 

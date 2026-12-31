@@ -3057,6 +3057,7 @@ void BotEngine::pauseBotForDeath(uint32_t guid) {
 	if (it == guidToIndex_.end()) return;
 
 	auto& bot = bots_[it->second];
+	efficiencyNote(bot, EfficiencyNote::DEATH); // While it still belongs to its event, raid or hunt
 	// A seasonal event run ends with the death (the bot respawns at its temple, far from the site).
 	// Before preDeathState is saved, so the resume does not restore an event leg's HUNTING state.
 	if (!eventRuns_.empty() && isEventRunning(guid)) endEventRun(bot, "death", true);
@@ -5670,6 +5671,7 @@ void BotEngine::tick() {
 				s_wpField60sChunks, s_wpField60sSteer, s_wpField60sMiss, s_wpField60sRearm, s_wpField60sTimeouts, awakeBots);
 			s_wpField60sChunks = s_wpField60sSteer = s_wpField60sMiss = s_wpField60sRearm = s_wpField60sTimeouts = 0;
 			wpRankRollupTick(); // #6: [WP_RANK], self-gated to every 30 min
+			efficiencyJournal(); // [EFFICIENCY], self-gated to every 10 min
 		}
 		partyExitSummaryTick(); // #263/#264: self-gated to every 5 min
 		townPickSummaryTick(); // #389: [TOWN_PICK] 5m, self-gated
@@ -6361,6 +6363,7 @@ void BotEngine::tick() {
 			} else if (!bot.aiPaused || dyingBots_.contains(bot.guid)) {
 				const bool fights = isFighting(bot);
 				if (fights && bot.tickCounter % TICK_FREQ_HEAL == 0) {
+					efficiencySample(bot);
 					maybeNeedPotion(bot);
 					doHealing(bot);
 				}
@@ -6375,6 +6378,7 @@ void BotEngine::tick() {
 		// cycleEvent(100) — game.cpp restartBotTickLoop — and TICK_FREQ_HEAL is 2).
 		// Heal stays active even when aiPaused — bots in spawns would die otherwise.
 		if ((bot.tickCounter % TICK_FREQ_HEAL) == 0 && !s_testNoDefense.contains(bot.guid)) {
+			efficiencySample(bot);
 			// #187: a potion first (its own exhaust, like a second hotkey), so the heal spell
 			// below can pay with the mana it just gave.
 			maybeNeedPotion(bot);

@@ -834,6 +834,7 @@ OTCRFeatures = {
 --   G. Bot market acceptance
 --   H. Bot liveness pack (dwell, identity, idle micro-actions, walk pause, chat)
 --   I. Boss raids (warzones)
+--   J. Bot efficiency (how well bots fight in hunts, team hunts and PvP)
 --
 -- ############################################################################
 
@@ -1443,14 +1444,14 @@ botEventPerformMinSec = 600
 botEventPerformMaxSec = 1500
 -- A bot below this health percentage leaves the event fight (the pumpkin hits hard).
 botEventRetreatHpPct = 35
--- How well the bots of each event fight, in percent (10 to 100). 100 = they use every turn. 80 = they let one turn in five
--- pass: no attack spell, rune or support spell then, until their next turn. Their own healing is never skipped.
--- An event that is missing here has 100, and one without fights stays as it is. The warzones have their own settings (section I).
-botEventEfficiencyPct = "cake=100, halloween=100, full_moon=100, stampede=100, fury_gates=100, lightbearer=100, grynch=100, santa=100, "
-	.. "winterlight=100, orcs_island=100, orcs_schnitzel=100, orcs_feeding=100, devo_incarnation=100, devo_reward=100, "
-	.. "nim_heist=100, lcs_round=100, pd_scum=100, pd_crew=100, orcs_games=100, orcs_feast=100, devo_girl=100, "
-	.. "devo_lair=100, spring_nests=100, anni_pinata=100, anni_rags=100, bew_cauldron=100, vintage_cellar=100, "
-	.. "colours_tag=100, lullaby_infant=100"
+-- How well the bots of the events fight, in percent (10 to 100). 100 = they use every turn. 80 = every bot lets one turn in
+-- five pass: no attack spell, rune, heal, potion, magic shield or taunt in that turn. Section J explains it for hunts and PvP.
+-- all = every event that is not named; a named event keeps its own number: "all=80, cake=100". The warzones have their own
+-- settings (section I). Events you can name: cake, halloween, full_moon, stampede, fury_gates, lightbearer, grynch, santa,
+-- winterlight, orcs_island, orcs_schnitzel, orcs_feeding, devo_incarnation, devo_reward, nim_heist, lcs_round, pd_scum,
+-- pd_crew, orcs_games, orcs_feast, devo_girl, devo_lair, spring_nests, anni_pinata, anni_rags, bew_cauldron,
+-- vintage_cellar, colours_tag, lullaby_infant. One without fights stays as it is.
+botEventEfficiencyPct = "all=100"
 -- Crowded event spots: a bot blocked on the way to its spot (the Bewitched cauldron, a Spring nest, a piñata) by
 -- somebody the server will not let it walk through (a red-fist tank, a PvP opponent) rolls this chance once per blocker.
 -- On a hit it pushes him one tile aside, as a player would: the stock drag (pushDelay, adjacency, nobody pushed out of
@@ -2043,10 +2044,29 @@ botDeepWarzoneMinLevel = 250
 botDeepWarzoneTankMinLevel = 450
 
 -- How well the group fights, in percent (10 to 100), for warzones 1-3 and for 4-6. 100 = every bot uses every turn. 80 = each
--- bot lets one turn in five pass: no attack spell, rune or support spell then. Whoever is close to dying is always healed.
--- The lower it is, the longer a raid takes, and it can fail: a boss room closes after a while.
+-- bot lets one turn in five pass: no attack spell, rune, heal, potion, magic shield or taunt in that turn (see section J).
+-- The lower it is, the longer a raid takes and the more bots die, and it can fail: a boss room closes after a while.
 botWarzoneEfficiencyPct = 100
 botDeepWarzoneEfficiencyPct = 100
+
+
+-- ============================================================================
+-- J. BOT EFFICIENCY — how well bots fight in hunts, team hunts and PvP
+-- ============================================================================
+-- In percent, 50 to 100, the same for every bot. 100 = a bot uses every turn, as fast as the game allows. 80 = whenever it
+-- wants to do something in a fight, it does it in 80 of 100 turns and lets the others pass, like a player who is a little slow.
+-- This counts for attack spells and attack runes, healing itself and others, health and mana potions, the magic shield and the
+-- taunt of the knights. Not for: which spell it chooses, walking, weapon hits, haste and other buffs, looting, a player's
+-- "heal me" order, and everything outside a fight.
+-- Below 100 bots kill more slowly and heal later, so more of them die, most of all alone in hard hunts. Measured with 285 bots
+-- in 20 minutes: at 70 a lone bot cast two thirds of the attacks and died about 3 times as often per hour of fighting, at 50
+-- half of the attacks and about 8 times as often.
+-- `/cavebot efficiency` shows the numbers and what they do. After a change: `/cavebot reloadconfig`, no restart.
+botHuntEfficiencyPct = 100                  -- a bot alone against monsters
+botTeamHuntEfficiencyPct = 100              -- a team of bots only
+botTeamHuntWithPlayerEfficiencyPct = 100    -- bots in a team with a real player
+botPvpEfficiencyPct = 100                   -- fights against players
+-- Events: botEventEfficiencyPct (section E). Warzones: botWarzoneEfficiencyPct and botDeepWarzoneEfficiencyPct (section I).
 
 
 -- ############################################################################

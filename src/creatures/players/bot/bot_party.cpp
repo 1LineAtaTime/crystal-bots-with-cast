@@ -1832,6 +1832,7 @@ void BotEngine::doPartyHealing(BotState& bot, const std::shared_ptr<Party>& part
 	}
 
 	if (needsHealing.empty()) return;
+	if (!mayAct(bot, botefficiency::Kind::HEAL)) return;
 
 	// Priority 2: Mass healing (exura gran mas res) if 2+ members need healing
 	if (needsHealing.size() >= 2 && player->getLevel() >= 36) {
@@ -1935,6 +1936,7 @@ void BotEngine::tryCastChallenge(BotState& bot, const char* logTag) {
 		player->mana = player->getMaxMana();
 		g_game().addPlayerMana(player);
 	}
+	if (!mayAct(bot, botefficiency::Kind::TAUNT)) return;
 
 	std::string words = "exeta res";
 	auto result = botSaySpell(player, words);
@@ -2010,6 +2012,8 @@ bool BotEngine::tryCastUtamoVita(BotState& bot, const char* why) {
 	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, utamoSpell->getSpellId())) return false;
 	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, utamoSpell->getGroup())) return false;
 	if (player->getMana() < utamoSpell->getManaCost(player)) return false;
+
+	if (!mayAct(bot, botefficiency::Kind::SHIELD)) return false;
 
 	const auto health = player->getHealth();
 	const auto mana = player->getMana();
@@ -3304,6 +3308,7 @@ static struct {
 	// (should be ~0 while the healer has sight); cd = the 1 s heal cooldown, expected and not a miss.
 	uint32_t sioLeader = 0, sioOther = 0, masRes = 0, embrace = 0;
 	uint32_t missSight = 0, missRange = 0, missMana = 0, missSelf = 0, missOther = 0, missCd = 0;
+	uint32_t missTurn = 0; // It let the turn pass
 } s_healerTriage;
 
 void BotEngine::healerSeekSight(BotState& bot, const std::shared_ptr<Player>& player,
@@ -3401,12 +3406,14 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				    && (trailCheb(ekPos, bot.currentPos) > 7 || !g_game().map.isSightClear(bot.currentPos, ekPos, true))) {
 					healerSeekSight(bot, player, leaderPlayer, ekHpPct);
 				}
+				const bool acts = mayAct(bot, botefficiency::Kind::HEAL);
+				if (!acts) ekMissWhy = "turn";
 
 				// #515 triage: the EK AND another member inside the mass-heal circle are low — one
 				// exura gran mas res heals both (a real ED's answer to Infernal Demons / chain hits
 				// landing on the shooters while the blocker is also dropping).
 				bool massHealed = false;
-				if (party && player->getLevel() >= 36 && trailCheb(ekPos, bot.currentPos) <= 3 && ekPos.z == bot.currentPos.z) {
+				if (acts && party && player->getLevel() >= 36 && trailCheb(ekPos, bot.currentPos) <= 3 && ekPos.z == bot.currentPos.z) {
 					int32_t othersLow = 0;
 					for (const auto& member : party->getMembers()) {
 						if (!member || member == leaderPlayer || member == player || member->getHealth() <= 0) continue;
@@ -3435,16 +3442,16 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				}
 
 				// #358: Nature's Embrace first when the EK is critical (falls through to exura sio)
-				const bool embraced = !massHealed && ekHpPct < 40 && tryNaturesEmbrace(bot, leaderPlayer, "party_leader");
+				const bool embraced = acts && !massHealed && ekHpPct < 40 && tryNaturesEmbrace(bot, leaderPlayer, "party_leader");
 				if (embraced) {
 					s_healerTriage.embrace++;
 					ekHealedThisTick = true;
 				}
 				// Cast exura sio on EK
-				if (!massHealed && !embraced && player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
+				if (acts && !massHealed && !embraced && player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
 					ekMissWhy = "cd";
 				}
-				if (!massHealed && !embraced && !player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
+				if (acts && !massHealed && !embraced && !player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
 					if (player->getMana() < 120 && legacyManaRefill()) { // #187: legacy only
 						player->mana = player->getMaxMana();
 						g_game().addPlayerMana(player);
@@ -3517,7 +3524,7 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 					checkMember(partyLeader, leaderBaseVoc == 4 ? 0 : 1);
 				}
 
-				if (!needsHealing.empty()) {
+				if (!needsHealing.empty() && mayAct(bot, botefficiency::Kind::HEAL)) {
 					// Mass heal if 2+ members need healing
 					if (needsHealing.size() >= 2 && player->getLevel() >= 36) {
 						const auto& masResSpell = g_spells().getInstantSpell("exura gran mas res");
@@ -3572,6 +3579,7 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 		else if (why == "range") s_healerTriage.missRange++;
 		else if (why == "mana") s_healerTriage.missMana++;
 		else if (why == "self") s_healerTriage.missSelf++;
+		else if (why == "turn") s_healerTriage.missTurn++;
 		else s_healerTriage.missOther++;
 	}
 
@@ -3694,6 +3702,8 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
 	if (!player || !leaderBot) return false;
 	if (teamLootWalking(bot.guid)) return false;
+
+	if (turnLost(bot, botefficiency::Kind::ATTACK)) return false; // No walk to a better tile either
 
 	// Don't evaluate AoE right after z-change (grace period)
 	auto zGraceIt = s_lastZChangeTime.find(bot.guid);
@@ -4306,7 +4316,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 		botlog::debug("[FOLLOW_BLOCKED] marked={} escalated={} trailGiveUp={} cleared={} blockedNow={} behindJumpTicks={} shortJumps={} "
 			"behindNear={} departTp={} departGuess={} stepOn={} stepMoved={} replayTele={} | "
 			"[HEALER_TRIAGE] sightWalk={} sightNoPath={} massHeal={} manaCritSio={} "
-			"sioLeader={} sioOther={} masRes={} embrace={} missedEk={} (sight={} range={} mana={} self={} other={}) cd={} (per 60s)",
+			"sioLeader={} sioOther={} masRes={} embrace={} missedEk={} (sight={} range={} mana={} self={} other={}) cd={} turn={} (per 60s)",
 			s_followBlockedStats.marked, s_followBlockedStats.escalated, s_followBlockedStats.trailGiveUp,
 			s_followBlockedStats.cleared, s_followBlockedSince.size(), s_jumpSideHits, s_followBlockedStats.shortJumps,
 			s_followBlockedStats.behindNear, s_followBlockedStats.departTp, s_followBlockedStats.departGuess,
@@ -4315,7 +4325,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 			s_healerTriage.sioLeader, s_healerTriage.sioOther, s_healerTriage.masRes, s_healerTriage.embrace,
 			s_healerTriage.missSight + s_healerTriage.missRange + s_healerTriage.missMana + s_healerTriage.missSelf + s_healerTriage.missOther,
 			s_healerTriage.missSight, s_healerTriage.missRange, s_healerTriage.missMana, s_healerTriage.missSelf, s_healerTriage.missOther,
-			s_healerTriage.missCd);
+			s_healerTriage.missCd, s_healerTriage.missTurn);
 	}
 	s_followBlockedStats = {};
 	s_healerTriage = {};

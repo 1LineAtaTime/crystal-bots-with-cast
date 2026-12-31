@@ -502,7 +502,7 @@ bool BotEngine::maybeNeedPotion(BotState& bot) {
 	if (auto it = s_nextNeedPotionMs.find(bot.guid); it != s_nextNeedPotionMs.end() && now < it->second) {
 		return false;
 	}
-	if (!player->canDoPotionAction()) {
+	if (turnLost(bot, botefficiency::Kind::POTION) || !player->canDoPotionAction()) {
 		return false;
 	}
 	const int32_t maxMana = static_cast<int32_t>(player->getMaxMana());
@@ -617,6 +617,9 @@ bool BotEngine::maybeNeedPotion(BotState& bot) {
 			s_nextNeedPotionMs[bot.guid] = now + 5000;
 			return false;
 		}
+	}
+	if (!mayAct(bot, botefficiency::Kind::POTION)) {
+		return false;
 	}
 	// Same call shape as tryDrinkPotion (see the CONTAINER_POSITION note there): the stock
 	// action runs, so the amount, effect, "Aaaah...", sound, flask and exhaust are a player's.
@@ -1435,6 +1438,9 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 
 	const SupportSpell* pick = eligible[uniform_random(0, static_cast<int32_t>(eligible.size()) - 1)];
 	std::string words = pick->words;
+	if (inFight && !force && words == "utamo vita" && !mayAct(bot, botefficiency::Kind::SHIELD)) {
+		return false;
+	}
 	if (botSaySpell(player, words) != TALKACTION_BREAK) {
 		if (outMsg) *outMsg = fmt::format("playerSaySpell refused '{}'", words);
 		return false;

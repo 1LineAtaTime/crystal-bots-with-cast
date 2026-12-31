@@ -2741,6 +2741,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 					target->getName(), bot.huntTargetId, currentTargetHp, stuckMs / 1000));
 				const auto monster = target->getMonster();
 				runawayStats().stuck++;
+				efficiencyNote(bot, EfficiencyNote::STUCK);
 				if (monster && monster->isFleeing()) runawayStats().stuckFlee++;
 				// Leave it alone for a few seconds, not for the rest of the lap. The scan asks for a
 				// walkable path anyway, so one that cannot be reached is not picked again.

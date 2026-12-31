@@ -145,6 +145,7 @@ set(BOT_ENGINE_SOURCES
     players/bot/bot_guild_player.cpp # #81 player guilds opt in: invite/accept/kick, guild chat presence
     players/bot/bot_spar.cpp     # #87 sparring outside depots
     players/bot/bot_recovery.cpp # #99 fruitless-fight + death-loop rules
+    players/bot/bot_efficiency.cpp # how many of their turns bots use: hunts, teams, PvP, events, raids
     players/bot/bot_runaway.cpp  # targets that run away or hide: finish, switch, fight meter
     players/bot/bot_partyloot.cpp # team hunts of bots: everybody opens the bodies
     players/bot/bot_resident.cpp # residents of the starter islands
