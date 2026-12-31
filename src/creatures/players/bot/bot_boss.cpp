@@ -117,7 +117,6 @@ namespace {
 		int32_t tempoMs = 0;
 		uint32_t hitFoe = 0;
 		int64_t reactAt = 0, strikeAt = 0, struckAt = 0, aidAt = 0;
-		int64_t aidRestUntil = 0, tauntRestUntil = 0; // support turns it lets pass
 		bool bodySeen = false; // a body lies beside it, opened at bodyAt
 		int64_t bodyAt = 0;
 		std::array<uint8_t, 8> chestTries {};
@@ -134,7 +133,7 @@ namespace {
 		std::array<int64_t, std::size(dp::HOLES) + std::size(dp::PIPES)> signs {}; // since when each sign of danger is up
 		int32_t mined = 0, splinters = 0, fed = 0;
 		int32_t efficiency = botefficiency::FULL;
-		uint64_t turnsSkipped = 0;
+		uint64_t lostBefore = 0; // turns let pass in earlier raids
 		// Bodies with loot the group may open. The server forgets after ten seconds whose they are; this list does not.
 		std::vector<std::weak_ptr<Container>> bodies;
 		int32_t bodiesSeen = 0, bodiesOpened = 0;
@@ -579,6 +578,7 @@ struct RaidOps {
 		s_run->why = why;
 		s_run->startMs = now;
 		s_run->efficiency = botefficiency::clamp(g_configManager().getNumber(plan.efficiency));
+		s_run->lostBefore = BotEngine::raidTurnsLost();
 		bb::Tuning t;
 		t.minStart = need;
 		t.minStartLate = std::max(16, need - 6);
@@ -1028,12 +1028,6 @@ struct RaidOps {
 		}
 		b.huntTargetId = 0;
 	}
-	/** How many turns this bot lets pass before its next one. */
-	static int32_t skippedTurns() {
-		const int32_t n = botefficiency::skipped(s_run->efficiency, [] { return static_cast<int32_t>(uniform_random(1, 100)); });
-		s_run->turnsSkipped += static_cast<uint64_t>(n);
-		return n;
-	}
 	/**
 	 * Its own rhythm: a moment until it reacts to a new target (the tank first), then a pause of its own between two strikes,
 	 * now and then a longer one. True: it may strike now.
@@ -1047,7 +1041,7 @@ struct RaidOps {
 		}
 		if (b.lastAttackTime != m.struckAt) {
 			m.struckAt = b.lastAttackTime;
-			m.strikeAt = b.lastAttackTime + 2000 + m.tempoMs + uniform_random(0, 350) + (uniform_random(1, 100) <= 8 ? uniform_random(400, 1200) : 0) + 2000 * skippedTurns();
+			m.strikeAt = b.lastAttackTime + 2000 + m.tempoMs + uniform_random(0, 350) + (uniform_random(1, 100) <= 8 ? uniform_random(400, 1200) : 0);
 		}
 		return now >= m.reactAt && now >= m.strikeAt;
 	}
@@ -1082,6 +1076,9 @@ struct RaidOps {
 					continue;
 				}
 				const auto item = e.findRuneInBackpack(player, rune.runeId);
+				if (item && !e.mayAct(b, botefficiency::Kind::ATTACK)) { // castSpell asks for itself
+					return;
+				}
 				if (item && e.executeRune(b, item, toPos(o.area), nullptr)) {
 					return;
 				}
@@ -1113,16 +1110,10 @@ struct RaidOps {
 			case Aid::NONE:
 				return;
 			case Aid::TAUNT:
-				if (now >= m.tauntRestUntil) {
-					const bool ready = spellReady(player, "exeta res");
-					e.tryCastChallenge(b, "RAID");
-					if (ready && !spellReady(player, "exeta res")) { // it was cast
-						m.tauntRestUntil = now + 2000 * skippedTurns();
-					}
-				}
+				e.tryCastChallenge(b, "RAID");
 				return;
-			case Aid::HEAL_MANY: // four or more are hurt: never skipped
-				if (now >= m.aidAt && spellReady(player, "exura gran mas res")) {
+			case Aid::HEAL_MANY: // four or more are hurt
+				if (now >= m.aidAt && spellReady(player, "exura gran mas res") && e.mayAct(b, botefficiency::Kind::HEAL)) {
 					say(player, "exura gran mas res");
 					m.aidAt = now + 1000 + uniform_random(0, 400);
 				}
@@ -1138,19 +1129,17 @@ struct RaidOps {
 				if (pct >= 95 || bb::dist(a, t) > 7 || !g_game().map.isSightClear(player->getPosition(), target->getPosition(), true)) {
 					return;
 				}
-				if (pct < 40 && e.tryNaturesEmbrace(b, target, "raid")) {
+				if (!spellReady(player, "exura sio") || (pct >= 50 && now < m.aidAt) || !e.mayAct(b, botefficiency::Kind::HEAL)) {
 					return;
 				}
-				if ((pct < 50 || (now >= m.aidAt && now >= m.aidRestUntil)) && spellReady(player, "exura sio")) {
+				if (pct >= 40 || !e.tryNaturesEmbrace(b, target, "raid")) {
 					say(player, "exura sio \"" + target->getName() + "\"");
 					m.aidAt = now + 1000 + uniform_random(0, 400);
-					const int32_t rest = skippedTurns();
-					m.aidRestUntil = rest > 0 ? m.aidAt + 1000 * rest : 0;
 				}
 				return;
 			}
 			case Aid::SHIELD:
-				if (now >= m.aidAt && spellReady(player, "utamo vita")) {
+				if (now >= m.aidAt && spellReady(player, "utamo vita") && e.mayAct(b, botefficiency::Kind::SHIELD)) {
 					say(player, "utamo vita");
 					m.aidAt = now + 1000 + uniform_random(0, 400);
 				}
@@ -1757,7 +1746,7 @@ struct RaidOps {
 		}
 		s_w.lastResult = fmt::format("{} {} after {} min: {}; {} called, {} arrived, {} deaths", run.plan->name, why, (OTSYS_TIME() - run.startMs) / 60000, results(), run.called, run.arrived, run.deaths);
 		botlog::info("[RAID] end ({}): {}; died in its three warzones = {}/{}/{}; stuck={} padFails={} takenOutAtTheEnd={} rewards={} splinters={} fed={} bodies={}/{} efficiency={}% skipped={}; {}; {}; crowd steps={} squeezed={} plans={}; left:{}; director avg={}us max={}us, orders avg={}us per step", why, s_w.lastResult, run.diedIn[0],
-			run.diedIn[1], run.diedIn[2], run.stuck, run.padFails, rest.size(), run.rewards, run.splinters, run.fed, run.bodiesOpened, run.bodiesSeen, run.efficiency, run.turnsSkipped, looks(run.looks), rhythm(), run.crowd.steps, run.crowd.squeezed, run.crowd.plans, left, run.steps ? run.stepUs / run.steps : 0, run.stepMaxUs, run.steps ? run.execUs / run.steps : 0);
+			run.diedIn[1], run.diedIn[2], run.stuck, run.padFails, rest.size(), run.rewards, run.splinters, run.fed, run.bodiesOpened, run.bodiesSeen, run.efficiency, BotEngine::raidTurnsLost() - run.lostBefore, looks(run.looks), rhythm(), run.crowd.steps, run.crowd.squeezed, run.crowd.plans, left, run.steps ? run.stepUs / run.steps : 0, run.stepMaxUs, run.steps ? run.execUs / run.steps : 0);
 		const bool counted = run.counted;
 		auto &day = dayOf(*run.plan);
 		s_run.reset();
@@ -2014,6 +2003,10 @@ void BotEngine::raidNoteDeath(BotState &bot) {
 	botlog::info("[RAID] death {}: bot='{}' level={} role={} in {} {} phase={} at=({},{},{}) by '{}'", s_run->deaths, bot.name, bot.cachedLevel, bb::roleName(m->role), s_run->raid.enc().name, bb::regionName(w.region),
 		bb::phaseName(s_run->raid.phase), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, by);
 	RaidOps::release(*this, bot.guid, "death");
+}
+
+int32_t BotEngine::raidEfficiencyOf(uint32_t guid) const {
+	return RaidOps::member(guid) ? s_run->efficiency : 0;
 }
 
 /** For the cast: what this bot is doing. Empty = not in a raid. */

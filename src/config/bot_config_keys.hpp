@@ -1256,6 +1256,16 @@
 	/* The same for the seasonal events, "name=percent, ..."; an event that is missing has 100 */ \
 	STR (BOT_EVENT_EFFICIENCY_PCT,         "botEventEfficiencyPct",         "")
 
+// ============================================================================
+// Bot efficiency (bot_efficiency.cpp): percent of their turns bots use to attack, heal, drink, shield and taunt, 50-100.
+// Events and raids have the keys above. Expanded at the very END of ConfigKey_t: no ordinal moves. FULL rebuild.
+// ============================================================================
+#define BOT_EFFICIENCY_CONFIG_KEYS(INT, BOOL, STR)                                                       \
+	INT (BOT_HUNT_EFFICIENCY_PCT,                   "botHuntEfficiencyPct",               100)            \
+	INT (BOT_TEAM_HUNT_EFFICIENCY_PCT,              "botTeamHuntEfficiencyPct",           100)            \
+	INT (BOT_TEAM_HUNT_WITH_PLAYER_EFFICIENCY_PCT,  "botTeamHuntWithPlayerEfficiencyPct", 100)            \
+	INT (BOT_PVP_EFFICIENCY_PCT,                    "botPvpEfficiencyPct",                100)
+
 #define BOT_ALL_CONFIG_KEY_TABLES(INT, BOOL, STR)    \
 	BOT_NAV_REALISM_CONFIG_KEYS(INT, BOOL, STR)         \
 	BOT_ACTIVITY_CONFIG_KEYS(INT, BOOL, STR)            \
@@ -1281,4 +1291,5 @@
 	BOT_EVENT_CONFIG_KEYS(INT, BOOL, STR)                \
 	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)               \
 	BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)           \
-	BOT_RAID_CONFIG_KEYS(INT, BOOL, STR)
+	BOT_RAID_CONFIG_KEYS(INT, BOOL, STR)                 \
+	BOT_EFFICIENCY_CONFIG_KEYS(INT, BOOL, STR)

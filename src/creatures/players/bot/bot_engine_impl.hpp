@@ -8227,6 +8227,26 @@ private:
 	// Says a greeting to the NPC the bot has walked up to, facing it. Shared by the town visit and the residents.
 	void greetVisitedNpc(BotState& bot, const std::shared_ptr<Player>& player, const std::string& npcName);
 
+	// --- EFFICIENCY (bot_efficiency.cpp) ------------------------------------
+public:
+	// Asked right before a bot attacks, heals, drinks, shields or taunts. False: it lets this turn pass.
+	bool mayAct(BotState& bot, botefficiency::Kind kind, const std::shared_ptr<Creature>& foe = nullptr);
+	static bool turnLost(const BotState& bot, botefficiency::Kind kind); // only looks
+	int32_t raidEfficiencyOf(uint32_t guid) const; // 0 = not in a raid (bot_boss.cpp)
+	int32_t eventEfficiencyOf(uint32_t guid) const; // 0 = not at an event (bot_event.cpp)
+	static bool eventBelowFull();
+
+private:
+	enum class EfficiencyNote : uint8_t { DEATH, STUCK, STALE };
+	static std::string eventEfficiencyText();
+	static uint64_t raidTurnsLost();
+	static uint64_t eventTurnsLost();
+	void efficiencySample(const BotState& bot);
+	void efficiencyNote(const BotState& bot, EfficiencyNote what);
+	void efficiencyJournal();
+	std::string efficiencyCommand(const std::string& arg);
+	static std::string efficiencyBotCommand(const BotState& bot, const std::string& arg);
+
 	// --- RUNAWAY (bot_runaway.cpp) -----------------------------------------
 	// A single-target attack reaches `target` now or as soon as the shared cooldown ends.
 	bool canHitNow(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Creature>& target);

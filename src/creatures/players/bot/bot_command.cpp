@@ -504,6 +504,11 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 	if (command == "resident" || command.rfind("resident ", 0) == 0) {
 		return residentCommand(command.size() > 9 ? command.substr(9) : std::string());
 	}
+	// How many of their turns bots use in fights. `efficiency [status|reset|set <area> <percent>|off]`.
+	// `<bot> efficiency <percent>|off` is the bot's own command, further down.
+	if (command == "efficiency" || (command.rfind("efficiency ", 0) == 0 && command.size() > 11 && command != "efficiency off" && !std::isdigit(static_cast<unsigned char>(command[11])))) {
+		return efficiencyCommand(command.size() > 11 ? command.substr(11) : std::string());
+	}
 	// Targets that run away or hide. `runaway [status|on|off|reset]`; off = the behaviour before it.
 	if (command == "runaway" || command.rfind("runaway ", 0) == 0) {
 		return runawayCommand(command.size() > 8 ? command.substr(8) : std::string("status"));
@@ -3195,6 +3200,9 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		if (command == "event" || command.rfind("event ", 0) == 0) {
 			const size_t sp = command.find(' ');
 			return eventBotCommand(bot, sp == std::string::npos ? "" : command.substr(sp + 1));
+		}
+		if (command.rfind("efficiency", 0) == 0) { // tests
+			return efficiencyBotCommand(bot, command.size() > 11 ? command.substr(11) : std::string());
 		}
 		if (command == "shrine" || command.rfind("shrine ", 0) == 0) {
 			const size_t sp = command.find(' ');

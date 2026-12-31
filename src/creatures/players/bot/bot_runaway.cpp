@@ -220,8 +220,8 @@ void BotEngine::tickFightMeter(BotState& bot, const std::shared_ptr<Player>& pla
 			m.scanMs = now;
 			m.reach = preyInReach(bot, player, 0) != nullptr;
 		}
-		// The strongest area spells block all attack spells for 4 s: that is the game, not a pause.
-		const bool cooldown = player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, SPELLGROUP_ATTACK);
+		// The strongest area spells block all attack spells for 4 s: that is the game, not a pause. Nor is a turn it lets pass.
+		const bool cooldown = player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, SPELLGROUP_ATTACK) || turnLost(bot, botefficiency::Kind::ATTACK);
 		if (m.reach && !cooldown) m.reachMs += std::min(dt, METER_GAP_MS);
 		if (!m.noted && m.reachMs >= METER_PAUSE_MS / 2 && now - m.sinceMs >= METER_PAUSE_MS) {
 			m.noted = true;

@@ -307,6 +307,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 
 	// Attack cast. `kind`: build / spend. Faces `dir` first for the directional areas.
 	auto castAttack = [&](const char* words, const char* kind, int32_t n, const Direction* dir, bool execute) -> bool {
+		if (!mayAct(bot, botefficiency::Kind::ATTACK, target)) return false;
 		if (dir) {
 			botTurn(player, *dir);
 		} else if (dist >= 1) {
@@ -578,7 +579,7 @@ bool BotEngine::castMonkSpell(BotState& bot, const std::shared_ptr<Creature>& ta
 			return false;
 		}
 		if (castAttack(MK_INFLICT_WOUND, "wound", static_cast<int32_t>(landed), nullptr, false)) return true;
-		woundWhy = "server_refused";
+		woundWhy = turnLost(bot, botefficiency::Kind::ATTACK) ? "turn" : "server_refused";
 		return false;
 	};
 	// Inflict Wound was castable this call (adjacent PvE target, level, own cooldown): only then is a
@@ -703,6 +704,7 @@ bool BotEngine::monkEmergencyHeal(BotState& bot, int32_t hpPct, bool pvp) {
 	if (h < 3) return false;
 	auto sp = monkReady(player, MK_MASS_SPIRIT_MEND, 150);
 	if (!sp || player->getMana() < sp->getManaCost(player)) return false;
+	if (!mayAct(bot, botefficiency::Kind::HEAL)) return false;
 	std::string w = MK_MASS_SPIRIT_MEND;
 	if (botSaySpell(player, w) != TALKACTION_BREAK) return false;
 	player->saySpell(TALKTYPE_SAY, MK_MASS_SPIRIT_MEND, false);
@@ -723,6 +725,7 @@ bool BotEngine::monkHealOther(BotState& bot, const std::shared_ptr<Player>& who,
 	if (wp.z != me.z || monkCheb(me, wp) > 7 || !g_game().map.isSightClear(me, wp, true)) return false;
 	auto sp = monkReady(player, MK_RESTORE_BALANCE, 18);
 	if (!sp || player->getMana() < sp->getManaCost(player)) return false;
+	if (!mayAct(bot, botefficiency::Kind::HEAL)) return false;
 	std::string words = fmt::format("{} \"{}\"", MK_RESTORE_BALANCE, who->getName());
 	if (botSaySpell(player, words) != TALKACTION_BREAK) return false;
 	player->saySpell(TALKTYPE_SAY, fmt::format("{} \"{}\"", MK_RESTORE_BALANCE, who->getName()), false);
@@ -893,7 +896,7 @@ void BotEngine::doPartyHuntMonk(BotState& bot, BotState* leaderBot) {
 		}
 		bool healed = false;
 		if (lowNear >= 2 && !ultAoePvpContext(bot, player->getAttackedCreature())) {
-			if (auto sp = monkReady(player, MK_MASS_SPIRIT_MEND, 150); sp && player->getMana() >= sp->getManaCost(player)) {
+			if (auto sp = monkReady(player, MK_MASS_SPIRIT_MEND, 150); sp && player->getMana() >= sp->getManaCost(player) && mayAct(bot, botefficiency::Kind::HEAL)) {
 				const uint8_t hBefore = player->getHarmony();
 				std::string w = MK_MASS_SPIRIT_MEND;
 				if (botSaySpell(player, w) == TALKACTION_BREAK) {

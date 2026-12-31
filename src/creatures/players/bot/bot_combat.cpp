@@ -1763,10 +1763,15 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			s_inRangeAttackSnapshot[bot.guid] = bot.lastAttackTime;
 			return;
 		}
+		if (turnLost(bot, botefficiency::Kind::ATTACK)) { // It could strike and does not, nothing is in the way
+			rangeIt->second = now;
+			return;
+		}
 		if (now - rangeIt->second < 3000) {
 			return;
 		}
 		castLog(bot, "CHASE STALE: Forcing melee approach");
+		efficiencyNote(bot, EfficiencyNote::STALE);
 	} else {
 		s_inRangeSince.erase(bot.guid);
 		s_inRangeAttackSnapshot.erase(bot.guid);
@@ -2007,6 +2012,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 	if (bot.lastAttackTime > 0 && now - bot.lastAttackTime < 2000) {
 		return;
 	}
+	if (turnLost(bot, botefficiency::Kind::ATTACK)) return;
 
 	// PORT(crystal) Phase D: ask the core's own PvP gate up front for a player target. A real player
 	// never gets this far (Game::playerSetAttackedCreature refuses the target); a bot sets its target
@@ -2259,6 +2265,7 @@ void BotEngine::castSpell(BotState& bot, const std::shared_ptr<Creature>& target
 		reportWatchedSkips("no_option", nullptr, 0);
 		return;
 	}
+	if (!mayAct(bot, botefficiency::Kind::ATTACK, target)) return;
 	if (huntTarget && !sight) runawayStats().areaNoSight++;
 	bool singleCast = false; // #378: the single-target winner went out (directly or as an AoE fallback)
 
@@ -3551,6 +3558,9 @@ bool BotEngine::castAoeSpell(BotState& bot, const ResolvedSpell* spell, Directio
 	}
 
 	const bool hitPlayer = preCastPlayers > 0;
+
+	// castSpell asked already (the same turn, the same answer); the area spells of a team come here directly.
+	if (!mayAct(bot, botefficiency::Kind::ATTACK, spareId != 0 ? g_game().getCreatureByID(spareId) : player->getAttackedCreature())) return false;
 
 	// Cast via server spell system — handles area damage, effects, cooldowns, mana, everything
 	std::string words = spell->words;
@@ -5439,6 +5449,7 @@ void BotEngine::doHealing(BotState& bot) {
 
 	int64_t now = OTSYS_TIME();
 	if (now - bot.lastHealTime < HEAL_COOLDOWN * 1000) return;
+	if (turnLost(bot, botefficiency::Kind::HEAL)) return;
 
 	// #197: a monk at <= 30 % with harmony >= 3 spends it on exura mas nia first (never in PvP —
 	// spending harmony on a heal resets the damage cycle, which a duel cannot afford).
@@ -5503,6 +5514,8 @@ void BotEngine::doHealing(BotState& bot) {
 				g_game().addPlayerMana(player);
 			}
 		}
+
+		if (!mayAct(bot, botefficiency::Kind::HEAL)) return;
 
 		// Cast via server spell system — handles heal amount, mana deduction, cooldowns
 		std::string words = healSpells[i].name;

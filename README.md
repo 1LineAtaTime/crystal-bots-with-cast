@@ -103,6 +103,8 @@ are untouched (same SHAs), and every commit of the port sits on top of them.
 - Vocation-appropriate spell ladders (monks included), healing, support spells and runes.
 - Self-defense, retaliation, and a party that joins its leader's fight.
 - Occasional **gang raids** and random PK, all observer-gated and rate-limited.
+- **How well bots fight**, in percent: one number each for hunting alone, teams of bots, teams with a real player, PvP, events and
+  warzones ("BOT EFFICIENCY" section of `config.lua`). 100 is the default; at 80 every bot lets one turn in five pass.
 
 **Market: an Auction-House bot, like AHbot on WoW emulators**
 - Ships with a **pre-populated market**, so the board is never empty on a fresh server.
@@ -467,12 +469,12 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 Spectate: log in with account name **`@cast`** and pick a character.
 
 **Gamemaster**: `/event list`, `/event info|start|stop|clear <id>`, `/event date <yyyy-mm-dd>`,
-`/cavebot raid status|start|stop|on|off` (boss raids), and the `/cavebot`
+`/cavebot raid status|start|stop|on|off` (boss raids), `/cavebot efficiency` (how well bots fight), and the `/cavebot`
 admin surface. Full command list: [BOT_SYSTEM_DOCS.md §12](data/scripts/lib/BOT_SYSTEM_DOCS.md).
 
 ### Configuration (`config.lua`)
 
-All **388** `bot*` keys live in `config.lua`: there is deliberately no second
+All **392** `bot*` keys live in `config.lua`: there is deliberately no second
 config file and no override layer. Changing a **value** is hot
 (`/cavebot _global reloadconfig`); adding or renaming a key needs a rebuild.
 
