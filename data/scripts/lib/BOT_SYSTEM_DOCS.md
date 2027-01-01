@@ -3218,6 +3218,12 @@ stops) and `log bots [level]`.
 - The sender is a stand-in admin without a character, so commands about "me" or "here" (`/i`, `/m`, `/goto`, `/pos`, ...)
   answer `needs a character in the game`. `data/scripts/lib/console_commands.lua` holds that list; **a new command has to
   be added there** and to `console_help.lua`, or the console refuses it.
+- **Characters.** `/createchar <account name or e-mail>, <name>[, vocation][, level][, male|female][, town]` makes a
+  character. With only the first two it is the one the website makes: no vocation, level 1, male, the starter island, first items and
+  the outfit window at the first login. With a vocation it starts at level 8 in Thais. What follows the name may come
+  in any order; `ek`, `rp`, `ms`, `ed` and `em` are the promoted vocations. `/renamechar <character>, <new name>` renames an
+  offline character at once; an online one is logged out. Not for bots. Skills start at 10 whatever the level: `/addskill`.
+  Code: `data/scripts/talkactions/god/characters.lua`.
 - `consoleCommands`: `"auto"` (default) reads only a real terminal, `"on"` also a pipe or a file, `"off"` nothing. It opens
   no network port. Every command and its answer is in the log (`[Console]`).
 - The command being typed stays on the last line while the log runs above it (up key: earlier commands). After a
