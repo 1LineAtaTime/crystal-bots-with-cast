@@ -1387,10 +1387,10 @@ function Monster:startSplinterOfMadnessTimer()
 			return
 		end
 
+		splinter:say("Goshnar's Megalomania feeds on its own madness and becomes stronger!", TALKTYPE_MONSTER_SAY, 0, 0, Position(34091, 31026, 9))
 		splinter:remove()
 		local boss = Creature("Goshnar's Megalomania")
 		if boss then
-			boss:say("Goshnar's Megalomania feeds on its own madness and becomes stronger!", TALKTYPE_MONSTER_SAY)
 			boss:increaseHatredDamageMultiplier(5)
 			logger.debug("Goshnar's Megalomania has increased its damage multiplier by 5.")
 		end
