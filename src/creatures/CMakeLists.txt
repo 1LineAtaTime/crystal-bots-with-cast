@@ -155,6 +155,7 @@ set(BOT_ENGINE_SOURCES
     players/bot/bot_pvptest.cpp  # Expert PvP test drivers (rule matrix, forced hand/skull/step)
     players/bot/bot_learning.cpp # #30 passive spawn auto-claim, #96 learned danger zones
     players/bot/bot_verb.cpp     # #91 player command verbs: PM/party/panel, security ladder
+    players/bot/bot_spawnorder.cpp # A summoned team hunts the spawn the player is in
     players/bot/bot_movement.cpp # #198 movement realism: path shape, U-turn hesitation, facing, place pauses
     players/bot/bot_monk.cpp     # #197 monk: harmony rotation, virtues, Serene telemetry, party monk
     players/bot/bot_inview.cpp   # #275 in-view guard: no bot pops in / vanishes on a watched screen

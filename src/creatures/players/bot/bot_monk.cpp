@@ -969,6 +969,8 @@ void BotEngine::doPartyHuntMonk(BotState& bot, BotState* leaderBot) {
 		}
 	}
 
+	if (leaderBot == &bot) return; // The monk is the tank itself, the hunt code attacks
+
 	// === ATTACK: the leader's target, in melee ===
 	auto leaderTarget = leaderPlayer->getAttackedCreature();
 	if (!leaderTarget || leaderTarget->getHealth() <= 0 || leaderTarget->isRemoved()) return;
@@ -977,7 +979,7 @@ void BotEngine::doPartyHuntMonk(BotState& bot, BotState* leaderBot) {
 	const Position lpos = leaderPlayer->getPosition();
 	// Same engagement gate as the other supports: wait until the leader has closed on a MONSTER
 	// (a kiting player is never reached by a melee leader, so the gate skips player targets).
-	if (monkCheb(lpos, tpos) > 2 && !leaderTarget->getPlayer()) return;
+	if ((monkCheb(lpos, tpos) > 2 && !leaderTarget->getPlayer() && !orderTankHolds(*leaderBot, leaderPlayer, leaderTarget)) || orderTankGathers(*leaderBot)) return;
 	// Never chase out of the leader's leash: followPartyHuntLeader brings the monk back instead.
 	if (monkCheb(lpos, tpos) > PARTY_LEASH_DIST) return;
 

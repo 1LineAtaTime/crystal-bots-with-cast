@@ -4,6 +4,7 @@
 --   /party ms,rp,ed   — summon a sorcerer, paladin, druid bot
 --   /party ek,mk      — summon a knight and a monk bot (#197)
 --   /party leave       — dismiss all party bots
+--   /party spawn auto 4 — the team hunts the spawn you are in, 4 monsters at a time (spawn stop = back to you)
 --   /party             — show help
 --
 -- Delegates to C++ BotEngine::executeCommand for state-accurate bot selection.
@@ -13,7 +14,7 @@ local botParty = TalkAction("/party")
 function botParty.onSay(player, words, param)
 	if not param or param == "" then
 		player:sendTextMessage(MESSAGE_STATUS,
-			"Usage: /party ek,ed,ms,rp,mk  |  /party leave")
+			"Usage: /party ek,ed,ms,rp,mk  |  /party spawn auto [monsters]  |  /party spawn stop  |  /party leave")
 		return true
 	end
 
@@ -23,6 +24,13 @@ function botParty.onSay(player, words, param)
 	if trimmed == "leave" or trimmed == "dismiss" or trimmed == "disband" then
 		local result = Game.botCommand("", "party leave " .. player:getId())
 		player:sendTextMessage(MESSAGE_STATUS, result)
+		return true
+	end
+
+	-- The team hunts the spawn you are in
+	local order = trimmed:match("^spawn%s*(.*)$")
+	if order then
+		player:sendTextMessage(MESSAGE_STATUS, Game.botCommand("", "party spawn " .. player:getId() .. " " .. order))
 		return true
 	end
 

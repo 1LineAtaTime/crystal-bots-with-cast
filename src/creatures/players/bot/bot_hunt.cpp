@@ -1590,6 +1590,9 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 		return ov->second <= 1 ? 0 : static_cast<uint8_t>(std::min<int32_t>(ov->second, cap)); // 1 as in the data
 	}
 	if (!script) return 0;
+	if (const auto* order = spawnOrderOfTank(bot.guid)) { // The player's number, no level rule: the team is there
+		return botspawn::packWanted(order->asked, script->minMonsters, lureCfg_.defaultMin, cap);
+	}
 	// A 1 in the data switches gathering off on this hunt: attack the first monster in range, at any
 	// level and in a party. As a pack of one the bot would hold fire until the monster is on it.
 	if (script->minMonsters == 1) return 0;
@@ -1617,7 +1620,7 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 bool BotEngine::lureEligible(const BotState& bot, const HuntScript* script,
                              const std::shared_ptr<Player>& player) const {
 	if (!lureCfg_.enable || !script || !player) return false;
-	if (bot.state != BotAIState::HUNTING || bot.huntPhase != HuntPhase::PATROLLING) return false;
+	if (!patrolsNow(bot)) return false;
 	// A quest is a linear one-shot and a "traveling" script has no spawn to farm —
 	// the same two carve-outs the attack-all rule in scanAndAttackMonster makes.
 	if (script->isQuest || script->scriptCategory == "quest"
@@ -1640,6 +1643,7 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 
 	const uint32_t myCreatureId = player->getID();
 	const uint32_t myPartyHunt = bot.partyHuntId;
+	const auto* order = spawnOrderOfTank(bot.guid);
 	const auto rwIt = s_runaway.find(bot.guid);
 	const int64_t now = OTSYS_TIME();
 
@@ -1688,9 +1692,15 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 		// enters BotAIState::COMBAT — that path is PvP-only). This is what trigger 6
 		// reads. NOTE the id spaces differ: the test above compares CREATURE ids, but
 		// s_botToPartyHunt is keyed by GUID.
-		if (myPartyHunt == 0) continue;
+		if (myPartyHunt == 0 && !order) continue;
 		auto ap = attacked->getPlayer();
 		if (!ap) continue; // monster infighting, or a summon — not our problem
+		if (order) { // The team is a Canary party. What is on them counts as gathered; the tank pulls it off them.
+			if (ap->getParty() != player->getParty() || !player->getParty()) continue;
+			++outSupportAggro;
+			if (dist <= lureCfg_.radius) ++count;
+			continue;
+		}
 		const auto phIt = s_botToPartyHunt.find(ap->getGUID());
 		if (phIt == s_botToPartyHunt.end() || phIt->second != myPartyHunt) continue;
 		++outSupportAggro;
@@ -1843,6 +1853,8 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 		? (run.decaySinceMs == 0 ? now : run.decaySinceMs) : 0;
 
 	const uint8_t want = effectiveMinMonsters(bot, script);
+	const auto* order = spawnOrderOfTank(bot.guid); // A healer is at its back, and the player gave the number
+	const int32_t hpFloor = order ? std::min(lureCfg_.hpFloorPct, 50) : lureCfg_.hpFloorPct;
 	const int32_t hpPct = (player && player->getMaxHealth() > 0)
 		? static_cast<int32_t>(player->getHealth() * 100 / player->getMaxHealth()) : 100;
 
@@ -1854,23 +1866,23 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 		forceLureEngage(bot, 2, "hp_floor");
 		return LureVerdict::Engage;
 	}
-	if (pack == 0 && supportAggro == 0 && hpPct < lureCfg_.hpFloorPct) {
+	if (pack == 0 && supportAggro == 0 && hpPct < hpFloor) {
 		return LureVerdict::Engage;
 	}
 
 	// A lone follower on a hunt that wants just a pair is not worth a minute of its hits.
-	const int32_t maxMs = want <= 2 ? std::min(lureCfg_.maxMs, lureCfg_.pairMaxMs) : lureCfg_.maxMs;
+	const int32_t maxMs = want <= 2 && !(order && order->asked > 0) ? std::min(lureCfg_.maxMs, lureCfg_.pairMaxMs) : lureCfg_.maxMs;
 
 	uint8_t trigger = 0;
 	const char* reason = nullptr;
 	if (pack >= want) {                                       trigger = 1; reason = "pack_full"; }
-	else if (hpPct < lureCfg_.hpFloorPct) {                   trigger = 2; reason = "hp_floor"; }
+	else if (hpPct < hpFloor) {                               trigger = 2; reason = "hp_floor"; }
 	else if (pack > 0 && now - run.startMs > maxMs) {         trigger = 3; reason = "timeout"; }
 	else if (bot.huntWaypointIdx < run.startWpIdx) {          trigger = 4; reason = "lap_wrap"; }
 	else if (stalled && pack > 0) {                           trigger = 5; reason = "blocked"; }
 	else if (run.supportSinceMs > 0
 	         && now - run.supportSinceMs > lureCfg_.contactMs) { trigger = 6; reason = "support_contact"; }
-	else if (supportAggro >= 2) {                             trigger = 6; reason = "support_aggro"; }
+	else if (supportAggro >= 2 && !isSpawnOrderTank(bot.guid)) { trigger = 6; reason = "support_aggro"; }
 	else if (run.decaySinceMs > 0
 	         && now - run.decaySinceMs > lureCfg_.decayMs) {  trigger = 7; reason = "shedding"; }
 	else if (run.contactSinceMs > 0
@@ -1892,6 +1904,18 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 				trigger = 6; reason = "member_hp";
 				break;
 			}
+		}
+	}
+
+	if (trigger == 0 && (pack > 0 || supportAggro > 0) && isSpawnOrderTank(bot.guid) && player && player->getParty()) {
+		const auto low = [&](const std::shared_ptr<Player>& m) {
+			return m && m->getHealth() > 0 && m->getMaxHealth() > 0 && m->getHealth() * 100 / m->getMaxHealth() < std::min(lureCfg_.hpFloorPct, 50);
+		};
+		bool any = low(player->getParty()->getLeader());
+		for (const auto& m : player->getParty()->getMembers()) any = any || low(m);
+		if (any) {
+			trigger = 6;
+			reason = "member_hp";
 		}
 	}
 
@@ -2461,8 +2485,15 @@ bool BotEngine::isHuntPrey(BotState& bot, const std::shared_ptr<Player>& player,
 	if (bot.huntIgnoredMonsters.count(cid)) return false;
 	if (const auto it = s_runaway.find(bot.guid); it != s_runaway.end()
 	    && botrunaway::isBenched(it->second, cid, OTSYS_TIME())) return false;
+	const bool ordered = isSpawnOrderTank(bot.guid); // The player chose the place, what the bot learned alone does not count
+	// A tank that gathers groups starts no fight with a lone monster, also not between two groups: only what is on the team.
+	if (ordered && lureCfg_.enable && effectiveMinMonsters(bot, &script) > 1) {
+		const auto at = creature->getAttackedCreature();
+		const auto victim = at ? at->getPlayer() : nullptr;
+		if (!victim || !player->getParty() || victim->getParty() != player->getParty()) return false;
+	}
 	// A type this bot died to twice, or fought fruitlessly, in the last 30 min.
-	if (!s_avoidType.empty() && isCreatureTypeAvoided(bot.guid, creature->getName())) return false;
+	if (!ordered && !s_avoidType.empty() && isCreatureTypeAvoided(bot.guid, creature->getName())) return false;
 
 	// PERF_INVESTIGATION_2026-05-24 Tier 1-C: swap per-creature std::transform
 	// lowercase + == compare for strcasecmp. The target list is pre-lowered at
@@ -2488,7 +2519,7 @@ bool BotEngine::isHuntPrey(BotState& bot, const std::shared_ptr<Player>& player,
 	if (!nameMatch) return false;
 	// Target choice: a monster inside a learned danger zone is left alone unless it is
 	// already attacking this bot (then it is a fight, not a choice).
-	if (dangerAvoids(bot, script.id, creature->getPosition()) && creature->getAttackedCreature().get() != player.get()) {
+	if (!ordered && dangerAvoids(bot, script.id, creature->getPosition()) && creature->getAttackedCreature().get() != player.get()) {
 		dangerAvoidTarget_++;
 		return false;
 	}
@@ -2637,7 +2668,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 		int64_t progressBefore = bot.lastCombatProgress;
 
 		// Party hunt EK: cast exeta res (challenge) to hold aggro before attacking
-		if (bot.isPartyHuntLeader && bot.partyHuntId > 0) {
+		if ((bot.isPartyHuntLeader && bot.partyHuntId > 0) || isSpawnOrderTank(bot.guid)) {
 			tryCastChallenge(bot);
 		}
 
@@ -2998,6 +3029,10 @@ void BotEngine::endHunt(BotState& bot) {
 }
 
 void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
+	if (bot.state == BotAIState::PARTY && isSpawnOrderTank(bot.guid)) { // No temple, no recovery walk: it follows the player again
+		endSpawnOrder(s_spawnOrderTank[bot.guid], "hunt_abort", fmt::format("This hunt does not work out ({}), so I follow you again.", reason));
+		return;
+	}
 	auto player = bot.getPlayer();
 	whyNoteHuntEnd(bot, "aborted", reason); // #40: the pick's observed outcome
 

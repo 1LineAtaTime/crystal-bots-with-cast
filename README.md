@@ -457,6 +457,7 @@ Default logins: account **`@god`** / password **`god12345`** (gamemaster, change
 | `/cavebot release` | Release the spawn **and** clear the hunting flag |
 | `/party <vocs> [min,max] [teleport]` | Summon bots into your party, e.g. `/party ek,ed 100,500`. They **walk in** to assemble; `teleport` forces instant assembly instead |
 | `/party leave` | Dismiss your party bots (each rolls its next activity from where it stands) |
+| `/party spawn auto [monsters]` | Your party bots **hunt the spawn you're in**: the tank walks its round and gathers that many monsters at a time, the others play their roles, the loot is yours. `/party spawn <hunt>` names a hunt, `/party spawn stop` ends it. Saying `spawn auto 4` in the party channel works too |
 | *(client invite)* | Inviting a bot from the game client works too: it accepts after 1.5-4.5s unless it's mid-fight or on a bot party hunt |
 | `/botguild invite <bot>` | Guild leader or vice-leader: invite a bot player into your guild. It accepts or declines (max 5 bots per guild, level up to 3x your top member, never while your guild is at war) and PMs you the answer. PMing the bot `ginvite` works too |
 | `/botguild kick <bot>` | Guild leader or vice-leader: remove a bot from your guild (or PM it `gkick`) |

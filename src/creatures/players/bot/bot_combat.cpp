@@ -95,7 +95,7 @@ botnav::HoldBand BotEngine::getHoldBand(const BotState& bot, int32_t keepDist) c
 // ============================================================================
 
 int32_t BotEngine::getEffectiveKeepDistance(const BotState& bot) const {
-	if (bot.huntScriptId == 0) return 0;
+	if (bot.huntScriptId == 0 || isSpawnOrderTank(bot.guid)) return 0; // A tank stands its ground, a paladin too
 	for (const auto& s : huntScripts_) {
 		if (s.id == bot.huntScriptId) {
 			switch (getBaseVocation(bot.vocationId)) {
@@ -1197,7 +1197,7 @@ void BotEngine::endKiteBacktrack(BotState& bot, bool gaveUp, const char* reason)
 	// #413: the cursor indexes the PATROL list of the script the run began on. A run that outlives its
 	// patrol (the phase moved to LEAVING mid-kite, or the hunt changed) must not write it into the new
 	// phase's cursor: hunt 23 entered LEAVING, the kite exited, and `LEAVING wp 60/16` ended the leg at once.
-	const bool patrolStillOwns = bot.state == BotAIState::HUNTING && bot.huntPhase == HuntPhase::PATROLLING
+	const bool patrolStillOwns = patrolsNow(bot)
 		&& run.scriptId == bot.huntScriptId;
 	if (!gaveUp && !patrolStillOwns) {
 		botlog::debug("[KITE_STALE] bot='{}' script={} run_script={} state={} phase={} cursor={} kept_wp={} reason={}",
@@ -1260,7 +1260,7 @@ bool BotEngine::tryKiteBacktrack(BotState& bot, const Position& threatPos, int32
 	if (!player) return false;
 
 	// Only a hunting bot on a patrol has a trail of already-walked waypoints to use.
-	if (bot.state != BotAIState::HUNTING || bot.huntPhase != HuntPhase::PATROLLING) {
+	if (!patrolsNow(bot)) {
 		clearKiteRun(bot.guid);
 		return false;
 	}
@@ -1602,7 +1602,7 @@ void BotEngine::chaseTarget(BotState& bot, const std::shared_ptr<Creature>& targ
 			}
 
 			// Waypoint drift cap: don't kite >15 tiles from patrol waypoint
-			if (bot.state == BotAIState::HUNTING && bot.huntPhase == HuntPhase::PATROLLING) {
+			if (patrolsNow(bot)) {
 				const HuntScript* script = nullptr;
 				for (const auto& s : huntScripts_) {
 					if (s.id == bot.huntScriptId) { script = &s; break; }
@@ -6302,7 +6302,7 @@ bool BotEngine::tryCombatBuff(BotState& bot, const std::shared_ptr<Creature>& ta
 			// serverCdMs (what the server applied) and gapMs / monoGapMs so a live test can check that every
 			// gap is >= serverCdMs; a gap below it is a finding.
 			static constexpr const char* DE_WORDS = "utevo grav san";
-			if (!pvp && (bot.partyHuntId > 0 || (player->getParty() && bot.state == BotAIState::HUNTING))) {
+			if (!pvp && (bot.partyHuntId > 0 || (player->getParty() && huntsNow(bot)))) {
 				const auto deSp = g_spells().getInstantSpell(DE_WORDS);
 				const int64_t baseCd = deSp ? static_cast<int64_t>(deSp->getCooldown()) : 32000;
 				const int64_t mono = botMonoMs();
