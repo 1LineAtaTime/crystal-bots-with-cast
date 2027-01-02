@@ -471,7 +471,13 @@ Spectate: log in with account name **`@cast`** and pick a character.
 
 **Gamemaster**: `/event list`, `/event info|start|stop|clear <id>`, `/event date <yyyy-mm-dd>`,
 `/cavebot raid status|start|stop|on|off` (boss raids), `/cavebot efficiency` (how well bots fight), and the `/cavebot`
-admin surface. Full command list: [BOT_SYSTEM_DOCS.md §12](data/scripts/lib/BOT_SYSTEM_DOCS.md).
+admin surface. They also work in the server window, where `help` lists them all.
+Full command list: [BOT_SYSTEM_DOCS.md §12](data/scripts/lib/BOT_SYSTEM_DOCS.md).
+
+| Gamemaster command | Purpose |
+|---|---|
+| `/createchar <account name or e-mail>, <name>[, vocation][, level][, male\|female][, town]` | Make a character on an account, e.g. `/createchar @god, Some Name, knight, 100, female`. With only the account and the name it is the one the website makes: no vocation, level 1 |
+| `/renamechar <character>, <new name>` | Give a character another name, e.g. `/renamechar Some Name, Other Name`. An online character is logged out |
 
 ### Configuration (`config.lua`)
 
