@@ -14,7 +14,7 @@ local function findTown(name)
 end
 
 -- Simulation state for waypoint walk-through
-local SimulationState = {} -- [playerId] = { waypoints, currentIdx, paused, type, label, phase, eventId }
+local SimulationState = {} -- [playerId] = { waypoints, currentIdx, paused, type, label, eventId }
 
 local function simulationTick(playerId)
 	local sim = SimulationState[playerId]
@@ -35,13 +35,13 @@ local function simulationTick(playerId)
 	local msg
 	if sim.type == "route" then
 		msg = string.format("[sim] ROUTE: Walking to %s wp %d/%d at (%d,%d,%d)",
-			wp.wpType or "stand", sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z)
+			wp.kind, sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z)
 	elseif sim.type == "hunt" then
 		msg = string.format("[sim] %s: wp %d/%d (%d,%d,%d) type=%s",
-			(sim.phase or "patrol"):upper(), sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z, wp.wpType or "stand")
+			wp.name:upper(), sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z, wp.kind)
 	elseif sim.type == "poi" then
 		msg = string.format("[sim] POI: %d/%d '%s' [%s] (%d,%d,%d)",
-			sim.currentIdx, #sim.waypoints, wp.name or "?", wp.poiType or "?", wp.x, wp.y, wp.z)
+			sim.currentIdx, #sim.waypoints, wp.name, wp.kind, wp.x, wp.y, wp.z)
 	end
 	player:sendTextMessage(MESSAGE_STATUS, msg)
 
@@ -253,10 +253,22 @@ function cavebotCmd.onSay(player, words, param)
 		return sendResult(player, cavebotCall("_global", cmd))
 	end
 
-	-- Parse a leading '"quoted name"' or a bare first token.
+	-- A name in "double" or 'single' quotes at the start, and what follows it. An apostrophe inside a name
+	-- (Ab'Dendriel) does not end it: the closing quote is followed by a space or by nothing.
+	local function takeQuoted(s)
+		local name, rest = s:match('^%s*"([^"]+)"%s*(.*)$')
+		if not name then
+			name, rest = s:match("^%s*'(.-)'%f[%s%z]%s*(.*)$")
+		end
+		if name and name:find("%S") then
+			return name, rest
+		end
+	end
+
+	-- Parse a leading quoted name or a bare first token.
 	-- Returns name, rest-of-string.
 	local function takeName(s)
-		local quoted, after = s:match('^%s*"([^"]+)"%s*(.*)$')
+		local quoted, after = takeQuoted(s)
 		if quoted then
 			return quoted, after
 		end
@@ -264,14 +276,11 @@ function cavebotCmd.onSay(player, words, param)
 		return bare, rest or ""
 	end
 
-	-- Split '<hunt name> <phase> <rest...>' where the name may be UNQUOTED and contain
-	-- spaces. Quoted wins; otherwise scan for the first phase keyword and treat
-	-- everything before it as the name. The pre-CSV command supported this and the
-	-- documented examples rely on it (/cavebot huntadd Pirates Yalahar patrol 5), so
-	-- requiring quotes would be a silent regression.
+	-- Split '<hunt> <phase> <rest...>'. The hunt is its name, a part of the name or its id, with or without
+	-- quotes: without them, everything before the phase is the name, or everything if there is no phase.
 	local PHASE_WORDS = { travel_to = true, hunt_patrol = true, travel_from = true, patrol = true }
 	local function takeNameBeforePhase(s)
-		local quoted, after = s:match('^%s*"([^"]+)"%s*(.*)$')
+		local quoted, after = takeQuoted(s)
 		if quoted then
 			return quoted, after
 		end
@@ -282,9 +291,17 @@ function cavebotCmd.onSay(player, words, param)
 				return table.concat(tokens, " ", 1, i - 1), table.concat(tokens, " ", i)
 			end
 		end
-		-- No phase keyword found: fall back to first-token-is-the-name so the usage
-		-- message below fires with something sensible rather than nil.
-		return tokens[1], table.concat(tokens, " ", 2)
+		if #tokens == 0 then
+			return nil, ""
+		end
+		return table.concat(tokens, " "), ""
+	end
+
+	-- The phase typed after a hunt, as the files name it, or nil.
+	local function takePhase(s)
+		local phase = (s or ""):match("^%s*(%S+)")
+		phase = phase and phase:lower()
+		return phase == "patrol" and "hunt_patrol" or phase
 	end
 
 	-- Waypoint types the engine's strict enum accepts for hand-entry.
@@ -516,7 +533,7 @@ function cavebotCmd.onSay(player, words, param)
 		end
 
 		-- Ask the engine for the position list, then drive the same walker.
-		local posCmd, label, simPhase
+		local posCmd, label
 		if subCmd == "route" then
 			local tokens = {}
 			for t in simArgs:sub(#"route " + 1):gmatch("%S+") do tokens[#tokens + 1] = t end
@@ -540,12 +557,10 @@ function cavebotCmd.onSay(player, words, param)
 			local rest = simArgs:sub(#"hunt " + 1)
 			local scriptName, after = takeNameBeforePhase(rest)
 			if not scriptName then
-				player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot simulate hunt "<hunt name>" [phase]')
+				player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot simulate hunt <hunt name, part of it, or id> [phase]')
 				return true
 			end
-			local phase = (after or ""):match("^%s*(%S+)")
-			if phase == "patrol" then phase = "hunt_patrol" end
-			simPhase = phase
+			local phase = takePhase(after)
 			posCmd = string.format("csvpositions hunt|%s%s", scriptName, phase and ("|" .. phase) or "")
 			label = string.format("hunt '%s'%s", scriptName, phase and (" " .. phase) or "")
 		elseif subCmd == "poi" then
@@ -569,9 +584,10 @@ function cavebotCmd.onSay(player, words, param)
 		end
 		local waypoints = {}
 		for line in raw:gmatch("[^\n]+") do
-			local x, y, z = line:match("^(%d+),(%d+),(%d+)$")
+			-- x,y,z,type[,name]; the last field is the phase of a hunt or the name of a POI
+			local x, y, z, kind, name = line:match("^(%d+),(%d+),(%d+),([^,]*),?(.*)$")
 			if x then
-				waypoints[#waypoints + 1] = { x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+				waypoints[#waypoints + 1] = { x = tonumber(x), y = tonumber(y), z = tonumber(z), kind = kind, name = name }
 			end
 		end
 		if #waypoints == 0 then
@@ -583,11 +599,10 @@ function cavebotCmd.onSay(player, words, param)
 		if old and old.eventId then stopEvent(old.eventId) end
 		SimulationState[player:getId()] = {
 			waypoints = waypoints,
-			currentIdx = 1,
+			currentIdx = 0, -- the first tick goes to waypoint 1
 			paused = false,
 			type = subCmd,
 			label = label,
-			phase = simPhase,
 			eventId = nil,
 		}
 		player:sendTextMessage(MESSAGE_STATUS, string.format(
@@ -606,11 +621,10 @@ function cavebotCmd.onSay(player, words, param)
 	if param:lower():match("^huntwp%s+") then
 		local scriptName, rest = takeNameBeforePhase(param:sub(#"huntwp " + 1))
 		if not scriptName then
-			player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot huntwp "<hunt name>" [phase]')
+			player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot huntwp <hunt name, part of it, or id> [phase]')
 			return true
 		end
-		local phase = (rest or ""):match("^%s*(%S+)")
-		if phase == "patrol" then phase = "hunt_patrol" end
+		local phase = takePhase(rest)
 		return csvCall(string.format("csvhuntwp %s%s", scriptName, phase and ("|" .. phase) or ""))
 	end
 
@@ -654,9 +668,9 @@ function cavebotCmd.onSay(player, words, param)
 
 	-- hunttarget "<hunt name>"
 	if param:lower():match("^hunttarget%s+") then
-		local scriptName = takeName(param:sub(#"hunttarget " + 1))
+		local scriptName = takeNameBeforePhase(param:sub(#"hunttarget " + 1))
 		if not scriptName then
-			player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot hunttarget "<hunt name>"')
+			player:sendTextMessage(MESSAGE_STATUS, 'Usage: /cavebot hunttarget <hunt name, part of it, or id>')
 			return true
 		end
 		return csvCall(string.format("csvhunttarget %s", scriptName))

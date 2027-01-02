@@ -228,8 +228,20 @@ std::string firstField(const std::string& line) {
 // Script / town resolution shared by the edit commands
 // ---------------------------------------------------------------------------
 
-// Resolve a hunt script by name (case-insensitive, exact first then unique
-// substring) against hunt_scripts.csv. Returns 0 and fills `err` on miss or
+// Names are compared without capitals, and a run of spaces counts as one: some scripts have
+// two spaces in their name ("Edron Hero Fortress  1"), which nobody types.
+static std::string huntNameKey(const std::string& name) {
+	std::string key;
+	for (const char c : botCsvLower(botCsvTrim(name))) {
+		if (c != ' ' || key.empty() || key.back() != ' ') {
+			key += c;
+		}
+	}
+	return key;
+}
+
+// Resolve a hunt script by id or name (exact first, then unique part of a
+// name) against hunt_scripts.csv. Returns 0 and fills `err` on miss or
 // ambiguity. Reads the FILE, not huntScripts_, so it also finds disabled
 // scripts and picks up unapplied edits — matching the old SQL behaviour.
 uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err) const {
@@ -245,14 +257,18 @@ uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err
 		err = e.format();
 		return 0;
 	}
-	const std::string want = botCsvLower(name);
+	const std::string want = huntNameKey(name);
+	if (want.empty()) {
+		err = "no hunt name given";
+		return 0;
+	}
 	uint32_t exact = 0;
 	std::vector<std::pair<uint32_t, std::string>> partial;
 	for (size_t i = 0; i < t.rowCount(); i++) {
 		const std::string n = t.raw(i, "name");
-		const std::string ln = botCsvLower(n);
+		const std::string ln = huntNameKey(n);
 		const uint32_t id = static_cast<uint32_t>(t.getInt(i, "id", 1, UINT32_MAX));
-		if (ln == want) {
+		if (ln == want || std::to_string(id) == want) {
 			exact = id;
 			break;
 		}
@@ -270,7 +286,7 @@ uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err
 	if (partial.size() > 1) {
 		std::string list;
 		for (size_t i = 0; i < partial.size() && i < 6; i++) {
-			list += (i ? ", " : "") + partial[i].second;
+			list += fmt::format("{}{} (id {})", i ? ", " : "", partial[i].second, partial[i].first);
 		}
 		err = fmt::format("'{}' is ambiguous ({} matches: {}{})", name, partial.size(), list,
 			partial.size() > 6 ? ", ..." : "");
@@ -1103,7 +1119,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 
 // ---------------------------------------------------------------------------
 // csvpositions — machine-readable list, one record per line:
-//     x,y,z,<type>[,<name>]
+//     x,y,z,<type>[,<name>]      (for a hunt the last field is the phase)
 // The name field is LAST so a comma inside it cannot shift any earlier field.
 //
 // Exists for /cavebot simulate, which walks an admin through a waypoint list by
@@ -1137,8 +1153,8 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 				if (!wantPhase.empty() && botCsvLower(t.raw(i, "phase")) != wantPhase) {
 					continue;
 				}
-				out += fmt::format("{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"),
-					t.raw(i, "pos_z"), t.raw(i, "waypoint_type"));
+				out += fmt::format("{},{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"),
+					t.raw(i, "pos_z"), t.raw(i, "waypoint_type"), t.raw(i, "phase"));
 			}
 		} else if (kind == "route" && a.size() >= 4) {
 			uint32_t townId = 0;
