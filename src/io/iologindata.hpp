@@ -22,7 +22,6 @@ class Item;
 class DBResult;
 
 struct VIPEntry;
-struct VIPGroupEntry;
 struct World;
 
 using ItemBlockList = std::list<std::pair<int32_t, std::shared_ptr<Item>>>;
@@ -46,11 +45,11 @@ public:
 	static void editVIPEntry(uint32_t accountId, uint32_t guid, const std::string &description, uint32_t icon, bool notify);
 	static void removeVIPEntry(uint32_t accountId, uint32_t guid);
 
-	static std::vector<VIPGroupEntry> getVIPGroupEntries(uint32_t accountId, uint32_t guid);
-	static void addVIPGroupEntry(uint8_t groupId, uint32_t accountId, const std::string &groupName, bool customizable);
-	static void editVIPGroupEntry(uint8_t groupId, uint32_t accountId, const std::string &groupName, bool customizable);
-	static void removeVIPGroupEntry(uint8_t groupId, uint32_t accountId);
-	static void addGuidVIPGroupEntry(uint8_t groupId, uint32_t accountId, uint32_t guid);
+	// Returns the id of the group in the database, or 0 when it was not created.
+	static uint32_t addVIPGroupEntry(uint32_t accountId, const std::string &groupName, bool customizable, uint8_t maxGroups);
+	static void editVIPGroupEntry(uint32_t savedId, uint32_t accountId, const std::string &groupName, bool customizable);
+	static void removeVIPGroupEntry(uint32_t savedId, uint32_t accountId);
+	static void addGuidVIPGroupEntry(uint32_t savedId, uint32_t accountId, uint32_t guid);
 	static void removeGuidVIPGroupEntry(uint32_t accountId, uint32_t guid);
 	static void updateOnlineStatus(uint32_t guid, bool login);
 
