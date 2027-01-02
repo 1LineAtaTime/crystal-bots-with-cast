@@ -38,31 +38,7 @@ Spells::Spells() {
 Spells::~Spells() = default;
 
 TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player, std::string &words, const std::string &lowerWords) {
-	auto maxOnline = g_configManager().getNumber(MAX_PLAYERS_PER_ACCOUNT);
-	const auto &tile = player->getTile();
-	if (maxOnline > 1 && player->getAccountType() < ACCOUNT_TYPE_GAMEMASTER && !player->isBotPlayer() && tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
-		auto maxOutsizePZ = g_configManager().getNumber(MAX_PLAYERS_OUTSIDE_PZ_PER_ACCOUNT);
-		auto accountPlayers = g_game().getPlayersByAccount(player->getAccount());
-		int countOutsizePZ = 0;
-		for (const auto &accountPlayer : accountPlayers) {
-			if (accountPlayer == player || accountPlayer->isOffline()) {
-				continue;
-			}
-			if (accountPlayer->getTile() && !accountPlayer->getTile()->hasFlag(TILESTATE_PROTECTIONZONE)) {
-				++countOutsizePZ;
-			}
-		}
-		if (countOutsizePZ >= maxOutsizePZ) {
-			player->sendTextMessage(MESSAGE_FAILURE, fmt::format("You cannot cast spells while you have {} character(s) outside of a protection zone.", maxOutsizePZ));
-			return TALKACTION_FAILED;
-		}
-	}
 	std::string str_words = words;
-
-	if (player->hasCondition(CONDITION_FEARED)) {
-		player->sendTextMessage(MESSAGE_FAILURE, "You are feared.");
-		return TALKACTION_FAILED;
-	}
 
 	trimString(str_words);
 
@@ -83,6 +59,32 @@ TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player,
 	const auto &instantSpell = getInstantSpell(instantWords);
 	if (!instantSpell || (!param.empty() && !instantSpell->getHasParam()) || (param.empty() && instantSpell->getHasParam())) {
 		return TALKACTION_CONTINUE;
+	}
+
+	// Only now it is known that the text is a spell. Anything else is chat, which these two do not stop.
+	auto maxOnline = g_configManager().getNumber(MAX_PLAYERS_PER_ACCOUNT);
+	const auto &tile = player->getTile();
+	if (maxOnline > 1 && player->getAccountType() < ACCOUNT_TYPE_GAMEMASTER && !player->isBotPlayer() && tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
+		auto maxOutsizePZ = g_configManager().getNumber(MAX_PLAYERS_OUTSIDE_PZ_PER_ACCOUNT);
+		auto accountPlayers = g_game().getPlayersByAccount(player->getAccount());
+		int countOutsizePZ = 0;
+		for (const auto &accountPlayer : accountPlayers) {
+			if (accountPlayer == player || accountPlayer->isOffline()) {
+				continue;
+			}
+			if (accountPlayer->getTile() && !accountPlayer->getTile()->hasFlag(TILESTATE_PROTECTIONZONE)) {
+				++countOutsizePZ;
+			}
+		}
+		if (countOutsizePZ >= maxOutsizePZ) {
+			player->sendTextMessage(MESSAGE_FAILURE, fmt::format("You cannot cast spells while you have {} character(s) outside of a protection zone.", maxOutsizePZ));
+			return TALKACTION_FAILED;
+		}
+	}
+
+	if (player->hasCondition(CONDITION_FEARED)) {
+		player->sendTextMessage(MESSAGE_FAILURE, "You are feared.");
+		return TALKACTION_FAILED;
 	}
 
 	if (instantSpell->getName() == "Find Person" && !player->canExiva(param)) {
@@ -1210,8 +1212,10 @@ bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std:
 		if (hasParam) {
 			ReturnValue ret = g_game().getPlayerByNameWildcard(param, playerTarget);
 
+			// A hidden staff member is not there for the others, and the answer is the one of a player that is offline.
 			if (playerTarget && playerTarget->isAccessPlayer() && !player->isAccessPlayer()) {
 				playerTarget = nullptr;
+				ret = RETURNVALUE_PLAYERWITHTHISNAMEISNOTONLINE;
 			}
 
 			target = playerTarget;
