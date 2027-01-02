@@ -498,7 +498,9 @@ vocation-specific roles. Entirely implemented in C++, no Lua party AI.
 
 - `/party ek,ed,ms,ms,ms,ms [100,1500]` — six bots, explicit level range
 - `/party leave` — dismiss all party bots
-- `/cavebot party ...` / `/cavebot party leave` — identical variants
+- `/party spawn auto 4` — the team hunts the spawn you are in, 4 monsters at a time; `/party spawn <hunt> [n]` names the
+  hunt, `/party spawn stop` ends it. Full behaviour: BOT_SYSTEM_DOCS.md, "`spawn auto`"
+- `/cavebot party ...` / `/cavebot party leave` / `/cavebot party spawn ...` — identical variants
 
 **Guild commands** follow the same pattern (talkaction `data/scripts/talkactions/player/bot_guild.lua`,
 C++ backend `guilds playercmd` in `bot_guild_player.cpp`):
@@ -2140,6 +2142,7 @@ Supports multi-word bot names via quotes or auto-detection.
 | `claim` | `[name]` | **Any player**: claim the hunt spawn you're standing in. Kicks the bot reserving it to temple and blocks all bot assignment of that script (+ its spawnGroup) for 1h. `name` picks/disambiguates by hunt-script name. In-memory only (lost on `/cavebot reload` + restart). See "Player Spawn-Claim" below. |
 | `release` | — | **Any player** (alias `unclaim`): release your own active spawn claim early |
 | `claims` | — | **Global**: list active player spawn-claims (owner + minutes left) |
+| `spawnorders` | — | **Global**: summoned teams that hunt a spawn for a player (`spawn auto`) |
 | `clearclaim` | `<name>` | **Global**: admin force-release a player's spawn claim by hunt-script name |
 | `house` | `"<name>" owner\|sub-owner\|release` | **Any player**: take a BOT-owned house (`owner` — free, gated on not already owning a house + bank ≥ the house's rent), add yourself to its native sub-owner list (`sub-owner`), or hand a house you own back to the market (`release`). Exact quoted name. See "Bot House Claim" below. |
 

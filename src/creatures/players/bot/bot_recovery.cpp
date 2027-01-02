@@ -320,7 +320,7 @@ bool BotEngine::immuneBoxExit(BotState& bot) {
 	if (it == s_immuneBox.end() || !it->second.fire) return false;
 	const ImmuneBox box = std::move(it->second);
 	s_immuneBox.erase(it);
-	if (bot.state != BotAIState::HUNTING || bot.huntScriptId == 0) return false;
+	if (!huntsNow(bot) || bot.huntScriptId == 0) return false;
 	const int64_t now = OTSYS_TIME();
 	std::string types;
 	for (const auto& t : box.types) {
@@ -677,7 +677,7 @@ namespace {
 }
 
 void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>& player) {
-	const bool goalDirected = (bot.state == BotAIState::HUNTING && bot.huntTargetId == 0)
+	const bool goalDirected = (huntsNow(bot) && bot.huntTargetId == 0)
 		|| bot.state == BotAIState::TRAVELING;
 	auto it = s_osc.find(bot.guid);
 	if (!goalDirected) {
@@ -781,7 +781,7 @@ void BotEngine::oscillationNoteMove(BotState& bot, const std::shared_ptr<Player>
 
 bool BotEngine::oscillationSkipWaypoint(BotState& bot, const std::shared_ptr<Player>& player, OscTrack& o, size_t idx) {
 	const bool route = bot.followingCityRoute && !bot.cityRouteWps.empty();
-	const bool hunt = !bot.followingCityRoute && bot.state == BotAIState::HUNTING
+	const bool hunt = !bot.followingCityRoute && huntsNow(bot)
 		&& (bot.huntPhase == HuntPhase::TRAVEL_TO || bot.huntPhase == HuntPhase::PATROLLING || bot.huntPhase == HuntPhase::LEAVING);
 	if (!route && !hunt) return false;
 	const int64_t now = OTSYS_TIME();

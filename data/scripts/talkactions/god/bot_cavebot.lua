@@ -108,13 +108,18 @@ function cavebotCmd.onSay(player, words, param)
 			local result = cavebotCall("*", "party leave " .. player:getId())
 			player:sendTextMessage(MESSAGE_STATUS, result)
 			return true
+		elseif trimmedParam:match("^party%s+spawn%f[%W]") then
+			-- The team hunts the spawn you are in
+			local result = cavebotCall("*", "party spawn " .. player:getId() .. " " .. trimmedParam:match("^party%s+spawn%s*(.*)$"))
+			player:sendTextMessage(MESSAGE_STATUS, result)
+			return true
 		elseif trimmedParam:sub(1,6) == "party " then
 			local vocList = trimmedParam:sub(7)
 			local result = cavebotCall("*", "party create " .. player:getId() .. " " .. vocList)
 			player:sendTextMessage(MESSAGE_STATUS, result)
 			return true
 		elseif trimmedParam == "party" then
-			player:sendTextMessage(MESSAGE_STATUS, "Usage: /cavebot party ek,ed,ms  |  /cavebot party leave")
+			player:sendTextMessage(MESSAGE_STATUS, "Usage: /cavebot party ek,ed,ms  |  /cavebot party spawn auto [monsters]  |  /cavebot party spawn stop  |  /cavebot party leave")
 			return true
 		elseif trimmedParam == "claim" or trimmedParam:sub(1, 6) == "claim " then
 			-- Claim the spawn you're standing in (kicks the bot hunting it, reserves it 1h)

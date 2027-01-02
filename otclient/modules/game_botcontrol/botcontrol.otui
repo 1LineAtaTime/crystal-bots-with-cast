@@ -144,9 +144,26 @@ MainWindow
     !tooltip: tr('Summon a party of bots (vocations below)')
     @onClick: modules.game_botcontrol.click('summon')
 
+  BotButton
+    id: btnSpawn
+    !text: tr('Spawn auto')
+    anchors.top: btnInvite.bottom
+    anchors.left: parent.left
+    !tooltip: tr('The team hunts the spawn I am in; the loot is mine. Follow ends it')
+    @onClick: modules.game_botcontrol.click('spawn auto')
+
+  BotButton
+    id: btnSpawnStop
+    !text: tr('Spawn stop')
+    anchors.top: btnSpawn.top
+    anchors.left: btnSpawn.right
+    margin-top: 0
+    margin-left: 4
+    @onClick: modules.game_botcontrol.click('spawn stop')
+
   Label
     id: summonLabel
-    anchors.top: btnInvite.bottom
+    anchors.top: btnSpawn.bottom
     anchors.left: parent.left
     margin-top: 7
     width: 60
@@ -156,7 +173,7 @@ MainWindow
 
   TextEdit
     id: summonVocs
-    anchors.top: btnInvite.bottom
+    anchors.top: btnSpawn.bottom
     anchors.left: summonLabel.right
     anchors.right: parent.right
     margin-top: 4

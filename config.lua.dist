@@ -2071,6 +2071,18 @@ botPvpEfficiencyPct = 100                   -- fights against players
 -- Events: botEventEfficiencyPct (section E). Warzones: botWarzoneEfficiencyPct and botDeepWarzoneEfficiencyPct (section I).
 
 
+-- ============================================================================
+-- K. SPAWN ORDER — bots you summoned hunt the spawn you are in
+-- ============================================================================
+-- Summon a team (/party ek,ed,ms), lead it to the monsters and say "spawn auto" in the party channel (or /party spawn auto).
+-- The knight (else the monk, else the paladin) walks the round of that hunt, gathers monsters and the team kills them. You
+-- follow and take the loot; when you are more than 9 tiles away the team waits for you.
+--   spawn auto 4       gather 4 monsters at a time (without a number: as many as bots gather in that hunt, usually 2)
+--   spawn <name>       a hunt by its name, when several are in the same place
+--   spawn stop         back to following you
+botSpawnOrderEnable = true
+
+
 -- ############################################################################
 -- #                     CAST & BOT CUSTOMIZATION  —  END                     #
 -- ############################################################################

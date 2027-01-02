@@ -27,7 +27,7 @@
 //             checked in bot_guild_player.cpp guildPlayerVerb; #452: the player command
 //             `/botguild invite|kick <bot>` runs the same function)
 //   PARTY     follow stay attack flee come heal hunt loot status     (speaker in the bot's party)
-//   LEADER    kick                                                   (the human who leads it)
+//   LEADER    kick, spawn auto|stop|<hunt> [n]                 (the human who leads it)
 //   GM        cmd <any /cavebot subcommand>                          (gamemaster+ or access group)
 // A red/black-skulled speaker is refused everything below GM ("murderer"). A refusal always says
 // why. Rate limit: kVerbBurst commands per kVerbWindowMs per speaker, one "slow down" reply.
@@ -76,6 +76,7 @@ namespace {
 		{ "flee", VL_PARTY, true },      { "come", VL_PARTY, true },      { "heal", VL_PARTY, true },
 		{ "hunt", VL_PARTY, true },      { "loot", VL_PARTY, true },      { "status", VL_PARTY, true },
 		{ "kick", VL_LEADER, true },
+		{ "spawn", VL_LEADER, false }, // Bot_spawnorder.cpp
 		{ "cmd", VL_GM, true },
 	};
 
@@ -263,7 +264,7 @@ std::string BotEngine::verbStateJson(const std::shared_ptr<Player>& speaker) {
 			{ "hp", pct(bp->getHealth(), bp->getMaxHealth()) },
 			{ "mp", pct(bp->getMana(), bp->getMaxMana()) },
 			{ "state", botStateName(bs->state) },
-			{ "order", orderIt != s_partyOrder.end() ? partyOrderModeName(orderIt->second.mode) : (inParty ? "follow" : "") },
+			{ "order", orderIt != s_partyOrder.end() ? partyOrderModeName(orderIt->second.mode) : (isSpawnOrderTank(guid) ? "spawn" : (inParty ? "follow" : "")) },
 			{ "target", tgt ? tgt->getName() : "" },
 			{ "party", inParty },
 			{ "dist", bpos.z == me.z ? cheb(bpos, me) : 99 },
@@ -488,7 +489,7 @@ bool BotEngine::handleVerb(const std::string& src, const std::shared_ptr<Player>
 		std::string s = "Commands: who, stats, lfg, wts, invite, leave, summon <ek,ed..> | guild leader/vice: ginvite, gkick "
 		                "(or /botguild invite|kick <bot>)";
 		if (have >= VL_PARTY) s += " | party: follow, stay, attack [name], flee, come, heal [me], hunt, loot, status";
-		if (have >= VL_LEADER) s += " | leader: kick";
+		if (have >= VL_LEADER) s += " | leader: kick, spawn auto [n], spawn <hunt> [n], spawn stop";
 		if (have >= VL_GM) s += " | gm: cmd <cavebot subcommand>";
 		s += " | address: @all @ek @ed @ms @rp @100-200 @Name | reply: #w #p #g";
 		return s;
@@ -505,13 +506,18 @@ bool BotEngine::handleVerb(const std::string& src, const std::shared_ptr<Player>
 			ok = false;
 		} else if (verb == "help") {
 			msg = helpText(have);
+		} else if (verb == "spawn") { // the whole team of the speaker, whoever was addressed
+			uint32_t voice = 0;
+			msg = spawnOrderCommand(speaker, pv.args, ok, voice);
+			result = ok ? "ok" : "refused";
+			if (BotState* v = voice ? getBotState(voice) : nullptr) first = v;
 		} else { // summon <vocs>: the player-facing /cavebot party create (open to all players)
 			std::string vocs = pv.args.empty() ? std::string("ek,ed") : lower(pv.args);
 			msg = executeCommand("*", fmt::format("party create {} {}", speaker->getID(), vocs));
 			ok = msg.rfind("Party formed", 0) == 0;
 			result = ok ? "ok" : "failed";
 		}
-		if (first && verb == "help") {
+		if (first && (verb == "help" || verb == "spawn")) {
 			sendReply(*first, msg);
 		} else if (chan != "o") {
 			speaker->sendTextMessage(MESSAGE_STATUS, msg);
@@ -618,6 +624,17 @@ bool BotEngine::handleVerb(const std::string& src, const std::shared_ptr<Player>
 				msg = "I'll leave the loot to you while we party.";
 				result = "by_design";
 			} else {
+				if (verb == "follow" && isSpawnOrderTank(b.guid)) { // The tank follows = the hunt is over
+					endSpawnOrder(s_spawnOrderTank[b.guid], "follow", "");
+				}
+				if (verb == "hunt" && s_spawnOrder.contains(speaker->getGUID())) {
+					msg = "We are hunting this spawn already.";
+					result = "refused:spawn_order";
+					sendReply(b, msg);
+					replies.push_back({ { "bot", b.name }, { "ok", false }, { "msg", msg }, { "result", result } });
+					logLine(b.name, have, result, msg);
+					continue;
+				}
 				PartyOrder& o = s_partyOrder[b.guid];
 				o.issuerId = speaker->getID();
 				o.lastApplyLogMs = 0;

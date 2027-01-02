@@ -1266,6 +1266,12 @@
 	INT (BOT_TEAM_HUNT_WITH_PLAYER_EFFICIENCY_PCT,  "botTeamHuntWithPlayerEfficiencyPct", 100)            \
 	INT (BOT_PVP_EFFICIENCY_PCT,                    "botPvpEfficiencyPct",                100)
 
+// ============================================================================
+// A player's summoned team hunts a spawn by itself (bot_spawnorder.cpp). Expanded at the very END of ConfigKey_t. FULL rebuild.
+// ============================================================================
+#define BOT_SPAWN_ORDER_CONFIG_KEYS(INT, BOOL, STR)                                  \
+	BOOL(BOT_SPAWN_ORDER_ENABLE,           "botSpawnOrderEnable",           true)
+
 #define BOT_ALL_CONFIG_KEY_TABLES(INT, BOOL, STR)    \
 	BOT_NAV_REALISM_CONFIG_KEYS(INT, BOOL, STR)         \
 	BOT_ACTIVITY_CONFIG_KEYS(INT, BOOL, STR)            \
@@ -1292,4 +1298,5 @@
 	WORLD_AREA_CONFIG_KEYS(INT, BOOL, STR)               \
 	BOT_POPULATION_CONFIG_KEYS(INT, BOOL, STR)           \
 	BOT_RAID_CONFIG_KEYS(INT, BOOL, STR)                 \
-	BOT_EFFICIENCY_CONFIG_KEYS(INT, BOOL, STR)
+	BOT_EFFICIENCY_CONFIG_KEYS(INT, BOOL, STR)           \
+	BOT_SPAWN_ORDER_CONFIG_KEYS(INT, BOOL, STR)

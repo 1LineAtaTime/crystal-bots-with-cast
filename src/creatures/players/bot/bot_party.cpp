@@ -226,6 +226,7 @@ bool BotEngine::activateBotForParty(uint32_t guid, uint32_t leaderCreatureId, co
 // part. Dropping the field alone would strand the reservation forever: a bot in PARTY state
 // runs no hunt path and no reroll, so nothing downstream would ever hand that spawn back.
 void BotEngine::releasePartyMemberActivity(BotState& bot, const char* reason) {
+	dropSpawnOrderTank(bot); // First, its hunt is not in activeHunts_
 	if (bot.huntScriptId > 0) {
 		activeHunts_.erase(bot.huntScriptId);
 		for (const auto& hs : huntScripts_) {
@@ -1553,6 +1554,19 @@ void BotEngine::doPartyFollow(BotState& bot) {
 		return;
 	}
 
+	// The team hunts a spawn by itself. Its tank walks the round; the others play their roles around it (A2 below).
+	BotState* orderTank = nullptr;
+	if (!s_spawnOrder.empty()) {
+		if (const auto so = s_spawnOrder.find(leader->getGUID()); so != s_spawnOrder.end() && so->second.tankGuid) {
+			if (so->second.tankGuid == bot.guid) {
+				doSpawnOrderTank(bot, player, leader, so->second, syncPvpSecureMode);
+				return;
+			}
+			orderTank = getBotState(so->second.tankGuid);
+			if (orderTank && !orderTank->getPlayer()) orderTank = nullptr;
+		}
+	}
+
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	bool chasing = false;
 
@@ -1574,6 +1588,11 @@ void BotEngine::doPartyFollow(BotState& bot) {
 		ekGuid = mg;
 		ekBot = &bots_[idx->second];
 		ekPlayer = member;
+	}
+	if (orderTank) {
+		ekGuid = orderTank->guid;
+		ekBot = orderTank;
+		ekPlayer = orderTank->getPlayer();
 	}
 	const bool thisIsFirstEk = (baseVoc == 4 && ekGuid == bot.guid);
 
@@ -1613,7 +1632,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 				case BOT_BASE_VOC_MONK: doPartyHuntMonk(bot, ekBot); break; // #197 MK: melee on the EK's target
 				default: { // baseVoc==4: a SECOND EK — just mirror EK#1's target (melee), no fallback
 					auto t = ekPlayer->getAttackedCreature();
-					if (t && t->getMonster() && t->getHealth() > 0 && !t->isRemoved()
+					if (t && t->getMonster() && t->getHealth() > 0 && !t->isRemoved() && !orderTankGathers(*ekBot)
 						&& t->getPosition().z == bot.currentPos.z) {
 						if (player->getAttackedCreature() != t) player->setAttackedCreature(t);
 						castSpell(bot, t);
@@ -3596,7 +3615,7 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y)));
 			// Same reasoning as the DPS roles: a kiting PLAYER is never reached by the melee EK,
 			// so gating on it would silence the healer's offence for the whole fight.
-			if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK not engaged — healing still runs
+			if ((ekDistToTarget > 2 && !leaderTarget->getPlayer() && !orderTankHolds(*leaderBot, leaderPlayer, leaderTarget)) || orderTankGathers(*leaderBot)) return; // EK not engaged — healing still runs
 
 			// Try AoE reposition first (finds best position + spell)
 			if (!tryPartyAoeReposition(bot, leaderBot)) {
@@ -3635,7 +3654,7 @@ void BotEngine::doPartyHuntDpsMage(BotState& bot, BotState* leaderBot) {
 		// leave the whole party silent for the entire fight. Autonomous leaders only ever target
 		// monsters (scanAndAttackMonster), so skipping the gate for a player target cannot
 		// change autonomous party-hunt behaviour.
-		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK hasn't engaged yet — wait
+		if ((ekDistToTarget > 2 && !leaderTarget->getPlayer() && !orderTankHolds(*leaderBot, leaderPlayer, leaderTarget)) || orderTankGathers(*leaderBot)) return; // EK hasn't engaged yet — wait
 
 		if (tpos.z == bot.currentPos.z) {
 			// Try AoE reposition first (best position + spell for maximum damage)
@@ -3676,7 +3695,7 @@ void BotEngine::doPartyHuntDpsRanged(BotState& bot, BotState* leaderBot) {
 		// leave the whole party silent for the entire fight. Autonomous leaders only ever target
 		// monsters (scanAndAttackMonster), so skipping the gate for a player target cannot
 		// change autonomous party-hunt behaviour.
-		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK hasn't engaged yet — wait
+		if ((ekDistToTarget > 2 && !leaderTarget->getPlayer() && !orderTankHolds(*leaderBot, leaderPlayer, leaderTarget)) || orderTankGathers(*leaderBot)) return; // EK hasn't engaged yet — wait
 
 		if (tpos.z == bot.currentPos.z) {
 			// Try AoE reposition (RP has holy mass AoE)
@@ -5030,12 +5049,27 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 				break;
 			}
 		}
+		// A leader that stood right at the stairs when the recording began leaves no step on our
+		// floor, only the floor change itself: target that one.
+		const TrailNode* firstHop = nullptr;
 		if (anchor == nullptr) {
+			for (auto rit = trail.nodes.rbegin(); rit != trail.nodes.rend(); ++rit) {
+				if (nowMs - rit->recordedAtMs > trailCfg_.maxAgeMs) {
+					break;
+				}
+				if (rit->kind == TrailNodeKind::ZHOP && rit->prePos.z == bot.currentPos.z
+				    && trailCheb(rit->prePos, bot.currentPos) <= ANCHOR_RADIUS) {
+					firstHop = &*rit;
+					break;
+				}
+			}
+		}
+		if (anchor == nullptr && firstHop == nullptr) {
 			return giveUp(false); // nowhere near the recorded route — teleport
 		}
 		FollowerCursor fresh;
 		fresh.leaderGuid = leaderGuid;
-		fresh.seq = anchor->seq + 1; // we stand at the anchor — the NEXT node is the target
+		fresh.seq = anchor != nullptr ? anchor->seq + 1 : firstHop->seq; // we stand at the anchor — the NEXT node is the target
 		fresh.startedMs = nowMs;
 		fresh.lastProgressMs = nowMs;
 		fresh.lastDist = INT32_MAX;

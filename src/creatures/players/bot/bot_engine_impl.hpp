@@ -35,6 +35,7 @@
 #include "creatures/players/bot/bot_chasecore.hpp" // #352 walk-list trims + hold band
 #include "creatures/players/bot/bot_runawaycore.hpp" // Targets that run away or hide
 #include "creatures/players/bot/bot_residentcore.hpp" // The residents of the starter islands
+#include "creatures/players/bot/bot_spawnordercore.hpp" // A summoned team hunts the spawn the player is in
 #include "creatures/players/bot/bot_pathcore.hpp" // BOT_NAV_REALISM Phase 2: dependency-free A* kernel
 #include "creatures/players/bot/bot_yieldcore.hpp" // #166: step-aside search, shared with botnavsim
 #include "creatures/players/bot/bot_navdump.hpp" // BOT_NAV_REALISM Phase 3: offline-sim map dump format
@@ -2876,6 +2877,50 @@ struct VerbRate {
 	int64_t warnedUntilMs = 0;
 };
 inline std::unordered_map<uint32_t, VerbRate> s_verbRate;
+
+// "spawn auto", a standing order for a whole team a player summoned (bot_spawnorder.cpp).
+struct SpawnOrder {
+	uint32_t playerGuid = 0;
+	uint32_t playerCid = 0;
+	uint32_t scriptId = 0;
+	std::string hunt;
+	uint32_t tankGuid = 0;   // 0 = none at the moment, the next tick looks for one
+	int32_t asked = 0;       // monsters to gather, 0 = the player gave no number
+	uint32_t kills = 0;      // by tanks before this one
+	uint32_t lapKills = 0;
+	uint32_t emptyLaps = 0;
+	uint32_t routeFails = 0;
+	uint32_t pullId = 0;     // the monster the tank is pulling off somebody
+	uint32_t pulls = 0;
+	int64_t startedMs = 0;
+	int64_t lastTankMs = 0;
+	int64_t lastClaimMs = 0;
+	int64_t lastBackMs = 0;
+	int64_t lastGatherMs = 0;
+	bool toldBehind = false;
+	botspawn::Hold hold;
+};
+inline std::unordered_map<uint32_t, SpawnOrder> s_spawnOrder;       // player guid -> order
+inline std::unordered_map<uint32_t, uint32_t> s_spawnOrderTank;     // guid of the tank -> player guid
+inline int64_t s_spawnOrderTickMs = 0;
+inline bool isSpawnOrderTank(uint32_t guid) {
+	return !s_spawnOrderTank.empty() && s_spawnOrderTank.contains(guid);
+}
+inline const SpawnOrder* spawnOrderOfTank(uint32_t guid) {
+	if (s_spawnOrderTank.empty()) return nullptr;
+	const auto it = s_spawnOrderTank.find(guid);
+	if (it == s_spawnOrderTank.end()) return nullptr;
+	const auto o = s_spawnOrder.find(it->second);
+	return o == s_spawnOrder.end() ? nullptr : &o->second;
+}
+// A bot that hunts: state HUNTING, or the tank of such an order (its state stays PARTY) while no other order of the player
+// holds it back.
+inline bool huntsNow(const BotState& b) {
+	return b.state == BotAIState::HUNTING || (b.state == BotAIState::PARTY && b.huntScriptId > 0 && isSpawnOrderTank(b.guid) && !s_partyOrder.contains(b.guid));
+}
+inline bool patrolsNow(const BotState& b) {
+	return b.huntPhase == HuntPhase::PATROLLING && huntsNow(b);
+}
 
 // BOT_PARTY_INVITE_RENDEZVOUS: PARTY_MAX_BOTS (was 4) is GONE. A player may conscript as many
 // bots as they ask for — some quests need a full team. Human-led members are also exempt from
@@ -10884,6 +10929,21 @@ private:
 	// The human-led follow walk (teleport on z-change / too far, else path to the leader).
 	void partyFollowMove(BotState& bot, const std::shared_ptr<Player>& player,
 		const std::shared_ptr<Player>& leader, int32_t leaderDist, int32_t followDist);
+	// ---- Summoned teams hunt a spawn (bot_spawnorder.cpp) ----
+	std::string spawnOrderCommand(const std::shared_ptr<Player>& player, const std::string& text, bool& ok, uint32_t& voice);
+	std::string spawnOrdersText();
+	void tickSpawnOrders(int64_t now);
+	void doSpawnOrderTank(BotState& bot, const std::shared_ptr<Player>& player, const std::shared_ptr<Player>& leader, SpawnOrder& o,
+		const std::function<void(const std::shared_ptr<Creature>&)>& syncSecure);
+	void endSpawnOrder(uint32_t playerGuid, const char* why, const std::string& tell);
+	void dropSpawnOrderTank(BotState& bot);
+	std::string appointSpawnOrderTank(SpawnOrder& o, const std::shared_ptr<Player>& player, const HuntScript& script);
+	void keepSpawnOrderClaim(const SpawnOrder& o, const HuntScript& script, const std::string& playerName);
+	std::vector<BotState*> spawnOrderTeam(const std::shared_ptr<Player>& player);
+	int32_t spawnOrderEntry(const BotState& bot, const HuntScript& script);
+	const HuntScript* spawnOrderScript(uint32_t scriptId) const;
+	bool orderTankGathers(const BotState& tank) const;
+	bool orderTankHolds(const BotState& tank, const std::shared_ptr<Player>& tankPlayer, const std::shared_ptr<Creature>& target) const;
 	bool tryHealFriend(BotState& bot, const std::shared_ptr<Player>& player,
 		const std::shared_ptr<Player>& target, const char* why, std::string* failReason);
 
@@ -11430,6 +11490,7 @@ private:
 		std::string spawnGroup;     // may be empty
 		int64_t expiresAt = 0;      // absolute OTSYS_TIME() ms deadline
 		bool autoClaim = false;     // #30: written by the passive detector, released by it too
+		bool spawnOrder = false;    // Written and released by a "spawn" order
 	};
 	std::unordered_map<uint32_t, PlayerSpawnClaim> playerClaims_;   // scriptId -> claim
 	std::unordered_map<uint32_t, int64_t> lastClaimByGuid_;         // ownerGuid -> last successful claim ms (anti-grief)

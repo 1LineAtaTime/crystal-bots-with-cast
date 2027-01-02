@@ -476,7 +476,7 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 	// the waypoint system — server handles stairs/ramps/teleports when bot steps on the tile
 	bool isFollowingWaypoints = bot.followingCityRoute ||
 		bot.state == BotAIState::TRAVELING ||
-		(bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
+		(huntsNow(bot) && bot.huntScriptId > 0);
 	// Deliberately the SIMPLE greedy hand-off, identical to main's. goTo() runs on the per-tick
 	// movement path for every bot, so anything that plans a JOURNEY here is paid ~500x per tick.
 	// The portal-graph hop planner that used to live in this branch cost a measured 5733ms
@@ -2439,7 +2439,13 @@ bool BotEngine::botCanGiveWay(const BotState& b, int64_t now) const {
 	// #490: a party-hunt follower standing still steps aside like an idle bot; its follow resumes after
 	// the hold (tickYieldHold runs before the PARTY handler). The leader, a bot in a real player's party
 	// and every follower while `botyield party off` stay fixed.
-	const bool partyFollower = b.state == BotAIState::PARTY && b.partyHuntId > 0 && !b.isPartyHuntLeader;
+	bool partyFollower = b.state == BotAIState::PARTY && b.partyHuntId > 0 && !b.isPartyHuntLeader;
+	// Nor do the others stand in the way of the tank that hunts for the player.
+	if (!partyFollower && !s_spawnOrder.empty() && b.state == BotAIState::PARTY && !isSpawnOrderTank(b.guid) && !s_partyOrder.contains(b.guid)) {
+		const auto l = s_partyLeaderId.find(b.guid);
+		partyFollower = l != s_partyLeaderId.end()
+			&& std::ranges::any_of(s_spawnOrder, [&](const auto& kv) { return kv.second.playerCid == l->second && kv.second.tankGuid; });
+	}
 	if ((b.state == BotAIState::PARTY && !(partyFollower && s_botYieldParty)) || b.state == BotAIState::INACTIVE
 	    || b.state == BotAIState::COMBAT
 	    || b.state == BotAIState::PK_ATTACK || b.state == BotAIState::FLEEING || b.attackerId != 0 || b.huntTargetId != 0
@@ -2462,7 +2468,7 @@ bool BotEngine::botCanGiveWay(const BotState& b, int64_t now) const {
 	// it to step off would send it round again (and the asker could not ride from beside it anyway).
 	const auto er = s_elevatorRide.find(b.guid);
 	if ((er != s_elevatorRide.end() && now - er->second.lastMs < 5000)
-	    || (isElevatorTile(b.currentPos) && (b.followingCityRoute || b.state == BotAIState::TRAVELING || b.state == BotAIState::HUNTING))) {
+	    || (isElevatorTile(b.currentPos) && (b.followingCityRoute || b.state == BotAIState::TRAVELING || huntsNow(b)))) {
 		return false;
 	}
 	if (auto an = s_yieldAskedNext.find(b.guid); an != s_yieldAskedNext.end() && now < an->second) {
@@ -2665,7 +2671,7 @@ bool BotEngine::holdBotDetour(BotState& bot, const Position& aim, int32_t arriva
 	}
 	// Only a plain walker waits for a bot: never a fight, a flight, a chase, a party formation, a raid.
 	if ((bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING && bot.state != BotAIState::TRAVELING
-	     && bot.state != BotAIState::HUNTING)
+	     && !huntsNow(bot))
 	    || bot.attackerId != 0 || bot.huntTargetId != 0 || s_gangByGuid.count(bot.guid) > 0) {
 		return false;
 	}
@@ -2718,7 +2724,7 @@ bool BotEngine::holdBotDetour(BotState& bot, const Position& aim, int32_t arriva
 			if (auto it = guidToIndex_.find(pr.blockerGuid); it != guidToIndex_.end()) {
 				const BotState& b = bots_[it->second];
 				blockerWalks = b.hasWalkTarget || b.followingCityRoute || b.state == BotAIState::TRAVELING
-					|| b.state == BotAIState::HUNTING;
+					|| huntsNow(b);
 			}
 			auto& since = s_detourMutualSince[bot.guid];
 			if (since == 0 || now - since > 10000) {

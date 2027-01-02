@@ -3424,6 +3424,8 @@ stops) and `log bots [level]`.
 |---|---|
 | `/cavebot partyinfo` | active bot-party info |
 | `/cavebot partystop <name>` | dissolve one bot's party hunt |
+| `/cavebot spawnorders` | summoned teams that hunt a spawn for a player (`spawn auto`): player, hunt, tank, gathered monsters, kills |
+| `/cavebot party spawn auto [monsters]` / `spawn <hunt> [monsters]` / `spawn stop` | the same as `/party spawn ...`, for your own summoned team |
 | `/cavebot claims` / `listclaims` | active player spawn-claims |
 | `/cavebot clearclaim <name>` | admin force-release a player spawn-claim |
 | `/cavebot claim [name]` | claim a spawn. **Always** flags you as hunting, even when no spawn matches |
@@ -3770,6 +3772,9 @@ Two things that bite:
 | `/cavebot release` | release the spawn **and** clear the hunting flag |
 | `/party <vocs> [min,max] [teleport]` | summon bots into your party. Uncapped size; `[100,1500]` sets an explicit level range; `teleport` forces the old instant assembly instead of walking them in |
 | `/party leave` | dismiss your party bots (each rolls its next activity from where it stands) |
+| `/party spawn auto [monsters]` | your party bots hunt the spawn you are in and gather that many monsters at a time; the loot is yours (see "`spawn auto`" below). In the party channel: `spawn auto 4` |
+| `/party spawn <hunt> [monsters]` | the same, with the hunt you name |
+| `/party spawn stop` | they follow you again |
 | `/botguild invite <bot>` | guild leader/vice: invite a bot player into your guild (it accepts or declines by the §5c rules and PMs you; `!botguild` too; PM verb `ginvite` still works) |
 | `/botguild kick <bot>` | guild leader/vice: remove a bot from your guild (PM verb `gkick` still works) |
 | `/botguild list` | the bots in your guild |
@@ -3803,7 +3808,7 @@ Replies go back where the command came from (PM → whisper, party → party cha
 |---|---|---|
 | stranger | anyone | `help` `who` `stats` `lfg` `wts` `invite`/`join` `leave` `summon <ek,ed..> [min,max] [teleport]`; `ginvite` `gkick` (also a leader/vice-leader of a player guild; = `/botguild invite\|kick`, §5c) |
 | party | a member of the bot's party | `follow` `stay` `attack [name\|my target]` `flee` `come` `heal [me\|name]` `hunt` `loot` `status` |
-| leader | the human who leads the bot's party | `kick` |
+| leader | the human who leads the bot's party | `kick`; `spawn auto [n]`, `spawn <hunt> [n]`, `spawn stop`, `spawn` (see below) |
 | gm | gamemaster account or access group | `cmd <any /cavebot subcommand>` |
 
 A red/black-skulled player is refused everything ("I don't deal with murderers"). Rate limit: 6
@@ -3813,7 +3818,7 @@ What the orders do (human-led party members only; erased when the bot leaves the
 `stay` holds the tile and fights only what it can reach from it; `follow` clears every order;
 `flee` (20 s) / `come` (8 s) drop the target and stick to the leader; `attack` forces a target
 (without a name: your current target; players only if you are fighting them); `hunt` attacks any
-monster within 6 tiles of the leader when the leader has no target; `heal` (druids) casts exura sio
+monster within 6 tiles of the leader when the leader has no target (refused while a `spawn` order runs); `heal` (druids) casts exura sio
 now and keeps you first in line for 30 s; `loot` is refused by design (bots never loot while a human
 is in their party); `invite` sends you a real party invite the bot then accepts; `summon` is
 `/party`.
@@ -3822,10 +3827,41 @@ Journal: `[BOT_VERB] from=… src=pm|party|opcode verb=… target=… level=… 
 for every verb, and `[BOT_VERB] apply bot=… mode=… tgt=… leaderDist=…` (≤ 1 per 5 s per bot) when an
 order changes what a bot does.
 
+### `spawn auto`: your team hunts the spawn you are in
+Summon a team (`/party ek,ed,ms`), lead it to the monsters, then say `spawn auto` in the party channel (or `/party spawn auto`,
+or press **Spawn auto** in the panel). From then on the team hunts like a team of bots only, and you come along:
+
+- **Which hunt**: one with a patrol point within 8 tiles of you on your floor. Several in one place: the one made for every
+  vocation in the team, then for the tank, then the hardest the tank has the level for, then the nearest. The answer names it;
+  `spawn <part of the name>` takes another one. A hunt above the tank's level is taken with a warning: you chose the place.
+- **Who blocks**: the knight, else the monk, else the paladin (highest level). Without one of them the order is refused. Only
+  a knight can taunt. When the tank dies the next one takes over.
+- **What the tank does**: walks the patrol of that hunt (nothing else: no way there or back), gathers monsters, then fights.
+  `spawn auto 4` = gather 4; without a number the hunt's `min_monsters`, else `botLureDefaultMin`; `1` = attack at once; at
+  most `botLureMaxPack`. The others hold fire meanwhile. A monster that goes for you or a team mate counts as gathered, and
+  the tank pulls it off: a knight walks over and taunts it, a monk or paladin (no taunt) hits it alone. The whole team starts
+  early only when someone is below half health, or when you attack something; your target always comes first. When the group
+  is dead the tank gathers the next one: it never starts on a lone monster. If the number can't be reached it fights what it
+  has after 60 s (20 s without a number in the order).
+- **You**: the tank goes on by itself and waits only when you are more than 9 tiles away (or still on another floor); it keeps
+  fighting what attacks it meanwhile. If a fight took it more than 12 tiles away it comes back to within 9. There is no time limit, and a protection zone or a long way off does not end the order.
+  Where the patrol uses a portal you take the portal yourself.
+- **Loot** is yours: bots never open a body while a real player is in the party.
+- **The spawn is yours** while the order runs: no bot picks it, and a bot team that hunts there walks home. Another player's
+  `claim` on it = refused.
+- **It ends** with `spawn stop` or `follow`, when you log out, die or leave the party, when no tank is left, after 3 rounds
+  without a kill, or when the tank can't get any farther. The team then follows you again.
+- `stay`, `flee`, `come` and `attack` to one bot work as before; to the tank they pause the round, which goes on at its nearest
+  point afterwards (`follow` to the tank ends the order).
+
+Engine: `bot_spawnorder.cpp`, rules in `bot_spawnordercore.hpp`. The bots stay in state
+PARTY; `huntsNow()` / `patrolsNow()` let the code of a normal hunt run for the tank. Switch: `botSpawnOrderEnable`.
+Journal: `[SPAWN_ORDER] start|tank|gather|pull|back|wait|lap|end`, `[LURE]` lines for each group; `/cavebot spawnorders` lists the running ones.
+
 ### OTClient control panel (`otclient/modules/game_botcontrol`)
 A floating **Bot Control** window (top-menu bot icon, or `Ctrl+Shift+B`): the bots in your party and
 the bots on your screen with level, HP/MP, AI state and current order; buttons Follow, Stay, Attack
-(my target), Flee, Heal me, Hunt, Invite, Kick, Summon; a reply line. "Only the selected bot" sends
+(my target), Flee, Heal me, Hunt, Spawn auto, Invite, Kick, Summon; a reply line. "Only the selected bot" sends
 the order to the selected row instead of `@all`.
 
 **Install** (OTClient 4.2 / OTClient Redemption): copy the folder `otclient/modules/game_botcontrol`

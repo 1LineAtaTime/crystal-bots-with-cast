@@ -1286,6 +1286,26 @@ std::string BotEngine::executeCommand(const std::string& botName, const std::str
 		return eventCommand(sp == std::string::npos ? "" : command.substr(sp + 1));
 	}
 
+	// ---- spawnorders: summoned teams that hunt a spawn for a player; party spawn <creatureId> <order> = /party spawn ----
+	if (command == "spawnorders") {
+		return spawnOrdersText();
+	}
+	if (command.rfind("party spawn ", 0) == 0) {
+		std::istringstream is(command.substr(12));
+		uint32_t cid = 0;
+		is >> cid;
+		std::string rest;
+		std::getline(is, rest);
+		const auto c = g_game().getCreatureByID(cid);
+		const auto p = c ? c->getPlayer() : nullptr;
+		if (!p || p->isBotPlayer()) return "Could not resolve your character.";
+		bool ok = false;
+		uint32_t voice = 0;
+		const std::string msg = spawnOrderCommand(p, rest, ok, voice);
+		botlog::debug("[SPAWN_ORDER] command player='{}' text='{}' ok={} reply='{}'", p->getName(), rest, ok, msg);
+		return msg;
+	}
+
 	// ---- raid: boss raids of about 38 bots, warzones 1-3 (bot_boss.cpp) ----
 	if (command == "raid" || command.rfind("raid ", 0) == 0) {
 		const size_t sp = command.find(' ');

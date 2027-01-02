@@ -380,6 +380,12 @@ std::string BotEngine::buildStatusDetail(BotState& bot) {
 				const bool goingHome = leader && (leader->huntPhase == HuntPhase::LEAVING || leader->huntPhase == HuntPhase::RESUPPLYING);
 				leftStr = goingHome ? ", going home" : end > now ? fmt::format(", {} left", statusTime(end - now)) : (end > 0 ? ", time is up: finishing the round, then home" : "");
 			}
+			if (const auto* order = spawnOrderOfTank(bot.guid)) {
+				const auto* script = spawnOrderScript(order->scriptId);
+				return fmt::format("PARTY -- hunting '{}' for {} wp {}/{} -- {} kills{}{} (for {})", order->hunt, leaderName, bot.huntWaypointIdx + 1,
+					script ? script->patrolWaypoints.size() : 0, order->kills + bot.huntKillCount, target ? ", target=" + target->getName() : "",
+					order->hold.playerSinceMs ? ", waiting for the player" : "", statusTime(now - order->startedMs));
+			}
 			return fmt::format("PARTY — following {}{} (for {}{})", leaderName, target ? ", target=" + target->getName() : "",
 				statusTime(partyElapsed * 1000LL), leftStr);
 		}

@@ -2804,6 +2804,7 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 	audClearFirstActPending(guid); // #125 review
 
 	auto& bot = bots_[it->second];
+	dropSpawnOrderTank(bot); // Before the hunt below counts as its own reservation
 
 	// Adv Stone trip / training cleanup before we tear down the player. setTraining(false)
 	// stops the Lua exercise-training addEvent loop from outliving the player reference.
@@ -2987,6 +2988,7 @@ void BotEngine::forceDeactivateBotForReload(uint32_t guid) {
 	if (it == guidToIndex_.end()) return;
 
 	auto& bot = bots_[it->second];
+	dropSpawnOrderTank(bot);
 
 	// Adv Stone trip cleanup before hot-reload tears down the engine. Critical: the Lua
 	// `exerciseTrainingEvent` addEvent loop lives in main-binary Lua state and survives
@@ -3058,6 +3060,7 @@ void BotEngine::pauseBotForDeath(uint32_t guid) {
 
 	auto& bot = bots_[it->second];
 	efficiencyNote(bot, EfficiencyNote::DEATH); // While it still belongs to its event, raid or hunt
+	dropSpawnOrderTank(bot); // Another one takes over, or the order ends
 	// A seasonal event run ends with the death (the bot respawns at its temple, far from the site).
 	// Before preDeathState is saved, so the resume does not restore an event leg's HUNTING state.
 	if (!eventRuns_.empty() && isEventRunning(guid)) endEventRun(bot, "death", true);
@@ -5889,6 +5892,7 @@ void BotEngine::tick() {
 
 	// #30 passive spawn auto-claim sweep (5 s) + #96 danger summary (60 s). bot_learning.cpp.
 	tickLearning(OTSYS_TIME());
+	tickSpawnOrders(OTSYS_TIME());
 
 	// Player spawn-claim sweep (~15s): expire 1h claims + auto-release on owner logout.
 	// getPlayerByGUID(guid, false) only checks the in-memory online-players map (no DB hit).
@@ -6853,7 +6857,7 @@ void BotEngine::processBot(BotState& bot) {
 			// Recognizes USE_WITH (ladder/carpet/shrine) and "bot landed at upcoming wp"
 			// (e.g. slime tile, server MoveEvent destination matching a known waypoint)
 			// as expected teleports; auto-advances huntWaypointIdx when applicable.
-			if (!expectedRouteTP && bot.state == BotAIState::HUNTING && bot.huntScriptId > 0) {
+			if (!expectedRouteTP && huntsNow(bot) && bot.huntScriptId > 0) {
 				const HuntScript* huntScript = nullptr;
 				for (const auto& s : huntScripts_) {
 					if (s.id == bot.huntScriptId) { huntScript = &s; break; }
@@ -6985,7 +6989,7 @@ void BotEngine::processBot(BotState& bot) {
 				// preserved (per comment at line 4795) so auto-advance could falsely fire
 				// if bot died near a waypoint. Skip the advance during the offline/chill
 				// window — line 6153 zeroes deathPauseUntil once chill expires.
-				if (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0 &&
+				if (huntsNow(bot) && bot.huntScriptId > 0 &&
 					bot.deathPauseUntil <= OTSYS_TIME()) {
 					const HuntScript* script = nullptr;
 					for (const auto& s : huntScripts_) {
@@ -7169,7 +7173,7 @@ void BotEngine::processBot(BotState& bot) {
 		// can cause further accidental z-changes (cascading ramp transitions).
 		bool isFollowingWps = bot.followingCityRoute ||
 			bot.state == BotAIState::TRAVELING ||
-			(bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
+			(huntsNow(bot) && bot.huntScriptId > 0);
 		if (isFollowingWps && bot.fcState == FloorChangeState::NONE) {
 			auto zPlayer = bot.getPlayer();
 			if (zPlayer && !zPlayer->listWalkDir.empty()) {
