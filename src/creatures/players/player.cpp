@@ -13681,11 +13681,6 @@ bool Player::isFirstOnStack() const {
 		return false;
 	}
 
-	if (hasCondition(CONDITION_SPELLCOOLDOWN)) {
-		g_logger().debug("[isFirstOnStack] cooldown error for player: {}", getName());
-		return false;
-	}
-
 	return this == bottomPlayer.get();
 }
 
