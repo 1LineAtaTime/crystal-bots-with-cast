@@ -2129,7 +2129,7 @@ Supports multi-word bot names via quotes or auto-detection.
 | `poidel` | `<town> "<name>"` | **Global**: delete POI from MySQL. `/cavebot reload` to apply. |
 | `poiupdate` | `<town> "<name>" [x,y,z]` | **Global**: update POI position. Uses admin pos if no coords. `/cavebot reload` to apply. |
 | `simulate route` | `<town> <src~dst>` | **Global**: teleport admin through route waypoints at 1/sec |
-| `simulate hunt` | `"<name>" [phase]` | **Global**: teleport admin through hunt waypoints at 1/sec. Phase: patrol/travel_to/travel_from |
+| `simulate hunt` | `<hunt> [phase]` | **Global**: teleport admin through hunt waypoints at 1/sec. `<hunt>` = full name, part of a name (must fit one hunt) or id, quotes optional. Phase: patrol/travel_to/travel_from, all when left out |
 | `simulate poi` | `<town>` | **Global**: teleport admin through town POIs at 1/sec |
 | `simulate pause\|continue\|stop` | — | **Global**: control active waypoint simulation |
 | `party` | `<voc1,voc2,...> [min,max] [teleport]` | **Any player**: summon bot players into party (ek/ed/ms/rp, case-insensitive, repeats allowed, **no size cap**). `[100,1500]` overrides the level window; `teleport` forces instant assembly instead of walk-in. |
@@ -2194,11 +2194,11 @@ Types: `stand` (default), `node`, `ladder`, `rope`, `hole`, `stairs_up`, `stairs
 
 ### Hunt Waypoint Editing (`/cavebot huntwp` / `huntadd` / `huntdel`)
 
-Edit and inspect hunt script waypoints directly from in-game. Hunt scripts are identified by name (fuzzy search with LIKE, or exact match in quotes).
+Edit and inspect hunt script waypoints directly from in-game. A hunt is given by its full name, a part of its name that fits only one hunt, or its id (`2073`); quotes are optional, except for `targetadd` and `targetdel`, where a name of several words needs them.
 
 **huntwp** — search scripts or inspect waypoints:
 ```
-/cavebot huntwp pirates                              -- list all scripts matching "pirates"
+/cavebot huntwp pirates                              -- waypoints, or the names and ids if several hunts match
 /cavebot huntwp "Pirates Yalahar"                    -- list phases + wp counts for that script
 /cavebot huntwp "Pirates Yalahar" patrol             -- list patrol (hunt_patrol) waypoints
 /cavebot huntwp "Pirates Yalahar" travel_to          -- list travel_to waypoints
@@ -2228,7 +2228,7 @@ View and edit the monster targets assigned to hunt scripts directly from in-game
 
 **hunttarget** — search scripts or list targets:
 ```
-/cavebot hunttarget wyrm                               -- list all scripts matching "wyrm" with target counts
+/cavebot hunttarget wyrm                               -- targets, or the names and ids if several hunts match
 /cavebot hunttarget "Wyrm Liberty Bay"                 -- list targets (name, priority, count) for that script
 ```
 
